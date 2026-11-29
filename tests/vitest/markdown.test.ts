@@ -238,8 +238,8 @@ describe(`Removed syntax`, () => {
     [`    \`\`\`\n    x\n    \`\`\``, `<pre class="highlight"><code>x\n</code></pre>\n`],
     // an indented fence runs to its close, even through unindented lines
     [
-      '    ```txt\n# literal\n```',
-      `<pre class="highlight highlight-txt"><code># literal\n</code></pre>\n`,
+      '    ```txt\n# literal\n```\nafter',
+      `<pre class="highlight highlight-txt"><code># literal\n</code></pre>\n<p>after</p>\n`,
     ],
     [`- a\n\n      deep`, `<ul>\n<li><p>a</p>\n<p>deep</p>\n</li>\n</ul>\n`],
     // trailing-space hard breaks: only a backslash breaks a line
@@ -417,10 +417,26 @@ describe(`GitHub footnotes`, () => {
         [`2`, `<p>inner ${back(`2`, 2)}</p>\n`],
       )}`,
     ],
-    // a heading or a fence (closed only by a matching run) can't be continued lazily
+    // a heading, quote or fence (closed only by a matching run) can't be continued lazily
     [
       `x[^n]\n\n[^n]: # Note heading\nOutside paragraph`,
       `<p>x${ref(`n`, 1)}</p>\n<p>Outside paragraph</p>\n${section([`n`, `<h1 id="note-heading">Note heading</h1>\n<p>${back(`n`, 1)}</p>\n`])}`,
+    ],
+    ...[
+      `x[^n]\n\n[^n]: > quoted\nOutside`,
+      `x[^n]\n\n[^n]: one\n\n    > quoted\nOutside`,
+    ].map((source) => [
+      source,
+      `<p>x${ref(`n`, 1)}</p>\n<p>Outside</p>\n${section([`n`, `${source.includes(`one`) ? `<p>one</p>\n` : ``}<blockquote>\n<p>quoted</p>\n</blockquote>\n<p>${back(`n`, 1)}</p>\n`])}`,
+    ]),
+    // a thematic break repeats one marker and ends the definition; a mix is lazy text
+    [
+      `x[^n]\n\n[^n]: one\n* * *`,
+      `<p>x${ref(`n`, 1)}</p>\n<hr>\n${section([`n`, `<p>one ${back(`n`, 1)}</p>\n`])}`,
+    ],
+    [
+      `x[^n]\n\n[^n]: one\n-*-`,
+      `<p>x${ref(`n`, 1)}</p>\n${section([`n`, `<p>one\n-*- ${back(`n`, 1)}</p>\n`])}`,
     ],
     [
       'x[^n]\n\n[^n]: one\n\n    ````\n    ```\n    code\nOutside',
@@ -507,18 +523,28 @@ describe(`GitHub footnotes`, () => {
     expect(manifest.links.map(({ url }) => url)).toEqual([`c`])
   })
 
-  test(`rejects Svelte markup in a definition inside a Svelte block`, async () => {
-    // the footnote renders after the document, outside the block that declares `item`
-    const source = `<script>let items = [1]</script>\n\n{#each items as item}\nA[^n]\n\n[^n]: About {item}\n{/each}`
-    const parsed = await create_markdown().parse(source, { filename: `/page.md` })
-    expect(parsed.ok).toBe(false)
-    if (!parsed.ok)
-      expect(parsed.diagnostics).toMatchObject([
-        { code: `footnote`, range: { start: { line: 6 } } },
-      ])
-    // plain text in a block is fine
-    const plain = await create_markdown().parse(`a[^1]\n\n{#if true}\n[^1]: text\n{/if}`)
-    expect(plain.ok).toBe(true)
+  // the footnote renders after the document, outside the block that declares `item`; block
+  // tags inside strings don't count
+  test.each([`items`, `['{/if}']`])(
+    `rejects Svelte markup in a definition inside {#each %s}`,
+    async (list) => {
+      const source = `<script>let items = [1]</script>\n\n{#each ${list} as item}\nA[^n]\n\n[^n]: About {item}\n{/each}`
+      const parsed = await create_markdown().parse(source, { filename: `/page.md` })
+      expect(parsed.ok).toBe(false)
+      if (!parsed.ok)
+        expect(parsed.diagnostics).toMatchObject([
+          { code: `footnote`, range: { start: { line: 6 } } },
+        ])
+    },
+  )
+
+  test.each([
+    `a[^1]\n\n{#if true}\n[^1]: text\n{/if}`,
+    `<script>const text = "{#if";</script>\n\na[^1]\n\n[^1]: About {text}`,
+  ])(`accepts a definition outside Svelte markup scope: %j`, async (source) => {
+    expect((await create_markdown().parse(source, { filename: `/page.md` })).ok).toBe(
+      true,
+    )
   })
 })
 

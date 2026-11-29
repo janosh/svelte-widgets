@@ -60,15 +60,18 @@ export const indented_extension: TokenizerAndRendererExtension = {
   tokenizer(src, parent) {
     let raw = Lexer.rules.block.gfm.code.exec(src)?.[0]
     if (!raw) return undefined
-    // an indented fence runs to its close even through unindented lines
+    // an indented fence runs to its close (or the end of input) even through unindented
+    // lines, scanned line by line so only the fence's own lines are read
     const run = opens_fence(raw.replace(/^(?: {1,4}|\t)/u, ``))
     if (run) {
-      const lines = src.split(`\n`)
-      const close = lines.findIndex(
-        (line, idx) => idx > 0 && closes_fence(run, line.replace(/^(?: {1,4}|\t)/u, ``)),
-      )
-      const end = close === -1 ? lines.length : close + 1
-      raw = lines.slice(0, end).join(`\n`) + (end < lines.length ? `\n` : ``)
+      let end = src.indexOf(`\n`)
+      while (end !== -1) {
+        const next = src.indexOf(`\n`, end + 1)
+        const line = src.slice(end + 1, next === -1 ? undefined : next)
+        end = next
+        if (closes_fence(run, line.replace(/^(?: {1,4}|\t)/u, ``))) break
+      }
+      raw = end === -1 ? src : src.slice(0, end + 1)
     }
     const body = raw.replaceAll(/^(?: {1,4}|\t)/gmu, ``)
     // as top-level blocks: inside a list item one follows a blank line, so the item is loose

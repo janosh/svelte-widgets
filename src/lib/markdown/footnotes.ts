@@ -35,13 +35,21 @@ type Reference = {
 const definition_start = /^ {0,3}\[\^(?<label>[^\]\s]+)\]:[ \t]*/u
 const reference_pattern = /^\[\^(?<label>[^\]\s]+)\]/u
 const indented = /^(?: {4}|\t)/u
-// one-line blocks that end a paragraph, so the next unindented line can't continue it
-const one_line_block = /^ {0,3}(?:#{1,6}(?:[ \t]|$)|(?:[*_-][ \t]*){3,}$)/u
-const paragraph_text = (line: string) => line.trim() !== `` && !one_line_block.test(line)
+// a thematic break repeats one marker: `***`, `- - -`, never a mix like `*_*`
+const thematic_break = String.raw`(?:(?:\*[ \t]*){3,}|(?:_[ \t]*){3,}|(?:-[ \t]*){3,})$`
+// blocks the next unindented line can't continue lazily: headings, breaks and quotes (which
+// strict Markdown ends at their first line without a `>`)
+const no_lazy_block = new RegExp(
+  String.raw`^ {0,3}(?:#{1,6}(?:[ \t]|$)|>|${thematic_break})`,
+  `u`,
+)
+const paragraph_text = (line: string) => line.trim() !== `` && !no_lazy_block.test(line)
 // Lines that end a lazy paragraph continuation: any block start (incl. math and directive
 // fences, Svelte block tags) rather than paragraph text
-const block_start =
-  /^ {0,3}(?:\[\^[^\]\s]+\]:|#{1,6}(?:[ \t]|$)|>|[*+-][ \t]|\d{1,9}[.)][ \t]|```|~~~|\$\$|:::|<|\||\{[#:/@]|(?:[*_-][ \t]*){3,}$)/u
+const block_start = new RegExp(
+  String.raw`^ {0,3}(?:\[\^[^\]\s]+\]:|#{1,6}(?:[ \t]|$)|>|[*+-][ \t]|\d{1,9}[.)][ \t]|\x60{3}|~~~|\$\$|:::|<|\||\{[#:/@]|${thematic_break})`,
+  `u`,
+)
 // GitHub matches labels case-insensitively
 const normalize = (label: string): string => label.toLowerCase()
 // A hidden label names the section and describes every reference ("Footnotes 1"), as GitHub's
@@ -162,10 +170,12 @@ export function create_footnotes() {
     const svelte_markup = (token: Token) => token.type.startsWith(`svelte_`)
     let block_depth = 0 // open Svelte blocks ({#if}, {#each}, …) in document order
     walk_tokens(tokens, (token) => {
-      if (svelte_markup(token))
-        block_depth +=
-          (token.raw.match(/\{#/gu)?.length ?? 0) -
-          (token.raw.match(/\{\/\w/gu)?.length ?? 0)
+      // one tag per token: only its leading `{#…}` or `{/…}` counts, not braces inside an
+      // expression's strings or a script
+      if (svelte_markup(token)) {
+        const tag = token.raw.trimStart()
+        block_depth += tag.startsWith(`{#`) ? 1 : tag.startsWith(`{/`) ? -1 : 0
+      }
       if (token.type !== `footnote_definition`) return
       const definition = token as unknown as Definition
       all_definitions.push(definition)
