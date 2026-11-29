@@ -240,3 +240,45 @@ export const override_style = (
     if (!requests.size) properties.delete(property)
   }
 }
+
+// text a screen reader reads from the element's content, skipping aria-hidden parts like
+// ActionButton's width sizer
+const has_spoken_text = (element: HTMLElement): boolean => {
+  const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT)
+  while (walker.nextNode()) {
+    const { textContent, parentElement } = walker.currentNode
+    if (textContent?.trim() && !parentElement?.closest(`[aria-hidden="true"]`))
+      return true
+  }
+  return false
+}
+
+// A name besides the element's own aria-label: aria-labelledby, an associated <label>, spoken
+// text, or an image (or named icon) inside it
+export const named_otherwise = (element: HTMLElement): boolean =>
+  element.hasAttribute(`aria-labelledby`) ||
+  (`labels` in element &&
+    element.labels instanceof NodeList &&
+    element.labels.length > 0) ||
+  has_spoken_text(element) ||
+  element.querySelector(`img[alt]:not([alt=""]), [role="img"][aria-label]`) !== null
+
+// aria-label only while the element's content names nothing (icon-only), kept in sync as the
+// content changes, so visible text stays the accessible name
+export const fallback_name =
+  (label: string) =>
+  (node: HTMLElement): (() => void) => {
+    const sync = () => {
+      if (named_otherwise(node)) node.removeAttribute(`aria-label`)
+      // an unchanged write still queues mutations for anyone observing attributes
+      else if (node.getAttribute(`aria-label`) !== label)
+        node.setAttribute(`aria-label`, label)
+    }
+    sync()
+    const observer = new MutationObserver(sync)
+    observer.observe(node, { childList: true, characterData: true, subtree: true })
+    return () => {
+      observer.disconnect()
+      node.removeAttribute(`aria-label`)
+    }
+  }

@@ -3,7 +3,7 @@ import type { Placement, PositionOptions } from '../position'
 import { clamp } from '../utils'
 import { compute_position } from '../position'
 import { auto_update_position } from './float'
-import { css_px, escape_layer } from './shared'
+import { css_px, escape_layer, named_otherwise } from './shared'
 
 export type TooltipTrigger = `hover-focus` | `hover` | `focus`
 export type TooltipWrap = `balance` | `normal` | `nowrap`
@@ -253,27 +253,29 @@ const sync_arrow_styles = (
 }
 
 // A title is often an icon button's only accessible name, so stripping it hands the text to
-// aria-label, which goes again when the title is restored (unless the page changed it since)
+// aria-label while nothing else names the trigger. Rechecked on every strip and activation, so
+// a trigger that gains text or a <label> gets its own name back; the label goes again when the
+// title is restored (unless the page changed it since).
 const names_from_title = new WeakMap<HTMLElement, string>()
-const has_own_name = (trigger: HTMLElement): boolean =>
-  trigger.hasAttribute(`aria-label`) ||
-  trigger.hasAttribute(`aria-labelledby`) ||
-  Boolean(trigger.textContent?.trim()) ||
-  trigger.querySelector(`img[alt]:not([alt=""])`) !== null
 const drop_name_from_title = (trigger: HTMLElement): void => {
   const name = names_from_title.get(trigger)
   if (name !== undefined && trigger.getAttribute(`aria-label`) === name)
     trigger.removeAttribute(`aria-label`)
   names_from_title.delete(trigger)
 }
-const strip_title = (trigger: HTMLElement, title: string): void => {
-  trigger.removeAttribute(`title`)
+const sync_name_from_title = (trigger: HTMLElement, title: string): void => {
   const name = names_from_title.get(trigger)
   const ours = name !== undefined && trigger.getAttribute(`aria-label`) === name
-  if (!title.trim() || (!ours && has_own_name(trigger)))
+  const own_label = !ours && trigger.hasAttribute(`aria-label`)
+  if (!title.trim() || own_label || named_otherwise(trigger))
     return drop_name_from_title(trigger)
-  trigger.setAttribute(`aria-label`, title)
+  // an unchanged write still queues a mutation, which would re-render the open tooltip
+  if (!ours || name !== title) trigger.setAttribute(`aria-label`, title)
   names_from_title.set(trigger, title)
+}
+const strip_title = (trigger: HTMLElement, title: string): void => {
+  trigger.removeAttribute(`title`)
+  sync_name_from_title(trigger, title)
 }
 const restore_title = (trigger: HTMLElement, title: string): void => {
   if (!trigger.hasAttribute(`title`)) trigger.setAttribute(`title`, title)
@@ -285,7 +287,11 @@ const remember_and_strip_title = (
   trigger: HTMLElement,
 ): string | null => {
   const title = trigger.getAttribute(`title`)
-  if (title === null) return registration.original_titles.get(trigger) ?? null
+  if (title === null) {
+    const held = registration.original_titles.get(trigger)
+    if (held !== undefined) sync_name_from_title(trigger, held)
+    return held ?? null
+  }
   registration.original_titles.set(trigger, title)
   strip_title(trigger, title)
   return title

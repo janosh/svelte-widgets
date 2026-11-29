@@ -5,6 +5,7 @@
   // eslint-disable-next-line import/no-self-import -- global mode mounts this component onto external code blocks
   import Self from './CopyButton.svelte'
   import ActionButton from './ActionButton.svelte'
+  import { fallback_name } from './attachments/shared'
   import { Alert, Check, Copy, type IconData } from './icons'
   import { merge_defaults, COPY_BUTTON_LABELS, type CopyButtonLabels } from './labels'
   import type { ActionButtonContent, ActionState } from './types'
@@ -142,8 +143,8 @@
 
 {#if !(global || global_selector)}
   <ActionButton
-    aria-label={msg[copy_state] ? undefined : name}
     {...rest}
+    {@attach !rest[`aria-label`] && fallback_name(name)}
     action={() => navigator.clipboard.writeText((copied_content = content))}
     state={copy_state}
     disabled={disabled || !content}

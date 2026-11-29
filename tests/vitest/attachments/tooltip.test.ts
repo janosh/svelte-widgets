@@ -616,6 +616,25 @@ describe(`tooltip manager`, () => {
     expect([element.title, element.getAttribute(`aria-label`)]).toEqual([`Copy`, after])
   })
 
+  it(`leaves a <label>-named control alone and drops the name once a trigger gains text`, () => {
+    const label = document.createElement(`label`)
+    label.htmlFor = `email`
+    label.textContent = `Email`
+    const input = document.createElement(`input`)
+    input.id = `email`
+    input.title = `Use your work address`
+    document.body.append(label, input)
+    onTestFinished(() => label.remove())
+    attach_tooltip(input)
+    expect(input.hasAttribute(`aria-label`)).toBe(false)
+
+    const { element } = register_tooltip(`Fetch`)
+    expect(element.getAttribute(`aria-label`)).toBe(`Fetch`)
+    element.textContent = `Cancel`
+    pointer_over(element)
+    expect(element.hasAttribute(`aria-label`)).toBe(false)
+  })
+
   it(`keeps synchronous context mutations caused by title stripping`, async () => {
     const tag_name = define_once(
       `tooltip-title-context`,

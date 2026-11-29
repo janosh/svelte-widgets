@@ -120,6 +120,8 @@ test.each([true, false])(
     const snippet = copy_button.querySelector<HTMLElement>(`[data-testid="copy-snippet"]`)
     expect(snippet?.dataset.disabled).toBe(`${disabled}`)
     expect(snippet?.dataset.state).toBe(`ready`)
+    // the snippet's visible text names the button, not the icon-only fallback
+    expect(copy_button.hasAttribute(`aria-label`)).toBe(false)
   },
 )
 
@@ -375,6 +377,7 @@ test(`partial labels retain the exported icon-only success default`, async () =>
   expect(copy_button.hasAttribute(`aria-label`)).toBe(false)
 
   await click(copy_button)
+  await tick() // the name follows the content via a MutationObserver
   expect(copy_button.dataset.state).toBe(`success`)
   expect(copy_text(copy_button).trim()).toBe(``)
   expect(copy_button.getAttribute(`aria-label`)).toBe(`Copy to clipboard`)

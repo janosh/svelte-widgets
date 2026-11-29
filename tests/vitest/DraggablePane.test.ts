@@ -588,6 +588,8 @@ describe(`DraggablePane`, () => {
     // The snippet replaces the bundled icon; the component still owns the button and ARIA state.
     expect(toggle_btn.querySelector(`svg`)).toBeNull()
     expect(toggle_btn.getAttribute(`aria-expanded`)).toBe(`true`)
+    // its text names the toggle, so the default name stays off
+    expect(toggle_btn.hasAttribute(`aria-label`)).toBe(false)
   })
 
   test.each([
