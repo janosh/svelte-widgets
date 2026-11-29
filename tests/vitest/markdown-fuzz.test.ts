@@ -1,5 +1,6 @@
 // Seeded property test: random small Markdown documents mixing quotes, lists, lazy lines,
-// indented lines, headings, fences, setext underlines and CRLF must parse and render without
+// indented lines, headings, fences, `===`/`---` lines, alert markers, footnote references and
+// definitions, and CRLF must parse and render without
 // diagnostics, with every link and heading mapped back to its source offset. No tabs: Marked
 // rewrites them past exact matching, and those positions are only best effort (line-accurate).
 import { create_markdown } from '#lib/markdown/index.ts'
@@ -29,10 +30,20 @@ const generate = (): string => {
     heading: () => `${pick([`#`, `##`])} H${++id}`,
     fence: () => pick([`~~~`, '```']),
     setext: () => pick([`---`, `===`, `-`]),
+    // a marker becomes an alert when the line lands in a top-level quote
+    alert: () => pick([`[!NOTE]`, `[!tip]`]),
+    // small labels so references and definitions meet; definitions hold links to map
+    footnote: () => pick([`[^1]: `, `[^2]: `, `x[^1] `, `x[^2] `]) + link(),
     indented: () => pick([`  `, `    `]) + pick([`x`, link(), `> ${link()}`]),
     blank: () => ``,
   }
-  const kinds = [...Object.keys(contents), `list`, `link`] as (keyof typeof contents)[]
+  const kinds = [
+    ...Object.keys(contents),
+    `list`,
+    `link`,
+    `footnote`,
+    `footnote`,
+  ] as (keyof typeof contents)[]
   const lines = Array.from({ length: pick([2, 3, 4, 5, 6, 7, 8]) }, (_, line_idx) => {
     const indent = pick([``, ``, ` `, `  `, `   `, `    `])
     const quote = pick([``, ``, `>`, `>`, `> >`, `>>`])
@@ -56,7 +67,7 @@ const marked_throws = (source: string) => {
 }
 
 const engine = create_markdown()
-const checked = { links: 0, headings: 0 }
+const checked = { links: 0, headings: 0, alerts: 0, footnotes: 0 }
 
 // Every broken invariant for one source, empty when it maps cleanly
 const problems = async (source: string): Promise<string[]> => {
@@ -72,7 +83,7 @@ const problems = async (source: string): Promise<string[]> => {
       : [`link ${url} at ${start.offset}-${end.offset}, expected ${expected}`]
   })
   for (const { text, range } of headings) {
-    if (!/^H\d+$/u.test(text)) continue // setext headings
+    if (!/^H\d+$/u.test(text)) continue // headings that hold other text
     checked.headings++
     const { start, end } = range
     // An ATX heading's range spans up to 3 columns of indent, all its `#`s and its text
@@ -88,6 +99,10 @@ const problems = async (source: string): Promise<string[]> => {
   const rendered = await engine.render(source, { filename: `/g.md` })
   if (!rendered.ok)
     found.push(...rendered.diagnostics.map(({ message }) => `render: ${message}`))
+  else {
+    if (rendered.value.includes(`class="markdown-alert `)) checked.alerts++
+    if (rendered.value.includes(`<section data-footnotes`)) checked.footnotes++
+  }
   return found
 }
 
@@ -125,4 +140,6 @@ test(`random Markdown documents map links and headings to their source offsets`,
   // Guard against a generator change that silently stops exercising the mapping
   expect(checked.links).toBeGreaterThan(count)
   expect(checked.headings).toBeGreaterThan(count / 4)
+  expect(checked.alerts).toBeGreaterThan(count / 100)
+  expect(checked.footnotes).toBeGreaterThan(count / 20)
 })

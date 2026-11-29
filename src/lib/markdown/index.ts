@@ -1,3 +1,6 @@
+import { alert_extension } from './alerts.ts'
+import { create_footnotes } from './footnotes.ts'
+import { indented_extension, strict_tokenizer } from './strict.ts'
 import { example_key, fence_info, is_markdown_file, type ExampleOptions } from './meta.ts'
 import { scientific_references, type ReferenceOptions } from './references.ts'
 import { CORE_SCHEMA, load, YAMLException } from 'js-yaml'
@@ -398,15 +401,20 @@ async function prepare_document(
         render_math ? (tex) => render_math(tex, true) : undefined,
       )
     : undefined
-  const extensions: TokenizerAndRendererExtension[] = []
-  let tokenizer: TokenizerObject | undefined
+  const footnotes = create_footnotes()
+  const extensions: TokenizerAndRendererExtension[] = [
+    ...footnotes.extensions,
+    alert_extension,
+    indented_extension,
+  ]
+  let tokenizer: TokenizerObject = strict_tokenizer
   if (syntax) {
     // Lines opening block-level Svelte markup: control-flow and `{@…}` tags, components,
     // scripts, styles and special elements.
     const block_line = String.raw`\{[#:/@]|<(?:script|style|svelte:|[A-Z])`
-    // Lists and blockquotes absorb unindented lines as lazy continuations and table rows
-    // run to the next blank line, so a `{/each}` or `</Component>` right after one would
-    // land in its last item. End them before any line holding only block-level markup or
+    // Lists absorb unindented lines as lazy continuations and table rows run to the next
+    // blank line, so a `{/each}` or `</Component>` right after one would land in its last
+    // item. (Quotes end at their first line without a `>`.) End them before any line holding only block-level markup or
     // a closing component tag, as the block extension below does for paragraphs. None of
     // them continues past a blank line followed by an unindented non-list-marker line.
     const block_lines = new RegExp(
@@ -465,18 +473,21 @@ async function prepare_document(
         if (markup_line(text.slice(index + 1))) return text.slice(0, index + 1)
       return text
     }
-    tokenizer = Object.fromEntries(
-      ([`list`, `blockquote`, `table`] as const).map((name) => [
-        name,
-        function (this: Tokenizer, src: string) {
-          const tokenize: (this: Tokenizer, src: string) => Token | undefined =
-            Tokenizer.prototype[name]
-          return this.rules.block[name].test(src)
-            ? tokenize.call(this, before_block_line(src))
-            : undefined
-        },
-      ]),
-    )
+    tokenizer = {
+      ...strict_tokenizer,
+      ...Object.fromEntries(
+        ([`list`, `table`] as const).map((name) => [
+          name,
+          function (this: Tokenizer, src: string) {
+            const tokenize: (this: Tokenizer, src: string) => Token | undefined =
+              Tokenizer.prototype[name]
+            return this.rules.block[name].test(src)
+              ? tokenize.call(this, before_block_line(src))
+              : undefined
+          },
+        ]),
+      ),
+    }
     const svelte_extension = (
       level: 'block' | 'inline',
       start: TokenizerStartFunction,
@@ -511,6 +522,30 @@ async function prepare_document(
   }
   if (render_math) {
     extensions.push(
+      // GitHub's math syntax, which renders the same file on GitHub: a ```math fence for
+      // display math and $`x`$ (a code span in dollars) inline, both with raw TeX
+      {
+        name: `math_fence`,
+        level: `block`,
+        tokenizer(text) {
+          // info is exactly `math`: anything after it (e.g. an equation label) stays code
+          const open = /^ {0,3}(?<fence>`{3,}|~{3,})[ \t]*math[ \t]*\n/u.exec(text)
+          if (!open?.groups) return undefined
+          const { fence } = open.groups
+          const close = new RegExp(
+            String.raw`\n {0,3}${fence[0]}{${fence.length},}[ \t]*(?:\n|$)`,
+            `u`,
+          ).exec(text.slice(open[0].length - 1))
+          if (!close) return undefined // an unclosed fence stays a code block
+          const end = open[0].length - 1 + close.index
+          return {
+            type: `math_block`,
+            raw: text.slice(0, end + close[0].length),
+            tex: text.slice(open[0].length, end),
+          }
+        },
+        renderer: (token) => `${render_math(String(token.tex), true)}\n`,
+      },
       {
         name: `math_block`,
         level: `block`,
@@ -529,8 +564,9 @@ async function prepare_document(
         tokenizer(text) {
           if (this.lexer.state.inRawBlock) return undefined
           const display = /^\$\$(?<tex>[^\n]+?)\$\$(?!\$)/u.exec(text)
+          // `$` before a backtick is GitHub's $`…`$ (math_code) or plain text, never `$…$`
           const inline =
-            /^\$(?![\s${])(?<tex>(?:\\.|[^\\\n$])+?)(?<![\s\\])\$(?![\d$])/u.exec(text)
+            /^\$(?![\s${`])(?<tex>(?:\\.|[^\\\n$])+?)(?<![\s\\])\$(?![\d$])/u.exec(text)
           const match = display ?? inline
           return match
             ? {
@@ -542,6 +578,27 @@ async function prepare_document(
             : undefined
         },
         renderer: (token) => render_math(String(token.tex), Boolean(token.display)),
+      },
+      // after math_inline: marked tries later inline extensions first, and `$…$` would
+      // otherwise read the backticks as TeX
+      {
+        name: `math_code`,
+        level: `inline`,
+        start: (text) => text.indexOf(`$\``),
+        tokenizer(text) {
+          if (this.lexer.state.inRawBlock) return undefined
+          const match = /^\$(?<ticks>`{1,2})(?!`)(?<tex>[^\n]*?[^`\n])\k<ticks>\$/u.exec(
+            text,
+          )
+          const { ticks, tex } = match?.groups ?? {}
+          // as in a code span, a backtick run of the opening length closes it early, and
+          // padding is trimmed (render_math trims), so blank TeX is no math
+          if (!match || !tex.trim()) return undefined
+          if (tex.match(/`+/gu)?.some((run) => run.length === ticks.length))
+            return undefined
+          return { type: `math_inline`, raw: match[0], tex, display: false }
+        },
+        renderer: (token) => render_math(String(token.tex), false),
       },
     )
   }
@@ -682,6 +739,8 @@ async function prepare_document(
       if (token.type === `def` && !definitions.has(tag))
         definitions.set(tag, token as Tokens.Def)
     })
+  // footnotes first: definitions that won't render drop their citations too
+  footnotes.resolve(tokens)
   references?.resolve(tokens)
   const manifest = content_manifest(
     source,
@@ -703,11 +762,12 @@ async function prepare_document(
           ? undefined
           : (id) => heading_anchor_html(id, heading_icon),
       url_expression: syntax ? url_expression : undefined,
-      reserved_ids: references?.reserved_ids(),
+      reserved_ids: [...(references?.reserved_ids() ?? []), ...footnotes.reserved_ids()],
       examples: options.examples,
     },
   )
   references?.update_manifest(manifest, positions)
+  footnotes.update_manifest(manifest, positions)
   const code_tokens: Tokens.Code[] = []
   for (const [token] of positions) {
     if (token.type === `code`) code_tokens.push(token as Tokens.Code)
@@ -833,7 +893,11 @@ async function prepare_document(
         : [],
     )
     if (diagnostics.length) throw new DiagnosticError(diagnostics)
-    const rendered = parser.parser(tokens) + (references?.bibliography() ?? ``)
+    // GitHub puts footnotes last, after everything including a bibliography
+    const rendered =
+      parser.parser(tokens) +
+      (references?.bibliography() ?? ``) +
+      footnotes.section((note_tokens) => parser.parser(note_tokens))
     let mapped: MappedSource = { code: ``, spans: [] }
     let cursor = 0
     for (const match of rendered.matchAll(retained_pattern)) {

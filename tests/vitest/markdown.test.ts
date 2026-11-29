@@ -39,6 +39,10 @@ const compile_page = async (
   return result
 }
 
+// markdown-dialect HTML without heading anchor links
+const render_html = async (source: string) =>
+  assert_ok(await create_markdown({ heading_links: false }).render(source))
+
 // HTML for the markdown dialect, Svelte component source for the svelte dialect
 const emit = async (document: MarkdownDocument) =>
   document.dialect === `markdown`
@@ -146,8 +150,9 @@ describe(`Markdown output`, () => {
   test.each([
     [`---\n\n**Visible**`, `<hr>\n<p><strong>Visible</strong></p>\n`],
     [
+      // no setext heading: both separators stay thematic breaks
       `---\ntitle: Keep me\n---\nAfter`,
-      `<hr>\n<h2 id="title-keep-me">title: Keep me</h2>\n<p>After</p>\n`,
+      `<hr>\n<p>title: Keep me</p>\n<hr>\n<p>After</p>\n`,
     ],
   ])(
     `preserves leading separators when frontmatter is disabled: %s`,
@@ -155,9 +160,7 @@ describe(`Markdown output`, () => {
       const engine = create_markdown({ frontmatter: false, heading_links: false })
       const document = assert_ok(await engine.parse(source, { dialect: `markdown` }))
       expect(document.metadata).toEqual({})
-      expect(document.manifest.headings[0]?.range.start.line).toBe(
-        source.includes(`title:`) ? 2 : undefined,
-      )
+      expect(document.manifest.headings).toEqual([])
       expect(assert_ok(await engine.render(source))).toBe(expected)
       expect(assert_ok(await render_document(document))).toBe(expected)
     },
@@ -220,6 +223,239 @@ describe(`Markdown output`, () => {
   })
 })
 
+// Redundant and invisible syntax removed as in mdsvex's Penguin-Flavoured Markdown
+describe(`Removed syntax`, () => {
+  test.each([
+    // setext headings: `===` is text, `---` after text a thematic break
+    [`Title\n===`, `<p>Title\n===</p>\n`],
+    [`Title\n---`, `<p>Title</p>\n<hr>\n`],
+    // indentation means nothing: an indented block reads as it would unindented
+    [`para\n\n    not code`, `<p>para</p>\n<p>not code</p>\n`],
+    [
+      `    # T\n\n    - a\n    - b`,
+      `<h1 id="t">T</h1>\n<ul>\n<li>a</li>\n<li>b</li>\n</ul>\n`,
+    ],
+    [`    \`\`\`\n    x\n    \`\`\``, `<pre class="highlight"><code>x\n</code></pre>\n`],
+    [`- a\n\n      deep`, `<ul>\n<li><p>a</p>\n<p>deep</p>\n</li>\n</ul>\n`],
+    // trailing-space hard breaks: only a backslash breaks a line
+    [`one  \ntwo`, `<p>one  \ntwo</p>\n`],
+    [`one\\\ntwo`, `<p>one<br>two</p>\n`],
+    // lazy quote lines: every line of a quote starts with `>`
+    [
+      `> quote\nnot quote`,
+      `<blockquote>\n<p>quote</p>\n</blockquote>\n<p>not quote</p>\n`,
+    ],
+    [`> one\n>\n> two`, `<blockquote>\n<p>one</p>\n<p>two</p>\n</blockquote>\n`],
+    // closing hashes: kept as heading text; `#` alone is still an empty heading
+    [`## C# ##`, `<h2 id="c">C# ##</h2>\n`],
+    [`para\n#\nnext`, `<p>para</p>\n<h1></h1>\n<p>next</p>\n`],
+    // a heading's blank lines still make its list loose
+    [
+      `- # a\n\n  text\n- c`,
+      `<ul>\n<li><h1 id="a">a</h1>\n<p>text</p>\n</li>\n<li><p>c</p>\n</li>\n</ul>\n`,
+    ],
+  ])(`renders %j`, async (source, expected) => {
+    expect(await render_html(source)).toBe(expected)
+  })
+
+  // trimming a quote to its `>` lines once per call, not by splitting the whole rest of the
+  // document at every block start, keeps parsing linear (~0.2 s here; quadratic took ~19 s)
+  test(`parses a long document of quotes and lists in linear time`, async () => {
+    const source = `para\n\n- item\n\n> quote\n\n`.repeat(12_000)
+    const start = performance.now()
+    assert_ok(await create_markdown({ heading_links: false }).render(source))
+    expect(performance.now() - start).toBeLessThan(2000)
+  })
+})
+
+describe(`GitHub alerts`, () => {
+  const alert = (kind: string, title: string, body: string) =>
+    `<div class="markdown-alert markdown-alert-${kind}">\n<p class="markdown-alert-title">${title}</p>\n${body}</div>\n`
+
+  test.each([
+    [`> [!NOTE]\n> Body *text*`, alert(`note`, `Note`, `<p>Body <em>text</em></p>\n`)],
+    [`> [!tip]\n> Lower case`, alert(`tip`, `Tip`, `<p>Lower case</p>\n`)],
+    [
+      `>[!IMPORTANT]  \n> Tight marker`,
+      alert(`important`, `Important`, `<p>Tight marker</p>\n`),
+    ],
+    [
+      `> [!WARNING]\n>\n> - one\n> - two`,
+      alert(`warning`, `Warning`, `<ul>\n<li>one</li>\n<li>two</li>\n</ul>\n`),
+    ],
+    [
+      `> [!CAUTION]\n> First\n>\n> Second\n\nAfter`,
+      `${alert(`caution`, `Caution`, `<p>First</p>\n<p>Second</p>\n`)}<p>After</p>\n`,
+    ],
+    // not alerts on GitHub either: text after the marker, unknown kinds, marker-only quotes
+    [
+      `> [!NOTE] inline\n> Body`,
+      `<blockquote>\n<p>[!NOTE] inline\nBody</p>\n</blockquote>\n`,
+    ],
+    [`> [!TODO]\n> Body`, `<blockquote>\n<p>[!TODO]\nBody</p>\n</blockquote>\n`],
+    [`> [!NOTE]`, `<blockquote>\n<p>[!NOTE]</p>\n</blockquote>\n`],
+    [`> [!NOTE]\n>`, `<blockquote>\n<p>[!NOTE]</p>\n</blockquote>\n`],
+    // no setext heading: `===` is the alert's text
+    [`> [!NOTE]\n> ===`, alert(`note`, `Note`, `<p>===</p>\n`)],
+    // GitHub renders alerts only at the top level
+    [
+      `- > [!NOTE]\n  > body`,
+      `<ul>\n<li><blockquote>\n<p>[!NOTE]\nbody</p>\n</blockquote>\n</li>\n</ul>\n`,
+    ],
+    // marked resets state.top after a nested list, so only token depth tells the item apart
+    [
+      `- a\n  - b\n\n  > [!NOTE]\n  > inlist`,
+      `<ul>\n<li><p>a</p>\n<ul>\n<li>b</li>\n</ul>\n<blockquote>\n<p>[!NOTE]\ninlist</p>\n</blockquote>\n</li>\n</ul>\n`,
+    ],
+    [
+      `> > [!NOTE]\n> > body`,
+      `<blockquote>\n<blockquote>\n<p>[!NOTE]\nbody</p>\n</blockquote>\n</blockquote>\n`,
+    ],
+    [
+      `> [!NOTE]\n> > [!TIP]\n> > inner`,
+      alert(`note`, `Note`, `<blockquote>\n<p>[!TIP]\ninner</p>\n</blockquote>\n`),
+    ],
+    // no lazy continuation (every quote line needs `>`); marker indentation and CRLF
+    [`> [!NOTE]\nlazy`, `<blockquote>\n<p>[!NOTE]</p>\n</blockquote>\n<p>lazy</p>\n`],
+    [`>  [!TIP]\n> body`, alert(`tip`, `Tip`, `<p>body</p>\n`)],
+    [`   > [!NOTE]\n   > body`, alert(`note`, `Note`, `<p>body</p>\n`)],
+    [`> [!NOTE]\r\n> body`, alert(`note`, `Note`, `<p>body</p>\n`)],
+  ])(`renders %j`, async (source, expected) => {
+    // title icons are checked below; here only the structure around them
+    expect(
+      (await render_html(source)).replaceAll(/<svg class="octicon".*?<\/svg>/gu, ``),
+    ).toBe(expected)
+  })
+
+  test.each([`note`, `tip`, `important`, `warning`, `caution`])(
+    `puts a decorative octicon before the %s title`,
+    async (kind) => {
+      const rendered = await render_html(`> [!${kind}]\n> body`)
+      const title =
+        /<p class="markdown-alert-title">(?<icon><svg[^>]*>.*?<\/svg>)(?<label>\w+)<\/p>/u.exec(
+          rendered,
+        )?.groups
+      expect(title?.label).toBe(`${kind[0].toUpperCase()}${kind.slice(1)}`)
+      expect(title?.icon).toMatch(
+        /^<svg class="octicon" viewBox="0 0 16 16"[^>]* aria-hidden="true"><path fill="currentColor" d="M[^"]+"\/><\/svg>$/u,
+      )
+    },
+  )
+
+  test(`maps headings inside alerts to their source line`, async () => {
+    const source = `Intro\n\n> [!NOTE]\n> ## Inside`
+    const document = assert_ok(
+      await create_markdown().parse(source, { dialect: `markdown` }),
+    )
+    const [heading] = document.manifest.headings
+    expect([heading?.id, heading?.range.start.line]).toEqual([`inside`, 4])
+  })
+})
+
+describe(`GitHub footnotes`, () => {
+  const ref = (label: string, number: number, occurrence = 1) =>
+    `<sup><a href="#fn-${label}" id="fnref-${label}${occurrence === 1 ? `` : `-${occurrence}`}" data-footnote-ref aria-describedby="footnote-label">${number}</a></sup>`
+  const back = (label: string, number: number, occurrence = 1) =>
+    occurrence === 1
+      ? `<a href="#fnref-${label}" data-footnote-backref aria-label="Back to reference ${number}">↩</a>`
+      : `<a href="#fnref-${label}-${occurrence}" data-footnote-backref aria-label="Back to reference ${number}-${occurrence}">↩<sup>${occurrence}</sup></a>`
+  // [label, rendered body] per footnote, in order
+  const section = (...items: [string, string][]) =>
+    `<section data-footnotes class="footnotes" aria-labelledby="footnote-label">\n<span id="footnote-label" hidden>Footnotes</span>\n<ol>\n${items.map(([label, body]) => `<li id="fn-${label}">\n${body}</li>\n`).join(``)}</ol>\n</section>\n`
+
+  test.each([
+    [
+      `Claim[^1].\n\n[^1]: Source.`,
+      `<p>Claim${ref(`1`, 1)}.</p>\n${section([`1`, `<p>Source. ${back(`1`, 1)}</p>\n`])}`,
+    ],
+    // numbered by first reference, labels case-insensitive, repeats get their own back-links
+    [
+      `A[^b] B[^a] again[^B].\n\n[^a]: Alpha.\n[^b]: Beta.`,
+      `<p>A${ref(`b`, 1)} B${ref(`a`, 2)} again${ref(`b`, 1, 2)}.</p>\n${section(
+        [`b`, `<p>Beta. ${back(`b`, 1)} ${back(`b`, 1, 2)}</p>\n`],
+        [`a`, `<p>Alpha. ${back(`a`, 2)}</p>\n`],
+      )}`,
+    ],
+    // indented continuation holds paragraphs and lists; lazy lines continue a paragraph
+    [
+      `X[^n]\n\n[^n]: One\nlazy\n\n    Two\n\n    - item\n\nAfter`,
+      `<p>X${ref(`n`, 1)}</p>\n<p>After</p>\n${section([
+        `n`,
+        `<p>One\nlazy</p>\n<p>Two</p>\n<ul>\n<li>item</li>\n</ul>\n<p>${back(`n`, 1)}</p>\n`,
+      ])}`,
+    ],
+    // a footnote referenced only from another one follows it
+    [
+      `X[^1]\n\n[^1]: See[^2]\n[^2]: inner`,
+      `<p>X${ref(`1`, 1)}</p>\n${section(
+        [`1`, `<p>See${ref(`2`, 2)} ${back(`1`, 1)}</p>\n`],
+        [`2`, `<p>inner ${back(`2`, 2)}</p>\n`],
+      )}`,
+    ],
+    // as on GitHub: undefined references stay text, unreferenced definitions vanish,
+    // and a definition interrupts a paragraph
+    [`Undefined[^x].`, `<p>Undefined[^x].</p>\n`],
+    [`Unused.\n\n[^u]: dropped`, `<p>Unused.</p>\n`],
+    [
+      `See[^1]\n[^1]: text`,
+      `<p>See${ref(`1`, 1)}</p>\n${section([`1`, `<p>text ${back(`1`, 1)}</p>\n`])}`,
+    ],
+    [
+      `a[^1]\n\n[^1]: one\n===`,
+      `<p>a${ref(`1`, 1)}</p>\n${section([`1`, `<p>one\n=== ${back(`1`, 1)}</p>\n`])}`,
+    ],
+    // a definition nested in an unused one still renders
+    [
+      `[^1]: one\n    [^2]: nested\n\nb[^2]`,
+      `<p>b${ref(`2`, 1)}</p>\n${section([`2`, `<p>nested ${back(`2`, 1)}</p>\n`])}`,
+    ],
+    // a definition in a list item still wraps its text in a paragraph
+    [
+      `- item[^1]\n\n  [^1]: in list`,
+      `<ul>\n<li><p>item${ref(`1`, 1)}</p>\n</li>\n</ul>\n${section([`1`, `<p>in list ${back(`1`, 1)}</p>\n`])}`,
+    ],
+    // lazy lines can't continue code inside a definition
+    [
+      `a[^1]\n\n[^1]: one\n\n    \`\`\`\n    code\nnext line`,
+      `<p>a${ref(`1`, 1)}</p>\n<p>next line</p>\n${section([`1`, `<p>one</p>\n<pre class="highlight"><code>code\n</code></pre>\n<p>${back(`1`, 1)}</p>\n`])}`,
+    ],
+    [`[link [^1]](/x)\n\n[^1]: n`, `<p><a href="/x">link [^1]</a></p>\n`],
+  ])(`renders %j`, async (source, expected) => {
+    expect(await render_html(source)).toBe(expected)
+  })
+
+  test(`keeps its ids from headings and lists footnote content in the manifest`, async () => {
+    // headings whose slugs would take the footnote, reference and hidden label ids
+    const source = `# fn 1\n\n# Footnote label\n\nX[^1]\n\n[^1]: A [link](/in-note).`
+    const document = assert_ok(
+      await create_markdown().parse(source, { dialect: `markdown` }),
+    )
+    expect(document.manifest.headings.map(({ id }) => id)).toEqual([
+      `fn-1-1`,
+      `footnote-label-1`,
+    ])
+    expect(document.manifest.links.map(({ url }) => url)).toContain(`/in-note`)
+    expect(document.manifest.anchors.map(({ id }) => id)).toEqual([
+      `fn-1-1`,
+      `footnote-label-1`,
+      `footnote-label`,
+      `fn-1`,
+      `fnref-1`,
+    ])
+  })
+
+  test(`keeps footnote numbers out of heading ids and unrendered notes out of the manifest`, async () => {
+    const source = `# Title[^1]\n\n[^1]: kept\n\n[^2]: unused [dead](/nowhere)\n\n    ## Ghost`
+    const { manifest } = assert_ok(
+      await create_markdown().parse(source, { dialect: `markdown` }),
+    )
+    expect(manifest.headings.map(({ id, text }) => [id, text])).toEqual([
+      [`title`, `Title`],
+    ])
+    expect(manifest.links.map(({ url }) => url)).not.toContain(`/nowhere`)
+  })
+})
+
 describe(`Svelte integration`, () => {
   test.each([
     `{#if ready}\n# Hello {name}\n{:else}\nNope\n{/if}`,
@@ -245,7 +481,8 @@ describe(`Svelte integration`, () => {
     [`- a\n  {#each xs as x}\n  - {x}\n  {/each}`, [`</ul>\n{/each}</li>`]],
     // Inline markup sharing a line with text stays a lazy continuation
     [`- item\n{#if a}more{/if}`, [`<li>item\n{#if a}more{/if}</li>`]],
-    [`> q\n{#if a}more{/if}`, [`<p>q\n{#if a}more{/if}</p>`]],
+    // quotes have no lazy lines, so the inline block line starts its own paragraph
+    [`> q\n{#if a}more{/if}`, [`<p>q</p>\n</blockquote>\n<p>{#if a}more{/if}</p>`]],
     // A line closing every block it opens is inline content, not block markup
     [`{#if a}more{/if}`, [`<p>{#if a}more{/if}</p>`]],
     [`{#each xs as x}{x}{/each}`, [`<p>{#each xs as x}{x}{/each}</p>`]],
@@ -264,6 +501,27 @@ describe(`Svelte integration`, () => {
     const { code } = await compile_page(source)
     for (const snippet of snippets) expect(code).toContain(snippet)
   })
+
+  // alerts, footnotes and indented blocks inside Svelte blocks, with live expressions
+  test.each([
+    ['{#if true}\n> [!NOTE]\n> body\n{/if}', [`<p>body</p>\n</div>\n{/if}`]],
+    [`<script>let name = 'x'</script>\n\n> [!TIP]\n> Hi {name}`, [`<p>Hi {name}</p>`]],
+    [
+      `<script>let name = 'x'</script>\n\n{#if true}\nHi[^1] {name}\n{/if}\n\n[^1]: About {name}.`,
+      [`>1</a></sup> {name}`, `<p>About {name}. <a href="#fnref-1"`],
+    ],
+    [`a[^1]\n\n{#if true}\n[^1]: inside if\n{/if}`, [`<p>inside if <a href="#fnref-1"`]],
+    [
+      '{#if true}\n    ```txt\n    a {b}\n    c\n    ```\n{/if}',
+      [`<code>{@html "a {b}\\nc\\n"}</code>`],
+    ],
+  ])(
+    `compiles Svelte content in alerts, footnotes and indented blocks: %j`,
+    async (source, snippets) => {
+      const { code } = await compile_page(source)
+      for (const snippet of snippets) expect(code).toContain(snippet)
+    },
+  )
 
   // empty blocks and blocks wrapping block-level markup at any depth stay out of <p>
   test.each([
@@ -402,6 +660,45 @@ describe(`code and math`, () => {
     expect(code.replaceAll(`\\u003c`, `<`).match(/<math[ >]/gu)).toHaveLength(2)
     for (const literal of [`$attribute$`, `$code$`, `$escaped$`, `$fenced$`])
       expect(code).toContain(literal)
+  })
+
+  // GitHub's math syntax renders exactly like the dollar forms
+  test.each([
+    ['```math\n\\frac{1}{2}\n```', `$$\n\\frac{1}{2}\n$$`],
+    ['~~~~ math\nx\n~~~~~', `$$\nx\n$$`],
+    ['- item\n\n  ```math\n  x\n  ```', `- item\n\n  $$\n  x\n  $$`],
+    ['$`e^{i\\pi}`$ and $`` a`b ``$', '$e^{i\\pi}$ and $a`b$'],
+  ])(`renders GitHub math %j like %j`, async (source, dollar_form) => {
+    const engine = create_markdown({ heading_links: false, math: true })
+    const html = assert_ok(await engine.render(source))
+    expect(html).toBe(assert_ok(await engine.render(dollar_form)))
+  })
+
+  // near misses stay text or code, as on GitHub
+  test.each([
+    ['$`x`', `$<code>x</code>`],
+    ['`x`$', `<code>x</code>$`],
+    ['\\$`x`$', `$<code>x</code>$`],
+    ['$`x` b`$', `$<code>x</code> b\``],
+    ['<code>$`x`$</code>', `<code>$<code>x</code>$</code>`],
+    ['$``$ and $```x```$', `$<code>`],
+    ['```math\nx', `<code>x\n</code>`],
+    ['```math\nx\n~~~', `<code>x\n~~~\n</code>`],
+    ['```math {#eq:x}\nx\n```', `<code>x\n</code>`],
+  ])(`keeps %j as text or code`, async (source, expected) => {
+    const engine = create_markdown({ heading_links: false, math: true })
+    const html = assert_ok(await engine.render(source))
+    expect(html).not.toContain(`<math`)
+    expect(html).toContain(expected)
+  })
+
+  test(`keeps GitHub math syntax as code when math is off`, async () => {
+    const html = assert_ok(
+      await create_markdown({ heading_links: false }).render('```math\nx\n```\n\n$`x`$'),
+    )
+    expect(html).toBe(
+      `<pre class="highlight highlight-math"><code>x\n</code></pre>\n<p>$<code>x</code>$</p>\n`,
+    )
   })
 
   test.each([

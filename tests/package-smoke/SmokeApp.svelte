@@ -60,6 +60,8 @@
   import 'svelte-widgets/code-editor/editor.css'
   // oxlint-disable-next-line import/no-unassigned-import -- verifies the CSS export bundles
   import 'svelte-widgets/heading-anchors.css'
+  // oxlint-disable-next-line import/no-unassigned-import -- verifies the CSS export bundles
+  import 'svelte-widgets/markdown.css'
   import { ask_prompt } from 'svelte-widgets/dialogs'
   import { create_find_state } from 'svelte-widgets/find-in-page'
   import { Claude as direct_claude } from 'svelte-widgets/icons'
