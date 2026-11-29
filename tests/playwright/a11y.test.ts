@@ -2,6 +2,9 @@ import { expect, test, type Page } from '@playwright/test'
 import { audit_a11y } from '../../src/lib/a11y'
 import { demo_routes, goto } from './helpers'
 
+// independent page loads, so spread them over all workers instead of one per file
+test.describe.configure({ mode: `parallel` })
+
 // oxlint-disable-next-line vitest/prefer-each -- Playwright test has no each API
 for (const route of demo_routes()) {
   test(`${route} passes the accessibility audit`, async ({ page }) => {
