@@ -252,6 +252,34 @@ const sync_arrow_styles = (
   set(inset_side, `${-arrow_side / 2 - (layout_border(inset_side) - border_width)}px`)
 }
 
+// A title is often an icon button's only accessible name, so stripping it hands the text to
+// aria-label, which goes again when the title is restored (unless the page changed it since)
+const names_from_title = new WeakMap<HTMLElement, string>()
+const has_own_name = (trigger: HTMLElement): boolean =>
+  trigger.hasAttribute(`aria-label`) ||
+  trigger.hasAttribute(`aria-labelledby`) ||
+  Boolean(trigger.textContent?.trim()) ||
+  trigger.querySelector(`img[alt]:not([alt=""])`) !== null
+const drop_name_from_title = (trigger: HTMLElement): void => {
+  const name = names_from_title.get(trigger)
+  if (name !== undefined && trigger.getAttribute(`aria-label`) === name)
+    trigger.removeAttribute(`aria-label`)
+  names_from_title.delete(trigger)
+}
+const strip_title = (trigger: HTMLElement, title: string): void => {
+  trigger.removeAttribute(`title`)
+  const name = names_from_title.get(trigger)
+  const ours = name !== undefined && trigger.getAttribute(`aria-label`) === name
+  if (!title.trim() || (!ours && has_own_name(trigger)))
+    return drop_name_from_title(trigger)
+  trigger.setAttribute(`aria-label`, title)
+  names_from_title.set(trigger, title)
+}
+const restore_title = (trigger: HTMLElement, title: string): void => {
+  if (!trigger.hasAttribute(`title`)) trigger.setAttribute(`title`, title)
+  drop_name_from_title(trigger)
+}
+
 const remember_and_strip_title = (
   registration: TooltipRegistration,
   trigger: HTMLElement,
@@ -259,7 +287,7 @@ const remember_and_strip_title = (
   const title = trigger.getAttribute(`title`)
   if (title === null) return registration.original_titles.get(trigger) ?? null
   registration.original_titles.set(trigger, title)
-  trigger.removeAttribute(`title`)
+  strip_title(trigger, title)
   return title
 }
 
@@ -360,7 +388,7 @@ const create_tooltip_manager = (doc: Document, on_empty: () => void) => {
   ): void => {
     const title = registration.original_titles.get(trigger)
     if (!registration.delegate_selector || title === undefined) return
-    if (!trigger.hasAttribute(`title`)) trigger.setAttribute(`title`, title)
+    restore_title(trigger, title)
     registration.original_titles.delete(trigger)
   }
 
@@ -545,12 +573,13 @@ const create_tooltip_manager = (doc: Document, on_empty: () => void) => {
     let title = observed.trigger.getAttribute(`title`)
     if (title === null) {
       original_titles.delete(observed.trigger)
+      drop_name_from_title(observed.trigger)
       return []
     }
     for (let strip_count = 0; title !== null; strip_count += 1) {
       if (strip_count >= 10) return null
       original_titles.set(observed.trigger, title)
-      observed.trigger.removeAttribute(`title`)
+      strip_title(observed.trigger, title)
       title = observed.trigger.getAttribute(`title`)
     }
     return changed_attribute_names(active_observer.takeRecords(), `title`)
@@ -747,9 +776,8 @@ const create_tooltip_manager = (doc: Document, on_empty: () => void) => {
       if (registration.cleaned) return
       registration.cleaned = true
       if (active?.registration === registration) hide_active(`visibility`)
-      for (const [element, title] of registration.original_titles) {
-        if (!element.hasAttribute(`title`)) element.setAttribute(`title`, title)
-      }
+      for (const [element, title] of registration.original_titles)
+        restore_title(element, title)
       registration.original_titles.clear()
       registration_count -= 1
       if (registration_count > 0) return

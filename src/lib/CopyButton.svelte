@@ -48,7 +48,7 @@
     children?: Snippet<[ActionButtonContent<State> & { icon: IconData }]>
   } = $props()
 
-  const msg = $derived(merge_defaults(COPY_BUTTON_LABELS, labels))
+  const { name, ...msg } = $derived(merge_defaults(COPY_BUTTON_LABELS, labels))
   const icon_set = $derived(merge_defaults(DEFAULT_ICONS, icons))
   // CopyButton has no pending visual of its own: it keeps showing the current copy state
   const action_labels = $derived({ ...msg, pending: msg[copy_state] })
@@ -142,6 +142,7 @@
 
 {#if !(global || global_selector)}
   <ActionButton
+    aria-label={msg[copy_state] ? undefined : name}
     {...rest}
     action={() => navigator.clipboard.writeText((copied_content = content))}
     state={copy_state}

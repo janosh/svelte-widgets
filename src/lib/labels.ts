@@ -88,6 +88,8 @@ export const COPY_BUTTON_LABELS = {
   ready: ``,
   success: ``,
   error: ``,
+  // aria-label while the current state shows no text; an aria-label prop wins
+  name: `Copy to clipboard`,
 }
 export type CopyButtonLabels = typeof COPY_BUTTON_LABELS
 

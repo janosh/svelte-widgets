@@ -227,8 +227,10 @@ describe(`tooltip manager`, () => {
     pointer_over(child)
     expect(doc_query(`.tooltip-content`).textContent).toBe(`Dynamic child`)
     expect(child.hasAttribute(`title`)).toBe(false)
+    expect(child.getAttribute(`aria-label`)).toBe(`Dynamic child`)
     pointer_out(child)
     expect(child.title).toBe(`Dynamic child`)
+    expect(child.hasAttribute(`aria-label`)).toBe(false)
     child.remove()
     root.append(child)
     pointer_over(child)
@@ -590,9 +592,28 @@ describe(`tooltip manager`, () => {
     expect(tooltip_el.textContent).toBe(`Final`)
     expect(tooltip_el.style.left).not.toBe(initial_left)
     expect(element.hasAttribute(`title`)).toBe(false)
+    expect(element.getAttribute(`aria-label`)).toBe(`Final`)
 
     cleanup()
     expect(element.title).toBe(`Final`)
+    expect(element.hasAttribute(`aria-label`)).toBe(false)
+  })
+
+  // the stripped title stays the accessible name only where it was the name
+  it.each([
+    [`icon-only`, ``, {}, `Copy`, null],
+    [`visible text`, `Save`, {}, null, null],
+    [`own aria-label`, ``, { 'aria-label': `Own` }, `Own`, `Own`],
+    [`aria-labelledby`, ``, { 'aria-labelledby': `x` }, null, null],
+  ])(`names a %s trigger from its title`, (_case, text, attrs, while_attached, after) => {
+    const element = create_element(`button`)
+    element.textContent = text
+    for (const [name, value] of Object.entries(attrs)) element.setAttribute(name, value)
+    element.title = `Copy`
+    const cleanup = attach_tooltip(element)
+    expect(element.getAttribute(`aria-label`)).toBe(while_attached)
+    cleanup()
+    expect([element.title, element.getAttribute(`aria-label`)]).toEqual([`Copy`, after])
   })
 
   it(`keeps synchronous context mutations caused by title stripping`, async () => {

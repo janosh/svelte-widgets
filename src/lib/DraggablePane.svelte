@@ -247,6 +247,7 @@
 
 <button
   bind:this={toggle_btn}
+  aria-label={open ? msg.close_pane : msg.open_pane}
   {...toggle_props}
   type="button"
   aria-expanded={open}

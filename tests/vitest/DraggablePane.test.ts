@@ -516,8 +516,11 @@ describe(`DraggablePane`, () => {
       `Kante right`,
     ])
 
-    // the toggle's tooltip resolves from the same keys: close_pane while open, open_pane while shut
-    expect(await tooltip_text(doc_query(`button.pane-toggle`))).toBe(`Bereich schließen`)
+    // the toggle's name and tooltip resolve from the same keys: close_pane while open,
+    // open_pane while shut
+    const toggle = doc_query(`button.pane-toggle`)
+    expect(toggle.getAttribute(`aria-label`)).toBe(`Bereich schließen`)
+    expect(await tooltip_text(toggle)).toBe(`Bereich schließen`)
   })
 
   test.each([
@@ -525,6 +528,7 @@ describe(`DraggablePane`, () => {
     [{}, `Open pane`], // omitted key keeps the English default
   ])(`the shut toggle tooltip uses open_pane (%o)`, async (labels, expected) => {
     const { toggle } = await setup({ labels })
+    expect(toggle.getAttribute(`aria-label`)).toBe(expected)
     expect(await tooltip_text(toggle)).toBe(expected)
   })
 
