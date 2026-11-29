@@ -2,6 +2,9 @@ import { expect, test, type Page } from '@playwright/test'
 import { default_highlighter } from '../../src/lib/highlight/default-highlighter'
 import { demo_routes, page_route } from './helpers'
 
+// independent page loads, so spread them over all workers instead of one per file
+test.describe.configure({ mode: `parallel` })
+
 const missing_syntax_colors = async (page: Page): Promise<string[]> => {
   const uncolored = await page.locator(`pre > code`).evaluateAll((blocks) =>
     blocks.flatMap((code) => {
