@@ -254,31 +254,53 @@ const has_spoken_text = (element: HTMLElement): boolean => {
 }
 
 // A name besides the element's own aria-label: aria-labelledby, an associated <label>, spoken
-// text, or an image (or named icon) inside it
+// text, an image (or named icon) inside it, or a title
 export const named_otherwise = (element: HTMLElement): boolean =>
   element.hasAttribute(`aria-labelledby`) ||
   (`labels` in element &&
     element.labels instanceof NodeList &&
     element.labels.length > 0) ||
   has_spoken_text(element) ||
-  element.querySelector(`img[alt]:not([alt=""]), [role="img"][aria-label]`) !== null
+  element.querySelector(`img[alt]:not([alt=""]), [role="img"][aria-label]`) !== null ||
+  Boolean(element.getAttribute(`title`)?.trim())
 
-// aria-label only while the element's content names nothing (icon-only), kept in sync as the
-// content changes, so visible text stays the accessible name
+// aria-label only while nothing else names the element (icon-only content), kept in sync as
+// its content changes and on focus (a <label> may render after it). An aria-label anyone
+// else writes wins and is never removed.
 export const fallback_name =
   (label: string) =>
   (node: HTMLElement): (() => void) => {
-    const sync = () => {
-      if (named_otherwise(node)) node.removeAttribute(`aria-label`)
+    let owned = false
+    const sync = (records: MutationRecord[] = []) => {
+      if (
+        records.some(
+          ({ target, attributeName }) =>
+            target === node && attributeName === `aria-label`,
+        )
+      )
+        owned = false
+      if (!owned && node.hasAttribute(`aria-label`)) return
+      const wanted = !named_otherwise(node)
       // an unchanged write still queues mutations for anyone observing attributes
-      else if (node.getAttribute(`aria-label`) !== label)
+      if (wanted && node.getAttribute(`aria-label`) !== label)
         node.setAttribute(`aria-label`, label)
+      else if (!wanted && owned) node.removeAttribute(`aria-label`)
+      owned = wanted
+      observer.takeRecords() // drop the records of this write, which are ours
     }
-    sync()
     const observer = new MutationObserver(sync)
-    observer.observe(node, { childList: true, characterData: true, subtree: true })
+    const on_focus = () => sync()
+    sync()
+    observer.observe(node, {
+      attributeFilter: [`aria-label`, `aria-labelledby`, `title`],
+      childList: true,
+      characterData: true,
+      subtree: true,
+    })
+    node.addEventListener(`focusin`, on_focus)
     return () => {
       observer.disconnect()
-      node.removeAttribute(`aria-label`)
+      node.removeEventListener(`focusin`, on_focus)
+      if (owned) node.removeAttribute(`aria-label`)
     }
   }

@@ -206,11 +206,12 @@ describe(`create_source_links`, () => {
     )
   })
 
-  it(`links matching code spans in place, skipping pre blocks and existing links`, async () => {
+  it(`links matching code spans in place, skipping pre blocks, controls and existing links`, async () => {
     const root = create_element(`main`)
     root.innerHTML =
       `<p><code>Footer</code> and <code>label(options)</code></p>` +
       `<pre><code>make_config(options)</code></pre>` +
+      `<button><code>Footer</code></button><div role="option"><code>Footer</code></div>` +
       `<a href="/x"><code>make_config(options)</code></a>` +
       `<code><a href="/custom">make_config(options)</a></code>`
     const detach = link_source_mentions(root)

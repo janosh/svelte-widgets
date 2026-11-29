@@ -1,6 +1,6 @@
-import { readdirSync } from 'node:fs'
 import { expect, test, type Page } from '@playwright/test'
 import { default_highlighter } from '../../src/lib/highlight/default-highlighter'
+import { demo_routes, page_route } from './helpers'
 
 const missing_syntax_colors = async (page: Page): Promise<string[]> => {
   const uncolored = await page.locator(`pre > code`).evaluateAll((blocks) =>
@@ -61,13 +61,6 @@ test(`distinguishes unclassified code from missing syntax markup and colors`, as
   }
 })
 
-const page_route = (path: string) =>
-  `/${path
-    .split(/[\\/]/u)
-    .slice(0, -1)
-    .filter((part) => !part.startsWith(`(`))
-    .join(`/`)}`
-
 test(`discovers the same routes from POSIX and Windows paths`, () => {
   for (const [path, route] of [
     [`+page.svelte`, `/`],
@@ -79,9 +72,7 @@ test(`discovers the same routes from POSIX and Windows paths`, () => {
   }
 })
 
-const routes = readdirSync(`src/routes`, { recursive: true, encoding: `utf8` })
-  .filter((path) => /\+page\.(?:md|svelte)$/u.test(path))
-  .map(page_route)
+const routes = demo_routes()
 
 // eslint-disable-next-line vitest/prefer-each -- Playwright does not provide test.each.
 for (const route of routes) {

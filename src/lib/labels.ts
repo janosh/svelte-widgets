@@ -183,6 +183,8 @@ export const MULTI_SELECT_LABELS = {
   show_less: `show less`,
   // aria-label on the <ul> holding selected chips
   selected_options: `selected options`,
+  // aria-label on the options listbox when the input has no aria-label(ledby) to share
+  options: `options`,
   // composed from the remove_btn_title prop and the option's label
   remove_option: (remove_btn_title: string, option_label: string) =>
     `${remove_btn_title} ${option_label}`,

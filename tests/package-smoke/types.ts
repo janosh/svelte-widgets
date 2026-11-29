@@ -35,6 +35,7 @@ import { theme } from 'svelte-widgets/theme'
 import { get_label } from 'svelte-widgets/utils'
 import type { PositionOptions, PositionResult } from 'svelte-widgets/position'
 import type { Hotkey } from 'svelte-widgets/shortcuts'
+import { audit_a11y, type A11yIssue } from 'svelte-widgets/a11y'
 import { rows_to_csv, format_bytes, format_locale } from 'svelte-widgets/format'
 import { url_with_params, string_from_param } from 'svelte-widgets/browser'
 import { draw_markup_strokes, object_fit_contain_box } from 'svelte-widgets/canvas'
@@ -257,6 +258,7 @@ export const typed_content = async () => {
 }
 export const statistic: StatItem = { label: 'Count', value: 3, delta: 1 }
 export const csv = rows_to_csv([{ name: 'one,two', count: 2 }])
+export const a11y_issues: A11yIssue[] = audit_a11y({ ignore: `.embed`, rules: [`name`] })
 export const bytes = format_bytes(1024)
 export const formatted: string = format_locale(1234.5, {
   digits: 4,

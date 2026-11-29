@@ -222,6 +222,7 @@ import { heading_anchors } from 'svelte-widgets/heading-anchors'
 
 | Subpath                                                                                                               | API                                                                                                    |
 | --------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| [`/a11y`](https://github.com/janosh/svelte-widgets/blob/main/src/lib/a11y.ts)                                         | `audit_a11y`: dependency-free accessibility audit of rendered DOM, for unit and Playwright tests       |
 | [`/attachments`](https://github.com/janosh/svelte-widgets/blob/main/src/lib/attachments/index.ts)                     | Element attachments and dismissal primitives                                                           |
 | [`/canvas`](https://github.com/janosh/svelte-widgets/blob/main/src/lib/canvas.svelte.ts)                              | Canvas sizing, DPR tracking, coalesced redraws and freehand image markup                               |
 | [`/format`](https://github.com/janosh/svelte-widgets/blob/main/src/lib/format.ts)                                     | `format_num` (d3-style specs incl. SI prefixes, or options), byte sizes and CSV                        |
@@ -271,6 +272,18 @@ import { heading_anchors } from 'svelte-widgets/heading-anchors'
 | [`/worker-serve`](https://github.com/janosh/svelte-widgets/blob/main/src/lib/worker-serve.ts)                         | Worker-side half of the `/worker-client` protocol, free of Svelte runtime code                         |
 | [`/assets`](https://github.com/janosh/svelte-widgets/blob/main/src/lib/assets.ts)                                     | Svelte preprocessor for relative media, responsive images and downloads                                |
 | [`/yaml`](https://github.com/janosh/svelte-widgets/blob/main/src/lib/yaml.ts)                                         | YAML parsing, serialization, and Vite imports with build-time transformation                           |
+
+[`audit_a11y()`](https://github.com/janosh/svelte-widgets/blob/main/src/lib/a11y.ts) checks rendered DOM for unnamed controls, headings and images, focusable elements inside `aria-hidden`, broken ARIA id references, duplicate ids, nested interactive controls and positive `tabindex`. It returns `{ rule, message, selector, html }` issues and needs no dependency. It is one self-contained function, so Playwright can run it in the page with `page.evaluate(audit_a11y, options)` or on one element with `locator.evaluate(audit_a11y, options)`; options are `ignore` (selector) and `rules`. It needs `Element.checkVisibility` (browsers and happy-dom, not jsdom) and doesn't check color contrast or ARIA role validity.
+
+```ts
+import { audit_a11y } from 'svelte-widgets/a11y'
+
+test(`home page is accessible`, async ({ page }) => {
+  await page.goto(`/`)
+  expect(await page.evaluate(audit_a11y)).toEqual([])
+})
+// or on a rendered component in vitest: expect(audit_a11y(container)).toEqual([])
+```
 
 [`create_canvas_surface()`](https://github.com/janosh/svelte-widgets/blob/main/src/lib/canvas.svelte.ts#L11) owns both layers' inline CSS dimensions and restores them on cleanup. Supply `height()` or give the parent a definite height; draw callbacks receive CSS-pixel coordinates and isolated context state. [`create_roving_focus()`](https://github.com/janosh/svelte-widgets/blob/main/src/lib/roving-focus.svelte.ts#L37) keeps nested groups independent and observes DOM eligibility changes, including hidden panels and disabled items.
 

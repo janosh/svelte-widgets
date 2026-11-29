@@ -82,6 +82,7 @@ Reaching `max_select` closes the dropdown and blocks further selections (firing 
 
 <form onsubmit={handle_submit}>
   <MultiSelect
+    aria-label="Numbers"
     options={[1, 2, 3, 4, 5, 6]}
     required={2}
     max_select={3}
@@ -175,7 +176,7 @@ In `mode="single"`, `value` is one option (string, number or object) or `null`.
   let selected_color: ColorOption | null = $state(options[2]) // Preselect Blue
 </script>
 
-<MultiSelect {options} bind:value={selected_color} mode="single" />
+<MultiSelect aria-label="Color" {options} bind:value={selected_color} mode="single" />
 
 <p style="color: {selected_color?.value}">
   Selected: <strong>{selected_color?.label ?? `none`}</strong>
@@ -196,5 +197,5 @@ In `mode="single"`, `value` is one option (string, number or object) or `null`.
   let value: ObjectOption | null = $state(options[0])
 </script>
 
-<MultiSelect {options} mode="single" bind:value />
+<MultiSelect aria-label="Color" {options} mode="single" bind:value />
 ```

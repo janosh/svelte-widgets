@@ -211,6 +211,10 @@
       "svelte": "./dist/table/index.js",
       "default": "./dist/table/index.js"
     },
+    "./a11y": {
+      "types": "./dist/a11y.d.ts",
+      "default": "./dist/a11y.js"
+    },
     "./format": {
       "types": "./dist/format.d.ts",
       "default": "./dist/format.js"

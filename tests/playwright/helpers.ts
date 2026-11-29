@@ -1,5 +1,6 @@
 // Shared Playwright helpers (no `.test.` suffix, so the runner never collects this file)
 import { expect, type Locator, type Page } from '@playwright/test'
+import { readdirSync } from 'node:fs'
 
 export type Point = { x: number; y: number }
 
@@ -72,3 +73,17 @@ export const hover_until = (page: Page, target: Locator, check: () => Promise<vo
     await target.hover()
     await check()
   }).toPass({ timeout: 15_000 })
+
+// URL of a SvelteKit page file under src/routes: route groups like `(demos)` drop out
+export const page_route = (path: string) =>
+  `/${path
+    .split(/[\\/]/u)
+    .slice(0, -1)
+    .filter((part) => !part.startsWith(`(`))
+    .join(`/`)}`
+
+// every docs and demo page
+export const demo_routes = () =>
+  readdirSync(`src/routes`, { recursive: true, encoding: `utf8` })
+    .filter((path) => /\+page\.(?:md|svelte)$/u.test(path))
+    .map(page_route)
