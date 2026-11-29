@@ -4,7 +4,6 @@
   opacity: 0;
   transition: opacity 0.2s;
 }
-:where(h1, h2, h3, h4, h5, h6):is(:hover, :focus-within) a[data-heading-anchor],
-:where(h1, h2, h3, h4, h5, h6) a[data-heading-anchor]:focus-visible {
+:where(h1, h2, h3, h4, h5, h6):is(:hover, :focus-within) a[data-heading-anchor] {
   opacity: 1;
 }
