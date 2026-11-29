@@ -263,12 +263,8 @@ describe(`Removed syntax`, () => {
     expect(await render_html(source)).toBe(expected)
   })
 
-  // trimming a quote to its `>` lines once per call, not by splitting the whole rest of the
-  // document at every block start, keeps parsing linear: doubling the input about doubles
-  // the time (quadratic quadruples it). A ratio, not a time limit, so slow CI runners and
-  // coverage instrumentation don't matter.
-  // Timing is hardware- and load-sensitive (flaky beside 150 parallel test files), so this is
-  // opt-in like the editor stress test: RUN_LARGE_MARKDOWN_TESTS=1 vp test run <this file>
+  // doubling the input should about double the time (a quadratic quote scan quadrupled it).
+  // Timing is load-sensitive, so opt-in: RUN_LARGE_MARKDOWN_TESTS=1 vp test run <this file>
   test.skipIf(!process.env.RUN_LARGE_MARKDOWN_TESTS)(
     `parses a long document of quotes and lists in linear time`,
     async () => {

@@ -1,11 +1,8 @@
-// Dependency-free accessibility audit of rendered DOM. It covers the failures component
-// libraries ship most: unnamed controls, headings and images, focusable content hidden from
-// assistive tech, broken ARIA id references, duplicate ids, nested interactive controls and
-// positive tabindex. Not covered: color contrast, ARIA role and attribute validity, names from
-// CSS generated content, and the rarer corners of accessible-name computation.
-//
-// audit_a11y is one self-contained function (no imports or module-level helpers), so Playwright
-// can serialize it into the page. Coverage instrumentation that rewrites its body breaks that.
+// Dependency-free accessibility audit of rendered DOM: unnamed controls, headings and images,
+// focusable content inside aria-hidden, broken ARIA id references, duplicate ids, nested
+// interactive controls and positive tabindex. Not covered: color contrast, ARIA role validity,
+// names from CSS generated content. One self-contained function (no imports or module-level
+// helpers, and no coverage instrumentation), so Playwright can serialize it into the page:
 //   expect(await page.evaluate(audit_a11y)).toEqual([])
 //   expect(await page.locator(`main`).evaluate(audit_a11y)).toEqual([])
 //   expect(audit_a11y(container, { rules: [`name`] })).toEqual([])
@@ -52,17 +49,11 @@ export const audit_a11y = (
     throw new Error(
       `audit_a11y needs Element.checkVisibility (browsers, happy-dom; not jsdom)`,
     )
-  const known_rules: Record<A11yRule, true> = {
-    name: true,
-    'img-alt': true,
-    'hidden-focus': true,
-    idref: true,
-    'duplicate-id': true,
-    'nested-interactive': true,
-    tabindex: true,
-    document: true,
-  }
-  const unknown = rules?.filter((rule) => !Object.hasOwn(known_rules, rule)) ?? []
+  const words = (list: string) => new Set(list.split(` `))
+  const known_rules = words(
+    `name img-alt hidden-focus idref duplicate-id nested-interactive tabindex document`,
+  )
+  const unknown = rules?.filter((rule) => !known_rules.has(rule)) ?? []
   if (unknown.length > 0)
     throw new Error(`audit_a11y: unknown rules ${unknown.join(`, `)}`)
 
@@ -127,40 +118,15 @@ export const audit_a11y = (
     return presentational && tabbable(element) ? `` : role
   }
 
-  // roles whose content names them, and those whose children are presentational, so a
-  // focusable descendant is unreachable
-  const CONTENT_NAMED_ROLES = new Set([
-    `button`,
-    `checkbox`,
-    `link`,
-    `menuitem`,
-    `menuitemcheckbox`,
-    `menuitemradio`,
-    `option`,
-    `radio`,
-    `switch`,
-    `tab`,
-    `treeitem`,
-  ])
-  const ATOMIC_ROLES = new Set([
-    `button`,
-    `checkbox`,
-    `menuitemcheckbox`,
-    `menuitemradio`,
-    `option`,
-    `radio`,
-    `slider`,
-    `switch`,
-    `tab`,
-  ])
-  const FIELD_ROLES = new Set([
-    `combobox`,
-    `listbox`,
-    `searchbox`,
-    `slider`,
-    `spinbutton`,
-    `textbox`,
-  ])
+  // roles named by their content, roles whose children are presentational (so a focusable
+  // descendant is unreachable) and form fields
+  const CONTENT_NAMED_ROLES = words(
+    `button checkbox link menuitem menuitemcheckbox menuitemradio option radio switch tab treeitem`,
+  )
+  const ATOMIC_ROLES = words(
+    `button checkbox menuitemcheckbox menuitemradio option radio slider switch tab`,
+  )
+  const FIELD_ROLES = words(`combobox listbox searchbox slider spinbutton textbox`)
   const HEADING = /^h[1-6]$/u
   const is_control = (element: Element, role: string) =>
     CONTENT_NAMED_ROLES.has(role) ||
@@ -232,14 +198,9 @@ export const audit_a11y = (
   }
 
   const IDREF_ATTRIBUTES = [
-    `aria-activedescendant`,
-    `aria-controls`,
-    `aria-describedby`,
-    `aria-details`,
-    `aria-errormessage`,
-    `aria-flowto`,
-    `aria-labelledby`,
-    `aria-owns`,
+    ...words(
+      `aria-activedescendant aria-controls aria-describedby aria-details aria-errormessage aria-flowto aria-labelledby aria-owns`,
+    ),
   ]
   const elements = [
     ...(root instanceof Element ? [root] : []),

@@ -15,41 +15,18 @@ for (const route of demo_routes()) {
 
 // Overlays render most of their markup only once open, so audit each in its open state too:
 // one action apiece keeps this cheap
+const click = (selector: string) => (page: Page) => page.locator(selector).first().click()
 const open_states: [string, string, (page: Page) => Promise<unknown>][] = [
-  [`/ui`, `listbox`, (page) => page.locator(`#foods input[autocomplete]`).click()],
-  [
-    `/dialogs`,
-    `confirm dialog`,
-    (page) => page.getByRole(`button`, { name: `Ask both at once` }).click(),
-  ],
-  [
-    `/popover`,
-    `popover`,
-    (page) =>
-      page
-        .locator(`#popover-basic`)
-        .getByRole(`button`, { name: `Open popover` })
-        .click(),
-  ],
-  [
-    `/popover`,
-    `action menu`,
-    (page) =>
-      page
-        .locator(`#action-menu-basic`)
-        .getByRole(`button`, { name: `Edit actions` })
-        .click(),
-  ],
+  [`/ui`, `listbox`, click(`#foods input[autocomplete]`)],
+  [`/dialogs`, `confirm dialog`, click(`button:has-text("Ask both at once")`)],
+  [`/popover`, `popover`, click(`#popover-basic button:has-text("Open popover")`)],
+  [`/popover`, `action menu`, click(`#action-menu-basic button:has-text("Edit")`)],
   [`/command-menu`, `command menu`, (page) => page.keyboard.press(`Control+n`)],
-  [
-    `/draggable-pane`,
-    `pane`,
-    (page) => page.locator(`button.pane-toggle`).first().click(),
-  ],
+  [`/draggable-pane`, `pane`, click(`button.pane-toggle`)],
   [
     `/attachments/tooltip`,
     `tooltip`,
-    (page) => page.getByRole(`button`, { name: `Hover me` }).hover(),
+    (page) => page.hover(`button:has-text("Hover me")`),
   ],
 ]
 const OPEN_SURFACE = `dialog[open], [role="dialog"], [role="listbox"], [role="menu"], [role="tooltip"]`

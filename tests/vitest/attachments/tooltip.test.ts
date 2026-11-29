@@ -616,7 +616,7 @@ describe(`tooltip manager`, () => {
     expect([element.title, element.getAttribute(`aria-label`)]).toEqual([`Copy`, after])
   })
 
-  it(`leaves a <label>-named control alone and drops the name once a trigger gains text`, () => {
+  it(`leaves a <label>-named control alone and drops the name once a trigger gains text`, async () => {
     const label = document.createElement(`label`)
     label.htmlFor = `email`
     label.textContent = `Email`
@@ -631,7 +631,7 @@ describe(`tooltip manager`, () => {
     const { element } = register_tooltip(`Fetch`)
     expect(element.getAttribute(`aria-label`)).toBe(`Fetch`)
     element.textContent = `Cancel`
-    pointer_over(element)
+    await Promise.resolve() // the name follows content via a MutationObserver
     expect(element.hasAttribute(`aria-label`)).toBe(false)
   })
 

@@ -255,7 +255,7 @@ const has_spoken_text = (element: HTMLElement): boolean => {
 
 // A name besides the element's own aria-label: aria-labelledby, an associated <label>, spoken
 // text, an image (or named icon) inside it, or a title
-export const named_otherwise = (element: HTMLElement): boolean =>
+const named_otherwise = (element: HTMLElement): boolean =>
   element.hasAttribute(`aria-labelledby`) ||
   (`labels` in element &&
     element.labels instanceof NodeList &&

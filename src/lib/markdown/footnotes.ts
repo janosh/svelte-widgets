@@ -9,11 +9,10 @@ import {
 import { DiagnosticError } from './diagnostics.ts'
 import { closes_fence, opens_fence } from './strict.ts'
 
-// GitHub footnotes: `[^label]` references a `[^label]: text` definition anywhere in the
-// document. Numbers follow the order of first reference, definitions render in a closing
-// <section data-footnotes> with back-links, and unreferenced definitions are dropped.
-// Undefined references stay literal text. Markup and ids mirror GitHub's (minus its
-// user-content- prefix).
+// GitHub footnotes: `[^label]` references a `[^label]: text` definition anywhere, numbered by
+// first reference and rendered with back-links in a closing <section data-footnotes>, markup
+// and ids as on GitHub (minus user-content-). Unreferenced definitions drop, undefined
+// references stay text.
 
 type Definition = {
   type: `footnote_definition`
@@ -52,17 +51,15 @@ const block_start = new RegExp(
 )
 // GitHub matches labels case-insensitively
 const normalize = (label: string): string => label.toLowerCase()
-// A hidden label names the section and describes every reference ("Footnotes 1"), as GitHub's
-// sr-only heading does. ARIA references resolve to hidden elements, so it takes no layout and
-// isn't a heading that tables of contents or heading anchors would pick up.
+// A hidden label names the section and describes every reference ("Footnotes 1") like GitHub's
+// sr-only heading, without a heading that tables of contents or heading anchors would pick up
 const label_id = `footnote-label`
 const label_html = `<span id="${label_id}" hidden>Footnotes</span>`
 const base_ref_id = (label: string, occurrence: number): string =>
   occurrence === 1 ? `fnref-${label}` : `fnref-${label}-${occurrence}`
 
-// Lines belonging to a definition starting at src: the rest of its first line, then lines
-// indented 4+ spaces (blank lines included when such a line follows) and lazy lines that
-// continue a paragraph (never code or a heading). Returns the raw text consumed and the
+// A definition's lines from src: the rest of its first line, lines indented 4+ spaces (blank
+// lines too when one follows) and lazy lines continuing a paragraph. Returns raw and the
 // dedented body.
 function definition_extent(src: string, head: string): { raw: string; body: string } {
   const lines = src.slice(head.length).split(`\n`)
@@ -161,10 +158,9 @@ export function create_footnotes() {
     },
   ]
 
-  // Collect definitions (first per label wins, as on GitHub), number references in
-  // document order, then those inside footnote bodies as they come up, so a footnote
-  // referenced only from another one follows it. Definitions that won't render lose their
-  // children, so their links, headings and citations stay out of the manifest.
+  // Collect definitions (first per label wins, as on GitHub) and number references in document
+  // order, then those in footnote bodies, so a footnote cited only by another follows it.
+  // Definitions that won't render lose their children, keeping them out of the manifest.
   function resolve(tokens: Token[]): void {
     const all_definitions: Definition[] = []
     const svelte_markup = (token: Token) => token.type.startsWith(`svelte_`)
@@ -225,9 +221,8 @@ export function create_footnotes() {
       if (!renders(definition)) definition.tokens = kept(definition.tokens)
   }
 
-  // Every rendered footnote's id and its references' ids with the tokens they come from.
-  // Heading ids avoid them, and as manifest anchors links to them validate and collisions
-  // with heading or raw HTML ids are reported.
+  // Rendered footnote and reference ids with their tokens: as manifest anchors, heading ids
+  // avoid them, links to them validate and collisions with other ids are reported.
   const anchors = (): { id: string; token: Definition | Reference }[] => {
     const ids = [...references].flatMap(([label, refs]) => {
       const definition = definitions.get(label)
