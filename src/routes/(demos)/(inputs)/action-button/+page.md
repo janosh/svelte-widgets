@@ -93,7 +93,7 @@ The `children` snippet receives `{ state, icon, text, disabled, result, error }`
 </script>
 
 <p style="display: flex; gap: 8pt; align-items: center; flex-wrap: wrap">
-  <input bind:value={content} style="min-width: 16em" />
+  <input bind:value={content} aria-label="Text to copy" style="min-width: 16em" />
   <CopyButton {content} bind:state {disabled} {reset_ms} />
   <label>
     reset_ms:

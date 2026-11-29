@@ -115,11 +115,12 @@ export const fragment_href = (id: string): string => `#${encodeURI(id.toWellForm
 
 // Shared HTML for Markdown output and explicit Svelte headings. The gap from the heading text
 // ships with the markup, so no host stylesheet is needed to keep the icon off the last letter;
-// --heading-anchor-gap tunes it.
+// --heading-anchor-gap tunes it. aria-hidden keeps a "link to heading" per heading out of
+// screen readers, so tabindex="-1" keeps keyboard focus off the then-nameless link too.
 export const heading_anchor_html = (id?: string, icon_markup = link_svg): string => {
   // `&` is legal in fragments but must not start a character reference in the attribute
   const href = id ? ` href="${fragment_href(id).replaceAll(`&`, `&amp;`)}"` : ``
-  return `<a data-heading-anchor aria-hidden="true" style="padding-inline-start: var(--heading-anchor-gap, 0.3em)"${href}>${icon_markup}</a>`
+  return `<a data-heading-anchor aria-hidden="true" tabindex="-1" style="padding-inline-start: var(--heading-anchor-gap, 0.3em)"${href}>${icon_markup}</a>`
 }
 
 // `svelte` masks expressions, so `onclick={() => go()}` cannot end the tag at its `=>`

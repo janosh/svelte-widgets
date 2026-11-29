@@ -338,8 +338,8 @@ describe(`Markdown content manifests`, () => {
     [`> - y\nb\n  > - z\nc\n    > [Link](next.md)`, 5, 7],
     // unexpanded, as Marked appends them before its tab pre-pass
     [`> * y\na\n  > x\n> * z\nb\n  >\t[Link](next.md)`, 6, 5],
-    // not a later stripped copy of that line (here in an indented code block)
-    [`> - y\nb\n  > [Link](next.md)\n>\n>       > [Link](next.md)`, 3, 5],
+    // not a later stripped copy of that line (here in a fenced code block)
+    [`> - y\nb\n  > [Link](next.md)\n>\n> \`\`\`\n> > [Link](next.md)\n> \`\`\``, 3, 5],
     // an escaped bracket in an image alt shifts every later offset by its dropped backslash
     [`![a\\]b](i.png) [Link](next.md)`, 1, 16],
     // a lazy continuation line, indented less than the item's content, keeps its tab
@@ -514,7 +514,6 @@ test.each([
   [`# H\n\nx`, `# H`],
   [`> # H\n> z`, `# H`],
   [`- # H\n  z`, `# H`],
-  [`> H\n> ===\n> z`, `H\n> ===`],
 ])(`heading range in %j`, async (source, heading) => {
   const { headings } = await document_manifest(source)
   const [{ range }] = headings

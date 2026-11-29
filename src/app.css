@@ -1,6 +1,7 @@
 /* starry-night syntax highlighting (GitHub-style), following the page's color-scheme */
 @import './lib/highlight/theme.css';
 @import './lib/heading-anchors.css';
+@import './lib/markdown.css';
 
 :root {
   --accent-color: light-dark(#4a7abf, cornflowerblue);

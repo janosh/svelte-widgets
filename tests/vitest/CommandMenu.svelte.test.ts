@@ -719,6 +719,10 @@ test(`handles bindable props correctly`, async () => {
   expect(props.input).toBeInstanceOf(HTMLInputElement)
   expect(props.outer_div).toBe(doc_query(`dialog .option-list`))
   expect(menu_input().getAttribute(`aria-label`)).toBe(`Search commands`)
+  // the listbox shares the combobox's name
+  expect(doc_query(`dialog [role="listbox"]`).getAttribute(`aria-label`)).toBe(
+    `Search commands`,
+  )
   expect(document.activeElement).toBe(props.input)
 })
 

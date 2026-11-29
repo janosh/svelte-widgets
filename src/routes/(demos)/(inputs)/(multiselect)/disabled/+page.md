@@ -10,12 +10,12 @@ While disabled, the component shows a custom `disabled_icon` and, on hover, `dis
   let selected: string[] = $state([`Svelte`])
 </script>
 
-<label for="toggle-disabled" style="display: block; margin-bottom: 1em">
+<Toggle bind:checked={disabled} style="display: block; margin-bottom: 1em">
   Disabled
-  <Toggle bind:checked={disabled} id="toggle-disabled" />
-</label>
+</Toggle>
 
 <MultiSelect
+  aria-label="Frameworks"
   id="disabled"
   options={[`Svelte`, `React`, `Vue`, `Angular`]}
   bind:value={selected}

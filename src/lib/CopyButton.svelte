@@ -5,6 +5,7 @@
   // eslint-disable-next-line import/no-self-import -- global mode mounts this component onto external code blocks
   import Self from './CopyButton.svelte'
   import ActionButton from './ActionButton.svelte'
+  import { fallback_name } from './attachments/shared'
   import { Alert, Check, Copy, type IconData } from './icons'
   import { merge_defaults, COPY_BUTTON_LABELS, type CopyButtonLabels } from './labels'
   import type { ActionButtonContent, ActionState } from './types'
@@ -48,7 +49,7 @@
     children?: Snippet<[ActionButtonContent<State> & { icon: IconData }]>
   } = $props()
 
-  const msg = $derived(merge_defaults(COPY_BUTTON_LABELS, labels))
+  const { name, ...msg } = $derived(merge_defaults(COPY_BUTTON_LABELS, labels))
   const icon_set = $derived(merge_defaults(DEFAULT_ICONS, icons))
   // CopyButton has no pending visual of its own: it keeps showing the current copy state
   const action_labels = $derived({ ...msg, pending: msg[copy_state] })
@@ -143,6 +144,7 @@
 {#if !(global || global_selector)}
   <ActionButton
     {...rest}
+    {@attach !rest[`aria-label`] && fallback_name(name)}
     action={() => navigator.clipboard.writeText((copied_content = content))}
     state={copy_state}
     disabled={disabled || !content}

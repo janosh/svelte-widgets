@@ -1,0 +1,51 @@
+/* GitHub styles for create_markdown's alerts and footnotes. Colors follow the page's
+   color-scheme. Zero specificity, so one class overrides them, e.g.
+   .markdown-alert-note { --markdown-alert-color: ... } */
+:where(.markdown-alert) {
+  border-inline-start: 0.25em solid var(--markdown-alert-color);
+  margin: 1em 0;
+  padding: 0.5em 1em;
+  > .markdown-alert-title {
+    display: flex;
+    align-items: center;
+    gap: 0.5em;
+    color: var(--markdown-alert-color);
+    font-weight: 600;
+    margin: 0 0 0.25em;
+  }
+  > :last-child {
+    margin-block-end: 0;
+  }
+}
+:where(.markdown-alert-note) {
+  --markdown-alert-color: light-dark(#0969da, #4493f8);
+}
+:where(.markdown-alert-tip) {
+  --markdown-alert-color: light-dark(#1a7f37, #3fb950);
+}
+:where(.markdown-alert-important) {
+  --markdown-alert-color: light-dark(#8250df, #ab7df8);
+}
+:where(.markdown-alert-warning) {
+  --markdown-alert-color: light-dark(#9a6700, #d29922);
+}
+:where(.markdown-alert-caution) {
+  --markdown-alert-color: light-dark(#d1242f, #f85149);
+}
+:where(.footnotes) {
+  border-block-start: 1px solid color-mix(in srgb, currentColor 20%, transparent);
+  margin-block-start: 2em;
+  font-size: 0.85em;
+  /* muted text, as on GitHub; links keep their own color */
+  color: color-mix(in srgb, currentColor 75%, transparent);
+  > ol {
+    padding-inline-start: 1.25em;
+  }
+}
+/* GitHub shows references in brackets, [1]; empty alt text keeps screen readers to the number */
+:where([data-footnote-ref])::before {
+  content: '[' / '';
+}
+:where([data-footnote-ref])::after {
+  content: ']' / '';
+}

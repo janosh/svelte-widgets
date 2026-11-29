@@ -88,7 +88,11 @@ This example also moves the expand icon to the right side of the input via `expa
     {@render language_option(option, selected ? `opacity: 0.6` : ``)}
   {/snippet}
   {#snippet expand_icon({ open, disabled })}
-    <button type="button" {disabled}>
+    <button
+      type="button"
+      {disabled}
+      aria-label={open ? `Collapse options` : `Expand options`}
+    >
       <Icon icon={open ? Collapse : Expand} />
     </button>
   {/snippet}
@@ -138,7 +142,7 @@ Labels are plain text for filtering and accessibility. Use a `children` snippet 
   import { MultiSelect } from 'svelte-widgets'
 </script>
 
-<MultiSelect options={['Red Pill', 'Blue Pill']} mode="single">
+<MultiSelect aria-label="Pill" options={['Red Pill', 'Blue Pill']} mode="single">
   {#snippet children({ option })}
     <strong>{option}</strong>
     <a href="https://wikipedia.org/wiki/Red_pill_and_blue_pill">Explanation</a>

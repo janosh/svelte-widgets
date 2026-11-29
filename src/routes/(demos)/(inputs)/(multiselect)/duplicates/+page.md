@@ -32,6 +32,7 @@
 </fieldset>
 
 <MultiSelect
+  aria-label="Options with duplicates"
   id="duplicates"
   {options}
   bind:value={selected}

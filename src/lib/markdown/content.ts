@@ -361,8 +361,18 @@ export function content_manifest(
       }
     }
   }
-  const inline_text = (children: Token[]): string =>
-    heading_text(restore(parser.Parser.parseInline(children, parser.defaults)), svelte)
+  // Footnote numbers aren't part of a heading's or link's text, at any depth (`**Title[^1]**`).
+  // Copies, so the rendered heading keeps its reference.
+  const without_refs = (list: Token[]): Token[] =>
+    list.flatMap((token) => {
+      if (token.type === `footnote_ref`) return []
+      if (!(`tokens` in token) || !token.tokens) return [token]
+      return [{ ...token, tokens: without_refs(token.tokens) } as Token]
+    })
+  const inline_text = (children: Token[]): string => {
+    const html = parser.Parser.parseInline(without_refs(children), parser.defaults)
+    return heading_text(restore(html), svelte)
+  }
   const visit = (children: Token[], view: MappedText) => {
     let cursor = 0
     for (const token of children) {
@@ -382,44 +392,42 @@ export function content_manifest(
       positions.set(token, token_source)
       if (token.type === `code`) {
         const code = token as Tokens.Code
-        if (code.codeBlockStyle !== `indented`) {
-          const first_newline = mapped.text.indexOf(`\n`)
-          const code_map = locate(code.text, mapped, first_newline + 1)
-          let offset = 0
-          const line_positions = code.text.split(`\n`).map((line) => {
-            const result = range(
-              // an empty last line has no character: it sits where the located code ends,
-              // at the closing fence or, for an unclosed fence, the end of the token
-              code_map.offsets[offset] ??
-                mapped.offsets[code_map.end] ??
-                (mapped.offsets.at(-1) ?? -1) + 1,
-            ).start
-            offset += line.length + 1
-            return result
-          })
-          const { language, info } = fence_info(code)
-          let settings: Readonly<FenceSettings>
-          try {
-            settings = fence_settings(info, examples)
-          } catch (error) {
-            throw new DiagnosticError(error_diagnostics(error, `fence`, at))
-          }
-          const fence: ContentFence = {
-            language,
-            info,
-            settings,
-            code: code.text,
-            range: at,
-            code_range: {
-              start: line_positions[0],
-              end: range((code_map.offsets.at(-1) ?? line_positions[0].offset - 1) + 1)
-                .start,
-            },
-            line_positions,
-          }
-          token_source.fence = fence
-          manifest.fences.push(fence)
+        const first_newline = mapped.text.indexOf(`\n`)
+        const code_map = locate(code.text, mapped, first_newline + 1)
+        let offset = 0
+        const line_positions = code.text.split(`\n`).map((line) => {
+          const result = range(
+            // an empty last line has no character: it sits where the located code ends,
+            // at the closing fence or, for an unclosed fence, the end of the token
+            code_map.offsets[offset] ??
+              mapped.offsets[code_map.end] ??
+              (mapped.offsets.at(-1) ?? -1) + 1,
+          ).start
+          offset += line.length + 1
+          return result
+        })
+        const { language, info } = fence_info(code)
+        let settings: Readonly<FenceSettings>
+        try {
+          settings = fence_settings(info, examples)
+        } catch (error) {
+          throw new DiagnosticError(error_diagnostics(error, `fence`, at))
         }
+        const fence: ContentFence = {
+          language,
+          info,
+          settings,
+          code: code.text,
+          range: at,
+          code_range: {
+            start: line_positions[0],
+            end: range((code_map.offsets.at(-1) ?? line_positions[0].offset - 1) + 1)
+              .start,
+          },
+          line_positions,
+        }
+        token_source.fence = fence
+        manifest.fences.push(fence)
         continue
       }
       if (token.type === `heading`) {

@@ -120,6 +120,8 @@ test.each([true, false])(
     const snippet = copy_button.querySelector<HTMLElement>(`[data-testid="copy-snippet"]`)
     expect(snippet?.dataset.disabled).toBe(`${disabled}`)
     expect(snippet?.dataset.state).toBe(`ready`)
+    // the snippet's visible text names the button, not the icon-only fallback
+    expect(copy_button.hasAttribute(`aria-label`)).toBe(false)
   },
 )
 
@@ -361,14 +363,33 @@ test.each([`button`, `a`])(
   },
 )
 
+// an icon-only state is named by `name`; a state showing text is named by it
 test(`partial labels retain the exported icon-only success default`, async () => {
-  expect(COPY_BUTTON_LABELS).toEqual({ ready: ``, success: ``, error: `` })
+  expect(COPY_BUTTON_LABELS).toEqual({
+    ready: ``,
+    success: ``,
+    error: ``,
+    name: `Copy to clipboard`,
+  })
 
   const { copy_button } = mount_copy_button({ labels: { ready: `Kopieren` } })
   expect(copy_text(copy_button).trim()).toBe(`Kopieren`)
+  expect(copy_button.hasAttribute(`aria-label`)).toBe(false)
 
   await click(copy_button)
+  await tick() // the name follows the content via a MutationObserver
   expect(copy_button.dataset.state).toBe(`success`)
   expect(copy_text(copy_button).trim()).toBe(``)
+  expect(copy_button.getAttribute(`aria-label`)).toBe(`Copy to clipboard`)
   expect(icon_path(copy_button)).toBe(Check.d)
+})
+
+test.each([
+  [{}, `Copy to clipboard`],
+  [{ labels: { name: `Code kopieren` } }, `Code kopieren`],
+  [{ 'aria-label': `Copy snippet` }, `Copy snippet`],
+])(`global mode names icon-only buttons (%o)`, async (props, expected) => {
+  const { pre } = create_pre_with_code(`code`)
+  await mount_global({ global: true, ...props })
+  expect(get_single_mounted_button(pre).getAttribute(`aria-label`)).toBe(expected)
 })

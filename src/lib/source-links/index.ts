@@ -22,6 +22,9 @@ export type SourceLinks = {
 // Marks generated anchors and records the code-span text each was built from, so a later
 // scan can tell a stale link from a current one
 const OWN_LINK_ATTR = `data-source-link`
+// code blocks, links and controls: a link nested in a control is a focus stop assistive tech
+// can't reach
+const SKIPPED_CONTEXTS = `a, pre, button, summary, [role="button"], [role="link"], [role="tab"], [role="option"], [role^="menuitem"], [role="checkbox"], [role="radio"], [role="switch"], [role="treeitem"]`
 
 export function create_source_links(
   { repo, ref, files, symbols }: SourceSymbols,
@@ -60,7 +63,7 @@ export function create_source_links(
   const link_source_mentions = (root: HTMLElement): (() => void) => {
     const scan = (): void => {
       for (const code of root.querySelectorAll(`code`)) {
-        if (code.closest(`a, pre`)) continue
+        if (code.closest(SKIPPED_CONTEXTS)) continue
         const existing = code.querySelector(`a`)
         const built_from = existing?.getAttribute(OWN_LINK_ATTR) ?? null
         // An anchor without the generated-link marker is authored and stays untouched.

@@ -27,7 +27,7 @@
     highlight_matches as attach_highlight_matches,
     portal,
   } from './attachments/index'
-  import { escape_layer, is_composing } from './attachments/shared'
+  import { escape_layer, fallback_name, is_composing } from './attachments/shared'
   import { create_wiggle } from './attachments/wiggle'
   import Spinner from './Spinner.svelte'
   import Icon from './Icon.svelte'
@@ -250,6 +250,12 @@
   const unique_id = $props.id()
   const base_id = $derived(id ?? `sms-${unique_id}`)
   const listbox_id = $derived(`${base_id}-listbox`)
+  const listbox_labelledby = $derived(
+    input_props[`aria-labelledby`] ?? rest[`aria-labelledby`] ?? undefined,
+  )
+  const listbox_label = $derived(
+    input_props[`aria-label`] || rest[`aria-label`] || msg.options,
+  )
   const input_display = $derived(selected_display === `input`)
   const multi_select = $derived(mode === `multiple`)
 
@@ -525,6 +531,9 @@
   const placeholder_text = $derived(
     typeof placeholder === `string` ? placeholder : (placeholder?.text ?? null),
   )
+  // the placeholder hides once options are selected, so it names an input the caller left
+  // unnamed (fallback_name yields to any aria-label, aria-labelledby, <label> or title)
+  const placeholder_name = $derived(placeholder_text || null)
   const placeholder_persistent = $derived(
     typeof placeholder === `object` && placeholder?.persistent === true,
   )
@@ -1730,6 +1739,7 @@
       class={input_props.class}
       bind:this={input}
       {@attach patch_focus}
+      {@attach placeholder_name ? fallback_name(placeholder_name) : null}
       bind:value={search_text}
       {id}
       {disabled}
@@ -1801,7 +1811,10 @@
   {/if}
 
   {#if listbox_rendered}
+    <!-- named like the combobox where the caller named it via ARIA, else generically -->
     <ul
+      aria-labelledby={listbox_labelledby}
+      aria-label={listbox_labelledby ? undefined : listbox_label}
       {...ul_options_props}
       {@attach portal(portal_params.active ? document.body : null)}
       {@attach float({

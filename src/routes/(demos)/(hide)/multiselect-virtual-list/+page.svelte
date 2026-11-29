@@ -10,6 +10,7 @@
 <Heading level={2} id="virtual-list">Virtual List</Heading>
 
 <MultiSelect
+  aria-label="Virtual options"
   class="virtual"
   options={virtual_options}
   virtual_list

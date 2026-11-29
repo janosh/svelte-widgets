@@ -106,11 +106,50 @@ describe(`VoiceOver/screen reader accessibility (issue #118)`, () => {
     )
   })
 
-  test(`aria-label can be passed via rest props for accessible name`, () => {
-    mount_multiselect({ options: [`foo`, `bar`], [`aria-label`]: `Select your favorite` })
-
-    expect(get_input().getAttribute(`aria-label`)).toBe(`Select your favorite`)
+  // the listbox shares the combobox's ARIA name, else gets the generic `options` label
+  test.each([
+    [{}, null, { label: `options`, labelledby: null }],
+    [{ 'aria-label': `Fruits` }, `Fruits`, { label: `Fruits`, labelledby: null }],
+    [
+      { input_props: { 'aria-labelledby': `heading` } },
+      null,
+      { label: null, labelledby: `heading` },
+    ],
+    [{ labels: { options: `Optionen` } }, null, { label: `Optionen`, labelledby: null }],
+  ])(`names the input and listbox from %o`, async (props, input_label, listbox) => {
+    mount_multiselect({ options: [`foo`, `bar`], ...props })
+    expect(get_input().getAttribute(`aria-label`)).toBe(input_label)
+    await focus_input()
+    const list = doc_query(`ul.options`)
+    expect({
+      label: list.getAttribute(`aria-label`),
+      labelledby: list.getAttribute(`aria-labelledby`),
+    }).toEqual(listbox)
   })
+
+  // the placeholder attribute goes once options are selected, so it can't be the only name
+  test.each([
+    [`unlabelled`, false, `Pick fruits`],
+    [`<label>-named`, true, null],
+  ])(
+    `a %s input keeps its placeholder as aria-label: %s`,
+    async (_case, labelled, expected) => {
+      const label = document.createElement(`label`)
+      label.htmlFor = `fruits`
+      label.textContent = `Fruits`
+      if (labelled) document.body.append(label)
+      mount_multiselect({
+        id: `fruits`,
+        options: [`foo`, `bar`],
+        value: [`foo`],
+        placeholder: `Pick fruits`,
+      })
+      await tick() // attachments run after the first render
+      expect(get_input().getAttribute(`placeholder`)).toBeNull()
+      expect(get_input().getAttribute(`aria-label`)).toBe(expected)
+      label.remove()
+    },
+  )
 
   test(`aria-busy reflects loading state`, async () => {
     const props = $state({ options: [`foo`, `bar`], loading: false })

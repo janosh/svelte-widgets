@@ -88,6 +88,8 @@ export const COPY_BUTTON_LABELS = {
   ready: ``,
   success: ``,
   error: ``,
+  // aria-label while the button's content shows no text; an aria-label prop wins
+  name: `Copy to clipboard`,
 }
 export type CopyButtonLabels = typeof COPY_BUTTON_LABELS
 
@@ -181,6 +183,8 @@ export const MULTI_SELECT_LABELS = {
   show_less: `show less`,
   // aria-label on the <ul> holding selected chips
   selected_options: `selected options`,
+  // aria-label on the options listbox when the input has no aria-label(ledby) to share
+  options: `options`,
   // composed from the remove_btn_title prop and the option's label
   remove_option: (remove_btn_title: string, option_label: string) =>
     `${remove_btn_title} ${option_label}`,

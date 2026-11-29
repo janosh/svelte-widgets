@@ -247,7 +247,10 @@
     {onblur}
     {onclick}
   />
+  <!-- named like the combobox, which callers name through input_props -->
   <ul
+    aria-labelledby={input_props[`aria-labelledby`]}
+    aria-label={input_props[`aria-labelledby`] ? undefined : input_props[`aria-label`]}
     {...ul_options_props}
     class={[`options`, ul_options_props.class]}
     id="{base_id}-listbox"

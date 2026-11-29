@@ -280,6 +280,6 @@ A `MutationObserver` watches the trigger, so an open tooltip re-renders and repo
   let text = $state(`Edit me!`)
 </script>
 
-<input bind:value={text} style="width: 16ch" />
+<input bind:value={text} aria-label="Tooltip text" style="width: 16ch" />
 <button title={text} {@attach tooltip({ placement: `right` })}>Hover me</button>
 ```

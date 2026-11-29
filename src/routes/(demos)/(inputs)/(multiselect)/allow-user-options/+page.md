@@ -18,6 +18,7 @@ With `allow_user_options`, users create custom options by typing text and pressi
 </script>
 
 <MultiSelect
+  aria-label="Foods"
   options={foods}
   allow_user_options
   {duplicates}
@@ -32,10 +33,9 @@ With `allow_user_options`, users create custom options by typing text and pressi
   </p>
 {/if}
 
-<label for="duplicates" style="display: block; margin-top: 1em">
+<Toggle bind:checked={duplicates} style="display: block; margin-top: 1em">
   Allow duplicates
-  <Toggle bind:checked={duplicates} id="duplicates" />
-</label>
+</Toggle>
 
 <p style="margin-top: 0.5em">
   Selected ({selected.length}): {selected.join(', ') || 'none'}
@@ -58,6 +58,7 @@ With `allow_user_options`, users create custom options by typing text and pressi
 </script>
 
 <MultiSelect
+  aria-label="Languages"
   options={languages}
   allow_user_options="append"
   bind:value={selected_append}
@@ -97,6 +98,7 @@ Without `options`, users populate MultiSelect from scratch, like a tagging input
 {/if}
 
 <MultiSelect
+  aria-label="Tags"
   allow_user_options="append"
   bind:value={selected}
   no_matching_options_msg=""
@@ -140,6 +142,7 @@ Without `options`, users populate MultiSelect from scratch, like a tagging input
 </div>
 
 <MultiSelect
+  aria-label="Pasted tags"
   allow_user_options="append"
   bind:value={selected}
   no_matching_options_msg=""

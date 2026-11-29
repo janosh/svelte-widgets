@@ -140,11 +140,14 @@ describe(`slugify_heading`, () => {
 })
 
 describe(`Heading`, () => {
-  it(`escapes & as a character reference inside the anchor attribute`, () => {
+  it(`escapes & in the href and keeps the aria-hidden anchor out of the tab order`, () => {
     const template = document.createElement(`template`)
     template.innerHTML = heading_anchor_html(`a&lt;b`)
+    const anchor = template.content.querySelector(`a`)
     // without &amp; the parser would decode `&lt;` and link to `#a<b`
-    expect(template.content.querySelector(`a`)?.getAttribute(`href`)).toBe(`#a&lt;b`)
+    expect(anchor?.getAttribute(`href`)).toBe(`#a&lt;b`)
+    // focusable content under aria-hidden would be a nameless tab stop
+    expect([anchor?.getAttribute(`aria-hidden`), anchor?.tabIndex]).toEqual([`true`, -1])
   })
   it.each([1, 2, 6] as const)(
     `renders an explicit h%i with one encoded anchor`,

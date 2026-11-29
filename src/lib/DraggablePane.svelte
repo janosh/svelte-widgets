@@ -7,6 +7,7 @@
   } from 'svelte/elements'
   import type { ResizableOptions } from './attachments/index'
   import { click_outside, draggable, resizable, tooltip } from './attachments/index'
+  import { fallback_name } from './attachments/shared'
   import Icon from './Icon.svelte'
   import { Cross, DragIndicator, Expand, Pin, Reset, type IconData } from './icons'
   import {
@@ -248,6 +249,8 @@
 <button
   bind:this={toggle_btn}
   {...toggle_props}
+  {@attach !toggle_props[`aria-label`] &&
+    fallback_name(open ? msg.close_pane : msg.open_pane)}
   type="button"
   aria-expanded={open}
   onclick={chain_handlers(toggle_pane, toggle_props.onclick)}
