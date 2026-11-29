@@ -361,13 +361,17 @@ export function content_manifest(
       }
     }
   }
-  // footnote numbers aren't part of a heading's or link's text
+  // Footnote numbers aren't part of a heading's or link's text, at any depth (`**Title[^1]**`).
+  // Copies, so the rendered heading keeps its reference.
+  const without_refs = (list: Token[]): Token[] =>
+    list.flatMap((token) => {
+      if (token.type === `footnote_ref`) return []
+      if (!(`tokens` in token) || !token.tokens) return [token]
+      return [{ ...token, tokens: without_refs(token.tokens) } as Token]
+    })
   const inline_text = (children: Token[]): string => {
-    const text_tokens = children.filter(({ type }) => type !== `footnote_ref`)
-    return heading_text(
-      restore(parser.Parser.parseInline(text_tokens, parser.defaults)),
-      svelte,
-    )
+    const html = parser.Parser.parseInline(without_refs(children), parser.defaults)
+    return heading_text(restore(html), svelte)
   }
   const visit = (children: Token[], view: MappedText) => {
     let cursor = 0

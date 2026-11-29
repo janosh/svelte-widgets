@@ -1,4 +1,5 @@
 import type { TokenizerAndRendererExtension } from 'marked'
+import { top_level_lists } from './strict.ts'
 
 // GitHub alerts: a top-level blockquote whose first line is only [!NOTE], [!TIP],
 // [!IMPORTANT], [!WARNING] or [!CAUTION] renders as GitHub's markdown-alert markup, title
@@ -31,7 +32,8 @@ export const alert_extension: TokenizerAndRendererExtension = {
     const { inlineQueue, options } = this.lexer
     // GitHub renders no alerts nested in lists, quotes or other alerts. Compare token lists,
     // not state.top: marked resets that to true after any nested list, even inside an item.
-    if (tokens !== this.lexer.tokens || !quote_prefix.test(src)) return undefined
+    const top_level = tokens === this.lexer.tokens || top_level_lists.has(tokens)
+    if (!top_level || !quote_prefix.test(src)) return undefined
     if (!marker_regex.test(src.replace(quote_prefix, ``))) return undefined
     const quote = options.tokenizer?.blockquote(src)
     const [first, ...rest] = quote?.tokens ?? []

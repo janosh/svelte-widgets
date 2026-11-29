@@ -6,6 +6,8 @@ import {
   type ContentManifestDraft,
   type TokenSource,
 } from './content.ts'
+import { DiagnosticError } from './diagnostics.ts'
+import { closes_fence, opens_fence } from './strict.ts'
 
 // GitHub footnotes: `[^label]` references a `[^label]: text` definition anywhere in the
 // document. Numbers follow the order of first reference, definitions render in a closing
@@ -23,15 +25,19 @@ type Reference = {
   type: `footnote_ref`
   raw: string
   label: string
-  // set by resolve: the footnote's number and which reference to it this is (1, 2, …)
+  // set by resolve: the footnote's number, which reference to it this is (1, 2, …) and a
+  // document-unique id
   number: number
   occurrence: number
+  id: string
 }
 
 const definition_start = /^ {0,3}\[\^(?<label>[^\]\s]+)\]:[ \t]*/u
 const reference_pattern = /^\[\^(?<label>[^\]\s]+)\]/u
 const indented = /^(?: {4}|\t)/u
-const fence = /^ {0,3}(?:```|~~~)/u
+// one-line blocks that end a paragraph, so the next unindented line can't continue it
+const one_line_block = /^ {0,3}(?:#{1,6}(?:[ \t]|$)|(?:[*_-][ \t]*){3,}$)/u
+const paragraph_text = (line: string) => line.trim() !== `` && !one_line_block.test(line)
 // Lines that end a lazy paragraph continuation: any block start (incl. math and directive
 // fences, Svelte block tags) rather than paragraph text
 const block_start =
@@ -43,18 +49,19 @@ const normalize = (label: string): string => label.toLowerCase()
 // isn't a heading that tables of contents or heading anchors would pick up.
 const label_id = `footnote-label`
 const label_html = `<span id="${label_id}" hidden>Footnotes</span>`
-const ref_id = (label: string, occurrence: number): string =>
+const base_ref_id = (label: string, occurrence: number): string =>
   occurrence === 1 ? `fnref-${label}` : `fnref-${label}-${occurrence}`
 
 // Lines belonging to a definition starting at src: the rest of its first line, then lines
 // indented 4+ spaces (blank lines included when such a line follows) and lazy lines that
-// continue a paragraph (never a fence). Returns the raw text consumed and the dedented body.
+// continue a paragraph (never code or a heading). Returns the raw text consumed and the
+// dedented body.
 function definition_extent(src: string, head: string): { raw: string; body: string } {
   const lines = src.slice(head.length).split(`\n`)
   const body = [lines[0]]
   let consumed = head.length + lines[0].length
-  let in_fence = fence.test(lines[0])
-  let in_paragraph = lines[0].trim() !== `` && !in_fence
+  let open_fence = opens_fence(lines[0])
+  let in_paragraph = !open_fence && paragraph_text(lines[0])
   for (const [idx, line] of lines.entries()) {
     if (idx === 0) continue
     if (line.trim() === ``) {
@@ -65,10 +72,13 @@ function definition_extent(src: string, head: string): { raw: string; body: stri
     } else if (indented.test(line)) {
       const dedented = line.replace(indented, ``)
       body.push(dedented)
-      const fence_line = fence.test(dedented)
-      if (fence_line) in_fence = !in_fence
-      // fenced code can't be continued lazily
-      in_paragraph = !in_fence && !fence_line
+      if (open_fence) {
+        if (closes_fence(open_fence, dedented)) open_fence = undefined
+        in_paragraph = false
+      } else {
+        open_fence = opens_fence(dedented)
+        in_paragraph = !open_fence && paragraph_text(dedented)
+      }
     } else if (in_paragraph && !block_start.test(line)) body.push(line)
     else break
     consumed += line.length + 1
@@ -87,6 +97,9 @@ export function create_footnotes() {
   // labels by first reference, and every reference to each
   const order: string[] = []
   const references = new Map<string, Reference[]>()
+  // definitions inside a Svelte block that hold Svelte markup: it would render outside the
+  // block's scope, in the closing section
+  const out_of_scope: Definition[] = []
 
   const extensions: TokenizerAndRendererExtension[] = [
     {
@@ -130,11 +143,12 @@ export function create_footnotes() {
           label,
           number: 0,
           occurrence: 0,
+          id: ``,
         } satisfies Reference
       },
       renderer(token) {
-        const { label, number, occurrence } = token as Reference
-        return `<sup><a href="#${escape_attribute(`fn-${label}`)}" id="${escape_attribute(ref_id(label, occurrence))}" data-footnote-ref aria-describedby="${label_id}">${number}</a></sup>`
+        const { label, number, id } = token as Reference
+        return `<sup><a href="#${escape_attribute(`fn-${label}`)}" id="${escape_attribute(id)}" data-footnote-ref aria-describedby="${label_id}">${number}</a></sup>`
       },
     },
   ]
@@ -145,12 +159,23 @@ export function create_footnotes() {
   // children, so their links, headings and citations stay out of the manifest.
   function resolve(tokens: Token[]): void {
     const all_definitions: Definition[] = []
+    const svelte_markup = (token: Token) => token.type.startsWith(`svelte_`)
+    let block_depth = 0 // open Svelte blocks ({#if}, {#each}, …) in document order
     walk_tokens(tokens, (token) => {
+      if (svelte_markup(token))
+        block_depth +=
+          (token.raw.match(/\{#/gu)?.length ?? 0) -
+          (token.raw.match(/\{\/\w/gu)?.length ?? 0)
       if (token.type !== `footnote_definition`) return
       const definition = token as unknown as Definition
       all_definitions.push(definition)
       if (!definitions.has(definition.label))
         definitions.set(definition.label, definition)
+      let has_markup = false
+      walk_tokens(definition.tokens, (child) => {
+        has_markup ||= svelte_markup(child)
+      })
+      if (block_depth > 0 && has_markup) out_of_scope.push(definition)
     })
     const visit = (list: readonly Token[]) => {
       for (const token of list) {
@@ -169,17 +194,25 @@ export function create_footnotes() {
     visit(tokens)
     // labels pushed while visiting a definition are visited too: the iterator re-reads length
     for (const label of order) visit(definitions.get(label)?.tokens ?? [])
-    const renders = (definition: Definition) =>
-      definitions.get(definition.label) === definition && references.has(definition.label)
-    for (const definition of all_definitions) {
-      if (renders(definition)) continue
-      // keep only nested definitions that do render (e.g. [^2] defined inside unused [^1])
-      const nested: Token[] = []
-      walk_tokens(definition.tokens, (token) => {
-        if (renders(token as unknown as Definition)) nested.push(token)
-      })
-      definition.tokens = nested
-    }
+    // unique ids in label order: `[^a]`'s second reference and `[^a-2]`'s first would both
+    // be fnref-a-2
+    const used_ids = new Set<string>()
+    for (const [label, refs] of references)
+      for (const reference of refs) {
+        const base = base_ref_id(label, reference.occurrence)
+        let id = base
+        for (let suffix = 1; used_ids.has(id); suffix++) id = `${base}-${suffix}`
+        used_ids.add(id)
+        reference.id = id
+      }
+    const renders = (token: Token) =>
+      definitions.get((token as unknown as Definition).label) === token &&
+      references.has((token as unknown as Definition).label)
+    // a rendered definition nested in a dropped one is kept whole, its own nested ones with it
+    const kept = (list: readonly Token[]): Token[] =>
+      list.flatMap((token) => (renders(token) ? [token] : kept(child_tokens(token))))
+    for (const definition of all_definitions)
+      if (!renders(definition)) definition.tokens = kept(definition.tokens)
   }
 
   // Every rendered footnote's id and its references' ids with the tokens they come from.
@@ -190,10 +223,7 @@ export function create_footnotes() {
       const definition = definitions.get(label)
       return [
         ...(definition ? [{ id: `fn-${label}`, token: definition }] : []),
-        ...refs.map((reference) => ({
-          id: ref_id(label, reference.occurrence),
-          token: reference,
-        })),
+        ...refs.map((reference) => ({ id: reference.id, token: reference })),
       ]
     })
     // the section's hidden label, sourced at the first footnote's definition
@@ -204,12 +234,23 @@ export function create_footnotes() {
     manifest: ContentManifestDraft,
     positions: Map<Token, TokenSource>,
   ) {
-    for (const { id, token } of anchors()) {
+    const range_of = (token: Definition | Reference) => {
       const range = positions.get(token)?.range
       if (!range)
         throw new Error(`Missing source position for ${token.type} ${token.label}`)
-      manifest.anchors.push({ id, range })
+      return range
     }
+    if (out_of_scope.length)
+      throw new DiagnosticError(
+        out_of_scope.map((definition) => ({
+          code: `footnote`,
+          severity: `error`,
+          message: `Footnote [^${definition.label}] uses Svelte markup inside a Svelte block, but footnotes render after the document, outside that block: move the definition out of the block`,
+          range: range_of(definition),
+        })),
+      )
+    for (const { id, token } of anchors())
+      manifest.anchors.push({ id, range: range_of(token) })
   }
 
   // The closing footnotes section, rendering each referenced definition's blocks with
@@ -221,10 +262,10 @@ export function create_footnotes() {
       if (!definition || !refs)
         throw new Error(`footnote ${label} resolved without a definition`)
       const backrefs = refs
-        .map(({ occurrence }) => {
+        .map(({ occurrence, id }) => {
           const suffix = occurrence === 1 ? `` : `-${occurrence}`
           const sup = occurrence === 1 ? `` : `<sup>${occurrence}</sup>`
-          return `<a href="#${escape_attribute(ref_id(label, occurrence))}" data-footnote-backref aria-label="Back to reference ${idx + 1}${suffix}">↩${sup}</a>`
+          return `<a href="#${escape_attribute(id)}" data-footnote-backref aria-label="Back to reference ${idx + 1}${suffix}">↩${sup}</a>`
         })
         .join(` `)
       const body = render(definition.tokens)

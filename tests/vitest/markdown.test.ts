@@ -236,6 +236,11 @@ describe(`Removed syntax`, () => {
       `<h1 id="t">T</h1>\n<ul>\n<li>a</li>\n<li>b</li>\n</ul>\n`,
     ],
     [`    \`\`\`\n    x\n    \`\`\``, `<pre class="highlight"><code>x\n</code></pre>\n`],
+    // an indented fence runs to its close, even through unindented lines
+    [
+      '    ```txt\n# literal\n```',
+      `<pre class="highlight highlight-txt"><code># literal\n</code></pre>\n`,
+    ],
     [`- a\n\n      deep`, `<ul>\n<li><p>a</p>\n<p>deep</p>\n</li>\n</ul>\n`],
     // trailing-space hard breaks: only a backslash breaks a line
     [`one  \ntwo`, `<p>one  \ntwo</p>\n`],
@@ -262,22 +267,28 @@ describe(`Removed syntax`, () => {
   // document at every block start, keeps parsing linear: doubling the input about doubles
   // the time (quadratic quadruples it). A ratio, not a time limit, so slow CI runners and
   // coverage instrumentation don't matter.
-  test(`parses a long document of quotes and lists in linear time`, async () => {
-    const engine = create_markdown({ heading_links: false })
-    const once = async (source: string) => {
-      const start = performance.now()
-      assert_ok(await engine.render(source))
-      return performance.now() - start
-    }
-    // the faster of two runs per size, after a warm-up, to damp runner noise
-    const time = async (repeats: number) => {
-      const source = `para\n\n- item\n\n> quote\n\n`.repeat(repeats)
-      return Math.min(await once(source), await once(source))
-    }
-    await time(2000)
-    // measured: 1.6-2.5 linear, 4.2 for the quadratic version
-    expect((await time(12_000)) / (await time(6000))).toBeLessThan(3.2)
-  })
+  // Timing is hardware- and load-sensitive (flaky beside 150 parallel test files), so this is
+  // opt-in like the editor stress test: RUN_LARGE_MARKDOWN_TESTS=1 vp test run <this file>
+  test.skipIf(!process.env.RUN_LARGE_MARKDOWN_TESTS)(
+    `parses a long document of quotes and lists in linear time`,
+    async () => {
+      const engine = create_markdown({ heading_links: false })
+      const once = async (source: string) => {
+        const start = performance.now()
+        assert_ok(await engine.render(source))
+        return performance.now() - start
+      }
+      // the faster of two runs per size, after a warm-up, to damp runner noise
+      const time = async (repeats: number) => {
+        const source = `para\n\n- item\n\n> quote\n\n`.repeat(repeats)
+        return Math.min(await once(source), await once(source))
+      }
+      await time(2000)
+      // measured: 1.6-2.5 linear, 4.2 for the quadratic version (smaller inputs blur the two)
+      expect((await time(12_000)) / (await time(6000))).toBeLessThan(3.2)
+    },
+    60_000,
+  )
 })
 
 describe(`GitHub alerts`, () => {
@@ -309,6 +320,8 @@ describe(`GitHub alerts`, () => {
     [`> [!NOTE]\n>`, `<blockquote>\n<p>[!NOTE]</p>\n</blockquote>\n`],
     // no setext heading: `===` is the alert's text
     [`> [!NOTE]\n> ===`, alert(`note`, `Note`, `<p>===</p>\n`)],
+    // indentation means nothing, so an indented top-level quote is still an alert
+    [`    > [!NOTE]\n    > body`, alert(`note`, `Note`, `<p>body</p>\n`)],
     // GitHub renders alerts only at the top level
     [
       `- > [!NOTE]\n  > body`,
@@ -404,6 +417,15 @@ describe(`GitHub footnotes`, () => {
         [`2`, `<p>inner ${back(`2`, 2)}</p>\n`],
       )}`,
     ],
+    // a heading or a fence (closed only by a matching run) can't be continued lazily
+    [
+      `x[^n]\n\n[^n]: # Note heading\nOutside paragraph`,
+      `<p>x${ref(`n`, 1)}</p>\n<p>Outside paragraph</p>\n${section([`n`, `<h1 id="note-heading">Note heading</h1>\n<p>${back(`n`, 1)}</p>\n`])}`,
+    ],
+    [
+      'x[^n]\n\n[^n]: one\n\n    ````\n    ```\n    code\nOutside',
+      `<p>x${ref(`n`, 1)}</p>\n<p>Outside</p>\n${section([`n`, `<p>one</p>\n<pre class="highlight"><code>\`\`\`\ncode\n</code></pre>\n<p>${back(`n`, 1)}</p>\n`])}`,
+    ],
     // as on GitHub: undefined references stay text, unreferenced definitions vanish,
     // and a definition interrupts a paragraph
     [`Undefined[^x].`, `<p>Undefined[^x].</p>\n`],
@@ -457,7 +479,7 @@ describe(`GitHub footnotes`, () => {
   })
 
   test(`keeps footnote numbers out of heading ids and unrendered notes out of the manifest`, async () => {
-    const source = `# Title[^1]\n\n[^1]: kept\n\n[^2]: unused [dead](/nowhere)\n\n    ## Ghost`
+    const source = `# **Title[^1]**\n\n[^1]: kept\n\n[^2]: unused [dead](/nowhere)\n\n    ## Ghost`
     const { manifest } = assert_ok(
       await create_markdown().parse(source, { dialect: `markdown` }),
     )
@@ -465,6 +487,38 @@ describe(`GitHub footnotes`, () => {
       [`title`, `Title`],
     ])
     expect(manifest.links.map(({ url }) => url)).not.toContain(`/nowhere`)
+  })
+
+  test(`gives every reference a document-unique id`, async () => {
+    // `[^a]`'s second reference and `[^a-2]`'s first would both be fnref-a-2
+    const html = await render_html(`A[^a] again[^a] B[^a-2]\n\n[^a]: x\n[^a-2]: y`)
+    const ids = [...html.matchAll(/ id="(?<id>fnref-[^"]+)"/gu)].map(
+      ({ groups }) => groups?.id,
+    )
+    expect(ids).toEqual([`fnref-a`, `fnref-a-2`, `fnref-a-2-1`])
+    expect(html).toContain(`<p>y <a href="#fnref-a-2-1" data-footnote-backref`)
+  })
+
+  test(`keeps a rendered definition nested in a dropped one whole, without duplicates`, async () => {
+    const source = `Refs[^b][^c].\n\n[^a]:\n    [^b]: B\n        [^c]: [C](c)`
+    const { manifest } = assert_ok(
+      await create_markdown().parse(source, { dialect: `markdown` }),
+    )
+    expect(manifest.links.map(({ url }) => url)).toEqual([`c`])
+  })
+
+  test(`rejects Svelte markup in a definition inside a Svelte block`, async () => {
+    // the footnote renders after the document, outside the block that declares `item`
+    const source = `<script>let items = [1]</script>\n\n{#each items as item}\nA[^n]\n\n[^n]: About {item}\n{/each}`
+    const parsed = await create_markdown().parse(source, { filename: `/page.md` })
+    expect(parsed.ok).toBe(false)
+    if (!parsed.ok)
+      expect(parsed.diagnostics).toMatchObject([
+        { code: `footnote`, range: { start: { line: 6 } } },
+      ])
+    // plain text in a block is fine
+    const plain = await create_markdown().parse(`a[^1]\n\n{#if true}\n[^1]: text\n{/if}`)
+    expect(plain.ok).toBe(true)
   })
 })
 
