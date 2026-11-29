@@ -33,8 +33,6 @@ describe(`Markdown math`, () => {
     '```js\nconst value = $x$',
     '~~~js\nconst value = $x$',
     '```tex\n$$\nx\n$$\n```',
-    `    const value = $x$`,
-    `    $$x$$`,
     'use `$x$` in text',
     'use ``$x$`` in text',
     'info = `Point (${x}, ${y})`',

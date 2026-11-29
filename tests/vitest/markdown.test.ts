@@ -259,12 +259,24 @@ describe(`Removed syntax`, () => {
   })
 
   // trimming a quote to its `>` lines once per call, not by splitting the whole rest of the
-  // document at every block start, keeps parsing linear (~0.2 s here; quadratic took ~19 s)
+  // document at every block start, keeps parsing linear: doubling the input about doubles
+  // the time (quadratic quadruples it). A ratio, not a time limit, so slow CI runners and
+  // coverage instrumentation don't matter.
   test(`parses a long document of quotes and lists in linear time`, async () => {
-    const source = `para\n\n- item\n\n> quote\n\n`.repeat(12_000)
-    const start = performance.now()
-    assert_ok(await create_markdown({ heading_links: false }).render(source))
-    expect(performance.now() - start).toBeLessThan(2000)
+    const engine = create_markdown({ heading_links: false })
+    const once = async (source: string) => {
+      const start = performance.now()
+      assert_ok(await engine.render(source))
+      return performance.now() - start
+    }
+    // the faster of two runs per size, after a warm-up, to damp runner noise
+    const time = async (repeats: number) => {
+      const source = `para\n\n- item\n\n> quote\n\n`.repeat(repeats)
+      return Math.min(await once(source), await once(source))
+    }
+    await time(2000)
+    // measured: 1.6-2.5 linear, 4.2 for the quadratic version
+    expect((await time(12_000)) / (await time(6000))).toBeLessThan(3.2)
   })
 })
 
