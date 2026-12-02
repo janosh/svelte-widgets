@@ -2,12 +2,14 @@
 // in each component's `$props()` destructuring, for PropsTable to render (`//` comments, unlike
 // JSDoc, never reach IDE hovers). One TypeScript program over all component scripts resolves
 // props a component inherits through imported or intersected types (shared prop types,
-// Omit<...>, HTMLAttributes) to their declarations. Served by prop_docs_plugin as the
+// Omit<...>, HTMLAttributes) to their declarations. Also the public CSS variables each
+// component reads (css-vars.ts). Served by prop_docs_plugin as the
 // `virtual:prop-docs` module, so nothing is written to disk.
 import { globSync, readFileSync } from 'node:fs'
 import { basename, dirname, resolve } from 'node:path'
 import ts from 'typescript'
 import type { Plugin } from 'vite'
+import { component_css_vars, root_css_vars } from './css-vars.ts'
 import type { ComponentDoc, PropDoc } from './types'
 
 // Each component's merged <script> blocks become a virtual `X.svelte.ts` next to it, which TS
@@ -318,8 +320,11 @@ const tsconfig_paths = (dir: string): ts.CompilerOptions => {
 // they import are loaded too (lazily, as virtual TS files) to resolve inherited prop types.
 // Imports resolve with the tsconfig nearest to the first file. Throws on a component import
 // of a script module TypeScript can't resolve: its types would silently read as `any`.
+// CSS variables declared on `:root`/`:host` in the `shared_css` stylesheet (the app's theme
+// tokens) are left out of each component's `css_vars`.
 export const extract_prop_docs = (
   files: readonly string[],
+  { shared_css }: { shared_css?: string } = {},
 ): Record<string, ComponentDoc> => {
   // docs are keyed by file name, so a second X.svelte would silently replace the first's
   const by_name = Map.groupBy(files, (file) => basename(file, `.svelte`))
@@ -378,11 +383,18 @@ export const extract_prop_docs = (
   if (unresolved.length)
     throw new Error(`prop-docs: unresolved component imports:\n${unresolved.join(`\n`)}`)
   last_program = program
+  const shared = shared_css
+    ? root_css_vars(readFileSync(shared_css, `utf8`))
+    : new Set<string>()
   return Object.fromEntries(
     roots.map((root) => {
       const source = program.getSourceFile(root)
       if (!source) throw new Error(`TypeScript program is missing ${root}`)
-      return [basename(svelte_file(root), `.svelte`), component_props(source, checker)]
+      const file = svelte_file(root)
+      const doc = component_props(source, checker)
+      const css_vars = component_css_vars(readFileSync(file, `utf8`), file, shared)
+      if (css_vars.length) doc.css_vars = css_vars
+      return [basename(file, `.svelte`), doc]
     }),
   )
 }
@@ -394,9 +406,14 @@ const RESOLVED_ID = `\0${MODULE_ID}`
 // `virtual:prop-docs/<name>` (that component's ComponentDoc), so a page fetches only its own
 // components' docs. One shared extraction (seconds for a large library, well under one after
 // an edit) runs on the first per-component import. Components are every .svelte file under
-// `dir` (relative to Vite's root) that calls `$props(`.
-export const prop_docs_plugin = ({ dir = `src/lib` }: { dir?: string } = {}): Plugin => {
+// `dir` (relative to Vite's root) that calls `$props(`. `shared_css` (also relative to the
+// root) is the app stylesheet whose `:root`/`:host` tokens aren't listed per component.
+export const prop_docs_plugin = ({
+  dir = `src/lib`,
+  shared_css,
+}: { dir?: string; shared_css?: string } = {}): Plugin => {
   let lib_dir = `` // absolute, with a trailing slash, once Vite resolved its root
+  let shared_css_file: string | undefined // absolute
   const component_files = (): string[] => {
     if (!lib_dir) throw new Error(`prop-docs: no root before Vite resolved its config`)
     return globSync(`**/*.svelte`, { cwd: lib_dir })
@@ -404,11 +421,13 @@ export const prop_docs_plugin = ({ dir = `src/lib` }: { dir?: string } = {}): Pl
       .filter((file) => readFileSync(file, `utf8`).includes(`$props(`))
   }
   let docs: Record<string, ComponentDoc> | undefined
-  const extract = () => (docs ??= extract_prop_docs(component_files()))
+  const extract = () =>
+    (docs ??= extract_prop_docs(component_files(), { shared_css: shared_css_file }))
   return {
     name: `prop-docs`,
     configResolved(config) {
       lib_dir = `${resolve(config.root, dir)}/`
+      if (shared_css) shared_css_file = resolve(config.root, shared_css)
     },
     // Dev server: extract once it is up rather than on the first page's prefetch, so that one
     // doesn't wait (blocking, while nothing else is being served yet)
@@ -443,13 +462,14 @@ export const prop_docs_plugin = ({ dir = `src/lib` }: { dir?: string } = {}): Pl
         throw new Error(`No component named ${name} in ${dir} has $props()`)
       return `export default ${JSON.stringify(component_docs)}`
     },
-    // A component or a type it imports changed: drop the extraction and invalidate the loaded
-    // per-component modules, so their next import re-extracts. Not propagated as an HMR update:
-    // it would bubble through the loader index to whatever imports it (a layout) and remount
-    // that, so an open table shows the new props after a reload. A created or deleted
-    // component changes the index itself, which is updated.
+    // A component, a type it imports or the shared stylesheet changed: drop the extraction and
+    // invalidate the loaded per-component modules, so their next import re-extracts. Not
+    // propagated as an HMR update: it would bubble through the loader index to whatever
+    // imports it (a layout) and remount that, so an open table shows the new props after a
+    // reload. A created or deleted component changes the index itself, which is updated.
     hotUpdate({ type, file, modules }) {
-      if (!file.startsWith(lib_dir) || !/\.(?:svelte|ts)$/.test(file)) return undefined
+      const in_lib = file.startsWith(lib_dir) && /\.(?:svelte|ts)$/.test(file)
+      if (!in_lib && file !== shared_css_file) return undefined
       docs = undefined
       const { moduleGraph } = this.environment
       const loaded = [...moduleGraph.idToModuleMap.values()].filter(({ id }) =>

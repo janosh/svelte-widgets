@@ -71,7 +71,7 @@
   {#if open}
     {#await load_doc(loader, name)}
       <p>Loading props...</p>
-    {:then { props, rest_attributes }}
+    {:then { props, rest_attributes, css_vars }}
       <div {...scroll_props} class={[`table-scroll`, scroll_props?.class]}>
         <table>
           <thead>
@@ -129,6 +129,21 @@
           Also takes any {rest_attributes} attribute (class, style, aria-*, event handlers,
           ...), passed on to its root element.
         </p>
+      {/if}
+      {#if css_vars?.length}
+        <!-- fallbacks a variable is read with, several when its reads differ -->
+        <section class="css-vars">
+          <strong>CSS variables</strong>
+          <ul>
+            {#each css_vars as { name: css_var, defaults } (css_var)}
+              <li>
+                <code>{css_var}</code>
+                {#each defaults as value (value)}<small><code>{value}</code></small
+                  >{/each}
+              </li>
+            {/each}
+          </ul>
+        </section>
       {/if}
     {:catch error}
       <p>Failed to load the props of {name}: {error}</p>
@@ -209,5 +224,12 @@
   .rest-attributes {
     font-size: 0.85em;
     opacity: 0.8;
+  }
+  .css-vars {
+    font-size: 0.85em;
+    small {
+      margin-inline-start: 1ex;
+      opacity: 0.7;
+    }
   }
 </style>

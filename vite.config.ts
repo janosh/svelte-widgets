@@ -102,8 +102,9 @@ export default {
     fmt: { ignorePatterns: [`tests/vitest/fixtures/*.json`] },
     staged: {
       // afterAll is a Vitest API; `fo` is a fixture splitting `foo` across markup;
-      // `alle` is German for "all", used by the label-override tests
-      '*': `codespell --ignore-words-list afterall,falsy,fo,alle,startin --check-filenames`,
+      // `alle` is German for "all", used by the label-override tests; `startIn` is a File
+      // System Access API option
+      '*': `codespell --ignore-words-list afterall,fo,alle,startin --check-filenames`,
       // keep readme #L source links on their symbols as library lines shift
       'src/lib/**/*.{ts,svelte}': `sh -c 'git diff --quiet -- readme.md src/lib/markdown/readme.md || { echo "readme-links: stage your readme edits first" >&2; exit 1; }; node scripts/readme-links.ts && git add readme.md src/lib/markdown/readme.md'`,
     },
@@ -113,7 +114,7 @@ export default {
     sveltekit(svelte_config),
     docs.plugin,
     source_links(),
-    prop_docs_plugin(),
+    prop_docs_plugin({ shared_css: `src/app.css` }),
     ...(process.env.VITEST ? [native_svelte_compiler] : []),
   ],
 

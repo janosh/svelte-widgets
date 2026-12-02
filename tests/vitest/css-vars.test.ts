@@ -1,5 +1,6 @@
 import { load } from '#root/src/routes/(demos)/(display)/theming/+page.server.ts'
-import { collect_css_vars, css_var_group, extract_css_vars } from '#site/css-vars.ts'
+import { extract_css_vars } from '#lib/prop-docs/css-vars.ts'
+import { collect_css_vars, css_var_group } from '#site/css-vars.ts'
 import { globSync, readFileSync } from 'node:fs'
 import { expect, test } from 'vite-plus/test'
 

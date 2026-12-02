@@ -11,11 +11,21 @@ export type PropDoc = {
   required?: true
 }
 
+// A CSS custom property a component reads that consumers may set: neither a shared theme
+// token nor one the component sets at runtime. A runtime-built name is its pattern
+// (`--{chart}-bg`).
+export type CssVarDoc = {
+  name: string
+  // its root-rule declaration, then every distinct `var()` fallback it's read with
+  defaults: string[]
+}
+
 export type ComponentDoc = {
   props: PropDoc[]
   // what a `...rest` binding passes on, e.g. `<div>`: the element whose HTML attributes the
   // component also accepts (`HTML` when the element can't be told from the type)
   rest_attributes?: string
+  css_vars?: CssVarDoc[] // sorted by name, omitted when there are none
 }
 
 // `virtual:prop-docs`'s default export, PropsTable's `loaders` prop
