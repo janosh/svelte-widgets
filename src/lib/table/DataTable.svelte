@@ -41,7 +41,12 @@
     TableExportFormat,
     DataTableProps,
   } from './data-table'
-  import { compute_column_stats, NULL_CELL_COLOR, resolve_domain } from './data-table'
+  import {
+    compute_column_stats,
+    NULL_CELL_COLOR,
+    resolve_domain,
+    VIRTUAL_ROW_THRESHOLD,
+  } from './data-table'
   import {
     cell_readers,
     cell_text,
@@ -228,10 +233,9 @@
     with_defaults(search, { placeholder: `Filter...`, expanded: false }),
   )
   let search_expanded = $derived(search_config?.expanded ?? false)
-  // Unset, rows virtualize past 500: there a 30-column table takes ~0.35 s to mount in
-  // Chromium with every cell rendered, ~60 ms virtualized at any row count. A boolean of its
-  // own, so data updates that stay on one side of 500 keep virtual_config's identity.
-  let virtual_on = $derived(virtual ?? data.length > 500)
+  // A boolean of its own, so data updates that stay on one side of the threshold keep
+  // virtual_config's identity
+  let virtual_on = $derived(virtual ?? data.length > VIRTUAL_ROW_THRESHOLD)
   let virtual_config = $derived(
     pagination_config
       ? null
@@ -602,19 +606,12 @@
   )
   let virtual_range = $derived({ start: virtual_start, end: virtual_end })
 
-  // The rows on screen: the scroller's box clipped to the window's, so a scroller with no
-  // height limit, as tall as all its rows, renders those in the page's viewport. Its own
-  // scroll events only read offsets: measuring the box can force layout.
-  let clipped_top = 0
+  // The rows on screen: the scroller's own box, which virtualization always bounds (see
+  // .table-scroll.virtual). Scroll events only read offsets; clientHeight can force layout.
   const sync_viewport = (measure_size = false) => {
     if (!scroll_el || !virtual_config) return
-    if (measure_size) {
-      const { top } = scroll_el.getBoundingClientRect()
-      const bottom = Math.min(top + scroll_el.clientHeight, window.innerHeight)
-      clipped_top = Math.max(0, -top)
-      viewport_height = Math.max(0, bottom - Math.max(top, 0))
-    }
-    scroll_top = scroll_el.scrollTop + clipped_top
+    scroll_top = scroll_el.scrollTop
+    if (measure_size) viewport_height = scroll_el.clientHeight
   }
 
   // Measured once, then only on width or density change: re-measuring on every append forces
@@ -1162,10 +1159,8 @@
     if (!virtual_config || !scroll_el) return
     if (row >= virtual_range.start && row < virtual_range.end) return
     const leading_edge = align_bottom ? Math.max(0, viewport_height - avg_row_height) : 0
-    // Moves the window itself: a scroller with no height limit can't scroll, so focusing
-    // the row scrolls the page to it instead
-    scroll_top = Math.max(0, row * avg_row_height - leading_edge)
-    scroll_el.scrollTop = scroll_top - clipped_top
+    scroll_el.scrollTop = Math.max(0, row * avg_row_height - leading_edge)
+    sync_viewport()
   }
 
   // Move focus to a cell by absolute coordinates, paging/scrolling it into view first
@@ -1573,19 +1568,6 @@ to the delegated tooltip (otherwise plain text, no extra node) -->
   {/if}
 {/snippet}
 
-<!-- Scrolling the page or an ancestor moves the table across the window's edges. Its own
-     scroll is handled on the scroller: in a shadow root it never reaches the window. -->
-<svelte:window
-  onscrollcapture={({ target }) =>
-    // the page or a container around this table, not unrelated scrollers or its own
-    target instanceof Node &&
-    target !== scroll_el &&
-    scroll_el &&
-    target.contains(scroll_el) &&
-    sync_viewport(true)}
-  onresize={() => sync_viewport(true)}
-/>
-
 <div
   {@attach table_tooltips}
   {@attach cell_selection}
@@ -1700,7 +1682,11 @@ to the delegated tooltip (otherwise plain text, no extra node) -->
     class={[
       'table-scroll',
       scroll_props.class,
-      { 'has-scroll': scroll_props.style, 'no-y-overflow': !y_overflow },
+      {
+        'has-scroll': scroll_props.style,
+        'no-y-overflow': !y_overflow,
+        virtual: virtual_config,
+      },
     ]}
     bind:this={scroll_el}
     onscroll={virtual_config ? () => sync_viewport() : undefined}
@@ -2152,6 +2138,10 @@ to the delegated tooltip (otherwise plain text, no extra node) -->
   .table-scroll {
     position: relative;
     overflow: auto;
+  }
+  /* virtualization windows rows by this box, so it always gets a height limit */
+  .table-scroll.virtual {
+    max-height: var(--table-virtual-max-height, 70vh);
   }
   .table-scroll.no-y-overflow {
     overflow-y: hidden;

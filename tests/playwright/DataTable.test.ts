@@ -98,16 +98,21 @@ test(`striped rows keep column colors and reach pinned cells under the hover was
   expect((await paint(0)).pinned_layers).toBe(2)
 })
 
-// Past 500 rows only those on screen render: in the scroller's view under a height limit, and
-// in the page's without one. Each time the middle of the view shows a row, not a blank spacer.
-test(`a large table renders the rows on screen when scrolled inside or with the page`, async ({
+// Past VIRTUAL_ROW_THRESHOLD rows only those in view render, in the table's own box: with no
+// height limit given, virtualizing caps it at 70vh, and its middle shows a row, not a spacer
+test(`a large table scrolls in a bounded box rendering the rows in view`, async ({
   page,
 }) => {
   await goto(page, `/table`)
   const scroller = page.locator(`#data-table-large .table-scroll`)
   const rendered = scroller.locator(`tbody tr:not(.virtual-spacer)`)
-  // the row number of the cell at a point, null over a spacer or outside the table
-  const row_at = (x: number, y: number) =>
+  await expect(rendered).toHaveCount(60)
+  await scroller.scrollIntoViewIfNeeded() // elementFromPoint only sees the viewport
+  const viewport = page.viewportSize() ?? { width: 0, height: 0 }
+  const box = await box_of(scroller)
+  expect(box.height).toBeLessThanOrEqual(0.7 * viewport.height + 1)
+  await scroller.evaluate((el) => (el.scrollTop = el.scrollHeight / 2))
+  const row_in_middle = () =>
     page.evaluate(
       ([px, py]) => {
         const row = document.elementFromPoint(px, py)?.closest(`tr`)
@@ -115,24 +120,8 @@ test(`a large table renders the rows on screen when scrolled inside or with the 
           ? Number(row.querySelector(`td`)?.textContent)
           : null
       },
-      [x, y],
+      [box.x + 20, box.y + box.height / 2],
     )
-  await expect(rendered).toHaveCount(60)
-  await scroller.scrollIntoViewIfNeeded() // elementFromPoint only sees the viewport
-
-  await scroller.evaluate((el) => (el.scrollTop = el.scrollHeight / 2))
-  const box = await box_of(scroller)
-  await expect
-    .poll(() => row_at(box.x + 20, box.y + box.height / 2))
-    .toBeGreaterThan(4900)
-
-  await scroller.evaluate((el) => {
-    el.style.maxHeight = `none`
-    el.scrollTop = 0
-    const { top, height } = el.getBoundingClientRect()
-    window.scrollBy(0, top + height / 2)
-  })
-  const viewport = page.viewportSize() ?? { width: 0, height: 0 }
-  await expect.poll(() => row_at(box.x + 20, viewport.height / 2)).toBeGreaterThan(4900)
+  await expect.poll(row_in_middle).toBeGreaterThan(4900)
   expect(await rendered.count()).toBeLessThan(100)
 })

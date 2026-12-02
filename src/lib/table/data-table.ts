@@ -139,6 +139,12 @@ export type Pagination =
 // minimum rows kept in the DOM, also the render count when the container size is unknown (SSR).
 export type VirtualScroll = boolean | { overscan?: number; min_window?: number }
 
+// Unset `virtual` turns on past this many data rows: there a 30-column table takes ~0.35 s to
+// mount in Chromium with every cell rendered, ~60 ms virtualized at any row count. Counted in
+// rows, not cells, since virtualization windows rows only (every column of a rendered row
+// renders), so showing or hiding columns mustn't flip the rendering mode.
+export const VIRTUAL_ROW_THRESHOLD = 500
+
 // Search configuration (boolean to enable, object for full control).
 // keys: row property names to match against; defaults to every column's data key (hidden
 // columns included, row style/class and other fields not). fuzzy: also match query terms as
@@ -336,9 +342,11 @@ export type DataTableProps<
   search_query?: string
   show_row_select?: boolean
   pagination?: Pagination
-  // Row virtualization: only rows near the viewport render, with spacer rows preserving
-  // scroll geometry, so DOM size stays bounded for any data length. Unset, it turns on past
-  // 500 rows; false renders every row. Inactive when pagination is enabled.
+  // Row virtualization: only rows in view render, with spacer rows preserving scroll
+  // geometry, so DOM size stays bounded for any data length. The table then scrolls in its
+  // own box, capped at --table-virtual-max-height (70vh) unless scroll_props.style sets a
+  // max-height. Unset, it turns on past VIRTUAL_ROW_THRESHOLD data rows; false renders every
+  // row (page flow). Inactive when pagination is enabled.
   virtual?: VirtualScroll
   // Required for selection; identifies rows across sorting and data replacement. Without
   // it rows are keyed by object identity, so a new object for a row remounts that row:

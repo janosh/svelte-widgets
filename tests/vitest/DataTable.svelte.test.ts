@@ -16,7 +16,11 @@ import * as table_data from '#lib/table/data.ts'
 import data_table_source from '#lib/table/DataTable.svelte?raw'
 import * as data_table_module from '#lib/table/data-table.ts'
 import * as table_index from '#lib/table/index.ts'
-import { CellSelection, TABLE_EXPORT_FORMATS } from '#lib/table/index.ts'
+import {
+  CellSelection,
+  TABLE_EXPORT_FORMATS,
+  VIRTUAL_ROW_THRESHOLD,
+} from '#lib/table/index.ts'
 import { html_to_text, is_plain_object } from '#lib/utils.ts'
 import type { Component, ComponentProps } from 'svelte'
 import { createRawSnippet, flushSync, tick } from 'svelte'
@@ -3341,7 +3345,7 @@ describe(`DataTable`, () => {
     const rows_of = (count: number) =>
       Array.from({ length: count }, (_, idx) => ({ Model: `Model ${idx}`, Score: idx }))
     const many_rows = rows_of(200)
-    const big_rows = rows_of(501) // past the 500 rows where unset `virtual` turns on
+    const big_rows = rows_of(VIRTUAL_ROW_THRESHOLD + 1) // where unset `virtual` turns on
     const two_cols = plain_columns(`Model`, `Score`)
     const rendered_rows = () =>
       document.querySelectorAll(`tbody tr:not(.virtual-spacer):not(.empty-row)`)
@@ -3364,9 +3368,9 @@ describe(`DataTable`, () => {
       [`virtual={true} caps rendered rows`, { virtual: true }, min_window, true],
       [`custom min_window bounds the window`, { virtual: { min_window: 40 } }, 40, true],
       [
-        `virtual={false} renders past 500 rows`,
+        `virtual={false} renders past the threshold`,
         { data: big_rows, virtual: false },
-        501,
+        big_rows.length,
         false,
       ],
       [
@@ -3390,38 +3394,34 @@ describe(`DataTable`, () => {
       expect(document.querySelector(`.pagination`) !== null).toBe(`pagination` in props)
     })
 
-    // Unset, it follows the data across 500 rows both ways (live appends, a smaller
+    // Unset, it follows the data across the threshold both ways (live appends, a smaller
     // replacement), but not a search: typing would flip the rendering mode back and forth
-    it(`unset virtual turns on past 500 data rows, whatever the search leaves`, async () => {
+    it(`unset virtual turns on past the row threshold, whatever the search leaves`, async () => {
       vi.useFakeTimers()
-      const state = $state({ data: rows_of(500), search_query: `` })
+      const state = $state({ data: rows_of(VIRTUAL_ROW_THRESHOLD), search_query: `` })
       mount_table(bind_props({ columns: two_cols, search: true }, state))
       const shape = () => [rendered_rows().length, spacers().length]
-      expect(shape()).toEqual([500, 0])
+      expect(shape()).toEqual([VIRTUAL_ROW_THRESHOLD, 0])
       state.data = big_rows
       await tick()
       expect(shape()).toEqual([min_window, 1])
-      await settle_search(state, `Model 1`) // 111 of the 501 rows
+      await settle_search(state, `Model 1`)
       expect(shape()).toEqual([min_window, 1])
-      state.data = rows_of(500)
+      state.data = rows_of(VIRTUAL_ROW_THRESHOLD)
       await tick()
-      expect(shape()).toEqual([111, 0])
+      const n_matches = state.data.filter(({ Model }) => Model.includes(`Model 1`)).length
+      expect(shape()).toEqual([n_matches, 0])
     })
 
-    // A scroller with no height limit is as tall as all its rows, so the page's viewport, not
-    // the scroller's, decides which render: here the page has scrolled 101 rows into the table.
-    // The window then starts at row 91 behind a spacer <tr>, which flips :nth-child parity, so
-    // `striped` must go by row index: the 1st, 3rd, ... data rows (even indices) get the stripe
-    it(`windows an unbounded scroller by the page viewport, striped by row index`, async () => {
+    // Virtualizing bounds the table's own scroller (class `virtual`: a default max-height), so
+    // its scroll alone decides which rows render: a page scroll leaves the window be. Scrolled
+    // 101 rows in, the window starts at row 91 behind a spacer <tr>, which flips :nth-child
+    // parity, so `striped` must go by row index: even indices get the stripe
+    it(`windows rows by its own bounded scroller, striped by row index`, async () => {
       mount_virtual({ striped: true })
-      const scroller = doc_query<HTMLDivElement>(`.table-scroll`)
-      const height = many_rows.length * row_height_px
-      Object.defineProperty(scroller, `clientHeight`, { value: height })
-      scroller.getBoundingClientRect = () =>
-        new DOMRect(0, -101 * row_height_px, 500, height)
-      await fire(document, new Event(`scroll`))
+      const scroller = await scroll_to(101 * row_height_px)
+      expect(scroller.classList).toContain(`virtual`)
       expect(spacers()[0].style.height).toBe(`${(101 - overscan) * row_height_px}px`)
-      expect(rendered_rows()).toHaveLength(min_window)
       const rows = [...rendered_rows()]
       expect(rows[0].getAttribute(`data-row-idx`)).toBe(`91`)
       const off_parity = rows.filter(
@@ -3430,21 +3430,8 @@ describe(`DataTable`, () => {
           (Number(row.getAttribute(`data-row-idx`)) % 2 === 0),
       )
       expect(off_parity).toEqual([])
-      // a window resize re-measures too
-      scroller.getBoundingClientRect = () =>
-        new DOMRect(0, -150 * row_height_px, 500, height)
-      await fire(window, new Event(`resize`))
-      expect(spacers()[0].style.height).toBe(`${(150 - overscan) * row_height_px}px`)
-      // an unrelated scroller leaves the window alone; one containing the table moves it
-      scroller.getBoundingClientRect = () =>
-        new DOMRect(0, -180 * row_height_px, 500, height)
-      const unrelated = document.createElement(`div`)
-      document.body.append(unrelated)
-      await fire(unrelated, new Event(`scroll`))
-      expect(spacers()[0].style.height).toBe(`${(150 - overscan) * row_height_px}px`)
-      await fire(document.body, new Event(`scroll`))
-      expect(spacers()[0].style.height).toBe(`${(180 - overscan) * row_height_px}px`)
-      unrelated.remove()
+      await fire(document, new Event(`scroll`))
+      expect(spacers()[0].style.height).toBe(`${(101 - overscan) * row_height_px}px`)
     })
 
     // a row a linked view names (an atom hovered in 3D) outside the window is scrolled to, and
@@ -3559,8 +3546,8 @@ describe(`DataTable`, () => {
 
     // Clickable rows step by absolute index, not DOM sibling: the element after the last
     // rendered row is a spacer (or, paged, nothing), so keyboard users were stranded at the
-    // window or page edge. An unbounded scroller (no height limit) can't scroll at all.
-    it.each([`virtual`, `unbounded`, `paged`])(
+    // window or page edge.
+    it.each([`virtual`, `paged`])(
       `arrow keys walk clickable rows across the %s window boundary`,
       async (mode) => {
         if (mode !== `paged`) mount_virtual({ on_row_click: () => {} })
@@ -3576,13 +3563,6 @@ describe(`DataTable`, () => {
         const scroller = doc_query<HTMLDivElement>(`.table-scroll`)
         const row_at = (abs_idx: number) =>
           doc_query(`tbody tr[data-row-idx="${abs_idx}"]`)
-        if (mode === `unbounded`) {
-          Object.defineProperties(scroller, {
-            clientHeight: { value: many_rows.length * row_height_px },
-            scrollTop: { get: () => 0, set: () => {} },
-          })
-          await fire(document, new Event(`scroll`))
-        }
 
         // the first row has nothing above it: the key is spent without moving anything
         row_at(0).focus()
@@ -3594,33 +3574,13 @@ describe(`DataTable`, () => {
         await press(row_at(min_window - 1), `ArrowDown`)
 
         if (mode === `virtual`) expect(scroller.scrollTop).toBeGreaterThan(0)
-        if (mode === `paged`)
-          expect(doc_query<HTMLInputElement>(`.page-input`).value).toBe(`2`)
+        else expect(doc_query<HTMLInputElement>(`.page-input`).value).toBe(`2`)
         expect(document.activeElement).toBe(row_at(min_window))
 
         await press(row_at(min_window), `ArrowUp`)
         expect(document.activeElement).toBe(row_at(min_window - 1))
       },
     )
-
-    // A scroller whose top 20 rows sit above the page shows rows from further down: stepping
-    // past the window scrolls it so the next row lands on screen, not 20 rows below it
-    it(`a keyboard step past the window of a clipped scroller keeps the row rendered`, async () => {
-      mount_virtual({ on_row_click: () => {} })
-      await tick()
-      const scroller = doc_query<HTMLDivElement>(`.table-scroll`)
-      scroller.getBoundingClientRect = () =>
-        new DOMRect(0, -20 * row_height_px, 500, scroller.clientHeight)
-      await fire(document, new Event(`scroll`))
-      const last = [...rendered_rows()].at(-1)
-      if (!last) throw new Error(`no rendered rows`)
-      const next_idx = Number(last.getAttribute(`data-row-idx`)) + 1
-      await press(last, `ArrowDown`)
-      await fire(scroller, new Event(`scroll`)) // the scroll the browser fires after the jump
-      expect(document.activeElement).toBe(
-        doc_query(`tbody tr[data-row-idx="${next_idx}"]`),
-      )
-    })
 
     it(`clamps the rendered window when data shrinks below the scroll position`, async () => {
       const state = $state({ data: many_rows })
