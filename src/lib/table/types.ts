@@ -50,7 +50,7 @@ export type CellPos = { row: number; col: number }
 export type TableMatrix = {
   headers: string[]
   rows: string[][]
-  // per column; right-aligns numeric columns in Markdown and LaTeX. Missing entries count
+  // per column; right-aligns numeric columns in Markdown, LaTeX and HTML. Missing entries count
   // as non-numeric.
   numeric?: boolean[]
 }

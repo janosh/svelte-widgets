@@ -16,6 +16,43 @@ export const format_bytes = (bytes?: number): string => {
   return `${unit_idx ? shown(value) : value} ${BYTE_UNITS[unit_idx]}`
 }
 
+// Seconds as up to three consecutive units from the largest nonzero one: `2d 13h 16m`,
+// `4m 18s`, `2h 0m 5s`. Rounds to whole seconds first, so 0.4 reads `0s`.
+const DURATION_UNITS = [
+  [`d`, 86_400],
+  [`h`, 3600],
+  [`m`, 60],
+  [`s`, 1],
+] as const
+export const format_duration = (seconds: number): string => {
+  // Number.isFinite, not >= comparisons: those let null and numeric strings through
+  if (!Number.isFinite(seconds) || seconds < 0)
+    throw new RangeError(`format_duration: expected finite seconds >= 0, got ${seconds}`)
+  let rest = Math.round(seconds)
+  const counts = DURATION_UNITS.map(([unit, size]) => {
+    const count = Math.floor(rest / size)
+    rest %= size
+    return [count, unit] as const
+  })
+  const first = counts.findIndex(([count]) => count > 0)
+  if (first === -1) return `0s`
+  return counts
+    .slice(first, first + 3)
+    .map(([count, unit]) => `${count}${unit}`)
+    .join(` `)
+}
+
+// Standalone e-notation numbers in text as HTML powers of ten: `1.23e-4` ->
+// `1.23×10<sup>-4</sup>`, `1e-05` -> `10<sup>-5</sup>` (a bare mantissa of 1 is dropped).
+// Numbers glued to letters, digits or a trailing decimal (`v2e3`, `1e3.5`) stay as they
+// are. Takes plain or HTML-safe text, not markup with numbers inside attributes.
+export const format_power_ten = (text: string): string =>
+  text.replaceAll(
+    /(?<![\p{L}\d.])(?<mantissa>\d+(?:\.\d+)?)e(?<exponent>[+-]?\d+)(?![\p{L}\d]|\.\d)/giu,
+    (_match, mantissa: string, exponent: string) =>
+      `${mantissa === `1` ? `` : `${mantissa}×`}10<sup>${Number(exponent)}</sup>`,
+  )
+
 export interface FormatLocaleOptions {
   // significant digits non-integers round to; integers print in full in plain notation
   digits?: number

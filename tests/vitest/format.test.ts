@@ -1,5 +1,7 @@
 import {
   format_bytes,
+  format_duration,
+  format_power_ten,
   format_locale,
   format_num,
   type FormatLocaleOptions,
@@ -44,6 +46,59 @@ test.each([
   [1024 * 1024 * 1024 * 1000, `1000 GiB`],
 ])(`format_bytes(%s) should return %s`, (bytes, expected) => {
   expect(format_bytes(bytes)).toBe(expected)
+})
+
+test.each([
+  [0, `0s`],
+  [0.4, `0s`],
+  [52, `52s`],
+  [59.6, `1m 0s`], // rounds before splitting: no `60s`
+  [60, `1m 0s`],
+  [108.15, `1m 48s`],
+  [3599.5, `1h 0m 0s`],
+  [7205, `2h 0m 5s`],
+  [10_720.95, `2h 58m 41s`],
+  [86_400, `1d 0h 0m`],
+  [220_585.84, `2d 13h 16m`],
+  [1_000_000, `11d 13h 46m`],
+])(`format_duration(%s) = %s`, (seconds, expected) => {
+  expect(format_duration(seconds)).toBe(expected)
+})
+test.each([-0.4, -1, NaN, Infinity, null, `90`])(
+  `format_duration(%j) throws`,
+  (seconds) => {
+    expect(() => format_duration(seconds as number)).toThrow(RangeError)
+  },
+)
+
+test.each([
+  [`1.23e-4`, `1.23×10<sup>-4</sup>`],
+  [`5.67e+8`, `5.67×10<sup>8</sup>`], // explicit plus sign dropped
+  [`1.23E-4`, `1.23×10<sup>-4</sup>`],
+  [`9.01e12`, `9.01×10<sup>12</sup>`], // mantissa ending in 1 is kept
+  [`11e3`, `11×10<sup>3</sup>`],
+  [`1e6`, `10<sup>6</sup>`],
+  [`1e-05 and 1E+05`, `10<sup>-5</sup> and 10<sup>5</sup>`], // zero padding dropped
+  [`a 1×10 supercell, 1×100 grid`, `a 1×10 supercell, 1×100 grid`],
+  [`2.5×10<sup>-3</sup>`, `2.5×10<sup>-3</sup>`],
+  [``, ``],
+  [`numbers like 123.456 stay`, `numbers like 123.456 stay`],
+  // glued to letters (incl. non-ASCII), digits or decimals: not standalone numbers
+  [
+    `v12e3 1e35x 1.2.3e4 µ1e3 1e3é 1e+-5 1e3.5`,
+    `v12e3 1e35x 1.2.3e4 µ1e3 1e3é 1e+-5 1e3.5`,
+  ],
+  [`ends 1e-5.`, `ends 10<sup>-5</sup>.`],
+  [
+    `v2e3 and 1e3x stay, symprec=1e-5 and rmsd_1e-2 convert`,
+    `v2e3 and 1e3x stay, symprec=10<sup>-5</sup> and rmsd_10<sup>-2</sup> convert`,
+  ],
+  [
+    `multiple 1.2e3 and 4.5e-6 values`,
+    `multiple 1.2×10<sup>3</sup> and 4.5×10<sup>-6</sup> values`,
+  ],
+])(`format_power_ten(%j) = %j`, (text, expected) => {
+  expect(format_power_ten(text)).toBe(expected)
 })
 
 const sci: FormatLocaleOptions = { sci_range: [1e-3, 1e6] }
