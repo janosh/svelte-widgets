@@ -171,19 +171,12 @@ const lint: SharedConfig[`lint`] = {
     'no-await-in-loop': `off`,
     // permit sorting fresh/local arrays as a standalone statement
     'eslint-plugin-unicorn/no-array-sort': [`error`, { allowExpressionStatement: true }],
+    // `.map((item) => ({ ...item, key }))` is the idiomatic immutable update for small arrays
     'oxc/no-map-spread': `off`,
+    // parameterized tests branch on case data to pick which expectation applies
     'eslint-plugin-vitest/no-conditional-expect': `off`,
-    // Vitest default rules — too noisy
+    // typing every `vi.fn()` adds noise where call sites already infer the mock's shape
     'eslint-plugin-vitest/require-mock-type-parameters': `off`,
-    // tests mock absent globals by assignment (`globalThis.fetch = vi.fn()`), which vi.spyOn
-    // throws on
-    'eslint-plugin-vitest/prefer-spy-on': `off`,
-    // its autofix rewrites `toHaveBeenCalled()` to `toHaveBeenCalledWith()`, wrongly asserting
-    // zero args; the plain check is what most call sites mean
-    'eslint-plugin-vitest/prefer-called-with': `off`,
-    // benign barrel cycles (components import from the `index.ts` that re-exports them);
-    // breaking them conflicts with importing from `index.ts` barrels
-    'eslint-plugin-import/no-cycle': `off`,
     // `X.svelte?raw` and `X.svelte` are different modules, so importing both is fine
     'eslint-plugin-import/no-duplicates': [`error`, { considerQueryString: true }],
     // maxArgs 2 because vitest supports expect(actual, message)
