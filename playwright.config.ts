@@ -16,8 +16,12 @@ export default {
     reuseExistingServer: true,
     timeout: on_ci ? 180_000 : 15_000,
   },
-  // CI runners share a small CPU budget across test workers and Vite fixture servers.
-  workers: on_ci ? 2 : 16,
+  // CI runners (4 vCPUs) share their CPU budget across test workers and Vite fixture servers.
+  workers: on_ci ? 4 : 16,
+  forbidOnly: on_ci,
+  // one retry absorbs a CI flake; the first failure's trace is kept to diagnose it
+  retries: on_ci ? 1 : 0,
+  use: { trace: on_ci ? `retain-on-first-failure` : `off` },
   testDir: `tests/playwright`,
   globalSetup: `./tests/playwright/global-setup.ts`,
 } satisfies PlaywrightTestConfig

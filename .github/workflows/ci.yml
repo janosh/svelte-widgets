@@ -69,7 +69,17 @@ jobs:
         run: npx playwright install chromium --only-shell
 
       - name: E2E tests
-        run: npx playwright test --workers=4
+        run: npx playwright test
+
+      # first-failure traces, including flakes a retry passed
+      - name: Upload Playwright traces
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: playwright-test-results
+          path: test-results/
+          if-no-files-found: ignore
+          retention-days: 7
 
   link-check:
     runs-on: ubuntu-latest
