@@ -147,6 +147,10 @@ export const Optimade = {
 export const OutlierDetection = icon(
   `<g fill="currentColor"><circle cx="6" cy="15" r="1.4"/><circle cx="9" cy="12" r="1.5" opacity="0.7"/><circle cx="11" cy="16" r="1.3"/><circle cx="14" cy="13" r="1.5" opacity="0.8"/><circle cx="8" cy="18" r="1.2" opacity="0.6"/><circle cx="18" cy="6" r="1.7"/></g><circle cx="18" cy="6" r="4" fill="none" stroke="currentColor" stroke-width="1.4" stroke-dasharray="2 1"/><path d="M3 3v18h18" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" opacity="0.45"/>`,
 )
+// atoms of a chain riding a transverse wave over their dashed equilibrium line
+export const Phonons = icon(
+  `<g fill="none" stroke="currentColor" stroke-linecap="round"><path d="M1.5 12h21" stroke-width="1" stroke-dasharray="1.2 1.6" opacity="0.45"/><path d="M3 12C5 5.3 10 5.3 12 12s7 6.7 9 0" stroke-width="1.4"/></g><g fill="currentColor"><circle cx="3" cy="12" r="2.2"/><circle cx="7.5" cy="7" r="2.2"/><circle cx="12" cy="12" r="2.2"/><circle cx="16.5" cy="17" r="2.2"/><circle cx="21" cy="12" r="2.2"/></g>`,
+)
 export const RadarPlot = icon(
   `<g fill="none" stroke="currentColor" stroke-linejoin="round"><path d="m12 2l9.5 7l-3.6 11H6.1L2.5 9zM12 2v19M2.5 9L18 20M21.5 9L6 20" stroke-width="1" opacity="0.3"/><path d="m12 5l6 5l-2.5 7l-7-1l-3-6z" fill="currentColor" fill-opacity="0.3" stroke-width="1.5"/></g>`,
 )
