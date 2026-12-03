@@ -2,7 +2,7 @@
   import { untrack } from 'svelte'
   import type { HTMLDialogAttributes } from 'svelte/elements'
   import { fade } from 'svelte/transition'
-  import { track_backdrop_dismiss } from './dialog'
+  import { show_modal, track_backdrop_dismiss } from './dialog'
   import OptionList from './internal/OptionList.svelte'
   import { create_recent_list } from './browser/index'
   import { validate_cmd_actions } from './internal/command'
@@ -168,7 +168,7 @@
   })
   $effect(() => {
     if (!open) return
-    if (dialog && !dialog.open) dialog.showModal()
+    if (dialog && !dialog.open) show_modal(dialog)
     if (input && document.activeElement !== input) input.focus()
   })
 

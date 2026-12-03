@@ -1,4 +1,5 @@
 import type { Token, TokenizerAndRendererExtension } from 'marked'
+import { fragment_href } from '../heading-anchors.ts'
 import { escape_attribute } from '../highlight/hast.ts'
 import {
   child_tokens,
@@ -153,7 +154,7 @@ export function create_footnotes() {
       },
       renderer(token) {
         const { label, number, id } = token as Reference
-        return `<sup><a href="#${escape_attribute(`fn-${label}`)}" id="${escape_attribute(id)}" data-footnote-ref aria-describedby="${label_id}">${number}</a></sup>`
+        return `<sup><a href="${escape_attribute(fragment_href(`fn-${label}`))}" id="${escape_attribute(fragment_href(id).slice(1))}" data-footnote-ref aria-describedby="${label_id}">${number}</a></sup>`
       },
     },
   ]
@@ -270,14 +271,14 @@ export function create_footnotes() {
         .map(({ occurrence, id }) => {
           const suffix = occurrence === 1 ? `` : `-${occurrence}`
           const sup = occurrence === 1 ? `` : `<sup>${occurrence}</sup>`
-          return `<a href="#${escape_attribute(id)}" data-footnote-backref aria-label="Back to reference ${idx + 1}${suffix}">↩${sup}</a>`
+          return `<a href="${escape_attribute(fragment_href(id))}" data-footnote-backref aria-label="Back to reference ${idx + 1}${suffix}">↩${sup}</a>`
         })
         .join(` `)
       const body = render(definition.tokens)
       const content = body.endsWith(`</p>\n`)
         ? `${body.slice(0, -`</p>\n`.length)} ${backrefs}</p>\n`
         : `${body}<p>${backrefs}</p>\n`
-      return `<li id="${escape_attribute(`fn-${label}`)}">\n${content}</li>\n`
+      return `<li id="${escape_attribute(fragment_href(`fn-${label}`).slice(1))}">\n${content}</li>\n`
     })
     return items.length
       ? `<section data-footnotes class="footnotes" aria-labelledby="${label_id}">\n${label_html}\n<ol>\n${items.join(``)}</ol>\n</section>\n`

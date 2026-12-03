@@ -126,6 +126,20 @@ describe(`render_mermaid`, () => {
     // one broken diagram does not stop the rest
     expect(valid.querySelector(`svg`)).not.toBeNull()
   })
+
+  test(`a failed run rejects for its caller without wedging later renders`, async () => {
+    mermaid.initialize.mockImplementationOnce(() => {
+      throw new Error(`chunk failed to load`)
+    })
+    const [first, second] = [diagram(`graph LR`), diagram(`graph TD`)]
+    document.body.append(first)
+    await expect(render_mermaid(first)).rejects.toThrow(`chunk failed to load`)
+    expect(first.querySelector(`svg`)).toBeNull()
+    document.body.append(second)
+    await render_mermaid(document.body)
+    expect(first.querySelector(`svg`)).not.toBeNull()
+    expect(second.querySelector(`svg`)).not.toBeNull()
+  })
 })
 
 describe(`mermaid_diagrams attachment`, () => {

@@ -111,8 +111,9 @@ export function numbers_from_param(
     params
       .get(key)
       ?.split(`,`)
+      // one way to split each token, so a long digit run fails in linear time
       .map((token) =>
-        /^-?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(token) ? Number(token) : NaN,
+        /^-?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(token) ? Number(token) : NaN,
       ) ?? []
   // a sum of huge values overflows to Infinity, which only matters when dividing by it
   const total = values.reduce((sum, value) => sum + value, 0)

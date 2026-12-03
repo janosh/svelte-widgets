@@ -141,7 +141,7 @@ describe(`keyboard shortcut parsing`, () => {
   test.each([
     [`+`, { key: `+`, ctrl: false, shift: false, alt: false, meta: false }],
     [`ctrl++`, { key: `+`, ctrl: true, shift: false, alt: false, meta: false }],
-    [`ctrl+shift++`, { key: `+`, ctrl: true, shift: true, alt: false, meta: false }],
+    [`ctrl+shift++`, { key: `+`, ctrl: true, shift: false, alt: false, meta: false }], // implied by +
     // non-plus keys and the remaining modifiers (alt, meta, cmd alias)
     [`k`, { key: `k`, ctrl: false, shift: false, alt: false, meta: false }],
     [`cmd+k`, { key: `k`, ctrl: false, shift: false, alt: false, meta: true }],
@@ -151,7 +151,7 @@ describe(`keyboard shortcut parsing`, () => {
     // split on `+`. `space` never matched before: parts are trimmed, so ` ` was unspellable.
     [`ctrl+plus`, { key: `+`, ctrl: true, shift: false, alt: false, meta: false }],
     [`ctrl+space`, { key: ` `, ctrl: true, shift: false, alt: false, meta: false }],
-    [`shift+comma`, { key: `,`, ctrl: false, shift: true, alt: false, meta: false }],
+    [`shift+comma`, { key: `,`, ctrl: false, shift: false, alt: false, meta: false }],
   ])(`parse_shortcut(%j)`, (shortcut, expected) => {
     expect(parse_shortcut(shortcut)).toEqual(expected)
   })
@@ -188,9 +188,19 @@ describe(`keyboard shortcut parsing`, () => {
   test.each([
     [`ctrl++`, { key: `+`, ctrlKey: true }, true],
     [`ctrl++`, { key: `+`, ctrlKey: true, shiftKey: true }, true],
-    [`ctrl+shift++`, { key: `+`, ctrlKey: true }, false],
+    // a caseless symbol's event.key already says whether Shift typed it (US Shift+/ is `?`
+    // with shiftKey), so shift is dropped from its combos: `shift+?` is just `?`
+    [`ctrl+shift++`, { key: `+`, ctrlKey: true }, true],
+    [`?`, { key: `?`, shiftKey: true }, true],
+    [`?`, { key: `?` }, true], // layouts typing ? unshifted
+    [`shift+?`, { key: `?` }, true],
+    [`ctrl+!`, { key: `!`, ctrlKey: true, shiftKey: true }, true],
+    [`shift+/`, { key: `?`, shiftKey: true }, false], // event.key is `?`, never `/`
     [`ctrl+`, { key: `+`, ctrlKey: true }, false],
-    // the shift escape hatch is plus-only: every other modifier must match exactly
+    // letters and whitespace keep Shift significant, as do all other modifiers
+    [`k`, { key: `K`, shiftKey: true }, false],
+    [`space`, { key: ` `, shiftKey: true }, false],
+    [`shift+space`, { key: ` `, shiftKey: true }, true],
     [`cmd+k`, { key: `K`, metaKey: true }, true], // event key is lowercased
     [`command+k`, { key: `k`, metaKey: true }, true],
     [`control+k`, { key: `k`, ctrlKey: true }, true],
@@ -237,6 +247,12 @@ describe(`shortcut rebinding`, () => {
     [linux, { key: `constructor`, ctrlKey: true }, `mod+constructor`],
     [linux, { key: `__proto__` }, `__proto__`],
     [linux, { key: `Escape` }, `escape`], // bare keys are combos too
+    // Shift that typed a caseless symbol is part of the symbol, not of the combo
+    [linux, { key: `?`, shiftKey: true }, `?`],
+    [linux, { key: `!`, shiftKey: true, altKey: true }, `alt+!`],
+    [linux, { key: `+`, ctrlKey: true, shiftKey: true }, `mod+plus`],
+    [linux, { key: `K`, shiftKey: true }, `shift+k`],
+    [linux, { key: ` `, shiftKey: true }, `shift+space`],
   ])(`event_to_combo on %s`, (user_agent, init, expected) => {
     stub_props(globalThis.navigator, { userAgent: user_agent })
     const event = keydown(init)
@@ -274,6 +290,8 @@ describe(`shortcut rebinding`, () => {
     [`MOD+K`, `mod+k`], // mod is a modifier in its own right, not resolved here
     [`ctrl++`, `ctrl+plus`], // this repo's literal plus spelling, canonicalized
     [`ctrl+plus`, `ctrl+plus`],
+    [`ctrl+shift+?`, `ctrl+?`], // shift is implied by a caseless symbol
+    [`shift+comma`, `comma`], // spelled-out tokens too
     [`ctrl+,`, `ctrl+comma`],
     [`  Alt +  Space `, `alt+space`], // segments are trimmed
     [`escape`, `escape`], // bare key
@@ -319,6 +337,12 @@ describe(`shortcut rebinding`, () => {
       // copy/cut collide, so both are dropped; that frees `mod+c` again, which paste's
       // override had been holding uncontested until copy's default came back
       [`cascading collision`, { copy: `mod+q`, cut: `mod+q`, paste: `mod+c` }, {}],
+      // `?` and `shift+?` are one shortcut, so they collide
+      [
+        `symbol collides with its shift spelling`,
+        { copy: `mod+?`, cut: `mod+shift+?` },
+        {},
+      ],
     ])(`%s`, (_desc, value, expected) => {
       const overrides = sanitize_shortcut_overrides(value, defaults)
       expect(overrides).toEqual(expected)

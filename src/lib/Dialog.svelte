@@ -70,7 +70,7 @@
   })
   $effect(() => {
     if (!open || !surface || surface.open) return
-    focus_origin = focusable(document.activeElement) ?? focus_origin
+    focus_origin = focusable(document.activeElement)
     // Native modal stacking makes only the innermost nested dialog interactive and gives
     // Escape to that dialog before its ancestors.
     show_modal(surface)

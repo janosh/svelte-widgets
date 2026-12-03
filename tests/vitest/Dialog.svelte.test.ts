@@ -115,6 +115,22 @@ describe(`Dialog`, () => {
     },
   )
 
+  // a stale opener would yank focus back (and scroll the page) after a blank-page click
+  test(`a programmatic reopen from body doesn't restore the previous opener`, async () => {
+    const props = mount_dialog({ open: false })
+    trigger().focus()
+    await click(trigger())
+    await click(item(`dialog-action`))
+    expect(document.activeElement).toBe(trigger())
+
+    trigger().blur() // a press on blank page leaves focus on body
+    props.open = true
+    await tick()
+    await click(item(`dialog-action`))
+    expect(surface()).toBeNull()
+    expect(document.activeElement).toBe(document.body)
+  })
+
   test(`snippet, native and controlled closes each report once`, async () => {
     const [on_open, on_close, onclose] = [vi.fn(), vi.fn(), vi.fn()]
     const props = mount_dialog({ open: false, on_open, on_close, onclose })

@@ -501,6 +501,23 @@ describe(`GitHub footnotes`, () => {
     expect(manifest.links.map(({ url }) => url)).not.toContain(`/nowhere`)
   })
 
+  // SvelteKit's prerender crawler decodeURIs every href and id and throws on a bare `%`
+  test.each([
+    [`50%`, `50%25`],
+    [`ü`, `%C3%BC`],
+  ])(`label %j gets percent-encoded hrefs and ids`, async (label, encoded) => {
+    const html = await render_html(`x[^${label}]\n\n[^${label}]: note`)
+    const container = document.createElement(`div`)
+    container.innerHTML = html
+    const hrefs = [...container.querySelectorAll(`a[href^="#"]`)].map(
+      (link) => link.getAttribute(`href`) ?? ``,
+    )
+    expect(hrefs).toEqual([`#fn-${encoded}`, `#fnref-${encoded}`])
+    const ids = [...container.querySelectorAll(`[id]`)].map(({ id }) => id)
+    for (const href of hrefs) expect(ids).toContain(href.slice(1))
+    for (const value of [...hrefs, ...ids]) expect(() => decodeURI(value)).not.toThrow()
+  })
+
   test(`gives every reference a document-unique id`, async () => {
     // `[^a]`'s second reference and `[^a-2]`'s first would both be fnref-a-2
     const html = await render_html(`A[^a] again[^a] B[^a-2]\n\n[^a]: x\n[^a-2]: y`)

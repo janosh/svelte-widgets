@@ -1,6 +1,6 @@
 ## `hotkey`
 
-Declarative keybindings over the same matcher `CommandMenu` uses. `mod` is Cmd on Apple keyboards and Ctrl elsewhere. Bare keys stay out of the way while you type in a field; chords always fire.
+Declarative keybindings over the same matcher `CommandMenu` uses. `mod` is Cmd on Apple keyboards and Ctrl elsewhere. Bare keys stay out of the way while you type in a field; chords always fire. Bind a symbol by the character it types (`?`, not `shift+/`). The character already implies Shift, so `shift+?` and `?` are the same shortcut.
 
 ```svelte example id="attachments-hotkey"
 <script lang="ts">
@@ -16,7 +16,7 @@ Declarative keybindings over the same matcher `CommandMenu` uses. `mod` is Cmd o
     global: true,
     bindings: [
       { keys: `mod+b`, handler: () => record(`bold`) },
-      { keys: [`?`, `shift+/`], handler: () => record(`help`) },
+      { keys: `?`, handler: () => record(`help`) },
       { keys: `Enter`, handler: () => record(`submit`), allow_in_inputs: true },
     ],
   })}

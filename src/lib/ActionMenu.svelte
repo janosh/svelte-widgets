@@ -9,7 +9,7 @@
     CmdAction,
     CmdSection,
   } from './types'
-  import { focusable } from './attachments/shared'
+  import { escape_layer, focusable } from './attachments/shared'
   import { validate_cmd_actions } from './internal/command'
   import { track_open } from './internal/open-state.svelte.ts'
   import { chain_handlers } from './utils'
@@ -213,9 +213,14 @@
     }
     document.addEventListener(`pointerdown`, on_press, true)
     document.addEventListener(`keydown`, on_key, true)
+    // the browser's close watcher dismisses an auto popover on Escape, so claim the key from
+    // outer layers (a hosting pane's capture listener would cancel it first) without
+    // canceling it ourselves
+    const release_escape = escape_layer(() => node.matches(`:popover-open`))
     return () => {
       document.removeEventListener(`pointerdown`, on_press, true)
       document.removeEventListener(`keydown`, on_key, true)
+      release_escape()
     }
   }
   let native_dismiss_via: `escape` | `pointer` | null = null

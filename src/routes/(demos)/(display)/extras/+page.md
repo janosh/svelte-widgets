@@ -332,7 +332,7 @@ To keep the list and your buttons' hints in sync, describe each shortcut once as
   const shortcuts = [
     { keys: `mod+k`, label: `Open command menu` },
     { keys: [`ArrowLeft`, `ArrowRight`], label: `Previous / next frame` },
-    { keys: `shift+?`, label: `Show help` },
+    { keys: `?`, label: `Show help` },
     { keys: `Escape`, label: `Close the open pane` },
     { keys: [], keys_label: `⌘/Ctrl + scroll`, label: `Zoom` },
   ]

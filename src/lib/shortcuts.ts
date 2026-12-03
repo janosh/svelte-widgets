@@ -14,6 +14,13 @@ const KEY_TOKENS = new Map([
 ])
 const TOKEN_KEYS = new Map([...KEY_TOKENS].map(([key, token]) => [token, key]))
 
+// A caseless symbol like `?` or `!` already says in event.key whether Shift produced it (on
+// US layouts Shift+/ arrives as `?` with shiftKey), so `shift` is dropped from its combos and
+// `?` and `shift+?` are one shortcut. Letters fold case and whitespace keys look alike with
+// and without Shift, so for those Shift stays significant.
+const shift_in_key = (key: string): boolean =>
+  /^\S$/u.test(key) && key.toLowerCase() === key.toUpperCase()
+
 export function parse_shortcut(shortcut: string) {
   const parts = shortcut_parts(shortcut, true)
   if (!parts) return null
@@ -37,7 +44,7 @@ export function matches_shortcut(
   return (
     event.key.toLowerCase() === key &&
     event.ctrlKey === ctrl &&
-    (event.shiftKey === shift || (key === `+` && !shift)) &&
+    (event.shiftKey === shift || shift_in_key(key)) &&
     event.altKey === alt &&
     event.metaKey === meta
   )
@@ -175,7 +182,7 @@ export function event_to_combo(
     meta: event.metaKey,
     ctrl: event.ctrlKey,
     alt: event.altKey,
-    shift: event.shiftKey,
+    shift: event.shiftKey && !shift_in_key(key),
   }
   const primary = primary_modifier()
   if (mod && held[primary]) {
@@ -203,7 +210,11 @@ function shortcut_parts(combo: string, resolve_mod = false): string[] | null {
   const keys = parts.filter((part) => !MODIFIER_ORDER.includes(part))
   if (keys.length !== 1 || MODIFIER_EVENT_KEYS.has(keys[0])) return null
   const key = KEY_TOKENS.get(keys[0]) ?? keys[0]
-  return [...MODIFIER_ORDER.filter((name) => parts.includes(name)), key]
+  const shift_implied = shift_in_key(TOKEN_KEYS.get(key) ?? key)
+  const mods = MODIFIER_ORDER.filter(
+    (name) => parts.includes(name) && !(shift_implied && name === `shift`),
+  )
+  return [...mods, key]
 }
 
 // shortcut_parts with `mod` resolved, throwing on junk
