@@ -2012,6 +2012,7 @@ to the delegated tooltip (otherwise plain text, no extra node) -->
           <input
             type="number"
             class="page-input"
+            aria-label="Page"
             min="1"
             max={total_pages}
             value={page}
@@ -2030,6 +2031,7 @@ to the delegated tooltip (otherwise plain text, no extra node) -->
       {#if page_sizes}
         <select
           class="page-size-select"
+          aria-label="Rows per page"
           onchange={(event) => {
             page_size = parseInt(event.currentTarget.value, 10)
             current_page = 1

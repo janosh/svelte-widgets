@@ -21,6 +21,7 @@ import {
   TABLE_EXPORT_FORMATS,
   VIRTUAL_ROW_THRESHOLD,
 } from '#lib/table/index.ts'
+import { audit_a11y } from '#lib/a11y.ts'
 import { html_to_text, is_plain_object } from '#lib/utils.ts'
 import type { Component, ComponentProps } from 'svelte'
 import { createRawSnippet, flushSync, tick } from 'svelte'
@@ -1640,7 +1641,7 @@ describe(`DataTable`, () => {
     })
 
     // a default page size missing from page_sizes showed as the first option instead
-    it(`lists the current page size among page_sizes`, () => {
+    it(`lists the current page size among page_sizes and names both controls`, () => {
       mount_sample({ data: large_data, pagination: { page_sizes: [10, 50] } })
       const select = doc_query<HTMLSelectElement>(`.page-size-select`)
       expect([...select.options].map((option) => option.value)).toEqual([
@@ -1649,6 +1650,11 @@ describe(`DataTable`, () => {
         `50`,
       ])
       expect(select.value).toBe(`25`)
+      const names = [`.page-input`, `.page-size-select`].map((selector) =>
+        doc_query(selector).getAttribute(`aria-label`),
+      )
+      expect(names).toEqual([`Page`, `Rows per page`])
+      expect(audit_a11y(doc_query(`.pagination`), { rules: [`name`] })).toEqual([])
     })
 
     it.each([`parent`, `select`])(`applies page-size changes from %s`, async (origin) => {

@@ -141,6 +141,24 @@ Past `VIRTUAL_ROW_THRESHOLD` (500, exported from `svelte-widgets/table`) data ro
 <DataTable {data} striped />
 ```
 
+### Pagination
+
+Pass `pagination` (`true` or `{ page_size, page_sizes, on_page_size_change }`, default page size 25) to show one page of rows at a time, with first/previous/next/last buttons, a page number input and, given `page_sizes`, a rows-per-page picker. Sorting, search and filters apply before paging, and select-all covers the current page.
+
+```svelte example id="data-table-paginated"
+<script lang="ts">
+  import { DataTable } from 'svelte-widgets/table'
+
+  const data = Array.from({ length: 120 }, (_, idx) => ({
+    id: idx + 1,
+    square: (idx + 1) ** 2,
+    parity: idx % 2 ? `odd` : `even`,
+  }))
+</script>
+
+<DataTable {data} pagination={{ page_size: 10, page_sizes: [10, 25, 50] }} />
+```
+
 ## Table building blocks
 
 The same parts, for tables that keep their own markup and row model: `ColumnPicker` (show/hide columns), `ColumnFilter` (a per-column range, checklist or substring filter), `CellSelection` with the `cell_range_select` attachment (drag-select cells and copy them as TSV), and serializers to CSV, TSV, JSON, Markdown and LaTeX.
