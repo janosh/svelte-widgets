@@ -32,7 +32,7 @@
   import Spinner from './Spinner.svelte'
   import Icon from './Icon.svelte'
   import LiveMessage from './LiveMessage.svelte'
-  import { ChevronDown, ChevronExpand, ChevronRight, Cross, Disabled } from './icons'
+  import { ChevronDown, ChevronExpand, ChevronRight, Cross, Ban } from './icons'
   import { merge_defaults, MULTI_SELECT_LABELS } from './labels'
   import type {
     MultiSelectCloseVia,
@@ -1789,7 +1789,7 @@
       {@render disabled_icon()}
     {:else}
       <Icon
-        icon={Disabled}
+        icon={Ban}
         style="width: 14pt; margin: 0 2pt"
         data-name="disabled-icon"
         aria-disabled="true"

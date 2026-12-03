@@ -2,6 +2,7 @@ import { Icon } from '#lib'
 import * as icons from '#lib/icons.ts'
 import type { IconData } from '#lib/icons.ts'
 import { escape_template_literal } from '#root/scripts/generate-icons.ts'
+import { icon_aliases, iconify_icons } from '#root/scripts/icons-manifest.ts'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { mount } from 'svelte'
@@ -53,6 +54,24 @@ describe(`icons-manifest`, () => {
       /(?<![A-Z])(?:Api|Css|Html|Json|Pdf|Csv|Xml|Sql|Cpu|Gpu|Ssh|Usb|Vpn|Dna|Qr)(?![a-z])/u
     expect(names.filter((name) => lower_cased.test(name))).toEqual([])
   })
+
+  test(`emits each glyph's aliases into its generated comment`, () => {
+    const generated = readFileSync(
+      `${import.meta.dirname}/../../src/lib/icons/generated.ts`,
+      `utf8`,
+    )
+    const comments = new Map(
+      [
+        ...generated.matchAll(/^export const (?<name>\w+) = .* \/\/ (?<comment>.+)$/gmu),
+      ].map(({ groups }) => [groups?.name, groups?.comment]),
+    )
+    expect(Object.keys(icon_aliases).filter((name) => !comments.has(name))).toEqual([])
+    const ids: Record<string, string> = iconify_icons
+    for (const [name, aliases] of Object.entries(icon_aliases)) {
+      expect(comments.get(name)).toBe(`${ids[name]} aka ${aliases.join(`, `)}`)
+    }
+    expect(comments.get(`Octahedron`)).toContain(`Brillouin zone`)
+  })
 })
 
 describe(`Icon`, () => {
@@ -83,7 +102,7 @@ describe(`Icon`, () => {
   test(`strokes exactly the hand-drawn glyphs, always with currentColor`, () => {
     const stroked = Object.entries<IconData>(icons).filter(([, icon]) => icon.stroke)
     expect(stroked.map(([name]) => name).join(` `)).toBe(
-      `BandStructure BrillouinZone DensityOfStates FermiSurface Histogram Issues Magnetic Materials NeuralNetwork RepoFork SolarPanel`,
+      `BandStructure BrillouinZone DensityOfStates FermiSurface Histogram NeuralNetwork RepoFork`,
     )
     expect([...new Set(stroked.map(([, icon]) => icon.stroke))]).toEqual([`currentColor`])
   })
@@ -204,7 +223,7 @@ describe(`icon catalog page`, () => {
 })
 
 // custom.ts builds glyphs through builders.ts calls, which bundlers keep unless marked pure: a page
-// importing one icon then shipped all ~150 hand-made glyphs
+// importing one icon then shipped every hand-made glyph
 test(`a bundle importing one icon drops every other glyph`, async () => {
   const { build } = await import(`vite`)
   const dir = mkdtempSync(`${tmpdir()}/icon-shake-`)

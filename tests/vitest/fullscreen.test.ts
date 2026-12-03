@@ -104,8 +104,8 @@ test(`default enter and exit glyphs fill the same centered share of the icon box
   const enter_share = share(view_box(), [5, 19])
   flag.set(true)
   await settle()
-  expect(icon_path(button)).toBe(icons.ExitFullscreen.d)
-  expect(share(view_box(), [4, 20])).toBeCloseTo(enter_share, 5)
+  expect(icon_path(button)).toBe(icons.FullscreenExit.d)
+  expect(share(view_box(), [5, 19])).toBeCloseTo(enter_share, 5)
   expect(enter_share).toBeCloseTo(0.768, 3)
 })
 
@@ -246,7 +246,7 @@ describe(`flag <-> browser sync`, () => {
     expect(document.fullscreenElement).toBe(wrapper)
     expect(button.getAttribute(`aria-pressed`)).toBe(`true`)
     expect(button.getAttribute(`aria-label`)).toBe(`Exit fullscreen`)
-    expect(icon_path(button)).toBe(icons.ExitFullscreen.d)
+    expect(icon_path(button)).toBe(icons.FullscreenExit.d)
 
     button.click()
     await settle()
@@ -629,7 +629,7 @@ describe(`button rendering`, () => {
         fullscreen: true,
       })
       expect(exiting.button.title).toBe(`Exit fullscreen`)
-      expect(icon_path(exiting.button)).toBe(icons.ExitFullscreen.d)
+      expect(icon_path(exiting.button)).toBe(icons.FullscreenExit.d)
       expect(exiting.button.classList.contains(`corner`)).toBe(false) // placement is opt-in
 
       // an explicitly undefined key must fall back too - a plain spread would render nothing

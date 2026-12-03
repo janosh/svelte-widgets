@@ -1,4 +1,4 @@
-// Iconify glyphs as ExportName: `collection:icon-id`; custom export names are reserved.
+// Iconify glyphs as ExportName: `collection:icon-id`.
 // Prefer one glyph per concept; suffix intentional alternatives with Variant.
 // Browse ids at https://icones.js.org.
 export const iconify_icons = {
@@ -642,7 +642,7 @@ export const iconify_icons = {
   Comment: `mdi:comment`,
   Email: `mdi:email`,
   EmailCheck: `mdi:email-check-outline`,
-  EmailOpen: `mdi:email-open-outline`, // opened envelope; closed is custom.ts Email
+  EmailOpen: `mdi:email-open-outline`,
   EmailOutline: `mdi:email-outline`,
   EmailPlus: `mdi:email-plus-outline`,
   EmailSend: `mdi:email-send-outline`,
@@ -753,7 +753,9 @@ export const iconify_icons = {
   ChartSpline: `lucide:chart-spline`,
   ChartTimeline: `mdi:chart-timeline-variant`,
   ChartTree: `mdi:chart-tree`,
+  ChartTreemap: `carbon:chart-treemap`,
   ChartTSNE: `carbon:chart-t-sne`,
+  ChartViolin: `carbon:chart-violin-plot`,
   ChartWaterfall: `mdi:chart-waterfall`,
   Cone: `mdi:cone`,
   CosineWave: `mdi:cosine-wave`,
@@ -2032,3 +2034,65 @@ export const iconify_icons = {
   HumanWhiteCane: `mdi:human-white-cane`,
   PersonStanding: `lucide:person-standing`,
 } as const
+
+// What an icon can stand for beyond its name, e.g. Octahedron for a Brillouin zone. Emitted into
+// each glyph's trailing comment in generated.ts as `aka …` so icon galleries can search it.
+// Aliases never contain commas: generated comments split on them.
+export const icon_aliases = {
+  // science stand-ins
+  AtomVariant: [`Bohr atom`, `electron shells`],
+  Beaker: [`chemistry`, `lab`],
+  BrainCircuit: [`neural network`, `machine learning`, `ML model`],
+  ChartArea: [`binary phase diagram`, `area plot`],
+  ChartBellCurve: [`density of states`, `DOS`, `distribution`],
+  ChartLineStacked: [`bands + DOS`],
+  ChartMultiline: [`band structure`, `bands`],
+  ChartSpline: [`equation of state`, `EOS`, `fit`],
+  CosineWave: [`phonons`, `phonon modes`, `vibrations`],
+  Crystal: [`crystal`, `gem`, `materials`],
+  Cube: [`unit cell`, `3D`],
+  DatabaseSearch: [`OPTIMADE`, `query`],
+  Diffraction: [`XRD`, `diffraction pattern`, `sine wave`],
+  DotsGrid: [`lattice`, `grid of points`],
+  Gas: [`gas`, `cylinder`],
+  Hexagon: [`benzene`, `graphene`, `hexagonal lattice`],
+  LayoutDashboard: [`electronic structure`, `dashboard`],
+  Liquid: [`Pourbaix diagram`, `aqueous stability`, `water`],
+  Magnet: [`magnetic`, `magnetism`, `spin`],
+  Molecule: [`COHP`, `COOP`, `bonding`, `chemical bonds`],
+  MortarPestle: [`synthesis`, `synthesis planner`, `grind`],
+  Octahedron: [`Brillouin zone`, `BZ`, `polyhedron`],
+  Orbit: [`orbital`, `electron orbit`],
+  Polymer: [`polymer`, `chain`],
+  Pressure: [`P–T phase diagram`, `pressure-temperature`, `gauge`],
+  Pulse: [`IR spectrum`, `Raman spectrum`, `vibrational spectroscopy`],
+  Pyramid: [`ternary T–x phase diagram`, `tetrahedron`],
+  SelectDrag: [`linked brushing`, `box select`],
+  Sphere: [`Fermi surface`, `ball`],
+  Thermometer: [`temperature`],
+  Triangle: [`ternary plot`, `ternary diagram`],
+  VectorPolygon: [`chemical potential diagram`, `polygon`],
+  VectorPolyline: [`convex hull`, `polyline`],
+  // plot-type stand-ins
+  ChartBarStacked: [`space group bar plot`, `stacked bars`],
+  ChartBoxPlot: [`box plot`, `box and whisker`],
+  ChartHistogram: [`histogram`, `binned counts`],
+  ChartScatterHexbin: [`binned scatter plot`, `hexbin`, `density scatter`],
+  ChartViolin: [`violin plot`, `KDE`],
+  GradientHorizontal: [`color bar`, `colorscale`, `legend`],
+  Lint: [`data cleaning`, `broom`, `tidy`],
+  TableLarge: [`heatmap table`, `data table`],
+  ViewGrid: [`facet grid`, `small multiples`, `2x2 grid`],
+  // UI and site stand-ins
+  Article: [`paper`, `publication`, `preprint`],
+  Ban: [`disabled`, `not allowed`],
+  BookOpen: [`docs`, `documentation`, `guide`],
+  CircleDashed: [`unavailable`, `missing`, `pending`],
+  Close: [`cross`, `dismiss`, `x`],
+  Columns: [`two columns`, `split view`],
+  FileQuestion: [`missing metadata`, `unknown file`],
+  GitHub: [`issues`, `repository`],
+  HandClap: [`acknowledgements`, `applause`, `thanks`],
+  History: [`changelog`, `versions`],
+  SourceFork: [`fork`, `repo fork`],
+} as const satisfies Partial<Record<keyof typeof iconify_icons, readonly string[]>>
