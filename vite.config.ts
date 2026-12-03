@@ -37,10 +37,11 @@ const docs = markdown_vite(
 // aliases precede the prefix rule (tsconfig.json `paths` resolves them by a fallback location).
 const self_aliases: { find: string | RegExp; replacement: string }[] = []
 // TypeScript 7 infers the JSON exports' values as unknown, so name the shape we read
-for (const [path, target] of Object.entries<{ default?: string; types?: string }>(
+// (null targets block internal subpaths)
+for (const [path, target] of Object.entries<{ default?: string; types?: string } | null>(
   package_json.exports,
 )) {
-  if (target.default?.endsWith(`.svelte.js`))
+  if (target?.default?.endsWith(`.svelte.js`))
     self_aliases.push({
       find: path.replace(`.`, `svelte-widgets`),
       replacement: resolve(

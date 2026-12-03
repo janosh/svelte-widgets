@@ -52,11 +52,30 @@
       "svelte": "./dist/code-editor/DiffView.svelte",
       "default": "./dist/code-editor/DiffView.svelte"
     },
+    "./ColumnFilter.svelte": {
+      "types": "./dist/table/ColumnFilter.svelte.d.ts",
+      "svelte": "./dist/table/ColumnFilter.svelte",
+      "default": "./dist/table/ColumnFilter.svelte"
+    },
+    "./ColumnPicker.svelte": {
+      "types": "./dist/table/ColumnPicker.svelte.d.ts",
+      "svelte": "./dist/table/ColumnPicker.svelte",
+      "default": "./dist/table/ColumnPicker.svelte"
+    },
+    "./DataTable.svelte": {
+      "types": "./dist/table/DataTable.svelte.d.ts",
+      "svelte": "./dist/table/DataTable.svelte",
+      "default": "./dist/table/DataTable.svelte"
+    },
     "./*.svelte": {
       "types": "./dist/*.svelte.d.ts",
       "svelte": "./dist/*.svelte",
       "default": "./dist/*.svelte"
     },
+    "./internal/*": null,
+    "./code-editor/*": null,
+    "./json-tree/*": null,
+    "./table/*": null,
     ".": {
       "types": "./dist/index.d.ts",
       "svelte": "./dist/index.js",
