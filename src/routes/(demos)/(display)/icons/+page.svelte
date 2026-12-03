@@ -6,6 +6,7 @@
   import { to_error } from 'svelte-widgets/utils'
   import * as icon_module from 'svelte-widgets/icons'
   import type { IconData } from 'svelte-widgets/icons'
+  import { icon_aliases } from '#root/scripts/icons-manifest.ts'
 
   // The catalog is the one place a star import is right: every other call site should
   // import the single glyph it needs so the bundler can drop the rest.
@@ -27,8 +28,14 @@
   }
 
   const needle = $derived(query.trim())
+  // what each glyph can stand for (Octahedron: Brillouin zone), searched alongside its name
+  const aliases: Record<string, readonly string[]> = icon_aliases
   const matches = $derived(
-    catalog.filter(([name]) => name.toLowerCase().includes(needle.toLowerCase())),
+    catalog.filter(([name]) =>
+      [name, ...(aliases[name] ?? [])].some((term) =>
+        term.toLowerCase().includes(needle.toLowerCase()),
+      ),
+    ),
   )
 
   const usage = `<script>
@@ -62,9 +69,9 @@
 <div class="controls">
   <input
     type="search"
-    placeholder="Filter {catalog.length} icons by name…"
+    placeholder="Filter {catalog.length} icons by name or use, e.g. Brillouin zone…"
     bind:value={query}
-    aria-label="Filter icons by name"
+    aria-label="Filter icons by name or alias"
   />
   <label>
     size {size}px
@@ -88,10 +95,16 @@
 
 <ul class="grid" style="--icon-size: {size}px">
   {#each matches as [name, icon] (name)}
+    {@const aka = aliases[name]?.join(`, `)}
     <li>
-      <button type="button" onclick={() => void copy_icon(name)} title="Copy “{name}”">
+      <button
+        type="button"
+        onclick={() => void copy_icon(name)}
+        title={aka ? `Copy “${name}” (also: ${aka})` : `Copy “${name}”`}
+      >
         <Icon {icon} />
         <span class="name">{copied.has(name) ? `copied!` : name}</span>
+        {#if aka}<small class="aka">{aka}</small>{/if}
       </button>
     </li>
   {/each}
@@ -162,5 +175,15 @@
     line-height: 1.2;
     overflow-wrap: anywhere;
     opacity: 0.8;
+  }
+  .aka {
+    font-size: 0.62rem;
+    line-height: 1.2;
+    opacity: 0.55;
+    text-align: center;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
   }
 </style>

@@ -10,7 +10,6 @@ export { default as DataTable } from './DataTable.svelte'
 export {
   cell_readers,
   cell_text,
-  DATETIME_MODE_LABELS,
   DATETIME_MODES_BY_KIND,
   discover_columns,
   format_datetime,

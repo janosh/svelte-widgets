@@ -20,7 +20,7 @@
 <MultiSelect
   {options}
   placeholder="Pick your favorite foods"
-  remove_all_title="Remove all foods"
+  labels={{ remove_all: `Remove all foods` }}
   close_dropdown_on_select
   style="width: min(500px, 100%)"
   invalid

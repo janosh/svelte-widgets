@@ -2,6 +2,7 @@
 import type { Snippet } from 'svelte'
 import type { ClassValue, HTMLAttributes } from 'svelte/elements'
 import type { CmdSection, ElementProps } from '../types'
+import type { DataTableLabels } from './labels'
 import type { ColumnFilterValue } from './types'
 
 // Every format a table can export, for opting in: <DataTable export_formats={TABLE_EXPORT_FORMATS}>
@@ -139,6 +140,12 @@ export type Pagination =
 // minimum rows kept in the DOM, also the render count when the container size is unknown (SSR).
 export type VirtualScroll = boolean | { overscan?: number; min_window?: number }
 
+// Unset `virtual` turns on past this many data rows: there a 30-column table takes ~0.35 s to
+// mount in Chromium with every cell rendered, ~60 ms virtualized at any row count. Counted in
+// rows, not cells, since virtualization windows rows only (every column of a rendered row
+// renders), so showing or hiding columns mustn't flip the rendering mode.
+export const VIRTUAL_ROW_THRESHOLD = 500
+
 // Search configuration (boolean to enable, object for full control).
 // keys: row property names to match against; defaults to every column's data key (hidden
 // columns included, row style/class and other fields not). fuzzy: also match query terms as
@@ -171,7 +178,7 @@ export type ColorStats = Pick<ColumnStats, `min` | `max` | `min_positive`> & {
 }
 
 // Value at sorted position `kth` by partial sorting (Hoare quickselect), in place
-const quickselect = (values: number[], kth: number): number => {
+const quickselect = (values: Float64Array, kth: number): number => {
   let left = 0
   let right = values.length - 1
   while (left < right) {
@@ -197,7 +204,7 @@ const quickselect = (values: number[], kth: number): number => {
 }
 
 // Linearly interpolated quantile of unsorted values. Partially sorts `values` in place.
-function quantile_unordered(values: number[], point_value: number): number {
+function quantile_unordered(values: Float64Array, point_value: number): number {
   const idx = (values.length - 1) * point_value
   const lower = Math.floor(idx)
   const upper = Math.ceil(idx)
@@ -215,41 +222,53 @@ function quantile_unordered(values: number[], point_value: number): number {
 }
 
 export function compute_column_stats(
-  values: (number | null | undefined)[],
+  values: ArrayLike<number | null | undefined>,
   // Quantiles (up to six quickselect passes) only serve quantile domains and medians
   with_quantiles = true,
+  // Positions in `values` to summarize (e.g. the rows left after filtering), read in place
+  // instead of copying each column's subset out first. All of `values` when omitted.
+  row_idxs?: ArrayLike<number>,
 ): ColumnStats | null {
-  // Collect and reduce in one pass rather than allocating another array with `.filter()`
-  const nums: number[] = []
+  const n_vals = row_idxs ? row_idxs.length : values.length
+  // Only quantiles need the values gathered, since quickselect reorders them in place
+  const gathered = with_quantiles ? new Float64Array(n_vals) : null
+  let count = 0
   let sum = 0
   let lowest = Infinity
   let highest = -Infinity
   let lowest_positive = Infinity
-  for (const val of values) {
+  // Inlined reads: a per-value helper closure made this loop ~2.5x slower
+  for (let pos = 0; pos < n_vals; pos++) {
+    const val = values[row_idxs ? row_idxs[pos] : pos]
     if (typeof val !== `number` || !Number.isFinite(val)) continue
-    nums.push(val)
+    if (gathered) gathered[count] = val
+    count++
     sum += val
     if (val < lowest) lowest = val
     if (val > highest) highest = val
     if (val > 0 && val < lowest_positive) lowest_positive = val
   }
-  if (nums.length === 0) return null
+  if (count === 0) return null
   // Running mean only when the plain sum overflowed (~1.8e308), so huge values stay finite
-  let mean = sum / nums.length
+  let mean = sum / count
   if (!Number.isFinite(mean)) {
     mean = 0
-    for (const [idx, val] of nums.entries()) mean += (val - mean) / (idx + 1)
+    let n_seen = 0
+    for (let pos = 0; pos < n_vals; pos++) {
+      const val = values[row_idxs ? row_idxs[pos] : pos]
+      if (typeof val === `number` && Number.isFinite(val)) mean += (val - mean) / ++n_seen
+    }
   }
-  // quantile_unordered partially sorts nums in place, which nothing else reads
+  const nums = gathered?.subarray(0, count)
   return {
     min: lowest,
     max: highest,
     min_positive: lowest_positive === Infinity ? null : lowest_positive,
-    q_lo: with_quantiles ? quantile_unordered(nums, 0.05) : lowest,
-    q_hi: with_quantiles ? quantile_unordered(nums, 0.95) : highest,
+    q_lo: nums ? quantile_unordered(nums, 0.05) : lowest,
+    q_hi: nums ? quantile_unordered(nums, 0.95) : highest,
     mean,
-    median: with_quantiles ? quantile_unordered(nums, 0.5) : null,
-    count: nums.length,
+    median: nums ? quantile_unordered(nums, 0.5) : null,
+    count,
   }
 }
 
@@ -336,9 +355,11 @@ export type DataTableProps<
   search_query?: string
   show_row_select?: boolean
   pagination?: Pagination
-  // Row virtualization: only rows near the viewport render, with spacer rows preserving
-  // scroll geometry, so DOM size stays bounded for any data length. Unset, it turns on past
-  // 500 rows; false renders every row. Inactive when pagination is enabled.
+  // Row virtualization: only rows in view render, with spacer rows preserving scroll
+  // geometry, so DOM size stays bounded for any data length. The table then scrolls in its
+  // own box, capped at --table-virtual-max-height (70vh) unless scroll_props.style sets a
+  // max-height. Unset, it turns on past VIRTUAL_ROW_THRESHOLD data rows; false renders every
+  // row (page flow). Inactive when pagination is enabled.
   virtual?: VirtualScroll
   // Required for selection; identifies rows across sorting and data replacement. Without
   // it rows are keyed by object identity, so a new object for a row remounts that row:
@@ -375,4 +396,6 @@ export type DataTableProps<
   controls_active?: boolean
   // The root .table-container element. Bindable for hosts resolving styles against it.
   container_el?: HTMLDivElement
+  // Overrides for the built-in text (DATA_TABLE_LABELS), e.g. to translate it
+  labels?: Partial<DataTableLabels>
 }

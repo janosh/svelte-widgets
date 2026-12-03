@@ -25,6 +25,7 @@ jobs:
           cache: npm
           cache-dependency-path: package.json
 
+      # prepare builds dist/, which tests/package-smoke type-checks against
       - run: npm install --legacy-peer-deps
 
       - name: Lint, format, and type check
@@ -44,7 +45,9 @@ jobs:
           cache: npm
           cache-dependency-path: package.json
 
-      - run: npm install --legacy-peer-deps
+      # skips prepare's dist/ build: test:package builds it itself, no dependency has an
+      # install script, and loading vite.config.ts generates the icons
+      - run: npm install --legacy-peer-deps --ignore-scripts
 
       - name: Unit tests with coverage
         run: npm run test:coverage -- --maxWorkers=100%
@@ -52,8 +55,13 @@ jobs:
       - name: Package smoke test
         run: npm run test:package
 
-  e2e:
+  e2e-shards:
     runs-on: ubuntu-latest
+    strategy:
+      # a failing shard still lets the other report its own failures
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
     steps:
       - uses: actions/checkout@v7
 
@@ -63,13 +71,33 @@ jobs:
           cache: npm
           cache-dependency-path: package.json
 
-      - run: npm install --legacy-peer-deps
+      - run: npm install --legacy-peer-deps --ignore-scripts
 
       - name: Install Playwright
         run: npx playwright install chromium --only-shell
 
+      # each shard builds and previews the site itself (~30 s), then runs half the test files
       - name: E2E tests
-        run: npx playwright test --workers=4
+        run: npx playwright test --shard=${{ matrix.shard }}/2
+
+      # first-failure traces, including flakes a retry passed
+      - name: Upload Playwright traces
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: playwright-test-results-${{ matrix.shard }}
+          path: test-results/
+          if-no-files-found: ignore
+          retention-days: 7
+
+  # Branch protection requires a check named e2e, which matrix jobs don't report
+  # always(): a skipped required check counts as passing, so a cancelled run must fail here
+  e2e:
+    if: always()
+    needs: e2e-shards
+    runs-on: ubuntu-latest
+    steps:
+      - run: test "${{ needs.e2e-shards.result }}" = success
 
   link-check:
     runs-on: ubuntu-latest
@@ -99,7 +127,7 @@ jobs:
           cache: npm
           cache-dependency-path: package.json
 
-      - run: npm install --legacy-peer-deps
+      - run: npm install --legacy-peer-deps --ignore-scripts
       - run: npm run build:site
         env:
           BASE_PATH: /${{ github.event.repository.name }}
@@ -184,7 +212,7 @@ jobs:
         with:
           node-version: 24
 
-      - run: npm install --legacy-peer-deps
+      - run: npm install --legacy-peer-deps --ignore-scripts
 
       # prepublishOnly builds dist/ via `npm run package`; OIDC attaches provenance
       - run: npm publish --provenance

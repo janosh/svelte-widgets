@@ -4,7 +4,8 @@
   import type { HTMLAttributes } from 'svelte/elements'
   import type { DismissConfig } from './attachments/index'
   import { click_outside, float, focus_trap } from './attachments/index'
-  import { escape_layer, focusable } from './attachments/shared'
+  import { show_popover } from './attachments/anchored-popover'
+  import { focusable } from './attachments/shared'
   import { track_open } from './internal/open-state.svelte.ts'
   import { chain_handlers } from './utils'
   import type { Placement, PositionOptions } from './position'
@@ -75,7 +76,6 @@
   let focus_open_blocked = false
   let trigger_focus = $state<HTMLElement | SVGElement | null>(null)
   let next_trigger_focus: HTMLElement | SVGElement | null = null
-  let native_close_via: `pointer` | `escape` = `pointer`
 
   const clear_close_timeout = () => clearTimeout(close_timeout)
   // Open and close are tracked separately: a pointer leaving while focus stays inside
@@ -94,40 +94,6 @@
   const close = (via: PopoverCloseVia) => {
     clear_timeouts()
     change_open(false, via)
-  }
-
-  // Native auto popovers own light dismissal and Escape; this only records the close reason
-  // for on_close, never dismisses.
-  const track_native_escape = (event: KeyboardEvent) => {
-    if (native_dismiss && open && event.key === `Escape`) native_close_via = `escape`
-  }
-  const track_native_pointer = (event: PointerEvent) => {
-    if (native_dismiss && open && event.isPrimary) native_close_via = `pointer`
-  }
-  const handle_native_toggle = (event: ToggleEvent) => {
-    if (event.newState === `closed` && open) close(native_close_via)
-  }
-  // The trackers only listen while open, so closed popovers cost the document nothing.
-  const show_native_popover = (node: HTMLElement): (() => void) => {
-    native_close_via = `pointer`
-    const listeners = new AbortController()
-    const { signal } = listeners
-    document.addEventListener(`keydown`, track_native_escape, { signal })
-    document.addEventListener(`pointerdown`, track_native_pointer, { signal })
-    // aborted before the teardown's hidePopover(): props read their pre-teardown values
-    // there, so its toggle would pass for a dismissal of a still-open popover
-    node.addEventListener(`toggle`, handle_native_toggle, { signal })
-    // The browser's close watcher dismisses an auto popover on Escape, so claim the key from
-    // outer layers (e.g. a hosting pane's capture listener would cancel it first) without
-    // canceling it ourselves
-    const release_escape = escape_layer(() => native_dismiss)
-    const source = anchor instanceof HTMLElement ? anchor : undefined
-    node.showPopover(source ? { source } : undefined)
-    return () => {
-      listeners.abort()
-      release_escape()
-      if (node.matches(`:popover-open`)) node.hidePopover()
-    }
   }
 
   // Reset stale interaction state on every close and block focus restoration from
@@ -232,7 +198,7 @@
     {role}
     aria-label={rest[`aria-label`] ?? (rest[`aria-labelledby`] ? undefined : `Popover`)}
     class={[`popover`, rest.class]}
-    {@attach show_native_popover}
+    {@attach (node) => show_popover(node, { source: anchor, on_close: close })}
     {@attach float({ anchor, placement, align, offset, padding, match_width, strategy })}
     {@attach native_dismiss
       ? null

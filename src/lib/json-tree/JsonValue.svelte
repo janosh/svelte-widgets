@@ -71,7 +71,7 @@
 
   // Strings use custom truncation, others use format_preview
   const display_value = $derived.by(() => {
-    if (value_type !== `string`) return format_preview(value)
+    if (value_type !== `string`) return format_preview(value, ctx.msg)
     const str = value as string
     return is_long_string && !is_expanded
       ? `"${str.slice(0, ctx.settings.max_string_length)}..."`
@@ -149,7 +149,7 @@
     }}
     role="button"
     tabindex="-1"
-    title={is_editable ? `Double-click to edit` : undefined}
+    title={is_editable ? ctx.msg.edit_hint : undefined}
   >
     {#if color_detected}
       <span class="color-swatch" style:background={color_detected}></span>
@@ -161,7 +161,7 @@
         target="_blank"
         rel="noopener noreferrer"
         onclick={(event) => event.stopPropagation()}
-        title="Open URL in new tab"
+        title={ctx.msg.open_url}
       >
         {display_value}
       </a>
@@ -173,7 +173,7 @@
         type="button"
         class="expand-btn"
         onclick={toggle_expand}
-        title={is_expanded ? `Collapse string` : `Show full string`}
+        title={is_expanded ? ctx.msg.collapse_string : ctx.msg.show_full_string}
       >
         {is_expanded ? `▲` : `...`}
       </button>

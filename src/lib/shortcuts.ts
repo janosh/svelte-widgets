@@ -14,6 +14,13 @@ const KEY_TOKENS = new Map([
 ])
 const TOKEN_KEYS = new Map([...KEY_TOKENS].map(([key, token]) => [token, key]))
 
+// A caseless symbol like `?` or `!` already says in event.key whether Shift produced it (on
+// US layouts Shift+/ arrives as `?` with shiftKey), so `shift` is dropped from its combos and
+// `?` and `shift+?` are one shortcut. Letters fold case and whitespace keys look alike with
+// and without Shift, so for those Shift stays significant.
+const shift_in_key = (key: string): boolean =>
+  /^\S$/u.test(key) && key.toLowerCase() === key.toUpperCase()
+
 export function parse_shortcut(shortcut: string) {
   const parts = shortcut_parts(shortcut, true)
   if (!parts) return null
@@ -37,7 +44,7 @@ export function matches_shortcut(
   return (
     event.key.toLowerCase() === key &&
     event.ctrlKey === ctrl &&
-    (event.shiftKey === shift || (key === `+` && !shift)) &&
+    (event.shiftKey === shift || shift_in_key(key)) &&
     event.altKey === alt &&
     event.metaKey === meta
   )
@@ -116,10 +123,20 @@ export const is_modifier_chord = (event: KeyboardEvent): boolean =>
 export const is_modified_click = (event: MouseEvent): boolean =>
   event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey
 
+// ArrowLeft/ArrowRight swapped in right-to-left text (the computed direction of `element`), so
+// callers can treat ArrowRight as forward. Direction is read only for those two keys.
+export const reading_order_key = (key: string, element: unknown): string => {
+  if (key !== `ArrowLeft` && key !== `ArrowRight`) return key
+  if (!(element instanceof Element) || getComputedStyle(element).direction !== `rtl`)
+    return key
+  return key === `ArrowLeft` ? `ArrowRight` : `ArrowLeft`
+}
+
 // Move focus within items, wrapping at both ends, returning the newly focused item so a
 // radio group can carry its selection along; undefined (event untouched) for a non-nav key
-// or empty list. Left/Right are opt-in so vertical menus leave them to the page. Focus from
-// outside gives idx -1: forward/Home land on the first item, backward/End on the last.
+// or empty list. Left/Right are opt-in so vertical menus leave them to the page, and swap in
+// right-to-left text (the direction of event.currentTarget). Focus from outside gives idx -1:
+// forward/Home land on the first item, backward/End on the last.
 export function step_focus<T extends HTMLElement>(
   event: KeyboardEvent,
   items: T[],
@@ -127,7 +144,7 @@ export function step_focus<T extends HTMLElement>(
 ): T | undefined {
   if (event.defaultPrevented || is_composing(event) || is_modifier_chord(event))
     return undefined
-  const { key } = event
+  const key = horizontal ? reading_order_key(event.key, event.currentTarget) : event.key
   const back = key === `ArrowUp` || (horizontal && key === `ArrowLeft`)
   const forward = key === `ArrowDown` || (horizontal && key === `ArrowRight`)
   if (!back && !forward && key !== `Home` && key !== `End`) return undefined
@@ -175,7 +192,7 @@ export function event_to_combo(
     meta: event.metaKey,
     ctrl: event.ctrlKey,
     alt: event.altKey,
-    shift: event.shiftKey,
+    shift: event.shiftKey && !shift_in_key(key),
   }
   const primary = primary_modifier()
   if (mod && held[primary]) {
@@ -203,7 +220,11 @@ function shortcut_parts(combo: string, resolve_mod = false): string[] | null {
   const keys = parts.filter((part) => !MODIFIER_ORDER.includes(part))
   if (keys.length !== 1 || MODIFIER_EVENT_KEYS.has(keys[0])) return null
   const key = KEY_TOKENS.get(keys[0]) ?? keys[0]
-  return [...MODIFIER_ORDER.filter((name) => parts.includes(name)), key]
+  const shift_implied = shift_in_key(TOKEN_KEYS.get(key) ?? key)
+  const mods = MODIFIER_ORDER.filter(
+    (name) => parts.includes(name) && !(shift_implied && name === `shift`),
+  )
+  return [...mods, key]
 }
 
 // shortcut_parts with `mod` resolved, throwing on junk

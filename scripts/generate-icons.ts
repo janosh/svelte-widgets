@@ -5,7 +5,7 @@ import type { IconifyJSON } from '@iconify/types'
 import { readFile, writeFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import * as custom from '../src/lib/icons/custom.ts'
-import { iconify_icons } from './icons-manifest.ts'
+import { icon_aliases, iconify_icons } from './icons-manifest.ts'
 
 const require_from_here = createRequire(import.meta.url)
 const collections = new Map<string, IconifyJSON>()
@@ -70,9 +70,14 @@ export const generate_icons = async (): Promise<void> => {
       continue
     }
     const { body, attributes } = iconToSVG(data, { height: `none` })
-    // one line per glyph (same shape as custom.ts); trailing comment keeps the Iconify id greppable
+    const aliases: readonly string[] =
+      icon_aliases[name as keyof typeof icon_aliases] ?? []
+    if (aliases.some((alias) => alias.includes(`,`) || alias.includes(`\n`)))
+      problems.push(`${name}: aliases must not contain commas or newlines`)
+    // one line per glyph (same shape as custom.ts); the trailing comment keeps the Iconify id and aliases greppable
+    const comment = aliases.length ? `${icon_id} aka ${aliases.join(`, `)}` : icon_id
     entries.push(
-      `export const ${name} = { viewBox: \`${escape_template_literal(attributes.viewBox)}\`, ${as_shape(body.trim())} } satisfies IconData // ${icon_id}`,
+      `export const ${name} = { viewBox: \`${escape_template_literal(attributes.viewBox)}\`, ${as_shape(body.trim())} } satisfies IconData // ${comment}`,
     )
   }
 

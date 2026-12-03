@@ -99,6 +99,16 @@ describe(`ActionMenu`, () => {
     expect(ontoggle).toHaveBeenCalledWith(expect.objectContaining({ newState: `closed` }))
   })
 
+  // labels.menu names the menu unless the consumer names it with aria-label(ledby)
+  test.each([
+    [{ labels: { menu: `Aktionen` } }, `Aktionen`],
+    [{ labels: { menu: `Aktionen` }, 'aria-label': `Row actions` }, `Row actions`],
+    [{ labels: { menu: `Aktionen` }, 'aria-labelledby': `heading` }, null],
+  ])(`%j names the menu %j`, async (extra, expected) => {
+    await open_menu(make_actions(), extra)
+    expect(doc_query(`menu[role="menu"]`).getAttribute(`aria-label`)).toBe(expected)
+  })
+
   // with a region, svelte:body's handler is dropped: the page keeps its native menu
   test(`a children region scopes the right-click to itself`, async () => {
     mount_menu(make_actions(), { children: region })
@@ -317,9 +327,11 @@ describe(`ActionMenu`, () => {
     [`pointer`, custom_dismiss, on_body(outside_press)],
     [`pointer`, {}, on_body(secondary_press)],
     [`escape`, {}, native_dismiss(escape_key)],
-    [`pointer`, {}, native_dismiss(outside_press)],
+    [`pointer`, {}, native_dismiss(() => pointer_event(`pointerdown`, 0, 0))],
     [`programmatic`, {}, hide_popover],
-    // inputs that dismiss nothing leave no stale cause for a later hidePopover()
+    // inputs that dismiss nothing leave no stale cause for a later hidePopover(): a second
+    // finger (light dismiss takes primary pointers only), a press inside, a non-Escape key
+    [`programmatic`, {}, native_dismiss(outside_press)],
     [
       `programmatic`,
       {},

@@ -3,6 +3,7 @@
   import type { HTMLAttributes } from 'svelte/elements'
   import Progress from './Progress.svelte'
   import Spinner from './Spinner.svelte'
+  import { TASK_STATUS_LABELS, merge_defaults, type TaskStatusLabels } from './labels'
 
   let {
     state = `running`,
@@ -15,8 +16,7 @@
     on_cancel,
     on_retry,
     children,
-    cancel_label = `Cancel`,
-    retry_label = `Retry`,
+    labels,
     ...rest
   }: HTMLAttributes<HTMLDivElement> & {
     state?: `idle` | `running` | `success` | `error` | `cancelled`
@@ -32,10 +32,10 @@
     overlay?: boolean
     on_cancel?: () => void
     on_retry?: () => void
-    cancel_label?: string
-    retry_label?: string
+    labels?: Partial<TaskStatusLabels>
     children?: Snippet
   } = $props()
+  const msg = $derived(merge_defaults(TASK_STATUS_LABELS, labels))
 
   const label_id = $props.id()
   const running = $derived(state === `running`)
@@ -66,9 +66,9 @@
   {/if}
   {@render children?.()}
   {#if running && on_cancel}
-    <button type="button" onclick={on_cancel}>{cancel_label}</button>
+    <button type="button" onclick={on_cancel}>{msg.cancel}</button>
   {:else if (state === `error` || state === `cancelled`) && on_retry}
-    <button type="button" onclick={on_retry}>{retry_label}</button>
+    <button type="button" onclick={on_retry}>{msg.retry}</button>
   {/if}
 </div>
 

@@ -42,7 +42,7 @@ test(`follows message and label updates, and dismissing clears the bound message
     button.getAttribute(`type`),
   ]).toEqual([Cross.d, `button`])
   props.message = `Saved`
-  props.dismiss_label = `Close status`
+  props.labels = { dismiss: `Close status` }
   flushSync()
   expect(doc_query(`.status-message`).textContent).toContain(`Saved`)
   expect(button.getAttribute(`aria-label`)).toBe(`Close status`)

@@ -23,7 +23,7 @@ import { compile, preprocess } from 'svelte/compiler'
 import { heading_anchors } from '#lib/heading-anchors.ts'
 import { describe, expect, test, vi } from 'vite-plus/test'
 import { readFile, writeFile } from 'node:fs/promises'
-import { temp_dir } from './index'
+import { next_task, temp_dir } from './index'
 import { build } from 'vite'
 
 const compile_page = async (
@@ -135,6 +135,22 @@ describe(`Markdown output`, () => {
   ])(`renders %s`, async (source, snippets) => {
     const { code } = await compile_page(source)
     for (const snippet of snippets) expect(code).toContain(snippet)
+  })
+
+  // named references beyond the basic few must not leak their names into ids (`a-rarr-b`)
+  test.each([
+    [`A &rarr; B`, `A → B`, `a-b`],
+    [`Na&iuml;ve`, `Naïve`, `naïve`],
+    [`&frac12; cup`, `½ cup`, `½-cup`],
+    [`R&amp;D`, `R&D`, `r-d`],
+    [`It&#x27;s &#39;ok&#39;`, `It's 'ok'`, `it-s-ok`],
+    [`A &foo; B`, `A &foo; B`, `a-foo-b`],
+  ])(`heading %j has text %j and id %j`, async (heading, text, id) => {
+    const { manifest } = assert_ok(
+      await create_markdown().parse(`# ${heading}`, { dialect: `markdown` }),
+    )
+    expect(manifest.headings.map((entry) => [entry.text, entry.id])).toEqual([[text, id]])
+    expect(await render_html(`# ${heading}`)).toContain(`<h1 id="${id}">`)
   })
 
   test(`HTML mode retains literal braces without loading Svelte semantics`, async () => {
@@ -499,6 +515,23 @@ describe(`GitHub footnotes`, () => {
       [`title`, `Title`],
     ])
     expect(manifest.links.map(({ url }) => url)).not.toContain(`/nowhere`)
+  })
+
+  // SvelteKit's prerender crawler decodeURIs every href and id and throws on a bare `%`
+  test.each([
+    [`50%`, `50%25`],
+    [`ü`, `%C3%BC`],
+  ])(`label %j gets percent-encoded hrefs and ids`, async (label, encoded) => {
+    const html = await render_html(`x[^${label}]\n\n[^${label}]: note`)
+    const container = document.createElement(`div`)
+    container.innerHTML = html
+    const hrefs = [...container.querySelectorAll(`a[href^="#"]`)].map(
+      (link) => link.getAttribute(`href`) ?? ``,
+    )
+    expect(hrefs).toEqual([`#fn-${encoded}`, `#fnref-${encoded}`])
+    const ids = [...container.querySelectorAll(`[id]`)].map(({ id }) => id)
+    for (const href of hrefs) expect(ids).toContain(href.slice(1))
+    for (const value of [...hrefs, ...ids]) expect(() => decodeURI(value)).not.toThrow()
   })
 
   test(`gives every reference a document-unique id`, async () => {
@@ -1128,7 +1161,7 @@ describe(`code and math`, () => {
 
   test(`fence metadata handles delimiters and escaped quotes inside JSON values`, async () => {
     const result = await compile_page(
-      '```svelte example wrapper=["./Wrapper].svelte", "Wrapper"] id="quoted\\\" id"\n<p>Example</p>\n```',
+      '```svelte example wrapper=["./Wrapper].svelte", "Wrapper"] id="quoted\\" id"\n<p>Example</p>\n```',
       { examples: {} },
     )
     expect(result.code).toContain(`from "./Wrapper].svelte"`)
@@ -1305,7 +1338,7 @@ describe(`incremental Markdown compilation`, () => {
       expect(highlight).toHaveBeenCalledTimes(4)
       const same_later = render(`same`, `sixth.md`)
       // let the new request reach the highlighter before the shared one settles
-      await new Promise((resolve) => void setTimeout(resolve, 0))
+      await next_task()
       fresh.resolve(`fresh`)
       for (const { code } of await Promise.all([same_after, same_later]))
         expect(code).toContain(`fresh`)

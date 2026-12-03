@@ -1,4 +1,5 @@
 import { anchored_popover, close_before_removal } from '#lib/attachments/index.ts'
+import { show_popover } from '#lib/attachments/anchored-popover.ts'
 import { expect, onTestFinished, test, vi } from 'vite-plus/test'
 import { create_element, press_key } from '../index'
 
@@ -75,4 +76,18 @@ test.each([
   else expect(close_before_removal(menu)).toEqual({})
   expect(state()).toEqual(expected.map((value) => (value === `menu` ? menu : value)))
   expect(on_close).not.toHaveBeenCalled()
+})
+
+// showing comes first, so a node the browser refuses to show leaves no listener or layer
+test(`show_popover registers nothing when showPopover throws`, () => {
+  const node = create_element()
+  node.popover = `auto`
+  vi.spyOn(node, `showPopover`).mockImplementation(() => {
+    throw new DOMException(`Not connected`, `InvalidStateError`)
+  })
+  const listener_spies = [document, node].map((target) =>
+    vi.spyOn(target, `addEventListener`),
+  )
+  expect(() => show_popover(node, { on_close: vi.fn() })).toThrow(`Not connected`)
+  expect(listener_spies.map((spy) => spy.mock.calls.length)).toEqual([0, 0])
 })

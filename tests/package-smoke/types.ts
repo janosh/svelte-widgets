@@ -158,7 +158,7 @@ export const prev_next_api: ComponentProps<typeof PrevNext> = {
   items: links,
   current: `/guide`,
   as: `div`,
-  labels: { prev: `Back` },
+  labels: { previous: `Back` },
 }
 // @ts-expect-error Positional navigation tuples are removed.
 export const tuple_route: NavRoute = [`/guide`, `Guide`]

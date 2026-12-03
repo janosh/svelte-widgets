@@ -43,7 +43,7 @@ describe(`source_links vite plugin`, () => {
     expect(symbols.SourceSymbols).toMatch(/^\/src\/lib\/source-links\/index\.ts#L\d+$/)
   })
 
-  it(`keeps overloads in one file, dropping cross-file duplicates and non-source files`, async () => {
+  it(`keeps overloads in one file, indexes generators, dropping cross-file duplicates and non-source files`, async () => {
     const root = await temp_dir(`source-links-`)
     mkdirSync(join(root, `src/lib/nested`), { recursive: true })
     for (const [path, content] of Object.entries({
@@ -54,6 +54,9 @@ describe(`source_links vite plugin`, () => {
 export function only_a(value: string): string
 export function only_a(value: number): number
 export function only_a(value: string | number) { return value }
+export function* gen_a() {}
+export async function *async_gen_a() {}
+export function*tight_gen_a() {}
 `,
       'src/lib/nested/b.ts': `\nexport type shared = number\nexport class OnlyB {}\n`,
       'src/lib/a.test.ts': `export const from_test = 1\n`,
@@ -73,6 +76,9 @@ export function only_a(value: string | number) { return value }
     ])
     expect(symbols).toEqual({
       only_a: `/src/lib/a.ts#L2`,
+      gen_a: `/src/lib/a.ts#L5`,
+      async_gen_a: `/src/lib/a.ts#L6`,
+      tight_gen_a: `/src/lib/a.ts#L7`,
       OnlyB: `/src/lib/nested/b.ts#L3`,
     })
   })

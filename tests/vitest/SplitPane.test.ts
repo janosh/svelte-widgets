@@ -260,3 +260,42 @@ test(`unmounting removes --split-pane-size from the parent`, () => {
   void unmount_divider()
   expect(size()).toBe(``)
 })
+
+// pixel mode on an unmeasured container keeps first_px as is, so the value texts are exact
+test.each([
+  [{}, [`Resize panes`, `Drag to resize panes`, `50%`, `120 pixels`, `Collapsed`]],
+  [
+    {
+      labels: {
+        separator: `Bereiche anpassen`,
+        separator_title: `Ziehen`,
+        percent: (value: number) => `${value} %`,
+        pixels: (value: number) => `${value} Pixel`,
+        collapsed: `Eingeklappt`,
+      },
+    },
+    [`Bereiche anpassen`, `Ziehen`, `50 %`, `120 Pixel`, `Eingeklappt`],
+  ],
+  [
+    { 'aria-label': `Sidebar`, labels: { separator: `Bereiche anpassen` } },
+    [`Sidebar`, `Drag to resize panes`, `50%`, `120 pixels`, `Collapsed`],
+  ],
+])(`labels %j name and describe the separator`, (props, expected) => {
+  stub_resize_observer()
+  const read = (extra: object) => {
+    const parent = create_element(`div`)
+    render(PaneDivider, { collapsible: true, ...props, ...extra }, parent)
+    const divider = parent.querySelector<HTMLElement>(`[role="separator"]`)
+    if (!divider) throw new Error(`Missing separator`)
+    return divider
+  }
+  const ratio_divider = read({})
+  const [name, title, percent, pixels, collapsed] = expected
+  expect(ratio_divider.getAttribute(`aria-label`)).toBe(name)
+  expect(ratio_divider.getAttribute(`title`)).toBe(title)
+  expect(ratio_divider.getAttribute(`aria-valuetext`)).toBe(percent)
+  expect(read({ first_px: 120 }).getAttribute(`aria-valuetext`)).toBe(pixels)
+  press_key(ratio_divider, `Enter`)
+  flushSync()
+  expect(ratio_divider.getAttribute(`aria-valuetext`)).toBe(collapsed)
+})

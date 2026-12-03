@@ -101,7 +101,7 @@ Without `options`, users populate MultiSelect from scratch, like a tagging input
   aria-label="Tags"
   allow_user_options="append"
   bind:value={selected}
-  no_matching_options_msg=""
+  labels={{ no_matches: `` }}
   create_option_msg={null}
 />
 ```
@@ -145,7 +145,7 @@ Without `options`, users populate MultiSelect from scratch, like a tagging input
   aria-label="Pasted tags"
   allow_user_options="append"
   bind:value={selected}
-  no_matching_options_msg=""
+  labels={{ no_matches: `` }}
   create_option_msg={null}
   parse_paste={(text) =>
     text

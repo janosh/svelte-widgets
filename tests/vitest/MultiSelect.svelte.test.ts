@@ -1,6 +1,7 @@
 import { tick, type ComponentProps } from 'svelte'
 import { beforeEach, describe, expect, test, vi } from 'vite-plus/test'
 import type { Option, OptionStyle } from '#lib'
+import { MULTI_SELECT_LABELS } from '#lib/labels.ts'
 import type { MultiSelectProps } from '#lib/types.ts'
 import { get_label } from '#lib/utils.ts'
 import {
@@ -95,8 +96,8 @@ test.each([
   expect(props.active_option).toEqual(expected_idx === null ? null : { label: `Beta` })
 })
 
-test(`default_disabled_title and custom per-option disabled titles are applied correctly`, () => {
-  const default_disabled_title = `Not selectable`
+test(`disabled options get the default disabled title unless they set their own`, () => {
+  const default_disabled_title = MULTI_SELECT_LABELS.option_disabled
   const special_disabled_title = `Special disabled title`
   const options = [1, 2, 3].map((el) => ({
     label: el,
@@ -104,7 +105,7 @@ test(`default_disabled_title and custom per-option disabled titles are applied c
     disabled_title: el > 1 ? undefined : special_disabled_title,
   }))
 
-  mount_multiselect({ options, default_disabled_title })
+  mount_multiselect({ options })
 
   const lis = document.querySelectorAll<HTMLLIElement>(`ul.options > li`)
   expect([...lis].map((li) => li.title)).toEqual([
@@ -574,7 +575,7 @@ describe(`selected_display=input`, () => {
       options: [],
       allow_user_options: true,
       create_option_msg: null,
-      no_matching_options_msg: ``,
+      labels: { no_matches: `` },
     })
     const input = await type_search_text(`Durian`)
     expect(user_msg_text()).toBeUndefined()
@@ -1007,28 +1008,23 @@ test.each([
 // remove-all only shows with 2+ selected options; the last button (remove-all, or the lone
 // chip's remove) clears the selection
 test.each([
-  [[1, 2, 3], {}, [`Remove 1`, `Remove 2`, `Remove 3`, `Remove all`]],
   [
     [1, 2, 3],
-    { remove_btn_title: `Drop`, remove_all_title: `Clear` },
-    [`Drop 1`, `Drop 2`, `Drop 3`, `Clear`],
+    [`Remove 1`, `Remove 2`, `Remove 3`, `Remove all`],
   ],
-  [[1], {}, [`Remove 1`]],
-])(
-  `value=%j with titles %j renders remove buttons %j`,
-  async (value, titles, expected) => {
-    mount_multiselect({ options: [1, 2, 3], value, ...titles })
-    const buttons = [...document.querySelectorAll<HTMLElement>(`button.remove`)]
-    expect(buttons.map(({ title }) => title)).toEqual(expected)
-    // without a remove_icon snippet, every remove button gets the default icon
-    expect(document.querySelectorAll(`button.remove.default-icon`)).toHaveLength(
-      expected.length,
-    )
+  [[1], [`Remove 1`]],
+])(`value=%j renders remove buttons %j`, async (value, expected) => {
+  mount_multiselect({ options: [1, 2, 3], value })
+  const buttons = [...document.querySelectorAll<HTMLElement>(`button.remove`)]
+  expect(buttons.map(({ title }) => title)).toEqual(expected)
+  // without a remove_icon snippet, every remove button gets the default icon
+  expect(document.querySelectorAll(`button.remove.default-icon`)).toHaveLength(
+    expected.length,
+  )
 
-    await click(buttons.at(-1))
-    expect(selected_text()).toBe(``)
-  },
-)
+  await click(buttons.at(-1))
+  expect(selected_text()).toBe(``)
+})
 
 test(`can't select disabled options`, async () => {
   mount_multiselect({
@@ -1102,7 +1098,7 @@ test.each(
       options,
       allow_user_options: true,
       duplicates,
-      duplicate_option_msg: `This is already selected`,
+      labels: { duplicate_option: `This is already selected` },
       value: [options[0]],
     })
 
@@ -1164,17 +1160,11 @@ test.each<[string, MultiSelectProps, string, number]>([
 )
 
 test(`disabled multiselect disables input, removal controls, and shows disabled icon`, () => {
-  const disabled_input_title = `Selection unavailable`
-  mount_multiselect({
-    options: [1, 2, 3],
-    value: [1, 2],
-    disabled: true,
-    disabled_input_title,
-  })
+  mount_multiselect({ options: [1, 2, 3], value: [1, 2], disabled: true })
 
   const wrapper = doc_query(`div.multiselect`)
   expect(wrapper.classList).toContain(`disabled`)
-  expect(wrapper.getAttribute(`title`)).toBe(disabled_input_title)
+  expect(wrapper.getAttribute(`title`)).toBe(MULTI_SELECT_LABELS.input_disabled)
   expect(get_input().disabled).toBe(true)
   expect(document.querySelector(`button.remove`)).toBeNull()
 
@@ -1851,27 +1841,27 @@ describe(`keep_selected_in_dropdown feature`, () => {
   )
 })
 
-// combos of allow_user_options x no_matching_options_msg x create_option_msg:
-// .user-msg only renders when the applicable message prop is truthy (user options require
+// combos of allow_user_options x labels.no_matches x create_option_msg:
+// .user-msg only renders when the applicable message is truthy (user options require
 // a create_option_msg)
 test.each(
   [true, false].flatMap((allow_user_options) =>
-    [``, `no matches`].flatMap((no_matching_options_msg) =>
+    [``, `no matches`].flatMap((no_matches) =>
       [`make option`, ``]
         .filter((create_option_msg) => !allow_user_options || create_option_msg)
         .map(
           (create_option_msg) =>
-            [allow_user_options, no_matching_options_msg, create_option_msg] as const,
+            [allow_user_options, no_matches, create_option_msg] as const,
         ),
     ),
   ),
 )(
-  `user-msg rendering with allow_user_options=%s, no_matching_options_msg=%s, create_option_msg=%s`,
-  async (allow_user_options, no_matching_options_msg, create_option_msg) => {
+  `user-msg rendering with allow_user_options=%s, labels.no_matches=%s, create_option_msg=%s`,
+  async (allow_user_options, no_matches, create_option_msg) => {
     mount_multiselect({
       options: [`foo`],
       value: [`foo`],
-      no_matching_options_msg,
+      labels: { no_matches },
       create_option_msg,
       allow_user_options,
     })
@@ -1879,32 +1869,35 @@ test.each(
     // no option matches this search text
     await type_search_text(`bar`)
 
-    const expected_msg = allow_user_options ? create_option_msg : no_matching_options_msg
+    const expected_msg = allow_user_options ? create_option_msg : no_matches
     expect(user_msg_text()).toBe(expected_msg || undefined)
   },
 )
 
-// Issue #364: empty message props should not render <li> element
-test.each([
-  [`duplicate_option_msg`, ``],
-  [`duplicate_option_msg`, null],
-  [`no_matching_options_msg`, null],
-])(`no .user-msg node is rendered when %s=%j`, async (prop_name, prop_value) => {
-  const is_dupe_test = prop_name === `duplicate_option_msg`
-  mount_multiselect({
-    options: [`foo`, `bar`],
-    value: is_dupe_test ? [`foo`] : [],
-    [prop_name]: prop_value,
-  })
+// Issue #364: empty messages should not render an <li> element
+test.each([`duplicate_option`, `no_matches`] as const)(
+  `no .user-msg node is rendered for an empty labels.%s`,
+  async (label_key) => {
+    const is_dupe_test = label_key === `duplicate_option`
+    mount_multiselect({
+      options: [`foo`, `bar`],
+      value: is_dupe_test ? [`foo`] : [],
+      labels: { [label_key]: `` },
+    })
 
-  await type_search_text(is_dupe_test ? `foo` : `nonexistent`)
+    await type_search_text(is_dupe_test ? `foo` : `nonexistent`)
 
-  expect(user_msg_text()).toBeUndefined()
-})
+    expect(user_msg_text()).toBeUndefined()
+  },
+)
 
-test(`empty duplicate_option_msg leaves no phantom navigable row`, async () => {
+test(`empty labels.duplicate_option leaves no phantom navigable row`, async () => {
   // a blank message renders nothing, so it must not stay navigable either
-  mount_multiselect({ options: [`ab`, `abc`], value: [`ab`], duplicate_option_msg: `` })
+  mount_multiselect({
+    options: [`ab`, `abc`],
+    value: [`ab`],
+    labels: { duplicate_option: `` },
+  })
   const input = await type_search_text(`ab`)
   input.dispatchEvent(fresh_key(`ArrowDown`))
   await press_sequence(input, `ArrowDown`)
@@ -2230,7 +2223,7 @@ describe(`create_option_msg as function`, () => {
         options: [`foo`],
         allow_user_options: true,
         create_option_msg,
-        no_matching_options_msg: `No matches`,
+        labels: { no_matches: `No matches` },
       })
 
       await type_search_text(`bar`)
@@ -2247,6 +2240,10 @@ describe(`select_all_option feature`, () => {
   test.each<[MultiSelectProps, string | null]>([
     [{ select_all_option: true }, `Select all`],
     [{ select_all_option: `Custom label` }, `Custom label`],
+    [
+      { select_all_option: true, labels: { select_all: `Alle auswählen` } },
+      `Alle auswählen`,
+    ],
     [{ select_all_option: false }, null],
     [{ select_all_option: true, mode: `single` }, null],
   ])(`props=%j render select-all label %j`, async (props, expected_label) => {
@@ -2835,7 +2832,7 @@ describe(`on_activate event`, () => {
   // returns before the on_activate call; with no row at all a stale active option must not fire
   test.each<[string, MultiSelectProps]>([
     [`toggling the create message`, { options: [], allow_user_options: true }],
-    [`no row matches`, { options: [1, 2, 3], no_matching_options_msg: `` }],
+    [`no row matches`, { options: [1, 2, 3], labels: { no_matches: `` } }],
   ])(`does not fire when %s after the search matches nothing`, async (_desc, props) => {
     const { on_activate, input } = await mount_activate(props)
     await press_sequence(input, `ArrowDown`) // activates option 1 where there is one
@@ -2900,7 +2897,7 @@ describe(`duplicates prop variants`, () => {
       options: [`Apple`, `Banana`],
       value: [`Apple`],
       duplicates: `case-insensitive`,
-      duplicate_option_msg: `Already selected`,
+      labels: { duplicate_option: `Already selected` },
     })
 
     await type_search_text(`apple`, await focus_input())
@@ -2943,7 +2940,7 @@ describe(`duplicates prop variants`, () => {
 test(`dropdown has no li children when all user-created options are selected`, async () => {
   mount_multiselect({
     allow_user_options: `append`,
-    no_matching_options_msg: ``,
+    labels: { no_matches: `` },
     create_option_msg: null,
   })
 
@@ -3115,11 +3112,32 @@ describe(`labels`, () => {
       `ausgewählte Optionen`,
     ],
     [
-      `remove-button title composed with remove_btn_title`,
-      { remove_option: (btn: string, label: string) => `${label} ${btn}` },
-      { options, value: [`a`], remove_btn_title: `entfernen` },
+      `per-chip remove-button title`,
+      { remove_option: (label: string) => `${label} entfernen` },
+      { options, value: [`a`] },
       () => doc_query(`ul.selected button.remove`).getAttribute(`title`),
       `a entfernen`,
+    ],
+    [
+      `remove-all button title`,
+      { remove_all: `Alle entfernen` },
+      { options, value: [`a`, `b`] },
+      () => doc_query(`button.remove-all`).getAttribute(`title`),
+      `Alle entfernen`,
+    ],
+    [
+      `disabled-option title`,
+      { option_disabled: `Nicht wählbar` },
+      { options: [{ label: `a`, disabled: true }], open: true },
+      () => doc_query(`ul.options > li`).getAttribute(`title`),
+      `Nicht wählbar`,
+    ],
+    [
+      `disabled-input title`,
+      { input_disabled: `Gesperrt` },
+      { options, disabled: true },
+      () => doc_query(`div.multiselect`).getAttribute(`title`),
+      `Gesperrt`,
     ],
     [
       // the group name is the option's description now, not a label on a presentational <li>

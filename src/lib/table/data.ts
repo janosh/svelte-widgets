@@ -231,13 +231,6 @@ export const DATETIME_MODES_BY_KIND: Record<DateTimeColumnKind, DateTimeFormatMo
   time: [`time`],
   datetime: [`date`, `time`, `datetime`, `iso`, `relative`],
 }
-export const DATETIME_MODE_LABELS: Record<DateTimeFormatMode, string> = {
-  date: `Date`,
-  time: `Time`,
-  datetime: `Date + time`,
-  iso: `ISO`,
-  relative: `Since now`,
-}
 
 const DATE_ONLY_RE = /^(?<year>\d{4})-(?<month>\d{2})-(?<day>\d{2})$/
 const DATE_TIME_RE =

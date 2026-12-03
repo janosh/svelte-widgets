@@ -1,5 +1,6 @@
 import { tick, type ComponentProps } from 'svelte'
 import { beforeEach, describe, expect, test, vi } from 'vite-plus/test'
+import { escape_layer } from '#lib/attachments/shared.ts'
 import type Popover from '#lib/Popover.svelte'
 import {
   click,
@@ -9,6 +10,7 @@ import {
   render,
   pointer_event,
   press_escape,
+  press_key,
 } from './index'
 import TestPopover from './TestPopover.svelte'
 
@@ -28,8 +30,8 @@ describe(`Popover`, () => {
   const item = () => doc_query<HTMLButtonElement>(`[data-testid="popover-item"]`)
   const surface = () => document.querySelector<HTMLElement>(`.popover`)
   // pointer_event sets isPrimary; a bare PointerEvent reads as a second finger
-  const press = (target: EventTarget) =>
-    target.dispatchEvent(pointer_event(`pointerdown`, 0, 0))
+  const press = (target: EventTarget, init: PointerEventInit = {}) =>
+    target.dispatchEvent(pointer_event(`pointerdown`, 0, 0, init))
   const release = (target: EventTarget) => {
     press(target)
     target.dispatchEvent(new MouseEvent(`click`, { bubbles: true, detail: 1 }))
@@ -47,6 +49,39 @@ describe(`Popover`, () => {
     await vi.advanceTimersByTimeAsync(milliseconds)
     await tick()
   }
+
+  // A native popover can close for reasons it doesn't see (another popover opening), so
+  // inputs that dismissed nothing must leave no stale cause behind
+  test.each([
+    [
+      `Escape, then another key`,
+      () => {
+        press_escape()
+        press_key(document, `a`)
+      },
+    ],
+    [`a secondary press outside`, () => press(document.body, { button: 2 })],
+    [`a press inside`, () => press(item())],
+    // a nested popover's newer layer takes the Escape, closing only that inner one
+    [
+      `Escape a nested popover takes`,
+      () => {
+        const release_inner = escape_layer(() => true)
+        press_escape()
+        release_inner()
+      },
+    ],
+  ])(`%s leaves the popover open and no stale close cause`, async (_desc, act) => {
+    const on_close = vi.fn()
+    mount_popover({ on_close })
+    await click_trigger()
+    act()
+    await tick()
+    expect(on_close).not.toHaveBeenCalled()
+    doc_query(`.popover`).hidePopover()
+    await tick()
+    expect(on_close.mock.calls).toEqual([[{ via: `programmatic` }]])
+  })
 
   test.each([
     [`menu`, `menu`],

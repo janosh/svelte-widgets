@@ -62,6 +62,8 @@ export interface CopyTextOptions {
   // writes the text, navigator.clipboard.writeText by default; a no-op confirms a copy that
   // already happened, such as a copy event's clipboardData
   write?: (text: string) => Promise<void>
+  // receives a failed write's error; the toast already tells the user, this tells the app
+  on_error?: (error: unknown, text: string) => void
 }
 
 // One toast per page, so a new copy replaces the last confirmation instead of stacking. It is a
@@ -101,8 +103,8 @@ const focused_element = () => {
 }
 
 // Writes `text` to the clipboard, confirms it in a toast beside `anchor` and announces it to
-// screen readers. Resolves whether the write landed: a failure shows in the toast, so callers
-// can fire and forget.
+// screen readers. Resolves whether the write landed: a failure shows in the toast and goes to
+// `on_error`, so callers can fire and forget.
 export async function copy_text(
   text: string,
   options: CopyTextOptions = {},
@@ -112,6 +114,7 @@ export async function copy_text(
     labels = {},
     duration_ms = 1000,
     write = (content: string) => navigator.clipboard.writeText(content),
+    on_error,
   } = options
   // measured now: the anchor may re-render or detach while the write settles
   const rect = anchor_rect(anchor)
@@ -151,8 +154,9 @@ export async function copy_text(
   let copied = true
   try {
     await write(text)
-  } catch {
+  } catch (error) {
     copied = false
+    on_error?.(error, text)
   }
   if (copy_id !== latest_copy) return copied // a newer copy owns the toast
   const message = copied ? (labels.success ?? `Copied!`) : (labels.error ?? `Copy failed`)

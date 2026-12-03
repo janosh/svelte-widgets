@@ -4,7 +4,7 @@
 
 It runs one command and closes, keeping no selection; `value` bindings, selection limits, chips, user-created options, bulk selection and pasted option lists belong to [MultiSelect](multiselect). `on_execute({ action })` (formerly `on_add`) reports each command invoked by menu selection or global shortcut, without waiting for async actions to finish, and `on_activate` tracks keyboard navigation. `on_open({ via })` and `on_close({ via })` report each change of `open` once: `shortcut` (a trigger combo or a non-Escape close key), `escape`, `pointer` (backdrop), `select` (running an action) or `programmatic` (the bound `open` or a direct `dialog.close()`); mounting reports nothing. `PageSearch` forwards both.
 
-Search, grouping, loading, and styling props share `OptionListProps` with [MultiSelect](multiselect). `labels` overrides `loading_more`, `loading_failed`, `retry` and `group` to localize status messages and group buttons; `placeholder`, `no_matching_options_msg` and `default_disabled_title` set the remaining text.
+Search, grouping, loading, and styling props share `OptionListProps` with [MultiSelect](multiselect). `labels` (defaults in `COMMAND_MENU_LABELS`) holds all its text: `menu` and `search` name the dialog and its input, `search_placeholder` and `no_matches` fill the input and the empty list, and the option list's MultiSelect entries (`loading_more`, `loading_failed`, `retry`, `group`, `option_disabled`) localize status messages, group buttons and disabled-option tooltips. `PageSearch` takes the same keys with site-search defaults (`PAGE_SEARCH_LABELS`).
 
 ```svelte example id="command-menu-basic"
 <script lang="ts">
@@ -62,7 +62,7 @@ Search, grouping, loading, and styling props share `OptionListProps` with [Multi
   strip_html_suffix
   {pagefind_path}
   triggers={[`j`]}
-  aria_label="Search documentation"
+  labels={{ menu: `Search documentation`, search: `Search documentation` }}
 />
 
 <p>Open the documentation search with <kbd>cmd/ctrl+j</kbd>.</p>
@@ -152,7 +152,7 @@ Actions can carry a `description`, `metadata`, `badge`, `keywords`, `shortcut`, 
   {actions}
   triggers={[`p`]}
   recent_actions_key="demo-recent-actions"
-  placeholder="Recently used actions float to the top..."
+  labels={{ search_placeholder: `Recently used actions float to the top...` }}
 />
 <p>
   Open with <kbd>cmd/ctrl+p</kbd> or press <kbd>ctrl+shift+l</kbd> /

@@ -44,6 +44,8 @@
   // per-instance id so aria-labelledby stays valid with multiple sections on a page
   const section_id = $props.id()
   const title_id = `settings-section-title-${section_id}`
+  // the Explain toggle's aria-controls target; a consumer id wins
+  const body_id = $derived(rest.id ?? `settings-section-${section_id}`)
 
   let has_descriptions = $state(false)
   const show_reset = $derived(
@@ -258,6 +260,7 @@
           class="description-toggle"
           onclick={swallow_click(() => (descriptions_open = !descriptions_open))}
           aria-expanded={descriptions_open}
+          aria-controls={body_id}
           aria-label={msg.explain_toggle(descriptions_open, title)}
         >
           {msg.explain}
@@ -281,6 +284,7 @@
 <section
   bind:this={section_element}
   {...rest}
+  id={body_id}
   class={[`settings-section`, rest.class, layout]}
   aria-labelledby={title_id}
   {@attach enhance_rows}

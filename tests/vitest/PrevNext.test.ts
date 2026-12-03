@@ -34,8 +34,8 @@ describe(`PrevNext`, () => {
   })
 
   test.each([
-    [`custom`, { prev: `Back`, next: `Forward` }, [`Back`, `Forward`]],
-    [`empty`, { prev: ``, next: `` }, []],
+    [`custom`, { previous: `Back`, next: `Forward` }, [`Back`, `Forward`]],
+    [`empty`, { previous: ``, next: `` }, []],
   ] as const)(`%s labels`, (_label, labels, expected_labels) => {
     mount_prev_next({ items, current: `page2`, labels })
     expect(

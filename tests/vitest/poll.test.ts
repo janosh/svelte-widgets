@@ -1,5 +1,6 @@
 import { start_polling } from '#lib/browser/index.ts'
 import { afterEach, beforeEach, expect, test, vi } from 'vite-plus/test'
+import { next_task } from './index'
 
 const set_hidden = (hidden: boolean): void => {
   Object.defineProperty(document, `hidden`, { configurable: true, value: hidden })
@@ -71,9 +72,7 @@ const collect_rejections = async (run: () => Promise<unknown>): Promise<string[]
   try {
     await run()
     vi.useRealTimers() // node reports unhandled rejections after a real macrotask
-    await new Promise((resolve) => {
-      setTimeout(resolve, 0)
-    })
+    await next_task()
   } finally {
     process.removeAllListeners(`unhandledRejection`)
     for (const listener of listeners) process.on(`unhandledRejection`, listener)

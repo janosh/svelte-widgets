@@ -139,6 +139,23 @@ describe(`Tabs`, () => {
     expect(props.value).toBe(`details`)
   })
 
+  // ArrowLeft/Right follow the reading direction: in RTL text the next tab sits on the left
+  test.each([
+    [`ltr`, `ArrowRight`, `b`],
+    [`ltr`, `ArrowLeft`, `c`],
+    [`rtl`, `ArrowRight`, `c`],
+    [`rtl`, `ArrowLeft`, `b`],
+  ] as const)(`%s: %s moves to tab %s`, async (direction, key, expected) => {
+    const abc = [`a`, `b`, `c`].map((value) => ({ value, label: value }))
+    const props: Props = $state({ items: abc, value: `a` })
+    render(Tabs, props, create_element(`div`, { direction }))
+    tabs()[0].focus()
+    press_key(tabs()[0], key)
+    await tick()
+    expect((document.activeElement as HTMLElement | null)?.dataset.value).toBe(expected)
+    expect(props.value).toBe(expected)
+  })
+
   test.each([
     [`ArrowDown`, `details`],
     [`ArrowUp`, `details`],

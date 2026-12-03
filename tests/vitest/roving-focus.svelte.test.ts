@@ -1,7 +1,7 @@
 import { create_roving_focus, ROVING_ATTR } from '#lib/roving-focus.svelte.ts'
 import { flushSync } from 'svelte'
 import { expect, onTestFinished, test, vi } from 'vite-plus/test'
-import { press_key } from './index'
+import { create_element, next_task, press_key } from './index'
 
 const prevent_default = (event: Event) => event.preventDefault()
 
@@ -110,6 +110,24 @@ test.each([false, true])(
     }
   },
 )
+
+// ArrowLeft/Right follow the container's reading direction; Up/Down keep DOM order. SVG
+// isn't mirrored in right-to-left text, so its marks keep Left/Right as drawn.
+test.each([
+  [`ltr`, false, [`ArrowRight`, `ArrowLeft`, `ArrowDown`], [1, 0, 1]],
+  [`rtl`, false, [`ArrowLeft`, `ArrowRight`, `ArrowDown`], [1, 0, 1]],
+  [`rtl`, false, [`ArrowRight`, `ArrowUp`], [2, 1]],
+  [`rtl`, true, [`ArrowRight`, `ArrowLeft`, `ArrowDown`], [1, 0, 1]],
+] as const)(`%s text, svg=%s: %j focus marks %j`, (direction, svg, keys, indices) => {
+  const { marks, press } = setup(svg, create_element(`div`, { direction }))
+  const visited: number[] = []
+  marks[0].focus()
+  for (const key of keys) {
+    press(document.activeElement ?? document.body, key)
+    visited.push(marks.indexOf(document.activeElement as (typeof marks)[number]))
+  }
+  expect(visited).toEqual(indices)
+})
 
 test(`reordering preserves a focused escaped key and removing it chooses the first DOM mark`, () => {
   const { marks, reorder, tabstops, press } = setup()
@@ -308,9 +326,7 @@ test(`a focus move re-runs only the tab stops of the two marks it moves between`
 
 // MutationObserver callbacks, then the re-measure they schedule
 const settle_dom = async () => {
-  await new Promise((resolve) => {
-    setTimeout(resolve, 0)
-  })
+  await next_task()
   flushSync()
 }
 

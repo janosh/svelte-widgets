@@ -67,7 +67,7 @@ describe(`hotkey`, () => {
     keydown(input, `/`)
     expect(typed).not.toHaveBeenCalled() // the user is typing a slash
 
-    keydown(input, `?`)
+    keydown(input, `?`, { shiftKey: true }) // Shift+/ on a US keyboard
     expect(forced).toHaveBeenCalledTimes(1)
 
     keydown(input, `/`, { ctrlKey: true })

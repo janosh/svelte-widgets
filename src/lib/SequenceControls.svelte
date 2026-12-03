@@ -3,12 +3,12 @@
   import { tooltip } from './attachments/tooltip'
   import { format_num } from './format'
   import Icon from './Icon.svelte'
+  import { SkipNext, Pause, Play, SkipPrevious } from './icons'
   import {
-    TransportNext,
-    TransportPause,
-    TransportPlay,
-    TransportPrevious,
-  } from './icons'
+    merge_defaults,
+    SEQUENCE_CONTROLS_LABELS,
+    type SequenceControlsLabels,
+  } from './labels'
   import type { create_sequence_player } from './sequence-player.svelte.ts'
   import { format_shortcut } from './shortcuts'
 
@@ -18,25 +18,29 @@
     playback,
     step_label_positions = [],
     item_name = `step`,
-    play_title,
     aria_label,
     aria_valuetext,
     disable_step_while_playing = true,
     on_index_input = playback.go_to,
     slider_overlay,
+    labels,
   }: {
     // which control groups render: previous/play/next, the step input and slider, the FPS input
     visible?: (section: Section) => boolean
     playback: ReturnType<typeof create_sequence_player>
     step_label_positions?: number[]
     item_name?: string
-    play_title?: string
+    // the step slider's accessible name, item_name when unset
     aria_label?: string
+    // the step slider's value text, wins over labels.position
     aria_valuetext?: string
     disable_step_while_playing?: boolean
     on_index_input?: (index: number) => void
     slider_overlay?: Snippet
+    labels?: Partial<SequenceControlsLabels>
   } = $props()
+
+  const msg = $derived(merge_defaults(SEQUENCE_CONTROLS_LABELS, labels))
 
   let resume_after_slider_scrub = false
   const begin_slider_scrub = (): void => {
@@ -49,7 +53,7 @@
     resume_after_slider_scrub = false
   }
   const step_locked = $derived(playback.is_playing && disable_step_while_playing)
-  const play_label = $derived(playback.is_playing ? `Pause` : `Play`)
+  const play_label = $derived(playback.is_playing ? msg.pause : msg.play)
   // the keys create_sequence_player's handle_keydown binds, as aria-keyshortcuts and title hint
   const shortcut_attrs = (key: string, label: string) => ({
     'aria-keyshortcuts': key,
@@ -67,31 +71,31 @@
       onclick={playback.previous}
       style={playback.shortcut_flash.style(`previous`)}
       disabled={index === 0 || step_locked}
-      {...shortcut_attrs(`ArrowLeft`, `Previous ${item_name}`)}
-      aria-label={`Previous ${item_name}`}
+      {...shortcut_attrs(`ArrowLeft`, msg.previous(item_name))}
+      aria-label={msg.previous(item_name)}
     >
-      <Icon icon={TransportPrevious} />
+      <Icon icon={SkipPrevious} />
     </button>
     <button
       type="button"
       onclick={playback.toggle}
       style={playback.shortcut_flash.style(`play`)}
       disabled={count <= 1}
-      {...shortcut_attrs(`Space`, play_title ?? play_label)}
+      {...shortcut_attrs(`Space`, play_label)}
       aria-label={play_label}
       class={['play-button', { playing: playback.is_playing }]}
     >
-      <Icon icon={playback.is_playing ? TransportPause : TransportPlay} />
+      <Icon icon={playback.is_playing ? Pause : Play} />
     </button>
     <button
       type="button"
       onclick={playback.next}
       style={playback.shortcut_flash.style(`next`)}
-      disabled={index === count - 1 || step_locked}
-      {...shortcut_attrs(`ArrowRight`, `Next ${item_name}`)}
-      aria-label={`Next ${item_name}`}
+      disabled={index >= count - 1 || step_locked}
+      {...shortcut_attrs(`ArrowRight`, msg.next(item_name))}
+      aria-label={msg.next(item_name)}
     >
-      <Icon icon={TransportNext} />
+      <Icon icon={SkipNext} />
     </button>
   </div>
 {/if}
@@ -105,16 +109,17 @@
       min="1"
       max={display_idx(max_index)}
       value={display_idx(index)}
+      disabled={count <= 1}
       oninput={(event) => playback.go_to(event.currentTarget.valueAsNumber - 1)}
       onchange={({ currentTarget }) =>
         queueMicrotask(() => (currentTarget.value = String(display_idx(index))))}
       class="step-input"
       style={playback.shortcut_flash.style(`step`)}
-      title={`Enter ${item_name} number to jump to`}
-      aria-label={`${item_name} input`}
+      title={msg.step_input_title(item_name)}
+      aria-label={msg.step_input(item_name)}
       {@attach tooltip()}
     />
-    <span aria-label={`${formatted_count} total ${item_name}s`}>/ {formatted_count}</span>
+    <span aria-label={msg.total(formatted_count, item_name)}>/ {formatted_count}</span>
     <div class="slider-container">
       {@render slider_overlay?.()}
       <input
@@ -122,6 +127,7 @@
         min="0"
         max={max_index}
         value={index}
+        disabled={count <= 1}
         onpointerdown={begin_slider_scrub}
         onpointerup={finish_slider_scrub}
         onpointercancel={finish_slider_scrub}
@@ -131,9 +137,9 @@
         }}
         onchange={finish_slider_scrub}
         class="step-slider"
-        title={`Drag to navigate ${item_name}s`}
+        title={msg.slider_title(item_name)}
         aria-label={aria_label ?? item_name}
-        aria-valuetext={aria_valuetext ?? `${display_idx(index)} of ${count}`}
+        aria-valuetext={aria_valuetext ?? msg.position(display_idx(index), count)}
       />
       {#if step_label_positions.length}
         <div class="step-labels">
@@ -153,7 +159,7 @@
 
 {#if count > 1 && visible(`fps`)}
   <label class="fps-section">
-    <span title="Frame rate: {format_num(playback.fps, `.2~s`)} fps">FPS</span>
+    <span title={msg.fps_title(format_num(playback.fps, `.2~s`))}>{msg.fps}</span>
     <input
       type="number"
       min={playback.fps_limits[0]}
@@ -212,6 +218,12 @@
     margin: 0 -5px 0 0;
     border: 1px solid rgba(99, 179, 237, 0.3);
     text-align: center;
+  }
+  /* nothing to step to: muted like the disabled nav buttons */
+  .step-section input:disabled {
+    color: var(--text-color-muted);
+    border-color: transparent;
+    cursor: not-allowed;
   }
   input[type='number'] {
     padding: 1px 3px;

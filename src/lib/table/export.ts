@@ -1,10 +1,11 @@
 // Table serializers for downloads and clipboard copy. The text formats all work from one
-// plain-text matrix (`TableMatrix`), so CSV, TSV, Markdown and LaTeX can't drift apart; JSON
+// plain-text matrix (`TableMatrix`), so CSV, TSV, Markdown, LaTeX and HTML can't drift apart; JSON
 // reads raw row values instead, keeping numbers, booleans and nesting.
 import { csv_line } from '../format'
+import { escape_html } from '../utils'
 import type { TableMatrix } from './types'
 
-export type TableTextFormat = `csv` | `tsv` | `md` | `tex`
+export type TableTextFormat = `csv` | `tsv` | `md` | `tex` | `html`
 
 // TSV skips quoting, so the tabs and newlines that would split a cell collapse to spaces
 export const tsv_cell = (text: string): string => text.replaceAll(/[\t\r\n]+/g, ` `)
@@ -36,6 +37,9 @@ export const table_to_json = <Column extends JsonColumn>(
 const align = ({ headers, numeric }: TableMatrix, right: string, left: string) =>
   headers.map((_header, idx) => (numeric?.[idx] ? right : left))
 
+// CRLF, bare CR or LF: each ends a line to some reader
+const NEWLINE_RE = /\r\n?|\n/g
+
 // GitHub-flavoured Markdown. Escapes entity-like `&` and `<` (before adding <br>) so decoded
 // `<b>` or `&lt;` stays text, backslash before `|` (or it would re-escape the one added
 // there), and turns newlines into <br>: a literal line break would end the row mid-cell.
@@ -45,10 +49,11 @@ const escape_md = (text: string) =>
     .replaceAll(`<`, `&lt;`)
     .replaceAll(`\\`, `\\\\`)
     .replaceAll(`|`, `\\|`)
-    .replaceAll(/\r\n?|\n/g, `<br>`)
+    .replaceAll(NEWLINE_RE, `<br>`)
 
 // One pass over a character map: escaping in stages would re-escape the backslashes and
-// braces of the replacements themselves.
+// braces of the replacements themselves. `<`, `>` and `|` need commands too: in text mode
+// with the default OT1 encoding they print as ¡, ¿ and an em dash.
 const TEX_ESCAPES: Record<string, string> = {
   '\\': `\\textbackslash{}`,
   '^': `\\textasciicircum{}`,
@@ -60,14 +65,26 @@ const TEX_ESCAPES: Record<string, string> = {
   _: `\\_`,
   '{': `\\{`,
   '}': `\\}`,
+  '<': `\\textless{}`,
+  '>': `\\textgreater{}`,
+  '|': `\\textbar{}`,
 }
 const escape_tex = (text: string) =>
-  text.replaceAll(/[\\^~&%$#_{}]/g, (char) => TEX_ESCAPES[char])
+  text.replaceAll(/[\\^~&%$#_{}<>|]/g, (char) => TEX_ESCAPES[char])
 
-// CSV (RFC 4180 via csv_line), TSV (cells flattened by tsv_cell), GitHub-flavoured Markdown
-// or a LaTeX booktabs tabular, numeric columns right-aligned in the last two
+// CSV (RFC 4180 via csv_line), TSV (cells flattened by tsv_cell), GitHub-flavoured Markdown,
+// a LaTeX booktabs tabular or an HTML table, numeric columns right-aligned in the last three.
+// HTML styles are inline, not classes: it's for pasting into docs and email, which drop
+// stylesheets.
 export const table_to_text = (matrix: TableMatrix, format: TableTextFormat): string => {
   const { headers, rows } = matrix
+  if (format === `html`) {
+    const style = (idx: number) =>
+      `border: 1px solid #ccc; padding: 4px 8px; text-align: ${matrix.numeric?.[idx] ? `right` : `left`}`
+    const line = (cells: string[], tag: `th` | `td`) =>
+      `<tr>${cells.map((cell, idx) => `<${tag} style="${style(idx)}">${escape_html(cell).replaceAll(NEWLINE_RE, `<br>`)}</${tag}>`).join(``)}</tr>`
+    return `<table style="border-collapse: collapse"><thead>${line(headers, `th`)}</thead><tbody>${rows.map((cells) => line(cells, `td`)).join(``)}</tbody></table>`
+  }
   if (format === `csv`) return [headers, ...rows].map(csv_line).join(`\n`)
   if (format === `tsv`)
     return [headers, ...rows].map((cells) => cells.map(tsv_cell).join(`\t`)).join(`\n`)

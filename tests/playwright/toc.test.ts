@@ -89,24 +89,33 @@ test(`closed mobile toggle hugs its own box`, async ({ page }) => {
 // inherited text colour instead of dropping out and wipes the accent off that row.
 test(`active ToC row keeps its accent under the pointer`, async ({ page }) => {
   await page.locator(`aside.toc.mobile > button`).first().click()
+  // park the pointer off the rows so the idle reading isn't a hovered one
+  await page.mouse.move(0, 0)
   // scroll rather than click an entry: clicking closes the panel
   await page.evaluate(() => globalThis.scrollTo({ top: 2500, behavior: `instant` }))
-  const active = page.locator(`aside.toc.mobile > nav > ol > li.active`).first()
+  const nav = page.locator(`aside.toc.mobile > nav`).first()
+  const active = nav.locator(`:scope > ol > li.active`).first()
   await expect(active).toBeVisible()
 
-  const read_color = () => active.evaluate((li) => getComputedStyle(li).color)
-  const idle = await read_color()
-  const list_color = await page
-    .locator(`aside.toc.mobile > nav > ol`)
-    .evaluate((ol) => getComputedStyle(ol).color)
-  expect(idle, `active row carries no accent to lose`).not.toBe(list_color)
+  // resolve the accent once from a probe in the same panel, rather than snapshotting the row
+  const [accent, list_color] = await nav.evaluate((panel) => {
+    const probe = document.createElement(`span`)
+    panel.append(probe)
+    probe.style.color = `var(--toc-active-color)`
+    const resolved = getComputedStyle(probe).color
+    probe.remove()
+    const list = panel.querySelector(`:scope > ol`)
+    return [resolved, list ? getComputedStyle(list).color : ``]
+  })
+  expect(accent, `active row carries no accent to lose`).not.toBe(list_color)
+  await expect(active).toHaveCSS(`color`, accent)
 
   // hover inside the poll: active_heading can still move to another row just after the scroll,
   // which leaves the pointer over the previous one and the locator pointing at a third
   await expect(async () => {
     await active.hover()
     expect(await active.evaluate((li) => li.matches(`:hover`))).toBe(true)
-    expect(await read_color()).toBe(idle)
+    await expect(active).toHaveCSS(`color`, accent, { timeout: 1000 })
   }).toPass()
 })
 

@@ -10,6 +10,7 @@
   import { override_style } from './attachments/shared'
   import { fragment_href } from './heading-anchors'
   import { track_open } from './internal/open-state.svelte.ts'
+  import { merge_defaults, TOC_LABELS, type TocLabels } from './labels'
 
   let {
     active_heading = $bindable(null),
@@ -36,8 +37,7 @@
     min_items = 0,
     nav = $bindable(),
     open = $bindable(false),
-    open_button_label = `Open table of contents`,
-    close_button_label = `Close table of contents`,
+    labels,
     react_to_keys = [`ArrowDown`, `ArrowUp`, ` `, `Enter`, `Escape`, `Tab`],
     scroll_behavior = `smooth`,
     scroll_root = null,
@@ -85,9 +85,7 @@
     min_items?: number
     nav?: HTMLElement | undefined
     open?: boolean
-    open_button_label?: string
-    // the toggle stays put and becomes the close button while open, so it needs a second name
-    close_button_label?: string
+    labels?: Partial<TocLabels>
     react_to_keys?: false | string[]
     scroll_behavior?: `auto` | `smooth`
     // The scrolling element holding the headings, for a ToC beside a pane inside an app
@@ -241,6 +239,9 @@
   // media query hides it below the breakpoint, and the first mobile switch skips the blur:
   // otherwise narrow windows see the panel flash and fade out on load.
   const toc_id = $props.id()
+  const msg = $derived(merge_defaults(TOC_LABELS, labels))
+  // the mobile toggle's aria-controls target; a caller's nav_props.id is kept
+  const nav_id = $derived(nav_props.id ?? `${toc_id}-nav`)
   const style_tag = `style` // a literal tag in the template would end this component's styles
   let hydrated = $state(false)
   let animate_nav = false // plain: read when a transition starts, not tracked
@@ -762,7 +763,8 @@
       }}
       type="button"
       aria-expanded={open}
-      aria-label={open ? close_button_label : open_button_label}
+      aria-controls={nav_id}
+      aria-label={open ? msg.close : msg.open}
     >
       {#if open_toc_icon}{@render open_toc_icon()}{:else}
         <!-- both glyphs stay mounted and cross-fade instead of swapping in one frame -->
@@ -787,7 +789,7 @@
     </button>
   {/if}
   {#if open || (desktop && (heading_data.length >= min_items || footer))}
-    <nav {...nav_props} transition:nav_blur bind:this={nav}>
+    <nav {...nav_props} id={nav_id} transition:nav_blur bind:this={nav}>
       {#if title_snippet}
         {@render title_snippet()}
       {:else if title}

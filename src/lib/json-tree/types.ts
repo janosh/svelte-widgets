@@ -1,4 +1,5 @@
 import { createContext } from 'svelte'
+import type { JsonTreeLabels } from '../labels'
 import type { GhostEntry } from './utils'
 
 // Value type classification for rendering and styling
@@ -62,6 +63,8 @@ export interface JsonTreeProps {
   editable?: boolean
   // Callback when a value is edited inline (path, new_value, old_value)
   on_change?: (path: string, new_value: unknown, old_value: unknown) => void
+  // i18n overrides, shallow-merged over JSON_TREE_LABELS (see labels.ts)
+  labels?: Partial<JsonTreeLabels>
 }
 
 // Context shared with child components (state + methods)
@@ -78,6 +81,7 @@ export interface JsonTreeContext {
     editable: boolean
     ui: NonNullable<JsonTreeProps['ui']>
   }
+  msg: JsonTreeLabels // JSON_TREE_LABELS merged with the tree's `labels` prop
   current_match_path: string | null
   focused_path: string | null
   selected_paths: Set<string>

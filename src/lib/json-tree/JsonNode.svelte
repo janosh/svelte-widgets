@@ -185,7 +185,7 @@
         class="collapse-toggle"
         tabindex="-1"
         onclick={toggle_collapse}
-        aria-label={is_collapsed ? `Expand` : `Collapse`}
+        aria-label={is_collapsed ? ctx.msg.expand_node : ctx.msg.collapse_node}
       >
         <span class="arrow" class:collapsed={is_collapsed}>▼</span>
       </button>
@@ -226,7 +226,7 @@
       <span class="bracket open">{open_bracket}</span>
       {#if is_collapsed}
         <button type="button" class="preview" tabindex="-1" onclick={toggle_collapse}>
-          {format_preview(value)}
+          {format_preview(value, ctx.msg)}
         </button>
         {#if ctx.settings.ui.size_hints !== false}
           <span class="size-hint">{format_bytes(estimate_byte_size(value))}</span>
@@ -236,7 +236,7 @@
         <button
           type="button"
           class="collapse-level-btn"
-          title="Collapse children to this level"
+          title={ctx.msg.collapse_to_this_level}
           tabindex="-1"
           onclick={stopped(() => ctx.collapse_children_only(path))}
         >
@@ -244,7 +244,8 @@
         </button>
       {/if}
     {:else if is_circular}
-      <span style="color: var(--jt-preview, #808080); font-style: italic">[Circular]</span
+      <span style="color: var(--jt-preview, #808080); font-style: italic"
+        >{ctx.msg.circular}</span
       >
     {:else}
       <JsonValue {value} {value_type} {path} />
@@ -273,14 +274,14 @@
             type="button"
             onclick={stopped(() => (shown_count = revealed_count + CHILD_PAGE_SIZE))}
           >
-            Show {Math.min(CHILD_PAGE_SIZE, hidden_count)} more
+            {ctx.msg.show_more(Math.min(CHILD_PAGE_SIZE, hidden_count))}
           </button>
           {#if hidden_count > CHILD_PAGE_SIZE}
             <button
               type="button"
               onclick={stopped(() => (shown_count = children.length))}
             >
-              Show all {children.length}
+              {ctx.msg.show_all(children.length)}
             </button>
           {/if}
         </div>
@@ -304,7 +305,7 @@
             </span>
             <span class="colon">:</span>
             <span style="color: var(--jt-preview, #808080); font-style: italic"
-              >{format_preview(ghost.value)}</span
+              >{format_preview(ghost.value, ctx.msg)}</span
             >
           </span>
         </div>

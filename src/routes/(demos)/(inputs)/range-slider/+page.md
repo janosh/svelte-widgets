@@ -41,8 +41,7 @@ Select an interval by dragging the handles, clicking the track, using the keyboa
     <RangeSlider
       label="Nightly budget"
       description="Select a price range in $10 steps."
-      lower_label="From"
-      upper_label="To"
+      labels={{ lower: `From`, upper: `To` }}
       min={0}
       max={500}
       step={10}
@@ -127,8 +126,7 @@ Select an interval by dragging the handles, clicking the track, using the keyboa
     <div dir="rtl">
       <RangeSlider
         label="النطاق"
-        lower_label="الحد الأدنى"
-        upper_label="الحد الأقصى"
+        labels={{ lower: `الحد الأدنى`, upper: `الحد الأقصى` }}
         bind:value={rtl_range}
         tick_position="sides"
         style="--range-slider-color: light-dark(#be185d, #f9a8d4)"
@@ -193,18 +191,18 @@ Select an interval by dragging the handles, clicking the track, using the keyboa
 
 ### Props
 
-| Prop                        | Default             | Purpose                                                                                                                                                                                                        |
-| --------------------------- | ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `value`                     | `[min, max]`        | Bindable `[lower, upper]` pair.                                                                                                                                                                                |
-| `min / max / step`          | `0 / 100 / 1`       | Finite bounds and a positive step anchored at min. Max is always selectable, even between steps.                                                                                                               |
-| `scale`                     | `linear`            | `linear` uses additive steps; `log` uses base-10 decades and requires strictly positive bounds with distinct logarithms.                                                                                       |
-| `label / description`       | `Range / undefined` | Visible group name and optional help text.                                                                                                                                                                     |
-| `lower_label / upper_label` | `Minimum / Maximum` | Accessible endpoint names and input tooltips; translate these along with the label.                                                                                                                            |
-| `format_value`              | `String`            | Formats the selected values, limits, and announced slider values. Click a selected value to edit its underlying number.                                                                                        |
-| `tick_position`             | `below`             | `below` places min/max labels close beneath the track; `sides` shortens the track to fit labels at either end.                                                                                                 |
-| `tick_count`                | `2`                 | Total evenly spaced labels including min and max (integer ≥ 2). A count of 3 adds the midpoint. Intermediate labels appear below the track in both layouts, use `format_value`, and are independent of `step`. |
-| `show_inputs / disabled`    | `true / false`      | Make selected values read-only or disable every interaction.                                                                                                                                                   |
-| `on_input / on_commit`      | —                   | Receive a fresh value pair for live and completed edits.                                                                                                                                                       |
+| Prop                     | Default               | Purpose                                                                                                                                                                                                        |
+| ------------------------ | --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `value`                  | `[min, max]`          | Bindable `[lower, upper]` pair.                                                                                                                                                                                |
+| `min / max / step`       | `0 / 100 / 1`         | Finite bounds and a positive step anchored at min. Max is always selectable, even between steps.                                                                                                               |
+| `scale`                  | `linear`              | `linear` uses additive steps; `log` uses base-10 decades and requires strictly positive bounds with distinct logarithms.                                                                                       |
+| `label / description`    | `Range / undefined`   | Visible group name and optional help text.                                                                                                                                                                     |
+| `labels`                 | `RANGE_SLIDER_LABELS` | `lower` / `upper` endpoint names (input tooltips) and `endpoint(label, end)`, the thumbs' accessible names; translate these along with the label.                                                              |
+| `format_value`           | `String`              | Formats the selected values, limits, and announced slider values. Click a selected value to edit its underlying number.                                                                                        |
+| `tick_position`          | `below`               | `below` places min/max labels close beneath the track; `sides` shortens the track to fit labels at either end.                                                                                                 |
+| `tick_count`             | `2`                   | Total evenly spaced labels including min and max (integer ≥ 2). A count of 3 adds the midpoint. Intermediate labels appear below the track in both layouts, use `format_value`, and are independent of `step`. |
+| `show_inputs / disabled` | `true / false`        | Make selected values read-only or disable every interaction.                                                                                                                                                   |
+| `on_input / on_commit`   | —                     | Receive a fresh value pair for live and completed edits.                                                                                                                                                       |
 
 External values must be finite, ordered and inside the bounds, so update bounds and value together when changing the domain. Invalid configuration, including steps too small to change a representable value, throws with the offending values. Extra HTML attributes go to the group. Native form reset discards numeric drafts; reset the binding in your form's `onreset` handler to restore a saved interval.
 

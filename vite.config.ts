@@ -37,10 +37,11 @@ const docs = markdown_vite(
 // aliases precede the prefix rule (tsconfig.json `paths` resolves them by a fallback location).
 const self_aliases: { find: string | RegExp; replacement: string }[] = []
 // TypeScript 7 infers the JSON exports' values as unknown, so name the shape we read
-for (const [path, target] of Object.entries<{ default?: string; types?: string }>(
+// (null targets block internal subpaths)
+for (const [path, target] of Object.entries<{ default?: string; types?: string } | null>(
   package_json.exports,
 )) {
-  if (target.default?.endsWith(`.svelte.js`))
+  if (target?.default?.endsWith(`.svelte.js`))
     self_aliases.push({
       find: path.replace(`.`, `svelte-widgets`),
       replacement: resolve(
@@ -102,8 +103,9 @@ export default {
     fmt: { ignorePatterns: [`tests/vitest/fixtures/*.json`] },
     staged: {
       // afterAll is a Vitest API; `fo` is a fixture splitting `foo` across markup;
-      // `alle` is German for "all", used by the label-override tests
-      '*': `codespell --ignore-words-list afterall,falsy,fo,alle,startin --check-filenames`,
+      // `alle` is German for "all", used by the label-override tests; `startIn` is a File
+      // System Access API option
+      '*': `codespell --ignore-words-list afterall,fo,alle,startin --check-filenames`,
       // keep readme #L source links on their symbols as library lines shift
       'src/lib/**/*.{ts,svelte}': `sh -c 'git diff --quiet -- readme.md src/lib/markdown/readme.md || { echo "readme-links: stage your readme edits first" >&2; exit 1; }; node scripts/readme-links.ts && git add readme.md src/lib/markdown/readme.md'`,
     },
@@ -113,7 +115,7 @@ export default {
     sveltekit(svelte_config),
     docs.plugin,
     source_links(),
-    prop_docs_plugin(),
+    prop_docs_plugin({ shared_css: `src/app.css` }),
     ...(process.env.VITEST ? [native_svelte_compiler] : []),
   ],
 

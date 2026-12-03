@@ -1,5 +1,5 @@
 // Unit tests for the dotted/bracketed JSON path codec
-import { build_path, format_path, parse_path, resolve_path } from '#lib/json-tree/path.ts'
+import { build_path, format_path, parse_path } from '#lib/json-tree/path.ts'
 import { describe, expect, it } from 'vite-plus/test'
 
 describe(`format_path`, () => {
@@ -81,28 +81,4 @@ describe(`parse_path`, () => {
   ] as [string, (string | number)[]][])(`parse_path(%p) = %j`, (path, expected) => {
     expect(parse_path(path)).toEqual(expected)
   })
-})
-
-describe(`resolve_path`, () => {
-  const data = { a: { b: [1, 2, 3] }, 'odd key': 4 }
-
-  it.each([
-    [`a.b[1]`, 2],
-    [`a`, data.a],
-    [`["odd key"]`, 4],
-    [``, data],
-    [`a.missing`, undefined],
-    [`a.b[9]`, undefined],
-  ])(`resolves %j`, (path, expected) => {
-    expect(resolve_path(data, path)).toEqual(expected)
-  })
-
-  // A bare lookup walks the prototype chain, so a segment naming an inherited member returned
-  // Object.prototype or the Object function where the caller expects a value from its own data
-  it.each([`__proto__`, `constructor`, `toString`, `hasOwnProperty`, `a.constructor`])(
-    `returns undefined for the inherited member %j`,
-    (path) => {
-      expect(resolve_path(data, path)).toBeUndefined()
-    },
-  )
 })

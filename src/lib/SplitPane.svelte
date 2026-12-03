@@ -1,5 +1,6 @@
 <script lang="ts">
   import { clamp } from './utils'
+  import { merge_defaults, SPLIT_PANE_LABELS, type SplitPaneLabels } from './labels'
   import { is_modifier_chord } from './shortcuts'
 
   type Orientation = `horizontal` | `vertical`
@@ -16,7 +17,8 @@
     min_px,
     max_px,
     second_min_px,
-    'aria-label': aria_label = `Resize panes`,
+    'aria-label': aria_label,
+    labels,
   }: {
     orientation?: Orientation
     min_ratio?: number
@@ -34,7 +36,9 @@
     // and the ratio clamps don't apply, so a sidebar keeps its width however wide the container
     // gets. The pixel clamps below re-apply against the measured container on every resize
     first_px?: number
+    // wins over labels.separator
     'aria-label'?: string
+    labels?: Partial<SplitPaneLabels>
     // Pixel bounds tighten ratio bounds too; second_min_px reserves space for the second pane.
     // Before measurement, only pixel mode's min_px/max_px apply.
     min_px?: number
@@ -42,6 +46,7 @@
     second_min_px?: number
   } = $props()
 
+  const msg = $derived(merge_defaults(SPLIT_PANE_LABELS, labels))
   let divider = $state<HTMLDivElement>()
   let active_pointer = $state<number>()
   let drag_from_right = false
@@ -190,18 +195,18 @@
   bind:this={divider}
   class={[`pane-divider`, orientation, active_pointer != null && `dragging`]}
   role="separator"
-  aria-label={aria_label}
+  aria-label={aria_label ?? msg.separator}
   aria-orientation={orientation === `horizontal` ? `vertical` : `horizontal`}
   aria-valuemin={collapsed ? 0 : Math.round(aria_bounds[0])}
   aria-valuemax={Number.isFinite(aria_bounds[1]) ? Math.round(aria_bounds[1]) : undefined}
   aria-valuenow={collapsed ? 0 : aria_value}
   aria-valuetext={collapsed
-    ? `Collapsed`
+    ? msg.collapsed
     : px_mode
-      ? `${aria_value} pixels`
-      : `${aria_value}%`}
+      ? msg.pixels(aria_value)
+      : msg.percent(aria_value)}
   tabindex="0"
-  title="Drag to resize panes"
+  title={msg.separator_title}
   onkeydown={resize_from_keyboard}
   onpointerdown={start_resize}
   onpointermove={resize_from_pointer}

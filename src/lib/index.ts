@@ -45,7 +45,12 @@ export { default as RangeSlider } from './RangeSlider.svelte'
 export type { RangeScale, RangeValue } from './range-slider'
 export { default as PrevNext } from './PrevNext.svelte'
 export { default as PropsTable } from './PropsTable.svelte'
-export type { ComponentDoc, ComponentDocLoaders, PropDoc } from './prop-docs/types'
+export type {
+  ComponentDoc,
+  ComponentDocLoaders,
+  CssVarDoc,
+  PropDoc,
+} from './prop-docs/types'
 export { default as SettingsGroup } from './SettingsGroup.svelte'
 export { default as SettingsSearch } from './SettingsSearch.svelte'
 export { default as SettingsSection } from './SettingsSection.svelte'

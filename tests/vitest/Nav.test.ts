@@ -16,6 +16,7 @@ import {
   render,
   stub_props,
 } from './index'
+import NavPopoverHarness from './NavPopoverHarness.svelte'
 import TestSnippetHarness from './TestSnippetHarness.svelte'
 
 describe(`Nav`, () => {
@@ -100,11 +101,9 @@ describe(`Nav`, () => {
   test(`burger menu is accessible, closes on Escape or link click, fires on_open/on_close`, async () => {
     const [on_open, on_close] = [vi.fn(), vi.fn()]
     const link_props = { onclick: vi.fn() }
-    // stopPropagation keeps Escape from reaching <svelte:window>, so the menu can only
-    // still close if menu_props.onkeydown is chained on the .menu element itself
-    const menu_props = {
-      onkeydown: vi.fn((event: KeyboardEvent) => event.stopPropagation()),
-    }
+    // Escape closes through the shared Escape layer, before a consumer's handler sees it
+    const menu_props = { onkeydown: vi.fn() }
+    set_window_width(500) // the burger panel only exists on mobile
     mount_nav({ routes: default_routes, link_props, menu_props, on_open, on_close })
     const [button, menu] = [doc_query(`.burger`), doc_query(`.menu`)]
     const state = () => [
@@ -123,9 +122,15 @@ describe(`Nav`, () => {
     expect(state()).toEqual([`false`, false])
     await click(button)
     expect(state()).toEqual([`true`, true])
-    press_key(menu, `Escape`)
+    press_key(menu, `a`)
+    expect(menu_props.onkeydown).toHaveBeenCalledOnce()
+    // the panel hides on close, so Escape from a link inside hands focus to the burger
+    const first_link = doc_query(`.menu a`)
+    first_link.focus()
+    press_key(first_link, `Escape`)
     await tick()
     expect(state()).toEqual([`false`, false])
+    expect(document.activeElement).toBe(button)
     expect(menu_props.onkeydown).toHaveBeenCalledOnce()
     await click(button)
     await click(doc_query(`a`))
@@ -137,12 +142,45 @@ describe(`Nav`, () => {
       [[{ via: `escape` }], [{ via: `select` }]],
     ])
   })
-  test(`mounting open reports nothing`, () => {
-    const [on_open, on_close] = [vi.fn(), vi.fn()]
-    mount_nav({ routes: default_routes, open: true, on_open, on_close })
-    flushSync()
-    expect([on_open.mock.calls, on_close.mock.calls]).toEqual([[], []])
-  })
+  // `release` is a native auto popover, whose close the browser makes; `press` closes itself
+  test.each([`release`, `press`] as const)(
+    `Escape in a nested popover (dismiss_on=%s) closes only the popover`,
+    async (dismiss_on) => {
+      set_window_width(500)
+      render(NavPopoverHarness, { dismiss_on })
+      await click(doc_query(`[data-testid="popover-trigger"]`))
+      const popover = doc_query(`.popover`)
+      const event = press_key(document.activeElement ?? document.body, `Escape`)
+      if (dismiss_on === `release`) {
+        expect(event.defaultPrevented).toBe(false) // left to the browser's close watcher
+        popover.hidePopover()
+      }
+      await tick()
+      expect(document.querySelector(`.popover`)).toBeNull()
+      expect(doc_query(`.menu`).classList.contains(`open`)).toBe(true)
+      press_key(document.activeElement ?? document.body, `Escape`)
+      await tick()
+      expect(doc_query(`.menu`).classList.contains(`open`)).toBe(false)
+    },
+  )
+  // `open` left true from a mobile session shows nothing on desktop, so it must not claim
+  // Escape there
+  test.each([
+    [500, [[{ via: `escape` }]]],
+    [1024, []],
+  ])(
+    `mounting open at width %i reports nothing, then Escape closes %j`,
+    async (width, closes) => {
+      const [on_open, on_close] = [vi.fn(), vi.fn()]
+      set_window_width(width)
+      mount_nav({ routes: default_routes, open: true, on_open, on_close })
+      flushSync()
+      expect([on_open.mock.calls, on_close.mock.calls]).toEqual([[], []])
+      press_key(document.body, `Escape`)
+      await tick()
+      expect([on_open.mock.calls, on_close.mock.calls]).toEqual([[], closes])
+    },
+  )
   // the observer records the new state before the callback, so a callback that closes
   // the menu again still gets its own on_close
   test(`a callback flipping open back still reports that change`, async () => {
@@ -314,6 +352,7 @@ describe(`Nav`, () => {
     expect(current.map((link) => link.textContent?.trim())).toEqual([`Docs`])
   })
   test(`click outside closes burger menu and dropdowns, inside click does not`, async () => {
+    set_window_width(500)
     const { submenu, toggle } = mount_dropdown()
     // spied after mount, so the tooltip layer's own document listener is not counted
     const add_listener = vi.spyOn(document, `addEventListener`)
@@ -449,8 +488,25 @@ describe(`Nav`, () => {
       await tick()
       expect(is_visible(submenu)).toBe(true)
       expect(document.activeElement).toBe(submenu.querySelector(`a`))
-      press_key(globalThis, `Escape`)
+      press_key(document, `Escape`)
     }
+    // hover-opened with focus moved inside by mouse: Escape still returns focus to the toggle
+    pointer(dropdown, `pointerenter`)
+    flushSync()
+    submenu.querySelector(`a`)?.focus()
+    press_key(document.activeElement ?? document, `Escape`)
+    await next_task()
+    expect(is_visible(submenu)).toBe(false)
+    expect(document.activeElement).toBe(toggle)
+    // focus on the parent link beside a hover-opened pane stays there: the link stays visible
+    const parent_link = doc_query(`.dropdown > div > a`)
+    pointer(dropdown, `pointerenter`)
+    flushSync()
+    parent_link.focus()
+    press_key(parent_link, `Escape`)
+    await next_task()
+    expect(is_visible(submenu)).toBe(false)
+    expect(document.activeElement).toBe(parent_link)
     // Arrow navigation: keys land on whichever element has focus, links included
     const [item1, item2] = Array.from(submenu.querySelectorAll(`a`))
     press_key(toggle, `Enter`)
@@ -469,10 +525,13 @@ describe(`Nav`, () => {
     await next_task()
     expect(is_visible(submenu)).toBe(false)
     expect(document.activeElement).toBe(toggle)
-    // consumer handler still sees every key that landed on a link
-    expect(link_props.onkeydown).toHaveBeenCalledTimes(5)
-    // Closing before the scheduled focus runs must not focus a now-hidden child.
+    // consumer handler still sees every navigation key that landed on a link; the Escape
+    // layer consumed the Escape
+    expect(link_props.onkeydown).toHaveBeenCalledTimes(4)
+    // Closing before the scheduled focus runs must not focus a now-hidden child. Separate
+    // keystrokes flush effects in between, which registers the Escape layer.
     press_key(toggle, `Enter`)
+    flushSync()
     press_key(toggle, `Escape`)
     await next_task()
     expect(is_visible(submenu)).toBe(false)
@@ -563,17 +622,27 @@ describe(`Nav`, () => {
     await click(`[data-testid="nav-external-toggle"]`)
     expect(open_state()).toEqual([`true`, `true`])
   })
-  test.each<[string, ComponentProps<typeof Nav>[`labels`], string]>([
-    [`the default toggle name`, undefined, `Toggle parent submenu`],
+  test.each<[string, ComponentProps<typeof Nav>[`labels`], string, string]>([
+    [
+      `the default toggle name`,
+      undefined,
+      `Toggle parent submenu`,
+      `Toggle navigation menu`,
+    ],
     [
       `a labels override`,
-      { toggle_submenu: (route_label: string) => `${route_label} aufklappen` },
+      {
+        toggle_submenu: (route_label: string) => `${route_label} aufklappen`,
+        toggle_menu: `Navigation umschalten`,
+      },
       `parent aufklappen`,
+      `Navigation umschalten`,
     ],
   ])(
     `dropdown accessibility uses native navigation links and labeled toggles, with %s`,
-    (_case, labels, toggle_label) => {
+    (_case, labels, toggle_label, burger_label) => {
       const { dropdown, submenu, toggle } = mount_dropdown({ labels })
+      expect(doc_query(`.burger`).getAttribute(`aria-label`)).toBe(burger_label)
       // native <a>/<nav> semantics, no explicit ARIA roles anywhere
       const link = doc_query(`[data-submenu] a[href="/parent/child"]`)
       expect([dropdown, submenu, link].map((el) => el.getAttribute(`role`))).toEqual([
@@ -584,8 +653,11 @@ describe(`Nav`, () => {
       expect([
         toggle.tagName,
         toggle.getAttribute(`aria-label`),
+        // plain links, not a role=menu popup
         toggle.getAttribute(`aria-haspopup`),
-      ]).toEqual([`BUTTON`, toggle_label, `true`])
+        toggle.getAttribute(`aria-controls`),
+      ]).toEqual([`BUTTON`, toggle_label, null, submenu.id])
+      expect(submenu.id).not.toBe(``)
     },
   )
   test(`disabled items render as styled spans that never navigate`, async () => {
@@ -883,7 +955,7 @@ describe(`Nav`, () => {
     // closing on an outside press is covered by the click-outside test above
     test.each([
       [`child route click`, (menu: HTMLElement) => click(menu.querySelector(`a`))],
-      [`Escape key`, () => press_key(globalThis, `Escape`)],
+      [`Escape key`, () => press_key(document, `Escape`)],
     ])(`an open dropdown closes on %s`, async (_trigger, close_action) => {
       const { submenu, toggle } = mount_dropdown()
       await click(toggle)

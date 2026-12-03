@@ -1,4 +1,5 @@
 // Shared heading text, Markdown IDs, and opt-in dynamic DOM enhancement.
+import { decodeHTML } from 'entities/decode'
 import {
   mask_svelte_expressions,
   strip_svelte_expressions,
@@ -16,41 +17,11 @@ const html_string_expression_regex = /\{@html\s+(?<json>"(?:\\.|[^"\\])*")\s*\}/
 const tex_annotation_regex =
   /<annotation\b[^>]*encoding="application\/x-tex"[^>]*>(?<tex>[\s\S]*?)<\/annotation>/iu
 
-const NAMED_ENTITIES: Record<string, string> = {
-  amp: `&`,
-  lt: `<`,
-  gt: `>`,
-  quot: `"`,
-  apos: `'`,
-  nbsp: ` `,
-  ensp: `\u2002`,
-  emsp: `\u2003`,
-  thinsp: `\u2009`,
-}
-
-// The HTML parser reads C1 control references &#x80;-&#x9F; as Windows-1252 characters,
-// except the five code points that encoding leaves undefined.
-const C1_REPLACEMENTS = `€\u0081‚ƒ„…†‡ˆ‰Š‹Œ\u008DŽ\u008F\u0090‘’“”•–—˜™š›œ\u009DžŸ`
-
 // Markdown escapes `&`, `<`, `{` and friends in text, so `Using {foo}` arrives as
 // `Using &#123;foo&#125;`; slugging the raw source would bake `123` into the id.
-export const decode_entities = (html: string): string =>
-  html.replaceAll(
-    /&(?:#x(?<hex>[0-9a-f]+)|#(?<dec>\d+)|(?<name>[a-z]+));/giu,
-    (entity, hex?: string, dec?: string, name?: string) => {
-      if (name) return NAMED_ENTITIES[name.toLowerCase()] ?? entity
-      const code_point = hex ? Number.parseInt(hex, 16) : Number(dec)
-      if (code_point >= 0x80 && code_point <= 0x9f)
-        return C1_REPLACEMENTS[code_point - 0x80]
-      // NUL, surrogates and out-of-range code points become U+FFFD as in the HTML parser
-      // (a lone surrogate would also make encodeURI throw)
-      const invalid =
-        code_point === 0 ||
-        (code_point >= 0xd800 && code_point <= 0xdfff) ||
-        code_point > 0x10ffff
-      return invalid ? `\uFFFD` : String.fromCodePoint(code_point)
-    },
-  )
+// Strict: like CommonMark (and marked's escaping), only `;`-terminated references decode, so
+// a URL's `?a&notify=1` keeps its `&not`. Heading text uses the HTML text decoder instead.
+export { decodeHTMLStrict as decode_entities } from 'entities/decode'
 
 const extract_math_sources = (inner: string): string =>
   inner.replaceAll(html_string_expression_regex, (expression, json: string) => {
@@ -68,10 +39,11 @@ const extract_math_sources = (inner: string): string =>
 
 // Shared by heading IDs and the Markdown content manifest. Decode last so escaped tags
 // remain text, while rendered markup and dynamic expressions do not enter the slug.
-// Expressions go first: a `<` or `>` in their code must not open or end a tag.
+// Expressions go first: a `<` or `>` in their code must not open or end a tag. Decodes like
+// the DOM (and Svelte) read text, so `&copy 2024` matches the rendered heading's text.
 export const heading_text = (inner: string, svelte = true): string => {
   const markup = svelte ? strip_svelte_expressions(extract_math_sources(inner)) : inner
-  return decode_entities(markup.replaceAll(markup_regex, ``)).trim()
+  return decodeHTML(markup.replaceAll(markup_regex, ``)).trim()
 }
 
 // keeps Unicode letters and marks, normalizes to NFC, and separates on punctuation runs so

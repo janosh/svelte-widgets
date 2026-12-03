@@ -22,6 +22,7 @@ describe(`storage_get/set/remove`, () => {
     [`getItem`, () => storage_get(`k`), null],
     [`setItem`, () => storage_set(`k`, `v`), undefined],
     [`removeItem`, () => storage_remove(`k`), undefined],
+    [`setItem`, () => storage_set_json(`k`, { ok: true }), undefined],
   ] as const)(
     `%s throwing (quota/private mode) is swallowed`,
     (method, run, expected) => {
@@ -55,10 +56,11 @@ describe(`storage_get/set/remove`, () => {
   const cyclic: { self?: object } = {}
   cyclic.self = cyclic
   test.each([
-    [`cyclic value`, cyclic],
-    [`undefined toJSON result`, { toJSON: () => undefined }],
-  ])(`storage_set_json skips %s`, (case_name, value) => {
-    expect(() => storage_set_json(case_name, value)).not.toThrow()
+    [`cyclic value`, cyclic, /circular/i],
+    [`BigInt`, { big: 1n }, /BigInt/],
+    [`undefined toJSON result`, { toJSON: () => undefined }, /serializes to undefined/],
+  ])(`storage_set_json throws on %s and stores nothing`, (case_name, value, message) => {
+    expect(() => storage_set_json(case_name, value)).toThrow(message)
     expect(storage_get(case_name)).toBeNull()
   })
 })

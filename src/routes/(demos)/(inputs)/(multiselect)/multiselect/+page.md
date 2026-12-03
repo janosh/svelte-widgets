@@ -516,7 +516,7 @@ See the [grouping demo](https://svelte-widgets.janosh.dev/grouping) for live exa
    labels: Partial<MultiSelectLabels> = {}
    ```
 
-   Overrides for the strings MultiSelect renders itself, merged over the `MULTI_SELECT_LABELS` defaults exported from `svelte-widgets/labels`. Covers the `+N more` / `show less` chip toggle, group headers, the three disabled select-all titles, screen-reader announcements and form-validity messages. Entries that interpolate a count or a label are functions, so a locale controls its own word order and plural rules. A key set to `undefined` falls back to its default, so `condition ? translation : undefined` is safe. Strings a dedicated prop supplies outright (`remove_btn_title`, `no_matching_options_msg`, ...) are not part of this record. Every other component that renders text of its own takes the same prop.
+   Overrides for the strings MultiSelect renders itself, merged over the `MULTI_SELECT_LABELS` defaults exported from `svelte-widgets/labels`. Covers the `+N more` / `show less` chip toggle, group headers, the select-all row text (`select_all`, used when `select_all_option` is `true`) and its three disabled titles, the disabled-option and disabled-input tooltips (`option_disabled`, `input_disabled`), the remove buttons' titles (`remove_option`, `remove_all`), screen-reader announcements and form-validity messages. Entries that interpolate a count or a label are functions, so a locale controls its own word order and plural rules. A key set to `undefined` falls back to its default, so `condition ? translation : undefined` is safe. It also holds the dropdown's message rows: `no_matches` shows when the search, or an empty query, yields no options (e.g. a faceted filter whose `load_options` returns nothing; with `allow_user_options`, nothing shows until the user types) and `duplicate_option` when the typed text duplicates a selected option. Set either to `''` to never show it. `create_option_msg` stays a prop since it can be a function of the search state or `null`. Every other component that renders text of its own takes the same prop.
 
    ```svelte
    <MultiSelect
@@ -583,42 +583,6 @@ See the [grouping demo](https://svelte-widgets.janosh.dev/grouping) for live exa
    | `close`      | `null`                                  | Close dropdown (Escape works by default)                                                                                             |
 
 ### Message Props
-
-1. ```ts
-   no_matching_options_msg: string = 'No matching options'
-   ```
-
-   Message when the search, or an empty query, yields no options (e.g. a faceted filter whose `load_options` returns nothing). With `allow_user_options`, nothing shows until the user types. Set to `''` to never show it.
-
-1. ```ts
-   duplicate_option_msg: string = 'This option is already selected'
-   ```
-
-   Message when the typed text duplicates a selected option.
-
-1. ```ts
-   default_disabled_title: string = 'This option is disabled'
-   ```
-
-   Tooltip for disabled options (an option's own `disabled_title` overrides it).
-
-1. ```ts
-   disabled_input_title: string = 'This input is disabled'
-   ```
-
-   Tooltip when the component is disabled.
-
-1. ```ts
-   remove_all_title: string = 'Remove all'
-   ```
-
-   Tooltip for the remove-all button.
-
-1. ```ts
-   remove_btn_title: string = 'Remove'
-   ```
-
-   Tooltip for individual remove buttons.
 
 1. ```ts
    max_select_msg: ((current: number, max: number) => string) | null = (current, max) =>
@@ -717,7 +681,7 @@ Each inner element takes an object of HTML attributes (`class`, `style`, `data-*
 1. `#snippet user_msg({ search_text, msg_type, msg })`: Rendered like a dropdown item when the typed text can be created as an option, duplicates a selected one, or matches nothing. Receives:
    - `search_text`: The text typed into the search input.
    - `msg_type: 'create' | 'dupe' | 'no-match'`: `'dupe'` means the input duplicates a selected option, `'create'` that it can become a new option, `'no-match'` that it matches nothing and can't be created. Without any of these the snippet doesn't render.
-   - `msg`: [`duplicate_option_msg`](#message-props), [`create_option_msg`](#advanced-props) or `no_matching_options_msg` to match `msg_type`. The snippet replaces the default message UI, so it must render `msg` itself.
+   - `msg`: `labels.duplicate_option`, [`create_option_msg`](#advanced-props) or `labels.no_matches` to match `msg_type`. The snippet replaces the default message UI, so it must render `msg` itself.
 1. `#snippet before_input({ selected, disabled, invalid, id, placeholder, open, required, search_text })`: Content before the selected chips and search input, like a search icon or prefix badge.
 1. `#snippet after_input({ selected, disabled, invalid, id, placeholder, open, required, search_text })`: Content after the search input, like icons or temporary messages; a more dynamic alternative to `placeholder`.
 

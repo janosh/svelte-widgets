@@ -1,11 +1,9 @@
-// Defaults for `labels` overrides; interpolated messages are functions for locale-specific
-// word order and plural rules. Types derive from these records.
-// Dedicated text props (e.g. Toc.title) and icons stay separate. Defaults overridden by props
-// such as MultiSelect.select_all_disabled_title remain here for untranslated states.
+// Defaults for each component's `labels` prop, the one place its built-in English text is
+// overridden; interpolated messages are functions for locale-specific word order and plural
+// rules. Types derive from these records. Consumer content (e.g. Toc.title, a per-option
+// `disabled_title`, MultiSelect's per-state `create_option_msg`) and icons stay separate props.
 
-// English plural of `noun`, used only by the defaults below — an override brings its own
-// locale's rules, hence every count-bearing entry being a function.
-const plural = (count: number, noun: string) => (count === 1 ? noun : `${noun}s`)
+import { plural } from './internal/plural'
 
 // keyed by ActionState; per-state icons live in ActionButton's separate `icons` prop
 export const ACTION_BUTTON_LABELS = {
@@ -15,6 +13,12 @@ export const ACTION_BUTTON_LABELS = {
   error: `Failed`,
 }
 export type ActionButtonLabels = typeof ACTION_BUTTON_LABELS
+
+export const ACTION_MENU_LABELS = {
+  // aria-label naming the menu; an aria-label or aria-labelledby prop wins
+  menu: `Actions`,
+}
+export type ActionMenuLabels = typeof ACTION_MENU_LABELS
 
 export const BREADCRUMBS_LABELS = {
   // aria-label naming the <nav> landmark; an aria-label prop on the component wins
@@ -104,7 +108,7 @@ export type DialogLabels = typeof DIALOG_LABELS
 
 export const DIFF_VIEW_LABELS = {
   diffing: (filename: string) => `Diffing ${filename}...`,
-  prev_change: `Previous change`,
+  previous_change: `Previous change`,
   next_change: `Next change`,
   side_by_side: `Side by side`,
   unified: `Unified`,
@@ -136,22 +140,43 @@ export const DRAGGABLE_PANE_LABELS = {
   // close_pane titles both the header's close button and the toggle in its open state
   close_pane: `Close pane`,
   open_pane: `Open pane`,
+  // aria-label naming the pane dialog; an aria-label in pane_props wins
+  pane: `Draggable pane`,
   // handed to the `resizable` attachment, whose handles are focusable and get announced
   resize_handle: RESIZABLE_LABELS.handle,
 }
 export type DraggablePaneLabels = typeof DRAGGABLE_PANE_LABELS
 
 export const FILE_DETAILS_LABELS = {
+  toggle_all: `Toggle all`, // title of the open/close-all button
   open_all: `Open all`,
   close_all: `Close all`,
 }
 export type FileDetailsLabels = typeof FILE_DETAILS_LABELS
 
+// out of alphabetical order: FILE_INPUT_LABELS spreads it
+export const TASK_STATUS_LABELS = { cancel: `Cancel`, retry: `Retry` }
+export type TaskStatusLabels = typeof TASK_STATUS_LABELS
+
+export const FILE_INPUT_LABELS = {
+  // visible text of the picker's <label>, which also names the file input
+  choose: `Choose files or drop them here`,
+  remove: `Remove`, // the per-file remove button's own text
+  remove_file: (file_name: string) => `Remove ${file_name}`, // and its accessible name
+  // shown after each rejected file's name, keyed by `rejected_${FileRejection['reason']}`
+  rejected_type: `File type not accepted`,
+  rejected_size: `File too large`,
+  rejected_count: `Too many files`,
+  processing: `Processing files`, // TaskStatus label while on_files runs
+  ...TASK_STATUS_LABELS, // forwarded to TaskStatus' cancel and retry buttons
+}
+export type FileInputLabels = typeof FILE_INPUT_LABELS
+
 export const FIND_BAR_LABELS = {
   // `scope` is FindBar's `label` prop ('page', 'settings', ...). Names the search region
   // and, with an ellipsis, the input placeholder.
   find_in: (scope: string) => `Find in ${scope}`,
-  prev_match: `Previous match`,
+  previous_match: `Previous match`,
   next_match: `Next match`,
   // tooltip pairing a step button's label with its keyboard shortcut
   match_shortcut: (match_label: string, shortcut: string) =>
@@ -177,6 +202,63 @@ export const INFO_TAG_LABELS = {
 }
 export type InfoTagLabels = typeof INFO_TAG_LABELS
 
+export const JSON_TREE_LABELS = {
+  // aria-label naming the tree; an aria-label or aria-labelledby prop on JsonTree wins
+  tree: `JSON tree viewer`,
+  search: `Search keys and values`, // the search input's aria-label
+  search_placeholder: `Search keys and values...`,
+  clear_search: `Clear search (Esc)`,
+  previous_match: `Previous match (Shift+F3)`,
+  next_match: `Next match (F3)`,
+  match_position: (position: number, total: number) => `${position} of ${total}`,
+  // header toggle titles, named by what a press does
+  show_data_types: `Show data types`,
+  hide_data_types: `Hide data types`,
+  show_array_indices: `Show array indices`,
+  hide_array_indices: `Hide array indices`,
+  expand_all: `Expand all`,
+  collapse_all: `Collapse all`,
+  collapse_to_level: (level: number) => `Collapse to level ${level}`,
+  copy_json: `Copy JSON to clipboard`,
+  download_json: `Download as JSON file`,
+  copy_focused_path: `Click to copy path`, // title of the focused-path breadcrumb
+  // copy confirmation toast (also announced)
+  copied: `Copied!`,
+  copy_failed: `Copy failed`,
+  // pinned-paths panel
+  pinned: (count: number) => `Pinned (${count})`,
+  clear_pinned: `Clear`,
+  copy_pinned_value: `Click to copy value`,
+  unpin: `Unpin`, // the unpin button's title
+  unpin_path: (path: string) => `Unpin ${path}`, // and its accessible name
+  // right-click menu: its aria-label, then its items
+  node_actions: `JSON node actions`,
+  copy_value: `Copy value`,
+  copy_path: `Copy path`,
+  expand_children: `Expand all children`,
+  collapse_children: `Collapse all children`,
+  pin_this_path: `Pin this path`,
+  unpin_this_path: `Unpin this path`,
+  // per-node controls
+  expand_node: `Expand`,
+  collapse_node: `Collapse`,
+  collapse_to_this_level: `Collapse children to this level`,
+  circular: `[Circular]`, // stands in for a value that contains itself
+  // collapsed previews: an object's key count (wrapped in braces) and an unnamed function's
+  // name (as in `ƒ anonymous()`)
+  n_keys: (count: number) => `${count} ${plural(count, `key`)}`,
+  anonymous_function: `anonymous`,
+  // paging buttons of a container with more children than fit in one page
+  show_more: (count: number) => `Show ${count} more`,
+  show_all: (count: number) => `Show all ${count}`,
+  // leaf values
+  edit_hint: `Double-click to edit`, // title of an editable leaf
+  open_url: `Open URL in new tab`,
+  show_full_string: `Show full string`,
+  collapse_string: `Collapse string`,
+}
+export type JsonTreeLabels = typeof JSON_TREE_LABELS
+
 export const MULTI_SELECT_LABELS = {
   // chip overflow toggle rendered when max_visible_chips collapses selected chips
   more_chips: (hidden_count: number) => `+${hidden_count} more`,
@@ -185,9 +267,15 @@ export const MULTI_SELECT_LABELS = {
   selected_options: `selected options`,
   // aria-label on the options listbox when the input has no aria-label(ledby) to share
   options: `options`,
-  // composed from the remove_btn_title prop and the option's label
-  remove_option: (remove_btn_title: string, option_label: string) =>
-    `${remove_btn_title} ${option_label}`,
+  // dropdown message rows; an empty string hides the row
+  no_matches: `No matching options`,
+  duplicate_option: `This option is already selected`,
+  // native tooltips: a disabled option (whose own `disabled_title` wins) and the disabled input
+  option_disabled: `This option is disabled`,
+  input_disabled: `This input is disabled`,
+  // titles of the per-chip and remove-all buttons
+  remove_option: (option_label: string) => `Remove ${option_label}`,
+  remove_all: `Remove all`,
   // one title per reason the select-all row is disabled, and `select_all_disabled_title`'s
   // fallback; 'matching' scope needs local options, so load_options rules it out
   matching_scope_unavailable: `Matching select-all is only available with local options`,
@@ -196,6 +284,8 @@ export const MULTI_SELECT_LABELS = {
   group: (group_name: string) => `Group: ${group_name}`,
   group_count: (selected_count: number, total_count: number) =>
     selected_count > 0 ? `(${selected_count}/${total_count})` : `(${total_count})`,
+  // select-all row text when select_all_option is `true` rather than a string
+  select_all: `Select all`,
   group_select_all: `Select all`,
   group_deselect_all: `Deselect all`,
   // aria-label on the per-option checkbox in keep_selected_in_dropdown='checkboxes' mode
@@ -217,12 +307,35 @@ export const MULTI_SELECT_LABELS = {
 }
 export type MultiSelectLabels = typeof MULTI_SELECT_LABELS
 
+// out of alphabetical order: CommandMenu's option list reads the MultiSelect entries it shares
+// (loading, retry, groups, disabled options, the no-match row)
+export const COMMAND_MENU_LABELS = {
+  ...MULTI_SELECT_LABELS,
+  menu: `Command menu`, // aria-label naming the dialog
+  search: `Search commands`, // the search input's aria-label; an input_props one wins
+  search_placeholder: `Type a command…`,
+  no_matches: `No matching commands`,
+}
+export type CommandMenuLabels = typeof COMMAND_MENU_LABELS
+
+// PageSearch is a CommandMenu over a site's pages, so it only rewords CommandMenu's defaults
+export const PAGE_SEARCH_LABELS = {
+  ...COMMAND_MENU_LABELS,
+  menu: `Site search`,
+  search: `Site search`,
+  search_placeholder: `Search every page...`,
+  no_matches: `No matching pages`,
+}
+export type PageSearchLabels = typeof PAGE_SEARCH_LABELS
+
 export const NAV_LABELS = {
+  // aria-label on the mobile burger button; an aria-label in burger_props wins
+  toggle_menu: `Toggle navigation menu`,
   toggle_submenu: (route_label: string) => `Toggle ${route_label} submenu`,
 }
 export type NavLabels = typeof NAV_LABELS
 
-export const PREV_NEXT_LABELS = { prev: `← Previous`, next: `Next →` }
+export const PREV_NEXT_LABELS = { previous: `← Previous`, next: `Next →` }
 export type PrevNextLabels = typeof PREV_NEXT_LABELS
 
 // last-resort slider name, only when the row has no title, schema description or `setting` key
@@ -231,7 +344,37 @@ export const NUMBER_RANGE_INPUT_LABELS = {
 }
 export type NumberRangeInputLabels = typeof NUMBER_RANGE_INPUT_LABELS
 
+// `range_label` is RangeSlider's `label` prop, the visible name of the whole control.
+// lower/upper title the number fields; endpoint names each thumb and number field.
+export const RANGE_SLIDER_LABELS = {
+  lower: `Minimum`,
+  upper: `Maximum`,
+  endpoint: (range_label: string, end_label: string) => `${range_label} ${end_label}`,
+}
+export type RangeSliderLabels = typeof RANGE_SLIDER_LABELS
+
+// `item` is SequenceControls' `item_name` prop (`step`, `frame`, ...)
+export const SEQUENCE_CONTROLS_LABELS = {
+  play: `Play`,
+  pause: `Pause`,
+  previous: (item: string) => `Previous ${item}`,
+  next: (item: string) => `Next ${item}`,
+  step_input: (item: string) => `${item} input`,
+  step_input_title: (item: string) => `Enter ${item} number to jump to`,
+  // `count` is the item count already formatted (e.g. `1.2k`)
+  total: (count: string, item: string) => `${count} total ${item}s`,
+  slider_title: (item: string) => `Drag to navigate ${item}s`,
+  // slider aria-valuetext, 1-based; an aria_valuetext prop wins
+  position: (position: number, count: number) => `${position} of ${count}`,
+  fps: `FPS`,
+  fps_title: (fps: string) => `Frame rate: ${fps} fps`,
+}
+export type SequenceControlsLabels = typeof SEQUENCE_CONTROLS_LABELS
+
 export const SETTINGS_SEARCH_LABELS = {
+  // the field's visible <label>, or with trigger='icon' its and the trigger's aria-label
+  search: `Search settings`,
+  search_placeholder: `Search settings`,
   clear_search: `Clear settings search`,
   // status-region text when the query matches no setting
   no_matches: (query: string) => `No settings match “${query}”.`,
@@ -257,6 +400,20 @@ export const SOURCE_LINKS_LABELS = {
 }
 export type SourceLinksLabels = typeof SOURCE_LINKS_LABELS
 
+export const SPLIT_PANE_LABELS = {
+  // aria-label naming the separator; an aria-label prop on the component wins
+  separator: `Resize panes`,
+  separator_title: `Drag to resize panes`, // its native tooltip
+  // aria-valuetext of the separator, in pixel or ratio mode or while collapsed
+  pixels: (value: number) => `${value} pixels`,
+  percent: (value: number) => `${value}%`,
+  collapsed: `Collapsed`,
+}
+export type SplitPaneLabels = typeof SPLIT_PANE_LABELS
+
+export const STATUS_MESSAGE_LABELS = { dismiss: `Dismiss message` }
+export type StatusMessageLabels = typeof STATUS_MESSAGE_LABELS
+
 export const TAG_LABELS = {
   // the remove button's own text; its accessible name appends the tag's content to it
   remove: `Remove`,
@@ -278,6 +435,13 @@ export const TOAST_LABELS = {
   pending: (count: number) => `${count} more ${plural(count, `notification`)} pending`,
 }
 export type ToastLabels = typeof TOAST_LABELS
+
+// the mobile toggle stays put and becomes the close button while open, so it has two names
+export const TOC_LABELS = {
+  open: `Open table of contents`,
+  close: `Close table of contents`,
+}
+export type TocLabels = typeof TOC_LABELS
 
 // Ignore explicit undefined overrides, which type-check without exactOptionalPropertyTypes.
 export const merge_defaults = <Defaults extends object>(

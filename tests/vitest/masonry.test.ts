@@ -127,25 +127,27 @@ describe(`Masonry`, () => {
     },
   )
 
-  test.each([
-    [
-      { min_col_width: 50, max_col_width: 40 },
-      `max_col_width (40) < min_col_width (50).`,
-    ],
-    [
-      { virtualize: true },
-      `virtualize=true requires a height prop. Falling back to 400px.`,
-    ],
-  ])(`warns exactly once for %o`, (props, message) => {
+  test(`warns exactly once for max_col_width < min_col_width`, () => {
     const warn = vi.spyOn(console, `warn`).mockImplementation(() => {})
-    mount_masonry({ items: indices, ...props })
-    expect(warn).toHaveBeenCalledExactlyOnceWith(`Masonry: ${message}`)
+    mount_masonry({ items: indices, min_col_width: 50, max_col_width: 40 })
+    expect(warn).toHaveBeenCalledExactlyOnceWith(
+      `Masonry: max_col_width (40) < min_col_width (50).`,
+    )
   })
 
-  test(`throws a descriptive error if an item has no usable id`, () => {
-    expect(() => mount_masonry({ items: [{ name: `no id` }] })).toThrow(
+  test.each([
+    [
+      `an item has no usable id`,
+      { items: [{ name: `no id` }] },
       `Masonry: item["id"] is undefined, expected string | number (or pass get_id). Item: {"name":"no id"}`,
-    )
+    ],
+    [
+      `virtualize=true has no height`,
+      { items: indices, virtualize: true },
+      `Masonry: virtualize=true requires a height prop`,
+    ],
+  ])(`throws a descriptive error if %s`, (_case, props, message) => {
+    expect(() => mount_masonry(props)).toThrow(message)
   })
 
   // the default get_id throws for items without an `id`, so rendering both proves the override

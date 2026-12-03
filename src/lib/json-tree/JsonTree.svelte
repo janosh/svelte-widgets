@@ -1,4 +1,5 @@
 <script lang="ts">
+  import ActionMenu from '../ActionMenu.svelte'
   import Icon from '../Icon.svelte'
   import type { IconData } from '../icons'
   import {
@@ -13,12 +14,14 @@
   } from '../icons'
   import { copy_text, download } from '../browser/index'
   import { create_key_selector } from '../internal/key-selector.svelte.ts'
+  import { JSON_TREE_LABELS, merge_defaults } from '../labels'
   import { is_editable_event_target, is_modifier_chord } from '../shortcuts'
   import { clamp } from '../utils'
   import { tick, untrack } from 'svelte'
   import { highlight_matches, tooltip } from '../attachments/index'
   import { escape_layer } from '../attachments/shared'
   import type { HTMLAttributes } from 'svelte/elements'
+  import type { CmdAction } from '../types'
   import { SvelteSet } from 'svelte/reactivity'
   import JsonNode from './JsonNode.svelte'
   import type { JsonTreeContext, JsonTreeProps } from './types'
@@ -49,8 +52,8 @@
     [`End`, Infinity],
   ])
   const MATCH_NAV = [
-    [-1, `Previous match (Shift+F3)`, ArrowUp],
-    [1, `Next match (F3)`, ArrowDown],
+    [-1, `previous_match`, ArrowUp],
+    [1, `next_match`, ArrowDown],
   ] as const
 
   let {
@@ -72,8 +75,14 @@
     compare_value,
     editable = false,
     on_change,
+    labels,
+    // both name the tree element rather than the root, which also holds the header
+    'aria-label': tree_label,
+    'aria-labelledby': tree_labelledby,
     ...rest
   }: JsonTreeProps & HTMLAttributes<HTMLDivElement> = $props()
+
+  const msg = $derived(merge_defaults(JSON_TREE_LABELS, labels))
 
   let search_query = $state(``)
   let search_input_value = $state(``)
@@ -85,9 +94,9 @@
   // Index into sorted_matches (-1 means no selection)
   let current_match_index = $state(-1)
   let content_element = $state<HTMLDivElement>()
-  let context_menu_state = $state<{
-    x: number
-    y: number
+  // the right-clicked node and where its menu sits, null while the menu is closed
+  let context_menu = $state<{
+    at: { x: number; y: number }
     path: string
     value: unknown
     expandable: boolean
@@ -102,7 +111,7 @@
 
   const root_path = $derived(root_label ?? ``)
   $effect.pre(() => {
-    if (ui.node_actions === false) context_menu_state = null
+    if (ui.node_actions === false) context_menu = null
   })
   const value_at = (path: string): unknown => get_value_at_path(value, path, root_label)
 
@@ -112,7 +121,7 @@
   $effect.pre(() => {
     if (value === previous_value) return
     previous_value = value
-    context_menu_state = null
+    context_menu = null
     untrack(() => {
       // by existence, not value: a path may hold undefined (a sparse-array hole)
       const gone = (path: string | null): boolean =>
@@ -147,7 +156,9 @@
 
   // Matching paths in render order (find_matching_paths walks children in display order)
   const sorted_matches = $derived(
-    search_query ? find_matching_paths(value, search_query, root_path, sort_keys) : [],
+    search_query
+      ? find_matching_paths(value, search_query, msg, root_path, sort_keys)
+      : [],
   )
   const current_match_path = $derived(sorted_matches[current_match_index] ?? null)
 
@@ -287,7 +298,10 @@
     anchor: EventTarget | null | undefined, // the copied element; feedback shows beside it
   ): Promise<void> {
     if (
-      await copy_text(text, { anchor: anchor instanceof Element ? anchor : undefined })
+      await copy_text(text, {
+        anchor: anchor instanceof Element ? anchor : undefined,
+        labels: { success: msg.copied, error: msg.copy_failed },
+      })
     ) {
       on_copy?.(path, text)
     }
@@ -302,33 +316,33 @@
     if (!pinned_paths.delete(path)) pinned_paths.add(path)
   }
 
-  // Context menu entries for the right-clicked node (null renders a separator)
-  type MenuItem = { label: string; icon?: IconData; action: () => void }
-  const context_menu_items = $derived.by((): (MenuItem | null)[] => {
-    if (!context_menu_state) return []
-    const { path, value: node_value, expandable, is_collapsed, row } = context_menu_state
+  // Context menu actions for the right-clicked node
+  const context_menu_actions = $derived.by((): CmdAction[] => {
+    if (!context_menu) return []
+    const { path, value: node_value, expandable, is_collapsed, row } = context_menu
+    const fold_action = {
+      id: `fold_children`,
+      label: is_collapsed ? msg.expand_children : msg.collapse_children,
+      action: () =>
+        is_collapsed
+          ? toggle_collapse_recursive(path, false)
+          : collapse_children_only(path),
+    }
     return [
       {
-        label: `Copy value`,
-        icon: Copy,
+        id: `copy_value`,
+        label: msg.copy_value,
         action: () => copy_to_clipboard(path, serialize_for_copy(node_value), row),
       },
-      { label: `Copy path`, action: () => copy_to_clipboard(path, path, row) },
-      null,
-      ...(expandable
-        ? [
-            {
-              label: `${is_collapsed ? `Expand` : `Collapse`} all children`,
-              action: () =>
-                is_collapsed
-                  ? toggle_collapse_recursive(path, false)
-                  : collapse_children_only(path),
-            },
-            null,
-          ]
-        : []),
       {
-        label: `${pinned_paths.has(path) ? `Unpin` : `Pin`} this path`,
+        id: `copy_path`,
+        label: msg.copy_path,
+        action: () => copy_to_clipboard(path, path, row),
+      },
+      ...(expandable ? [fold_action] : []),
+      {
+        id: `toggle_pin`,
+        label: pinned_paths.has(path) ? msg.unpin_this_path : msg.pin_this_path,
         action: () => toggle_pin(path),
       },
     ]
@@ -369,6 +383,9 @@
     get settings() {
       return settings
     },
+    get msg() {
+      return msg
+    },
     get current_match_path() {
       return current_match_path
     },
@@ -404,9 +421,8 @@
       // the clicked node's own line (blank space on the row targets the node itself)
       const node =
         event.target instanceof Element ? event.target.closest(`.json-node`) : null
-      context_menu_state = {
-        x: event.clientX,
-        y: event.clientY,
+      context_menu = {
+        at: { x: event.clientX, y: event.clientY },
         path,
         value: ctx_value,
         expandable,
@@ -421,6 +437,8 @@
   set_json_tree_context(context)
 
   function handle_tree_keydown(event: KeyboardEvent) {
+    // the context menu (rendered in the tree) owns its keys, e.g. Escape keeps the selection
+    if (event.target instanceof Element && event.target.closest(`[role=menu]`)) return
     // F3 navigates search matches (search input handles its own F3/Enter)
     if (event.key === `F3`) {
       event.preventDefault()
@@ -429,10 +447,8 @@
     }
     // Everything below moves tree focus or hijacks Ctrl/Cmd+C; F3 above stays global
     if (is_editable_event_target(event.target)) return
-    // Escape closes context menu first, then clears selection
     if (event.key === `Escape`) {
-      if (context_menu_state) context_menu_state = null
-      else selected_paths.clear()
+      selected_paths.clear()
       return
     }
     // Ctrl/Cmd+C with selection copies all selected
@@ -502,16 +518,12 @@
 {/snippet}
 
 <div
-  role="tree"
-  aria-label="JSON tree viewer"
   {...rest}
   class={[`json-tree`, rest.class]}
   onkeydown={handle_tree_keydown}
   {@attach (node) =>
     escape_layer(
-      (event) =>
-        !is_editable_event_target(event.target) &&
-        (context_menu_state !== null || selected_paths.size > 0),
+      (event) => !is_editable_event_target(event.target) && selected_paths.size > 0,
       { while_focused: node },
     )}
 >
@@ -521,7 +533,8 @@
         <Icon icon={Search} style="width: 14px; height: 14px; opacity: 0.6" />
         <input
           type="search"
-          placeholder="Search keys and values..."
+          aria-label={msg.search}
+          placeholder={msg.search_placeholder}
           value={search_input_value}
           oninput={handle_search_input}
           onkeydown={handle_search_keydown}
@@ -534,7 +547,7 @@
             type="button"
             class="clear-search"
             onclick={clear_search}
-            title="Clear search (Esc)"
+            title={msg.clear_search}
             {@attach tooltip()}
           >
             <Icon icon={Cross} style="width: 12px; height: 12px" />
@@ -543,31 +556,31 @@
       </div>
       {#if search_query && sorted_matches.length > 0}
         <div class="match-nav">
-          {#each MATCH_NAV as [delta, title, icon] (delta)}
+          {#each MATCH_NAV as [delta, label_key, icon] (delta)}
             <button
               type="button"
               class="nav-btn"
               onclick={() => step_match(delta)}
-              {title}
+              title={msg[label_key]}
               {@attach tooltip()}
             >
               <Icon {icon} style="width: 12px; height: 12px" />
             </button>
           {/each}
           <span class="match-count"
-            >{current_match_index + 1} of {sorted_matches.length}</span
+            >{msg.match_position(current_match_index + 1, sorted_matches.length)}</span
           >
         </div>
       {/if}
       <div class="controls">
         {@render header_btn(
-          `${show_data_types ? `Hide` : `Show`} data types`,
+          show_data_types ? msg.hide_data_types : msg.show_data_types,
           () => (show_data_types = !show_data_types),
           `T`,
           show_data_types,
         )}
         {@render header_btn(
-          `${show_array_indices ? `Hide` : `Show`} array indices`,
+          show_array_indices ? msg.hide_array_indices : msg.show_array_indices,
           () => (show_array_indices = !show_array_indices),
           `#`,
           show_array_indices,
@@ -575,11 +588,11 @@
       </div>
       <div class="divider"></div>
       <div class="controls">
-        {@render header_btn(`Expand all`, expand_all, ChevronExpand)}
-        {@render header_btn(`Collapse all`, collapse_all, ChevronCollapse)}
+        {@render header_btn(msg.expand_all, expand_all, ChevronExpand)}
+        {@render header_btn(msg.collapse_all, collapse_all, ChevronCollapse)}
         {#each [1, 2, 3] as level (level)}
           {@render header_btn(
-            `Collapse to level ${level}`,
+            msg.collapse_to_level(level),
             () => collapse_to_level(level),
             String(level),
           )}
@@ -588,11 +601,11 @@
       <div class="divider"></div>
       <div class="controls">
         {@render header_btn(
-          `Copy JSON to clipboard`,
+          msg.copy_json,
           (event) => copy_to_clipboard(`[root]`, to_json(value), event.currentTarget),
           Copy,
         )}
-        {@render header_btn(`Download as JSON file`, download_json, Download)}
+        {@render header_btn(msg.download_json, download_json, Download)}
       </div>
     </header>
   {/if}
@@ -605,7 +618,7 @@
         onclick={(event) =>
           focused_path &&
           copy_to_clipboard(focused_path, focused_path, event.currentTarget)}
-        title="Click to copy path"
+        title={msg.copy_focused_path}
         {@attach tooltip()}
       >
         {focused_path}
@@ -616,13 +629,13 @@
   {#if ui.node_actions !== false && pinned_paths.size > 0}
     <div class="pinned-panel">
       <div class="pinned-header">
-        <span>Pinned ({pinned_paths.size})</span>
+        <span>{msg.pinned(pinned_paths.size)}</span>
         <button
           type="button"
           class="pinned-clear-btn"
           onclick={() => pinned_paths.clear()}
         >
-          Clear
+          {msg.clear_pinned}
         </button>
       </div>
       {#each [...pinned_paths] as pinned_path (pinned_path)}
@@ -636,18 +649,18 @@
                 serialize_for_copy(value_at(pinned_path)),
                 event.currentTarget,
               )}
-            title="Click to copy value"
+            title={msg.copy_pinned_value}
             {@attach tooltip()}
           >
             {pinned_path}
           </button>
-          <span class="pinned-value">{format_preview(value_at(pinned_path))}</span>
+          <span class="pinned-value">{format_preview(value_at(pinned_path), msg)}</span>
           <button
             type="button"
             class="unpin-btn"
             onclick={() => toggle_pin(pinned_path)}
-            title="Unpin"
-            aria-label="Unpin {pinned_path}"
+            title={msg.unpin}
+            aria-label={msg.unpin_path(pinned_path)}
           >
             <Icon icon={Cross} />
           </button>
@@ -658,6 +671,10 @@
 
   <div
     bind:this={content_element}
+    role="tree"
+    aria-label={tree_labelledby ? undefined : (tree_label ?? msg.tree)}
+    aria-labelledby={tree_labelledby}
+    aria-multiselectable="true"
     class="json-tree-content"
     {@attach highlight_matches({
       query: search_query,
@@ -668,52 +685,17 @@
     <JsonNode node_key={root_label ?? null} {value} path={root_path} depth={0} />
   </div>
 
-  {#if context_menu_state}
-    <button
-      type="button"
-      class="context-menu-backdrop"
-      onclick={() => (context_menu_state = null)}
-      oncontextmenu={(event) => {
-        event.preventDefault()
-        context_menu_state = null
-      }}
-      aria-label="Close context menu"
-      tabindex="-1"
-    >
-    </button>
-    <menu
-      class="context-menu"
-      style="left: {clamp(
-        context_menu_state.x,
-        0,
-        Math.max(0, window.innerWidth - 180),
-      )}px; top: {clamp(
-        context_menu_state.y,
-        0,
-        Math.max(0, window.innerHeight - 200),
-      )}px"
-    >
-      {#each context_menu_items as item, idx (idx)}
-        <li class={{ separator: !item }}>
-          {#if item}
-            <button
-              type="button"
-              onclick={() => {
-                item.action()
-                context_menu_state = null
-              }}
-            >
-              {#if item.icon}<Icon
-                  icon={item.icon}
-                  style="width: 12px; height: 12px"
-                />{/if}
-              {item.label}
-            </button>
-          {/if}
-        </li>
-      {/each}
-    </menu>
-  {/if}
+  <!-- inside the tree so its CSS vars reach the (top-layer) menu; nodes open it via
+  show_context_menu, and closing drops the target so no stale row or value outlives it -->
+  <ActionMenu
+    trigger="none"
+    bind:at={
+      () => context_menu?.at ?? null,
+      (at) => (context_menu = at && context_menu && { ...context_menu, at })
+    }
+    actions={context_menu_actions}
+    aria-label={msg.node_actions}
+  />
 </div>
 
 <style>
@@ -882,48 +864,6 @@
     padding: var(--jt-content-padding, 8px);
     overflow: auto;
     max-height: var(--jt-max-height, none);
-  }
-  .context-menu-backdrop {
-    position: fixed;
-    inset: 0;
-    z-index: 1000;
-    cursor: default;
-  }
-  .context-menu {
-    position: fixed;
-    z-index: 1001;
-    background: var(--jt-ctx-bg, light-dark(white, #2d2d2d));
-    border: 1px solid
-      var(--jt-ctx-border, light-dark(rgba(0, 0, 0, 0.15), rgba(255, 255, 255, 0.15)));
-    border-radius: 6px;
-    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
-    padding: 4px 0;
-    min-width: 160px;
-    font-size: 12px;
-    list-style: none;
-    margin: 0;
-    button {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      width: 100%;
-      padding: 6px 12px;
-      text-align: left;
-      &:hover {
-        background: var(
-          --jt-ctx-hover,
-          light-dark(rgba(0, 0, 0, 0.06), rgba(255, 255, 255, 0.1))
-        );
-      }
-    }
-    .separator {
-      height: 1px;
-      margin: 4px 8px;
-      background: var(
-        --jt-ctx-border,
-        light-dark(rgba(0, 0, 0, 0.1), rgba(255, 255, 255, 0.1))
-      );
-    }
   }
   .pinned-panel {
     max-height: 120px;

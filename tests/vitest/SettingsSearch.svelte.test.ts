@@ -37,6 +37,7 @@ describe(`SettingsSearch`, () => {
         atom_radius: false,
         color_scheme: true,
         'chart-legend': false,
+        units: true,
       },
     ],
     [
@@ -49,13 +50,21 @@ describe(`SettingsSearch`, () => {
       `camera`,
       { appearance: true, camera: false, rotation_damping: false, zoom_speed: false },
     ],
+    // a non-collapsible group is a <fieldset> whose title sits in its <legend>
+    [
+      `static group titles`,
+      `units`,
+      { appearance: true, units: false, length_unit: false },
+    ],
+    [`static group rows`, `length`, { camera: true, units: false, length_unit: false }],
     [`section titles`, `atoms`, { appearance: false, camera: true, atom_radius: false }],
     [`a nested wrapper's label`, `rotation axes`, { rotation: false, rotation_x: false }],
     [`neither end of a nesting`, `sphere`, { rotation: true, rotation_x: true }],
   ])(`matches %s (query=%j)`, async (_, query, expected) => {
     const { input, appearance, camera } = await mounted_search()
     await type_search_text(query, input)
-    const groups: Record<string, Element> = { appearance, camera }
+    const units = doc_query(`fieldset.settings-group`)
+    const groups: Record<string, Element> = { appearance, camera, units }
     const actual = Object.keys(expected).map((name) => [
       name,
       filtered_out(groups[name] ?? setting_row(name)),
@@ -265,31 +274,31 @@ describe(`SettingsSearch`, () => {
     expect(status.textContent).toBe(``)
   })
 
-  // mounted bare rather than through the harness, which forwards no `labels`
-  test.each<[string, Partial<SettingsSearchLabels>, string, string]>([
-    [
-      `an empty partial keeps them`,
-      {},
-      `Clear settings search`,
-      `No settings match “radius”.`,
-    ],
-    [
-      `custom entries reach the DOM, interpolating the query`,
-      {
-        clear_search: `Suche leeren`,
-        no_matches: (query) => `Nichts zu „${query}“ gefunden.`,
-      },
-      `Suche leeren`,
-      `Nichts zu „radius“ gefunden.`,
-    ],
-  ])(`labels: %s`, async (_desc, labels, clear_label, status_text) => {
-    render(SettingsSearch, {
-      query: `radius`,
-      labels,
-      children: raw_snippet(`<div></div>`),
-    })
-    await tick()
-    expect(doc_query(`.clear-search`).getAttribute(`aria-label`)).toBe(clear_label)
-    expect(doc_query(`.no-matches`).textContent?.trim()).toBe(status_text)
-  })
+  // mounted bare rather than through the harness, which forwards no `labels`. A non-empty
+  // query opens the field in both modes, so every key renders: `search` as the inline
+  // <label> or the icon mode's input aria-label, and `no_matches` receives the query.
+  const new_label = `⟦label⟧`
+  const label_cases = {
+    search: { search: new_label },
+    search_placeholder: { search_placeholder: new_label },
+    clear_search: { clear_search: new_label },
+    no_matches: { no_matches: (query) => (query === `radius` ? new_label : ``) },
+  } satisfies Record<keyof SettingsSearchLabels, Partial<SettingsSearchLabels>>
+  test.each(
+    Object.entries(label_cases).flatMap(([key, labels]) =>
+      ([`inline`, `icon`] as const).map((trigger) => [key, trigger, labels] as const),
+    ),
+  )(
+    `labels.%s replaces its built-in text with trigger=%s`,
+    async (_key, trigger, labels) => {
+      render(SettingsSearch, {
+        query: `radius`,
+        trigger,
+        labels,
+        children: raw_snippet(`<div></div>`),
+      })
+      await tick()
+      expect(document.body.innerHTML).toContain(new_label)
+    },
+  )
 })

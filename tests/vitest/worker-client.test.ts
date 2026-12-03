@@ -165,6 +165,7 @@ describe(`worker teardown`, () => {
       const [worker] = workers()
       const unmounts = [run.mount(), run.mount()]
       unmounts[0]()
+      unmounts[0]() // a repeated release is a no-op, not the other mount's release
       expect(worker.terminated).toBe(0) // still claimed by the other mount
       const abort = new AbortController()
       const pending = run(input, { step: 1 }, { signal: abort.signal })

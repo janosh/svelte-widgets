@@ -75,6 +75,7 @@ Double-click a leaf to edit; Enter commits and Escape cancels. Edits parse boole
 | `sort_keys`, `max_string_length={200}`            | Alphabetical object keys and long-string truncation.                                                                                          |
 | `on_select(path, value)`, `on_copy(path, text)`   | Observe node focus/selection and successful copies.                                                                                           |
 | `editable`, `on_change`, `compare_value`          | Caller-owned editing and comparison, as above.                                                                                                |
+| `labels`                                          | Overrides every built-in string, merged over `JSON_TREE_LABELS`. An `aria-label(ledby)` prop still names the tree.                            |
 
 CSS properties such as `--jt-max-height`, `--jt-font-size`, `--jt-indent` and `--jt-bg` fit it to a panel. Fetching, loading and request errors belong to the caller: render those before mounting the viewer rather than passing `null` as a loading sentinel. Copies confirm, or report “Copy failed”, in a `.copy-toast` beside the row.
 

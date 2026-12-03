@@ -630,8 +630,8 @@ test.each([
     resolve_with: [],
   },
   {
-    name: `duplicate_option_msg shown during loading`,
-    props: { value: [`Apple`], duplicate_option_msg: `Already selected` },
+    name: `labels.duplicate_option shown during loading`,
+    props: { value: [`Apple`], labels: { duplicate_option: `Already selected` } },
     initial_options: [`Apple`, `Banana`],
     search: `Apple`,
     while_loading: `Already selected`,
@@ -639,8 +639,8 @@ test.each([
     resolve_with: null,
   },
   {
-    name: `no_matching_options_msg hidden while loading, shown after`,
-    props: { no_matching_options_msg: `No matches` },
+    name: `labels.no_matches hidden while loading, shown after`,
+    props: { labels: { no_matches: `No matches` } },
     initial_options: [`Apple`],
     search: `xyz`,
     while_loading: null,
@@ -683,7 +683,7 @@ test.each([
   },
 )
 
-test(`#468: no_matching_options_msg shows on open when an empty query loads nothing`, async () => {
+test(`#468: labels.no_matches shows on open when an empty query loads nothing`, async () => {
   vi.useFakeTimers()
   const { fn: fetch_fn, resolvers } = deferred_load()
   mount_multiselect({ load_options: { fetch: fetch_fn, debounce_ms: 0 }, open: true })

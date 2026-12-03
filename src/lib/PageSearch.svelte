@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { ComponentProps } from 'svelte'
   import CommandMenu from './CommandMenu.svelte'
+  import { merge_defaults, PAGE_SEARCH_LABELS, type PageSearchLabels } from './labels'
   import {
     create_pagefind_loader,
     strip_html_extension,
@@ -11,13 +12,15 @@
 
   type Props = Omit<
     ComponentProps<typeof CommandMenu>,
-    `actions` | `load_options` | `max_recent` | `recent_actions_key`
+    `actions` | `labels` | `load_options` | `max_recent` | `recent_actions_key`
   > &
     PagefindLoaderOptions & {
       batch_size?: number
       debounce_ms?: number
       // matched locally, so these stay searchable while the Pagefind index loads
       fallback_actions?: CmdAction[]
+      // CommandMenu's labels with site-search defaults (see PAGE_SEARCH_LABELS)
+      labels?: Partial<PageSearchLabels>
       // pagefind_path: where the Pagefind bundle loads from; pagefind_key: with load_pagefind,
       // names its index so a new key loads afresh
       pagefind_key?: string
@@ -27,6 +30,7 @@
 
   let {
     fallback_actions = [],
+    labels,
     load_pagefind,
     navigate,
     pagefind_key,
@@ -82,13 +86,11 @@
   bind:collapse_all_groups
   bind:expand_all_groups
   {fuzzy}
-  aria_label="Site search"
+  labels={merge_defaults(PAGE_SEARCH_LABELS, labels)}
   load_options={{
     fetch: load_options,
     debounce_ms,
     batch_size: clamp_integer(batch_size, 1, Infinity, 12),
   }}
-  placeholder="Search every page..."
-  no_matching_options_msg="No matching pages"
   {...rest}
 />

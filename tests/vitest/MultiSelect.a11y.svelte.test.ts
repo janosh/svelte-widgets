@@ -256,7 +256,10 @@ describe(`ARIA correctness`, () => {
 
   test(`aria-controls is absent while the listbox is not rendered`, async () => {
     // no options and no message row to show: nothing to render
-    const props = $state<MultiSelectProps>({ options: [], no_matching_options_msg: `` })
+    const props = $state<MultiSelectProps>({
+      options: [],
+      labels: { no_matches: `` },
+    })
     mount_multiselect(props)
 
     const input = get_input()

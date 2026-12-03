@@ -11,12 +11,8 @@ import {
 } from '#lib/theme-core.ts'
 import { readFileSync } from 'node:fs'
 import { afterEach, describe, expect, test, vi } from 'vite-plus/test'
+import { next_task } from './index'
 
-// observers report async
-const settle = () =>
-  new Promise((resolve) => {
-    setTimeout(resolve, 0)
-  })
 const stoppers: (() => void)[] = []
 afterEach(() => {
   for (const stop of stoppers.splice(0)) stop()
@@ -110,17 +106,17 @@ describe(`is_dark_mode + watch_dark_mode`, () => {
     expect(widget_calls).toEqual([])
     widget.style.colorScheme = `dark`
     document.documentElement.style.colorScheme = `light`
-    await settle()
+    await next_task()
     expect(widget_calls.at(-1)).toBe(true) // re-read from the element, not the (light) root
 
     const calls: boolean[] = []
     const cleanup = watch_dark_mode(document.documentElement, (dark) => calls.push(dark))
     document.documentElement.style.colorScheme = `dark`
-    await settle()
+    await next_task()
     expect(calls).toEqual([true])
     cleanup()
     document.documentElement.style.colorScheme = `light`
-    await settle()
+    await next_task()
     expect(calls).toEqual([true])
   })
 })
@@ -182,7 +178,7 @@ describe(`watch_theme_changes`, () => {
       watch(tree.sibling) // so the sibling subtree is observed too
       mutate(tree)
       mutate(tree) // a burst of writes on the same nodes still notifies once
-      await settle()
+      await next_task()
       expect(on_change).toHaveBeenCalledTimes(expected)
     },
   )
@@ -194,7 +190,7 @@ describe(`watch_theme_changes`, () => {
     host.attachShadow({ mode: `open` }).append(inner)
     const on_change = watch(inner)
     host.classList.add(`dark`)
-    await settle()
+    await next_task()
     expect(on_change).toHaveBeenCalledOnce()
   })
 
@@ -240,13 +236,13 @@ describe(`watch_theme_changes`, () => {
     const { outer, inner } = make_tree()
     const [on_inner, on_outer] = [watch(inner), watch(outer)]
     stoppers.shift()?.() // inner unsubscribes: the shared observer re-observes the rest
-    await settle()
+    await next_task()
     outer.classList.add(`dark`)
-    await settle()
+    await next_task()
     expect([on_inner.mock.calls.length, on_outer.mock.calls.length]).toEqual([0, 1])
     stoppers.shift()?.()
     outer.classList.add(`light`)
-    await settle()
+    await next_task()
     expect(on_outer).toHaveBeenCalledOnce()
   })
 })

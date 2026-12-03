@@ -2,7 +2,7 @@
 
 `DataTable` from `svelte-widgets/table` is a ready-made table assembled from the pieces below. Click a header to sort (Shift-click adds sort keys), open a funnel to filter a column, search, show or hide columns, drag a header edge (or focus it and press the arrow keys) to resize, double-click the edge to fit the content, drag a header to reorder it within its group, and right-click a header or cell to pin the column to either edge or copy it. Drag across cells and press Cmd/Ctrl+C to copy them, or export the visible rows.
 
-Bind `sort` (a list of `{ column, dir }` keys in priority order, empty for the data's order) and `hidden_columns` to persist them. A column with `visible: false` starts hidden but stays in the column picker, whose Reset hides it again; `disabled` locks a column's toggle, and `pin` sticks it to the `left` or `right` edge. Attributes for the toolbar go in `controls_props`.
+Bind `sort` (a list of `{ column, dir }` keys in priority order, empty for the data's order) and `hidden_columns` to persist them. A column with `visible: false` starts hidden but stays in the column picker, whose Reset hides it again; `disabled` locks a column's toggle, and `pin` sticks it to the `left` or `right` edge. Attributes for the toolbar go in `controls_props`. To translate the built-in text (toolbar, pagination, context menu, empty state and the nested column picker and filters), pass `labels`, a partial override of `DATA_TABLE_LABELS`.
 
 Number formatting, HTML rendering and cell colors are hooks: `format_number`, `render_html` (cells and labels render as escaped text unless you pass a sanitizer) and `column_color` (here shading the mass column), which reruns only when the column's extrema or color domain change, so it needs no caching. MatterViz's `HeatmapTable` wraps `DataTable` with d3 color scales in the same way.
 
@@ -125,7 +125,7 @@ Set `label_angle` (degrees, up to 90) on a column to tilt its header label up fr
 
 ### Large tables
 
-Past 500 rows, `DataTable` renders only rows near the viewport (default `overscan` 10, `min_window` 60), with spacer rows standing in for the rest, so mount time stays flat. Give it a height limit (a `max-height` in `scroll_props.style`, or a sized parent) to scroll inside the table under a sticky header; without one, the rendered rows follow the page scroll. Rows outside the window aren't in the DOM, so find-in-page, printing, DOM queries and server-rendered HTML see only those, column widths can shift as wider or narrower rows scroll in, and `row_animation_ms` is off. Sorting, search, filters, select-all, copy and export still cover every row. Pass `virtual` (`true` or `{ overscan, min_window }`) to virtualize any table, or `virtual={false}` to always render every row. Pagination turns it off. `striped` zebra-stripes rows by index (color: `--table-stripe-bg`), so spacer rows can't flip the stripes the way a `tr:nth-child(odd)` rule does, and pinned columns get the stripe too.
+Past `VIRTUAL_ROW_THRESHOLD` (500, exported from `svelte-widgets/table`) data rows, `DataTable` renders only the rows in view (default `overscan` 10, `min_window` 60), with spacer rows standing in for the rest, so mount time stays flat. The threshold counts rows, not cells, since only rows are windowed (each rendered row renders all its columns), so showing or hiding columns never flips the mode. A virtualized table scrolls inside its own box under a sticky header, capped at `--table-virtual-max-height` (default `70vh`) unless `scroll_props.style` sets a `max-height`. Rows outside the window aren't in the DOM, so find-in-page, printing, DOM queries and server-rendered HTML see only those, column widths can shift as wider or narrower rows scroll in, and `row_animation_ms` is off. Sorting, search, filters, select-all, copy and export still cover every row. Pass `virtual` (`true` or `{ overscan, min_window }`) to virtualize any table, or `virtual={false}` to always render every row. Pagination turns it off. `striped` zebra-stripes rows by index (color: `--table-stripe-bg`), so spacer rows can't flip the stripes the way a `tr:nth-child(odd)` rule does, and pinned columns get the stripe too.
 
 ```svelte example id="data-table-large"
 <script lang="ts">
@@ -138,7 +138,25 @@ Past 500 rows, `DataTable` renders only rows near the viewport (default `oversca
   }))
 </script>
 
-<DataTable {data} scroll_props={{ style: `max-height: 400px` }} striped />
+<DataTable {data} striped />
+```
+
+### Pagination
+
+Pass `pagination` (`true` or `{ page_size, page_sizes, on_page_size_change }`, default page size 25) to show one page of rows at a time, with first/previous/next/last buttons, a page number input and, given `page_sizes`, a rows-per-page picker. Sorting, search and filters apply before paging, and select-all covers the current page.
+
+```svelte example id="data-table-paginated"
+<script lang="ts">
+  import { DataTable } from 'svelte-widgets/table'
+
+  const data = Array.from({ length: 120 }, (_, idx) => ({
+    id: idx + 1,
+    square: (idx + 1) ** 2,
+    parity: idx % 2 ? `odd` : `even`,
+  }))
+</script>
+
+<DataTable {data} pagination={{ page_size: 10, page_sizes: [10, 25, 50] }} />
 ```
 
 ## Table building blocks
@@ -425,7 +443,7 @@ Selection coordinates index your current rows and columns, so the selection must
 | `ColumnFilter`                            | `bind:filter` (a `ColumnFilterValue`) and `bind:open` for the `column` it names. `values()` is read lazily while open; `options` (what `filter_panel` takes: `kind`, `numeric`, `category_limit` and the cell readers) and `format_bound` tune the panel. Snippets: `trigger`, `option`. `on_open`/`on_close` as for `ColumnPicker`.                                                                                                                                                                   |
 | `CellSelection`                           | Reactive rectangles with `has(row, col)`, `size`, `start_drag` / `extend_drag` / `end_drag`, `step` for Shift+arrow growth, `clear` and `to_tsv`. The optional constructor argument reads the rows and columns, clearing the selection when they change.                                                                                                                                                                                                                                               |
 | `cell_range_select(selection, options)`   | Attachment wiring pointer drags, Escape, outside presses and copy events (Cmd/Ctrl+C, Edit > Copy, given `cell_text`) onto cells marked `data-row` / `data-col` (or your own `cell_at`). Touch presses scroll instead of selecting.                                                                                                                                                                                                                                                                    |
-| `table_to_text(matrix, format)`           | CSV (RFC 4180 via `svelte-widgets/format`), TSV, Markdown or LaTeX from a `TableMatrix` of plain-text headers and rows.                                                                                                                                                                                                                                                                                                                                                                                |
+| `table_to_text(matrix, format)`           | CSV (RFC 4180 via `svelte-widgets/format`), TSV, Markdown, LaTeX or inline-styled HTML (for pasting into docs and email) from a `TableMatrix` of plain-text headers and rows.                                                                                                                                                                                                                                                                                                                          |
 | `table_to_json(rows, columns, to_value?)` | Rows as objects keyed by stable column IDs, so renamed or repeated headers never collide.                                                                                                                                                                                                                                                                                                                                                                                                              |
 
 Both components take `labels` for translation, `class`, `style` and other attributes on their root, and CSS custom properties prefixed `--column-picker-` and `--column-filter-` (see [theming](theming)).

@@ -1,9 +1,65 @@
 import type { TransitionConfig } from 'svelte/transition'
 import { float } from './float'
-import { escape_layer } from './shared'
+import { escape_layer, is_primary_press } from './shared'
 
 // Each open anchored popover's silent close (hide without reporting it through on_close)
 const silent_closers = new WeakMap<Element, () => void>()
+
+// Shows a popover (`popover` attribute already set) and reports every close its owner didn't
+// make; the returned teardown hides it unreported. Light dismiss names no cause, so the input
+// before it does: an outside primary press or Escape, else `programmatic`.
+// `close_on_secondary_press` also closes on presses native light dismiss ignores, as native
+// context menus do.
+export const show_popover = (
+  node: HTMLElement,
+  options: {
+    source?: Element | null
+    on_close: (via: `pointer` | `escape` | `programmatic`) => void
+    close_on_secondary_press?: boolean
+  },
+): (() => void) => {
+  const { source, on_close, close_on_secondary_press } = options
+  // shown first, so a throw leaves no listeners behind; its `toggle` event is async
+  node.showPopover(source instanceof HTMLElement ? { source } : undefined)
+  let via: `pointer` | `escape` | null = null
+  const listeners = new AbortController()
+  const { signal } = listeners
+  // aborted before teardown's hidePopover(), so that close goes unreported
+  node.addEventListener(
+    `toggle`,
+    (event) => event.newState === `closed` && on_close(via ?? `programmatic`),
+    { signal },
+  )
+  // a manual popover dismisses nothing itself: no cause to track, no Escape to claim
+  if (node.popover === `auto`) {
+    const on_press = (event: PointerEvent) => {
+      const outside = !(event.target instanceof Node && node.contains(event.target))
+      via = outside && is_primary_press(event) ? `pointer` : null
+      if (outside && close_on_secondary_press && event.button !== 0) on_close(`pointer`)
+    }
+    // Only the Escape layer below records `escape` (innermost layer only, so not while a
+    // nested popover holds the key); any other key, or an Escape it didn't take, clears it
+    const on_key = (event: KeyboardEvent) => {
+      if (event.key !== `Escape` || via !== `escape`) via = null
+    }
+    document.addEventListener(`pointerdown`, on_press, { capture: true, signal })
+    document.addEventListener(`keydown`, on_key, { capture: true, signal })
+    // claim Escape from outer layers (a host pane's capture listener would cancel it) without
+    // canceling it: the browser's close watcher does the dismissing
+    signal.addEventListener(
+      `abort`,
+      escape_layer(() => {
+        if (!node.matches(`:popover-open`)) return false
+        via = `escape`
+        return true
+      }),
+    )
+  }
+  return () => {
+    listeners.abort()
+    if (node.matches(`:popover-open`)) node.hidePopover()
+  }
+}
 
 export type AnchoredPopoverOptions = {
   anchor: HTMLButtonElement | null | undefined

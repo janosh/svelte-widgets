@@ -212,6 +212,9 @@ describe(`SettingsSection`, () => {
 
     const toggle = doc_query(`.description-toggle`)
     expect(toggle.getAttribute(`aria-expanded`)).toBe(`false`)
+    // the toggle names the section whose descriptions it reveals
+    const { id } = doc_query(`section.settings-section`)
+    expect([id === ``, toggle.getAttribute(`aria-controls`)]).toEqual([false, id])
     expect(document.querySelectorAll(`.settings-row-description`)).toHaveLength(0)
     const nested_controls = [...document.querySelectorAll(`[data-key="nested"] input`)]
     expect(nested_controls.map((control) => control.getAttribute(`aria-label`))).toEqual([

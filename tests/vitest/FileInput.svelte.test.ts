@@ -145,7 +145,7 @@ test(`disabled blocks input and disabling aborts in-flight work`, async () => {
   expect(on_files).toHaveBeenCalledOnce()
 })
 
-test(`children snippet replaces the default file list and label is customizable`, async () => {
+test(`children snippet replaces the default file list and labels.choose is customizable`, async () => {
   const children = createRawSnippet<[File[]]>((files) => ({
     render: () => `<p class="custom"></p>`,
     setup: (node) => {
@@ -154,27 +154,113 @@ test(`children snippet replaces the default file list and label is customizable`
       })
     },
   }))
-  const { target, select } = render({ children, label: `Pick data` })
+  const { target, select } = render({ children, labels: { choose: `Pick data` } })
   expect(doc_query(`label`).textContent).toBe(`Pick data`)
   await select([json()])
   expect(target.querySelector(`ul`)).toBeNull()
   expect(target.querySelector(`.custom`)?.textContent).toBe(`1 chosen`)
 })
 
-test(`remove_label names each remove button and removal reports the file`, async () => {
-  const on_remove = vi.fn()
-  const { target, select } = render({
+// omitted keys keep the English defaults
+test.each([
+  [
+    {},
+    [
+      `Choose files or drop them here`,
+      `Remove`,
+      `Remove a.json`,
+      `Processing files`,
+      `Cancel`,
+    ],
+  ],
+  [
+    {
+      choose: `Dateien wählen`,
+      remove: `Entfernen`,
+      remove_file: (name: string) => `${name} entfernen`,
+      processing: `Verarbeite Dateien`,
+      rejected_count: `Zu viele Dateien`,
+      cancel: `Abbrechen`,
+    },
+    [
+      `Dateien wählen`,
+      `Entfernen`,
+      `a.json entfernen`,
+      `Verarbeite Dateien`,
+      `Abbrechen`,
+    ],
+  ],
+])(
+  `labels %j name the picker, remove buttons, status and rejections`,
+  async (labels, expected) => {
+    const [choose, remove, remove_name, processing, cancel] = expected
+    const { target, select } = render({
+      multiple: true,
+      max_files: 2,
+      labels,
+      on_files: () => new Promise<void>(() => {}),
+    })
+    await select([json(`a.json`), json(`b.json`), json(`c.json`)])
+    expect(doc_query(`label`).textContent).toBe(choose)
+    const button = doc_query(`li button`)
+    expect([button.textContent, button.getAttribute(`aria-label`)]).toEqual([
+      remove,
+      remove_name,
+    ])
+    expect(target.textContent).toContain(processing)
+    expect(doc_query(`.task-status button`).textContent).toBe(cancel)
+    expect(doc_query(`[role="status"]`).textContent?.trim()).toBe(
+      `c.json: ${`rejected_count` in labels ? labels.rejected_count : `Too many files`}`,
+    )
+  },
+)
+
+test(`labels name type and size rejections and the retry button of a failed run`, async () => {
+  const { select } = render({
+    accept: `.json`,
+    max_size: 10,
     multiple: true,
-    remove_label: `Drop`,
-    on_remove,
+    labels: { rejected_type: `Falscher Typ`, rejected_size: `Zu groß`, retry: `Nochmal` },
+    on_files: () => Promise.reject(new Error(`kaputt`)),
   })
-  const [first, second] = [json(`a.json`), json(`b.json`)]
-  await select([first, second])
-  await click(`button[aria-label="Drop a.json"]`)
+  await select([json(`a.txt`), json(`b.json`, 11), json(`c.json`)])
+  expect(
+    [...document.querySelectorAll(`[role="status"] > div`)].map((div) => div.textContent),
+  ).toEqual([`a.txt: Falscher Typ`, `b.json: Zu groß`])
+  await vi.waitFor(() =>
+    expect(doc_query(`.task-status button`).textContent).toBe(`Nochmal`),
+  )
+})
+
+// only the batch's last file aborts: the other files must still finish processing
+test(`removing one of several files mid-run keeps the run going and reports the file`, async () => {
+  const signals: AbortSignal[] = []
+  const finish: (() => void)[] = []
+  const on_files = vi.fn((_files: File[], signal: AbortSignal) => {
+    signals.push(signal)
+    return new Promise<void>((resolve) => {
+      finish.push(resolve)
+    })
+  })
+  const on_remove = vi.fn()
+  const { target, select } = render({ multiple: true, on_files, on_remove })
+  const [first, second, third] = [json(`a.json`), json(`b.json`), json(`c.json`)]
+  await select([first, second, third])
+  await click(`button[aria-label="Remove a.json"]`)
   expect(on_remove).toHaveBeenCalledExactlyOnceWith(first)
+  expect(signals[0].aborted).toBe(false)
+  expect(target.textContent).toContain(`Processing files`)
   expect(
     [...target.querySelectorAll(`li`)].map((li) => li.firstChild?.textContent?.trim()),
-  ).toEqual([second.name])
+  ).toEqual([second.name, third.name])
+  await click(`button[aria-label="Remove b.json"]`)
+  expect(signals[0].aborted).toBe(false)
+  // the last remaining file takes the run with it
+  await click(`button[aria-label="Remove c.json"]`)
+  expect(signals[0].aborted).toBe(true)
+  expect(target.textContent).not.toContain(`Processing files`)
+  expect(on_files).toHaveBeenCalledOnce()
+  finish[0]()
 })
 
 test(`dropped files go through the same validation, and a failed drop shows its error`, async () => {

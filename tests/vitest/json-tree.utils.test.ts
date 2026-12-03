@@ -22,6 +22,7 @@ import {
   to_json,
   values_equal,
 } from '#lib/json-tree/utils.ts'
+import { JSON_TREE_LABELS } from '#lib/labels.ts'
 import { describe, expect, it } from 'vite-plus/test'
 
 it.each([
@@ -97,7 +98,7 @@ it.each([
   expect(serialize_for_copy(value)).toBe(
     typeof copied === `string` ? copied : JSON.stringify(copied, null, 2),
   )
-  expect(format_preview(value)).toBe(preview ?? copied)
+  expect(format_preview(value, JSON_TREE_LABELS)).toBe(preview ?? copied)
 })
 
 it(`copies function source and previews its name`, () => {
@@ -105,8 +106,13 @@ it(`copies function source and previews its name`, () => {
     return 42
   }
   expect(serialize_for_copy(named_fn)).toContain(`function named_fn()`)
-  expect(format_preview(named_fn)).toBe(`ƒ named_fn()`)
-  expect(format_preview(() => {})).toBe(`ƒ anonymous()`)
+  expect(format_preview(named_fn, JSON_TREE_LABELS)).toBe(`ƒ named_fn()`)
+  expect(format_preview(() => {}, JSON_TREE_LABELS)).toBe(`ƒ anonymous()`)
+  // the preview words come from the labels, and search matches the displayed text
+  const labels = { n_keys: (count: number) => `${count} clés`, anonymous_function: `λ` }
+  expect(format_preview({ a: 1 }, labels)).toBe(`{1 clés}`)
+  expect(format_preview(() => {}, labels)).toBe(`ƒ λ()`)
+  expect(find_matching_paths({ fn: [() => {}] }, `λ`, labels)).toEqual([`fn[0]`])
 })
 
 it(`serializes nested Maps, Sets, Errors and RegExps instead of dropping them to {}`, () => {
@@ -201,7 +207,7 @@ describe(`node_matches_search`, () => {
     // null key (root)
     [null, `value`, `root`, false],
   ] as const)(`node_matches_search(%p, %p, %p) = %p`, (key, value, query, expected) => {
-    expect(node_matches_search(key, value, query)).toBe(expected)
+    expect(node_matches_search(key, value, query, JSON_TREE_LABELS)).toBe(expected)
   })
 })
 
@@ -258,12 +264,14 @@ describe(`find_matching_paths`, () => {
     // a matching key matches once, not every descendant whose path contains it
     [`users`, [`users`]],
   ])(`query %p finds %j in render order`, (query, expected) => {
-    expect(find_matching_paths(obj, query)).toEqual(expected)
+    expect(find_matching_paths(obj, query, JSON_TREE_LABELS)).toEqual(expected)
   })
 
   it(`does not match every node through the root label prefix`, () => {
-    expect(find_matching_paths(obj, `dat`, `data`)).toEqual([])
-    expect(find_matching_paths(obj, `bob`, `data`)).toEqual([`data.users[1].name`])
+    expect(find_matching_paths(obj, `dat`, JSON_TREE_LABELS, `data`)).toEqual([])
+    expect(find_matching_paths(obj, `bob`, JSON_TREE_LABELS, `data`)).toEqual([
+      `data.users[1].name`,
+    ])
   })
 
   it(`matches Map keys through their { key, value } wrapper`, () => {
@@ -271,14 +279,19 @@ describe(`find_matching_paths`, () => {
       [`Alice_Key`, `value1`],
       [`bob_key`, `value2`],
     ])
-    expect(find_matching_paths({ data: map }, `alice`)).toEqual([`data[0].key`])
+    expect(find_matching_paths({ data: map }, `alice`, JSON_TREE_LABELS)).toEqual([
+      `data[0].key`,
+    ])
   })
 
   it(`follows sort_keys so match order tracks the rendered order`, () => {
     const shared = { name: `hit` }
     const value = { zeta: shared, alpha: shared }
-    expect(find_matching_paths(value, `hit`)).toEqual([`zeta.name`, `alpha.name`])
-    expect(find_matching_paths(value, `hit`, ``, true)).toEqual([
+    expect(find_matching_paths(value, `hit`, JSON_TREE_LABELS)).toEqual([
+      `zeta.name`,
+      `alpha.name`,
+    ])
+    expect(find_matching_paths(value, `hit`, JSON_TREE_LABELS, ``, true)).toEqual([
       `alpha.name`,
       `zeta.name`,
     ])
@@ -287,7 +300,13 @@ describe(`find_matching_paths`, () => {
 
 describe(`get_children / get_value_at_path`, () => {
   const map = new Map<unknown, unknown>([[{ id: 1 }, `v1`]])
-  const root = { arr: [10, 20], map, set: new Set([`s0`]), obj: { b: 1, a: 2 } }
+  const root = {
+    arr: [10, 20],
+    map,
+    set: new Set([`s0`]),
+    obj: { b: 1, a: 2 },
+    'odd key': 4,
+  }
 
   it.each([
     [
@@ -341,9 +360,13 @@ describe(`get_children / get_value_at_path`, () => {
     [`map[0].value`, undefined, `v1`],
     [`map[0].key.id`, undefined, 1],
     [`set[0]`, undefined, `s0`],
+    [`["odd key"]`, undefined, 4],
     [`arr[1].nope`, undefined, undefined],
+    [`arr[9]`, undefined, undefined],
+    [`arr.length`, undefined, undefined],
     [`missing.deeper`, undefined, undefined],
     [`__proto__`, undefined, undefined],
+    [`toString`, undefined, undefined],
     [`obj.constructor`, undefined, undefined],
     [`data.obj.b`, `data`, 1],
     [`data`, `data`, root],

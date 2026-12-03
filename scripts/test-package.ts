@@ -21,6 +21,59 @@ const run = (command: string, args: string[]) =>
 
 await cp(resolve(root, `tests/package-smoke`), consumer, { recursive: true })
 
+// Import every package entry, so a new export is smoke-tested without listing it here.
+// Node-only entries (Vite plugins and config, build-time checks) load in Node, types-only
+// entries in tsc with the virtual module they declare served by its plugin (registered in
+// vite.config.ts), and every other entry in the app bundle.
+const node_entries = [
+  `./assets`,
+  `./markdown/check`,
+  `./markdown/vite`,
+  `./prop-docs/vite-plugin`,
+  `./source-links/vite-plugin`,
+  `./vite-config`,
+]
+const {
+  exports: package_exports,
+}: { exports: Record<string, { types?: string; default?: string } | null> } = JSON.parse(
+  await readFile(resolve(root, `package.json`), `utf8`),
+)
+const stale = node_entries.filter((entry) => !package_exports[entry])
+if (stale.length) throw new Error(`Not exported: ${stale.join(`, `)}`)
+const css_imports: string[] = []
+const app_specifiers: string[] = []
+const node_specifiers: string[] = []
+const type_references: string[] = []
+for (const [entry, target] of Object.entries(package_exports)) {
+  if (!target || entry.includes(`*`)) continue
+  const specifier = entry.replace(`.`, `svelte-widgets`)
+  if (!target.default) {
+    if (!target.types) throw new Error(`${entry} exports neither default nor types`)
+    const declaration = await readFile(resolve(root, target.types), `utf8`)
+    const [module] = /(?<=declare module ')virtual:[^'*]+(?=')/.exec(declaration) ?? []
+    if (!module) throw new Error(`${entry} has neither runtime code nor a virtual module`)
+    type_references.push(`/// <reference types="${specifier}" />`)
+    app_specifiers.push(module)
+  } else if (entry.endsWith(`.css`)) css_imports.push(`import '${specifier}'`)
+  else (node_entries.includes(entry) ? node_specifiers : app_specifiers).push(specifier)
+}
+// The bundle uses every namespace, which keeps side-effect-free entries in it
+await writeFile(
+  resolve(consumer, `package-entries.ts`),
+  [
+    ...css_imports,
+    ...app_specifiers.map((module, idx) => `import * as entry_${idx} from '${module}'`),
+    `console.log(${app_specifiers.map((_, idx) => `entry_${idx}`).join(`, `)})`,
+  ].join(`\n`),
+)
+for (const [file, header] of [
+  [`main.ts`, `import './package-entries.ts'`],
+  [`types.ts`, type_references.join(`\n`)],
+]) {
+  const path = resolve(consumer, file)
+  await writeFile(path, `${header}\n${await readFile(path, `utf8`)}`)
+}
+
 // Bundle actual copied demos, not hand-maintained approximations that can drift from docs.
 // These exercise root exports, types, attachments, stateful utilities, and editor CSS.
 const demo_ids = new Set([
@@ -120,7 +173,11 @@ for (const name of [
   // install plain vite, so the smoke test does too
   packages.push(`${name}@${bundledVersions?.[name] ?? version}`)
 }
-await writeFile(resolve(consumer, `package.json`), `{"private":true,"type":"module"}`)
+// source_links reads the repository its links point at
+await writeFile(
+  resolve(consumer, `package.json`),
+  `{"private":true,"type":"module","repository":"github:janosh/svelte-widgets"}`,
+)
 run(`npm`, [
   `install`,
   `--no-save`,
@@ -130,10 +187,18 @@ run(`npm`, [
   `--no-fund`,
   ...packages,
 ])
+run(process.execPath, [
+  `--input-type=module`,
+  `--eval`,
+  `for (const name of ${JSON.stringify(node_specifiers)})
+    if (!Object.keys(await import(name)).length) throw new Error(\`\${name} has no exports\`)`,
+])
 run(process.execPath, [`node_modules/typescript/bin/tsc`, `-p`, `tsconfig.json`])
 run(process.execPath, [`node_modules/vite/bin/vite.js`, `build`])
 
-// Root component imports must also bundle when the highlighting peer is absent.
+// Root component imports must also bundle when the highlighting peer is absent (unlike
+// entries such as highlight/theme.css that need it).
+await writeFile(resolve(consumer, `package-entries.ts`), ``)
 await rename(
   resolve(consumer, `node_modules/@wooorm/starry-night`),
   resolve(consumer, `missing-starry-night`),

@@ -42,7 +42,7 @@
 
 ## Quiet Datalist Mode
 
-Adding `allow_user_options`, `create_option_msg={null}` and an empty `no_matching_options_msg` silences all dropdown messages and submits typed text as-is: a near drop-in for a plain `<input>` that still suggests any `options` you pass.
+Adding `allow_user_options`, `create_option_msg={null}` and an empty `labels.no_matches` silences all dropdown messages and submits typed text as-is: a near drop-in for a plain `<input>` that still suggests any `options` you pass.
 
 ```svelte example id="quiet-datalist"
 <script lang="ts">
@@ -56,7 +56,7 @@ Adding `allow_user_options`, `create_option_msg={null}` and an empty `no_matchin
   selected_display="input"
   allow_user_options
   create_option_msg={null}
-  no_matching_options_msg=""
+  labels={{ no_matches: `` }}
   bind:search_text={tag_text}
   name="tag"
   placeholder="Type any tag"

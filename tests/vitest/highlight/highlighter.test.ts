@@ -7,6 +7,7 @@ import { gzipSync } from 'node:zlib'
 import { build } from 'vite'
 import { svelte } from '@sveltejs/vite-plugin-svelte'
 import { assert, describe, expect, onTestFinished, test, vi } from 'vite-plus/test'
+import { next_task } from '../index'
 
 test.each([
   [`default_highlighter`, 350_000],
@@ -188,7 +189,7 @@ test.each([
     })
     const highlighter = await create()
     // Flush pending imports to detect eager peer loading.
-    await new Promise((resolve) => void setTimeout(resolve, 0))
+    await next_task()
     expect(load_count).toBe(0)
     const peer_error = `svelte-widgets/highlight requires optional peer dependency @wooorm/starry-night`
     await expect(highlighter.ready()).rejects.toThrow(peer_error)

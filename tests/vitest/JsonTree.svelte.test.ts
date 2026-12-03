@@ -2,6 +2,7 @@ import JsonTreeReplacementHarness from './JsonTreeReplacementHarness.svelte'
 // Component tests for JsonTree, JsonNode, and JsonValue
 import { JsonTree } from '#lib'
 import { set_at_path, to_json } from '#lib/json-tree/utils.ts'
+import type { JsonTreeLabels } from '#lib/labels.ts'
 import { click, doc_query, fire_input, key_reads, press_key, render } from './index'
 import { type ComponentProps, flushSync, tick } from 'svelte'
 import { fromStore, writable } from 'svelte/store'
@@ -48,16 +49,25 @@ const control_group = (idx: number) =>
     .item(idx)
     .querySelectorAll<HTMLButtonElement>(`button`)
 
+const open_menu = async (target: Element | null) => {
+  fire(target, mouse(`contextmenu`))
+  await tick()
+  return doc_query(`[role="menu"]`)
+}
+const menu_items = () =>
+  Array.from(document.querySelectorAll<HTMLButtonElement>(`[role="menuitem"]`))
+const menu_button = (label: string) =>
+  menu_items().find((btn) => btn.textContent?.includes(label)) ?? null
+
 const match_count = () => document.querySelector(`.match-count`)?.textContent ?? ``
-// Type into the search box and wait for the debounced (150 ms) search to report `expected`
-// fakes the search debounce (150 ms) instead of polling until it elapses in real time
-async function type_search(query: string, expected: string): Promise<void> {
+// Type into the search box, faking the 150 ms debounce, and check the reported `expected`
+async function type_search(query: string, expected?: string): Promise<void> {
   vi.useFakeTimers({ toFake: [`setTimeout`, `clearTimeout`] })
   await fire_input(doc_query<HTMLInputElement>(`.search-input`), query, `input`)
   await vi.advanceTimersByTimeAsync(150)
   vi.useRealTimers()
   await tick()
-  expect(match_count()).toBe(expected)
+  if (expected !== undefined) expect(match_count()).toBe(expected)
 }
 
 afterEach(() => vi.unstubAllGlobals())
@@ -70,8 +80,12 @@ describe(`rendering`, () => {
       style: `max-height: 300px`,
       'data-testid': `json-tree`,
     })
-    expect(tree().getAttribute(`role`)).toBe(`tree`)
-    expect(tree().getAttribute(`aria-label`)).toBe(`JSON tree viewer`)
+    // the tree role sits on the node container, not on the root that also holds the header
+    expect(doc_query(`[role="tree"]`).className).toContain(`json-tree-content`)
+    expect([tree().getAttribute(`role`), tree().getAttribute(`aria-label`)]).toEqual([
+      null,
+      null,
+    ])
     expect(tree().dataset.testid).toBe(`json-tree`)
     expect(tree().style.maxHeight).toBe(`300px`)
     expect(document.querySelector(`.json-tree-header .search-input`)).toBeInstanceOf(
@@ -87,6 +101,21 @@ describe(`rendering`, () => {
     const key = doc_query<HTMLButtonElement>(`.node-key`)
     expect(key.tagName).toBe(`BUTTON`)
     expect(key.textContent?.trim()).toBe(`"nested"`)
+  })
+
+  // a consumer aria-labelledby replaces the default aria-label; Ctrl/Shift-click multi-selects
+  it.each([
+    [{}, [`JSON tree viewer`, null]],
+    [{ 'aria-label': `Config` }, [`Config`, null]],
+    [{ 'aria-label': `Config`, labels: { tree: `Viewer` } }, [`Config`, null]],
+    [{ 'aria-labelledby': `heading` }, [null, `heading`]],
+  ])(`%j names the tree, not its root`, (aria_props, expected) => {
+    mount_tree({ value: { a: 1 }, ...aria_props })
+    const tree_el = doc_query(`[role="tree"]`)
+    const names = [`aria-label`, `aria-labelledby`]
+    expect(names.map((attr) => tree_el.getAttribute(attr))).toEqual(expected)
+    expect(names.map((attr) => tree().getAttribute(attr))).toEqual([null, null])
+    expect(tree_el.getAttribute(`aria-multiselectable`)).toBe(`true`)
   })
 
   it.each<NonNullable<ComponentProps<typeof JsonTree>[`ui`]>>([
@@ -123,10 +152,9 @@ describe(`rendering`, () => {
       const menu_event = mouse(`contextmenu`, { cancelable: true })
       fire(nested, menu_event)
       expect(menu_event.defaultPrevented).toBe(ui.node_actions !== false)
-      expect(Boolean(document.querySelector(`.context-menu`))).toBe(
+      expect(Boolean(document.querySelector(`[role="menu"]`))).toBe(
         ui.node_actions !== false,
       )
-      press(tree(), `Escape`)
       await click(nested?.querySelector(`.collapse-toggle`))
       expect(nested?.getAttribute(`aria-expanded`)).toBe(`true`)
       expect(nested?.querySelector(`.json-value.string`)?.textContent?.trim()).toBe(
@@ -576,7 +604,7 @@ describe(`copy and download`, () => {
         fire(node_at(`name`), mouse(`contextmenu`))
         await tick()
         const copy = [
-          ...document.querySelectorAll<HTMLButtonElement>(`.context-menu button`),
+          ...document.querySelectorAll<HTMLButtonElement>(`[role="menuitem"]`),
         ].find((btn) => btn.textContent?.includes(`Copy value`))
         fire(copy, mouse(`click`))
       },
@@ -889,34 +917,43 @@ describe(`keyboard navigation and selection`, () => {
 })
 
 describe(`context menu and pinning`, () => {
-  const open_menu = async (target: Element | null, init: MouseEventInit = {}) => {
-    fire(target, mouse(`contextmenu`, init))
-    await tick()
-    return doc_query(`.context-menu`)
-  }
-  const menu_button = (label: string) =>
-    Array.from(document.querySelectorAll<HTMLButtonElement>(`.context-menu button`)).find(
-      (btn) => btn.textContent?.includes(label),
-    ) ?? null
-
-  it(`opens on nodes and leaf values, clamps to the viewport, closes on backdrop or Escape`, async () => {
-    vi.stubGlobal(`innerWidth`, 100)
-    vi.stubGlobal(`innerHeight`, 100)
+  it(`opens a flat menu on nodes and leaf values, keeps arrow keys in it, closes on an outside press`, async () => {
     mount_expanded({ value: { key: { a: 1 } } })
-    let menu = await open_menu(node_at(`key`), { clientX: 100, clientY: 200 })
-    expect(menu.textContent).toContain(`Collapse all children`)
-    expect(menu.textContent).toContain(`Pin this path`)
-    expect([menu.style.left, menu.style.top]).toEqual([`0px`, `0px`])
-    await click(`.context-menu-backdrop`)
-    expect(document.querySelector(`.context-menu`)).toBeNull()
+    fire(node_at(`key`), mouse(`click`))
+    const menu = await open_menu(node_at(`key`))
+    expect(menu.getAttribute(`aria-label`)).toBe(`JSON node actions`)
+    expect(menu.querySelectorAll(`[role="group"]`)).toHaveLength(0)
+    expect(menu_items().map((btn) => btn.textContent?.trim())).toEqual([
+      `Copy value`,
+      `Copy path`,
+      `Collapse all children`,
+      `Pin this path`,
+    ])
+    // focus enters the menu and arrows step through its items, not the tree's nodes
+    expect(document.activeElement).toBe(menu_button(`Copy value`))
+    press(document.activeElement, `ArrowDown`)
+    expect(document.activeElement).toBe(menu_button(`Copy path`))
+    expect(paths_of(`.json-node.focused`)).toEqual([`key`])
+    fire(document.body, new PointerEvent(`pointerdown`, { bubbles: true, button: 2 }))
+    expect(document.querySelector(`[role="menu"]`)).toBeNull()
 
-    menu = await open_menu(doc_query(`.json-value`))
-    expect(menu.textContent).toContain(`Copy value`)
-    expect(menu.textContent).toContain(`Copy path`)
-    expect(menu.textContent).not.toContain(`children`)
-    press(tree(), `Escape`)
-    await tick()
-    expect(document.querySelector(`.context-menu`)).toBeNull()
+    await open_menu(doc_query(`.json-value`))
+    expect(menu_items().map((btn) => btn.textContent?.trim())).toEqual([
+      `Copy value`,
+      `Copy path`,
+      `Pin this path`,
+    ])
+  })
+
+  it(`renders the menu inside the tree so its CSS vars reach it, keeping Escape in the menu`, async () => {
+    mount_expanded({ value: { key: { a: 1 } }, style: `--action-menu-bg: rgb(1, 2, 3)` })
+    fire(node_at(`key`), mouse(`click`, { ctrlKey: true }))
+    const menu = await open_menu(node_at(`key`))
+    // happy-dom resolves no inherited custom properties, so check the ancestry they follow
+    expect(menu.closest(`.json-tree`)).toBe(tree())
+    // Escape belongs to the menu: the tree's selection survives it
+    press(document.activeElement, `Escape`)
+    expect(paths_of(`.json-node.selected`)).toEqual([`key`])
   })
 
   it(`copies value/path and folds children from the menu`, async () => {
@@ -1035,10 +1072,10 @@ describe(`context menu and pinning`, () => {
     await open_menu(node_at(`b`))
     node_actions.current = false
     flushSync()
-    expect(document.querySelector(`.pinned-panel, .context-menu`)).toBeNull()
+    expect(document.querySelector(`.pinned-panel, [role="menu"]`)).toBeNull()
     node_actions.current = true
     flushSync()
-    expect(document.querySelector(`.context-menu`)).toBeNull()
+    expect(document.querySelector(`[role="menu"]`)).toBeNull()
     const panel = doc_query(`.pinned-panel`)
     expect(panel.textContent).toContain(`Pinned (2)`)
     expect(texts(`.pinned-value`, panel)).toEqual([`1`, `{1 key}`])
@@ -1167,3 +1204,172 @@ test.each([5, Infinity])(
     expect(node_at(`self`)?.querySelector(`.collapse-toggle, .children`)).toBeNull()
   },
 )
+
+describe(`labels`, () => {
+  const new_label = `⟦label⟧`
+  const as_label = () => new_label
+  const base_value = { obj: { a: 1 }, url: `https://example.com`, long: `x`.repeat(30) }
+  const cyclic: Record<string, unknown> = {}
+  cyclic.self = cyclic
+  // 250 children: one 100-child page shown, then both paging buttons
+  const paged = {
+    value: { arr: Array.from({ length: 250 }, (_, idx) => idx) },
+    auto_fold_arrays: Infinity,
+  }
+  const menu_on_obj = () => open_menu(node_at(`obj`))
+  const pin_obj = async () => {
+    await menu_on_obj()
+    await click(menu_button(`Pin this path`))
+  }
+  // the tooltip attachment strips a title into its popover, which opens on focus
+  const show_tooltip = async (target: Element | null | undefined) => {
+    fire(target, new FocusEvent(`focusin`, { bubbles: true }))
+    await tick()
+  }
+  const header_tooltip = (group_idx: number, btn_idx: number) => () =>
+    show_tooltip(control_group(group_idx)[btn_idx])
+  const search = () => type_search(`a`)
+  type LabelCase = [
+    Partial<JsonTreeLabels>,
+    Partial<ComponentProps<typeof JsonTree>>,
+    (() => Promise<unknown>)?,
+  ]
+  const label_cases = {
+    tree: [{ tree: new_label }, {}],
+    search: [{ search: new_label }, {}],
+    search_placeholder: [{ search_placeholder: new_label }, {}],
+    clear_search: [
+      { clear_search: new_label },
+      {},
+      () => fire_input(doc_query<HTMLInputElement>(`.search-input`), `a`, `input`),
+    ],
+    previous_match: [{ previous_match: new_label }, {}, search],
+    next_match: [{ next_match: new_label }, {}, search],
+    match_position: [{ match_position: as_label }, {}, search],
+    show_data_types: [{ show_data_types: new_label }, {}, header_tooltip(0, 0)],
+    hide_data_types: [
+      { hide_data_types: new_label },
+      { show_data_types: true },
+      header_tooltip(0, 0),
+    ],
+    show_array_indices: [
+      { show_array_indices: new_label },
+      { show_array_indices: false },
+      header_tooltip(0, 1),
+    ],
+    hide_array_indices: [{ hide_array_indices: new_label }, {}, header_tooltip(0, 1)],
+    expand_all: [{ expand_all: new_label }, {}],
+    collapse_all: [{ collapse_all: new_label }, {}],
+    collapse_to_level: [{ collapse_to_level: as_label }, {}, header_tooltip(1, 2)],
+    copy_json: [{ copy_json: new_label }, {}],
+    download_json: [{ download_json: new_label }, {}],
+    copied: [
+      { copied: new_label },
+      {},
+      async () => {
+        mock_clipboard_write()
+        await click(control_group(2)[0])
+      },
+    ],
+    copy_failed: [
+      { copy_failed: new_label },
+      {},
+      async () => {
+        const write_text = mock_clipboard_write(new Error(`denied`))
+        await click(control_group(2)[0])
+        await vi.waitUntil(() => write_text.mock.calls.length > 0)
+        await tick()
+      },
+    ],
+    copy_focused_path: [
+      { copy_focused_path: new_label },
+      {},
+      async () => {
+        fire(node_at(`obj`), mouse(`click`))
+        await show_tooltip(document.querySelector(`.copy-path-btn`))
+      },
+    ],
+    pinned: [{ pinned: as_label }, {}, pin_obj],
+    clear_pinned: [{ clear_pinned: new_label }, {}, pin_obj],
+    copy_pinned_value: [
+      { copy_pinned_value: new_label },
+      {},
+      async () => {
+        await pin_obj()
+        await show_tooltip(document.querySelector(`.pinned-path`))
+      },
+    ],
+    unpin: [{ unpin: new_label }, {}, pin_obj],
+    unpin_path: [{ unpin_path: as_label }, {}, pin_obj],
+    node_actions: [{ node_actions: new_label }, {}, menu_on_obj],
+    copy_value: [{ copy_value: new_label }, {}, menu_on_obj],
+    copy_path: [{ copy_path: new_label }, {}, menu_on_obj],
+    expand_children: [
+      { expand_children: new_label },
+      { default_fold_level: 1 },
+      menu_on_obj,
+    ],
+    collapse_children: [{ collapse_children: new_label }, {}, menu_on_obj],
+    pin_this_path: [{ pin_this_path: new_label }, {}, menu_on_obj],
+    unpin_this_path: [
+      { unpin_this_path: new_label },
+      {},
+      async () => {
+        await pin_obj()
+        await menu_on_obj()
+      },
+    ],
+    expand_node: [{ expand_node: new_label }, { default_fold_level: 1 }],
+    collapse_node: [{ collapse_node: new_label }, {}],
+    collapse_to_this_level: [{ collapse_to_this_level: new_label }, {}],
+    circular: [{ circular: new_label }, { value: cyclic }],
+    n_keys: [{ n_keys: as_label }, { default_fold_level: 1 }],
+    anonymous_function: [{ anonymous_function: new_label }, { value: [() => {}] }],
+    show_more: [{ show_more: as_label }, paged],
+    show_all: [{ show_all: as_label }, paged],
+    edit_hint: [{ edit_hint: new_label }, { editable: true, on_change: () => {} }],
+    open_url: [{ open_url: new_label }, {}],
+    show_full_string: [{ show_full_string: new_label }, {}],
+    collapse_string: [{ collapse_string: new_label }, {}, () => click(`.expand-btn`)],
+  } satisfies Record<keyof JsonTreeLabels, LabelCase>
+  it.each(Object.entries<LabelCase>(label_cases))(
+    `labels.%s replaces its built-in text`,
+    async (_key, [labels, props, open]) => {
+      mount_tree({
+        value: base_value,
+        default_fold_level: 5,
+        max_string_length: 10,
+        ...props,
+        labels,
+      })
+      await open?.()
+      expect(document.body.innerHTML).toContain(new_label)
+    },
+  )
+
+  it(`a labels change after mount reaches JsonNode and JsonValue`, async () => {
+    let labels = $state<Partial<JsonTreeLabels>>({})
+    // not mount_expanded: its spread would read the getter once
+    mount_tree({
+      ui: { header: false },
+      default_fold_level: 5,
+      value: { obj: { a: 1 }, fns: [() => {}] },
+      get labels() {
+        return labels
+      },
+    })
+    const toggle = () => node_at(`obj`)?.querySelector(`.collapse-toggle`)
+    const fn_text = () =>
+      node_at(`fns[0]`)?.querySelector(`.json-value`)?.textContent?.trim()
+    expect([toggle()?.getAttribute(`aria-label`), fn_text()]).toEqual([
+      `Collapse`,
+      `ƒ anonymous()`,
+    ])
+    labels = { collapse_node: `Zuklappen`, anonymous_function: `anonym` }
+    await tick()
+    expect([toggle()?.getAttribute(`aria-label`), fn_text()]).toEqual([
+      `Zuklappen`,
+      `ƒ anonym()`,
+    ])
+  })
+})

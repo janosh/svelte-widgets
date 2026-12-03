@@ -3,7 +3,7 @@
   import type { HTMLButtonAttributes } from 'svelte/elements'
   import { create_shortcut_flash, sync_fullscreen } from './browser/index'
   import Icon from './Icon.svelte'
-  import { ExitFullscreen, Fullscreen, type IconData } from './icons'
+  import { FullscreenExit, Fullscreen, type IconData } from './icons'
   import {
     merge_defaults,
     FULLSCREEN_BUTTON_LABELS,
@@ -13,11 +13,11 @@
   import { format_shortcut_keys } from './shortcuts'
   import { chain_handlers } from './utils'
 
-  // Cropped around the glyphs so both fill 76.8% of the icon box: in their own boxes
-  // mdi:fullscreen (14 of 24 units) drew visibly smaller than the exit glyph (16 of 21.5)
+  // Both mdi glyphs span units 5-19 of 24, so one crop makes them fill 76.8% of the icon box
+  const crop = `2.885417 2.885417 18.229166 18.229166`
   const DEFAULT_ICONS: { enter: IconData; exit: IconData } = {
-    enter: { ...Fullscreen, viewBox: `2.885417 2.885417 18.229166 18.229166` },
-    exit: { ...ExitFullscreen, viewBox: `1.583333 1.583333 20.833334 20.833334` },
+    enter: { ...Fullscreen, viewBox: crop },
+    exit: { ...FullscreenExit, viewBox: crop },
   }
 
   let {

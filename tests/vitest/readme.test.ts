@@ -91,15 +91,19 @@ test(`readme and Markdown guide docs links point at a page and heading that exis
 
 test(`every non-component subpath links to its source in the readme export table`, () => {
   expect(pkg_exports).toHaveProperty(`./*.svelte`)
+  // null targets block internal subpaths, so they have nothing to document
   const subpaths = Object.entries(pkg_exports)
     .filter(([subpath]) => subpath !== `.` && !subpath.endsWith(`.svelte`))
-    .map(([subpath, target]) => {
+    .flatMap(([subpath, target]) => {
+      if (target === null) return []
       const source_path = (`default` in target ? target.default : target.types)
         .replace(`./dist/`, `src/lib/`)
         .replace(/\.js$/u, `.ts`)
       return [
-        subpath.slice(1),
-        `https://github.com/janosh/svelte-widgets/blob/main/${source_path}`,
+        [
+          subpath.slice(1),
+          `https://github.com/janosh/svelte-widgets/blob/main/${source_path}`,
+        ],
       ]
     })
   const documented = [

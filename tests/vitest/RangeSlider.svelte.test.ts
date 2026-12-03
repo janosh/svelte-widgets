@@ -400,6 +400,28 @@ describe(`RangeSlider`, () => {
     expect(inputs).toHaveLength(0)
     expect(attrs(thumbs, `aria-label`)).toEqual([`Range Minimum`, `Range Maximum`])
   })
+  // label stays a content prop; labels translate the endpoint names and their word order
+  test.each<[Props, string[], string[]]>([
+    [{}, [`Range Minimum`, `Range Maximum`], [`Minimum`, `Maximum`]],
+    [
+      { label: `Preis`, labels: { lower: `von`, upper: `bis` } },
+      [`Preis von`, `Preis bis`],
+      [`von`, `bis`],
+    ],
+    [
+      {
+        label: `Preis`,
+        labels: { endpoint: (range: string, end: string) => `${end} (${range})` },
+      },
+      [`Minimum (Preis)`, `Maximum (Preis)`],
+      [`Minimum`, `Maximum`],
+    ],
+  ])(`labels %j name thumbs, number fields and their titles`, (props, names, titles) => {
+    const { thumbs, inputs } = setup(props)
+    expect(attrs(thumbs, `aria-label`)).toEqual(names)
+    expect(inputs.map((input) => input.getAttribute(`aria-label`))).toEqual(names)
+    expect(inputs.map((input) => input.title)).toEqual(titles)
+  })
   const off_grid = { max: 10, step: 3 }
   test.each<[Props, 0 | 1, string, RangeValue, KeyboardEventInit?]>([
     [{}, 0, `ArrowRight`, [21, 80]],

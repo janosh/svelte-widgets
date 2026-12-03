@@ -43,6 +43,8 @@ export type SequencePlayerInputs = {
 
 export function create_sequence_player(inputs: SequencePlayerInputs) {
   const { fps_step = 0.1 } = inputs
+  if (!(Number.isFinite(fps_step) && fps_step > 0))
+    throw new RangeError(`fps_step must be a finite number > 0, got ${fps_step}`)
   const fps_scale = 1 / fps_step
   const snap_fps = (value: number, round = Math.round) =>
     round(value * fps_scale) / fps_scale

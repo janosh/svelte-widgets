@@ -55,8 +55,10 @@ export function render_mermaid(
       block.dataset.mermaidTheme = theme
     }
   }
-  queue = queue.then(run)
-  return queue
+  // the caller sees its own failure (say Mermaid failed to load), later renders still run
+  const result = queue.then(run)
+  queue = result.catch(() => undefined)
+  return result
 }
 
 // Attachment factory for a `<pre class="mermaid">` or any container of them, such as an

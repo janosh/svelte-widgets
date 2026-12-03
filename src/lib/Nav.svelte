@@ -89,6 +89,7 @@
     return routes
   })
   let open_dropdown = $state.raw<NavRoute | null>(null)
+  let burger = $state<HTMLButtonElement>()
   let hover_open = $state(false)
   // Start from the real client width to avoid flashing desktop navigation on phones.
   let viewport_width = $state(globalThis.innerWidth ?? Infinity)
@@ -109,7 +110,18 @@
     if (open_dropdown && !checked_routes.includes(open_dropdown)) open_dropdown = null
   })
 
-  function close_menus(via: NavCloseVia) {
+  function close_menus(via: NavCloseVia, focus_inside = false) {
+    // Escape hides the focused surface without a focus_trap restore (a hover-opened
+    // dropdown, the mobile panel), which would strand focus on a hidden element or <body>:
+    // hand it to the control that reopens it. The parent link beside a submenu stays visible.
+    if (via === `escape` && focus_inside) {
+      if (is_mobile && open) burger?.focus()
+      else
+        document.activeElement
+          ?.closest(`[data-submenu]`)
+          ?.parentElement?.querySelector<HTMLElement>(`[data-dropdown-toggle]`)
+          ?.focus()
+    }
     change_open(false, via)
     open_dropdown = null
   }
@@ -148,9 +160,6 @@
       open_dropdown = null
     }
   }
-  function onkeydown(event: KeyboardEvent) {
-    if (event.key === `Escape`) close_menus(`escape`)
-  }
   function handle_toggle_keydown(event: KeyboardEvent, idx: number) {
     const { key } = event
     if (
@@ -164,16 +173,11 @@
   }
   function handle_dropdown_keydown(event: KeyboardEvent, idx: number) {
     if (open_dropdown !== checked_routes[idx]) return
-    if (event.key === `Escape`) {
-      event.preventDefault()
-      close_menus(`escape`)
-      dropdown_toggle(idx)?.focus()
-    } else if (
+    if (
       (event.key === `Tab` && !is_composing(event)) ||
       step_focus(event, [...dropdown_links(idx)])
-    ) {
+    )
       hover_open = false
-    }
   }
   // `/docs` and `/docs/` name one page. Only slash-less hrefs also match their subpages: a
   // trailing-slash href like the root `/` or a base-path home `/base/` prefixes every page.
@@ -238,7 +242,7 @@
   }
 </script>
 
-<svelte:window {onkeydown} bind:innerWidth={viewport_width} />
+<svelte:window bind:innerWidth={viewport_width} />
 
 <!-- column: which outer edge of a multi-column dropdown the item sits against -->
 {#snippet default_link(route: Route, column?: `first` | `last`, edge?: string)}
@@ -290,12 +294,15 @@
       close_menus(`select`)
   }, rest.onclick)}
   {@attach click_outside({
-    disabled: !open && open_dropdown === null,
-    callback: (_node, _config, { via }) => close_menus(via),
+    // `open` only shows the mobile panel and stays as it was when the viewport widens
+    disabled: !(is_mobile && open) && open_dropdown === null,
+    escape: true,
+    callback: (_node, _config, { via, focus_inside }) => close_menus(via, focus_inside),
   })}
 >
   <button
-    aria-label="Toggle navigation menu"
+    bind:this={burger}
+    aria-label={msg.toggle_menu}
     {...burger_props}
     type="button"
     aria-expanded={open}
@@ -307,13 +314,7 @@
     <span aria-hidden="true"></span>
     <span aria-hidden="true"></span>
   </button>
-  <!-- Also on window; a consumer can stop propagation on the menu. -->
-  <div
-    {...menu_props}
-    id={panel_id}
-    class={[`menu`, menu_props?.class, { open }]}
-    onkeydown={chain_handlers(onkeydown, menu_props?.onkeydown)}
-  >
+  <div {...menu_props} id={panel_id} class={[`menu`, menu_props?.class, { open }]}>
     {#each checked_routes as route, route_idx (route)}
       {#if route.separator}
         <div class="separator" role="separator"></div>
@@ -332,7 +333,7 @@
           typeof items[half_rows - 1] === `string` ? half_rows + 1 : half_rows}
         {@const two_columns = !is_mobile && items.length > dropdown_column_threshold}
         {@const dropdown_open = is_open_dropdown(route)}
-        <!-- svelte-ignore a11y_no_static_element_interactions -- links keep native semantics; the handler routes arrows/Escape -->
+        <!-- svelte-ignore a11y_no_static_element_interactions -- links keep native semantics; the handler routes arrows and Tab -->
         <div
           class={[
             `dropdown`,
@@ -352,7 +353,7 @@
               data-dropdown-toggle
               aria-label={msg.toggle_submenu(route.label)}
               aria-expanded={dropdown_open}
-              aria-haspopup="true"
+              aria-controls={`${panel_id}-${route_idx}`}
               onclick={() => toggle_dropdown(route_idx)}
               onkeydown={(event: KeyboardEvent) =>
                 handle_toggle_keydown(event, route_idx)}
@@ -365,6 +366,7 @@
             class:two-columns={two_columns}
             style:--submenu-rows={n_rows}
             data-submenu
+            id={`${panel_id}-${route_idx}`}
             tabindex="-1"
             {@attach (node) => {
               if (is_mobile || !dropdown_open) return

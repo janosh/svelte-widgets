@@ -2,7 +2,7 @@
   import { untrack } from 'svelte'
   import type { HTMLDialogAttributes } from 'svelte/elements'
   import { fade } from 'svelte/transition'
-  import { track_backdrop_dismiss } from './dialog'
+  import { show_modal, track_backdrop_dismiss } from './dialog'
   import OptionList from './internal/OptionList.svelte'
   import { create_recent_list } from './browser/index'
   import { validate_cmd_actions } from './internal/command'
@@ -16,6 +16,7 @@
   } from './types'
   import type { Hotkey } from './shortcuts'
   import { create_cmd_action_filter, format_cmd_metadata } from './match'
+  import { COMMAND_MENU_LABELS, merge_defaults, type CommandMenuLabels } from './labels'
   import { chain_handlers, clamp_integer } from './utils'
   import { format_shortcut, run_hotkeys } from './shortcuts'
 
@@ -38,19 +39,16 @@
     collapsed_groups = $bindable(new Set<string>()),
     collapse_all_groups = $bindable(),
     expand_all_groups = $bindable(),
-    aria_label = `Command menu`,
     filter_func,
     fuzzy = true,
     input_props,
-    input_aria_label = aria_label === `Command menu` ? `Search commands` : aria_label,
+    labels,
     matching_options: matching_actions = $bindable([]),
-    no_matching_options_msg = `No matching commands`,
     on_execute,
     on_open,
     on_close,
     onkeydown,
     option: option_snippet,
-    placeholder = `Type a command…`,
     search_text = $bindable(``),
     dialog_props,
     global_shortcuts = true,
@@ -59,7 +57,7 @@
     ...rest
   }: Omit<
     OptionListProps<Action>,
-    `auto_active_first_option` | `disabled` | `key` | `options`
+    `auto_active_first_option` | `disabled` | `key` | `labels` | `options` | `placeholder`
   > & {
     actions: Action[]
     // Called after a menu selection or global shortcut invokes its action.
@@ -74,9 +72,9 @@
     fade_duration_ms?: number
     open?: boolean
     dialog?: HTMLDialogElement | null
-    input_aria_label?: string
-    aria_label?: string
-    placeholder?: string
+    // i18n overrides, shallow-merged over COMMAND_MENU_LABELS (see labels.ts): the dialog and
+    // input names, placeholder and no-match row, plus the option list's MultiSelect entries
+    labels?: Partial<CommandMenuLabels>
     dialog_props?: HTMLDialogAttributes
     // run action.shortcut hotkeys globally while the menu is closed (default: true)
     global_shortcuts?: boolean
@@ -86,6 +84,7 @@
     max_recent?: number // cap on persisted recent actions (default: 20)
   } = $props()
 
+  const msg = $derived(merge_defaults(COMMAND_MENU_LABELS, labels))
   const action_filter = $derived(
     filter_func ?? create_cmd_action_filter(search_text, fuzzy),
   )
@@ -168,7 +167,7 @@
   })
   $effect(() => {
     if (!open) return
-    if (dialog && !dialog.open) dialog.showModal()
+    if (dialog && !dialog.open) show_modal(dialog)
     if (input && document.activeElement !== input) input.focus()
   })
 
@@ -296,7 +295,7 @@
   <dialog
     bind:this={dialog}
     transition:fade={{ duration: fade_duration_ms }}
-    aria-label={aria_label}
+    aria-label={msg.menu}
     {...dialog_props}
     data-backdrop-dim={backdrop_dim || undefined}
     data-backdrop-blur={backdrop_blur || undefined}
@@ -330,9 +329,9 @@
       bind:search_text
       filter_func={action_filter}
       {fuzzy}
-      input_props={{ 'aria-label': input_aria_label, ...input_props }}
-      {no_matching_options_msg}
-      {placeholder}
+      input_props={{ 'aria-label': msg.search, ...input_props }}
+      labels={msg}
+      placeholder={msg.search_placeholder}
       key={({ id }) => id}
       on_execute={execute_action}
       onkeydown={chain_handlers(

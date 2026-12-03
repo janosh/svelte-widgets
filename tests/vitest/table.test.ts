@@ -232,10 +232,17 @@ describe(`cell_range_select`, () => {
   })
 
   describe(`copy`, () => {
-    // a copy event as Cmd/Ctrl+C or Edit > Copy fires it, on the focused element
-    const copy = (target: EventTarget = document) => {
-      const event = new ClipboardEvent(`copy`, { bubbles: true, cancelable: true })
+    // a copy event as Cmd/Ctrl+C or Edit > Copy fires it, on the focused element.
+    // happy-dom skips shadow retargeting, so `retarget` pins the target document listeners
+    // see in a browser.
+    const copy = (target: EventTarget = document, retarget?: EventTarget) => {
+      const event = new ClipboardEvent(`copy`, {
+        bubbles: true,
+        cancelable: true,
+        composed: true,
+      })
       Object.assign(event, { clipboardData: new DataTransfer() })
+      if (retarget) Object.defineProperty(event, `target`, { get: () => retarget })
       target.dispatchEvent(event)
       return event
     }
@@ -277,6 +284,68 @@ describe(`cell_range_select`, () => {
       expect(event.clipboardData?.getData(`text/plain`)).toBe(``)
       expect(on_copy).not.toHaveBeenCalled()
     })
+
+    // Grid B keeps its mouse selection while Tab moves focus into grid A, where Shift+Arrow
+    // selects: copy must emit A's cells, though B's listener (registered later) runs last
+    test.each([`document`, `body`])(
+      `only the focused grid copies (copy on %s)`,
+      async (on) => {
+        const focused = make_grid()
+        const focused_selection = new CellSelection()
+        const on_focused_copy = vi.fn()
+        cell_range_select(focused_selection, {
+          cell_text: (row, col) => `A${row}${col}`,
+          on_copy: on_focused_copy,
+        })(focused.grid)
+        const on_copy = vi.fn()
+        const { grid, selection } = await setup({ cell_text, on_copy })
+        const focus_cell = focused.cell(0, 0)
+        if (!focus_cell) throw new Error(`missing cell`)
+        focus_cell.tabIndex = -1
+        focus_cell.focus()
+        focused_selection.step({ row: 0, col: 0 }, { row: 0, col: 1 }, true)
+        expect([selection.size, focused_selection.size]).toEqual([4, 2])
+
+        const event = copy(on === `body` ? document.body : document)
+        expect(event.clipboardData?.getData(`text/plain`)).toBe(`A00\tA01`)
+        expect(on_focused_copy).toHaveBeenCalledExactlyOnceWith(`A00\tA01`)
+        expect(on_copy).not.toHaveBeenCalled()
+        // with focus back on the page, the grid holding the only selection copies again
+        focused_selection.clear()
+        focus_cell.blur()
+        expect(copy().clipboardData?.getData(`text/plain`)).toBe(`01\t02\n11\t12`)
+        // so does a grid whose focused ancestor (tabindex=-1 wrapper) took the click
+        const wrapper = create_element()
+        wrapper.tabIndex = -1
+        wrapper.append(grid)
+        wrapper.focus()
+        expect(copy().clipboardData?.getData(`text/plain`)).toBe(`01\t02\n11\t12`)
+        // in a shadow root the document listener sees the host as both target and
+        // activeElement, which contains neither grid
+        const host = create_element()
+        host.attachShadow({ mode: `open` }).append(focused.grid, wrapper)
+        focused_selection.step({ row: 0, col: 0 }, { row: 0, col: 1 }, true)
+        focus_cell.focus()
+        on_copy.mockClear()
+        const shadow_event = on === `body` ? copy(document.body) : copy(focus_cell, host)
+        expect(shadow_event.clipboardData?.getData(`text/plain`)).toBe(`A00\tA01`)
+        expect(on_copy).not.toHaveBeenCalled()
+        // focus in a nested shadow tree under a cell still picks that cell's grid
+        const nested = document.createElement(`button`)
+        focus_cell.attachShadow({ mode: `open` }).append(nested)
+        nested.focus()
+        expect(copy(document.body).clipboardData?.getData(`text/plain`)).toBe(`A00\tA01`)
+        expect(on_copy).not.toHaveBeenCalled()
+        wrapper.focus()
+        expect(copy().clipboardData?.getData(`text/plain`)).toBe(`01\t02\n11\t12`)
+        // and a focused shadow host whose shadow tree holds the grid
+        const shadow_wrapper = create_element()
+        shadow_wrapper.tabIndex = -1
+        shadow_wrapper.attachShadow({ mode: `open` }).append(grid)
+        shadow_wrapper.focus()
+        expect(copy().clipboardData?.getData(`text/plain`)).toBe(`01\t02\n11\t12`)
+      },
+    )
 
     test(`leaves copy native for a text selection or without cell_text`, async () => {
       const { grid } = await setup({ cell_text })
@@ -478,6 +547,36 @@ describe(`table exporters`, () => {
     ])
   })
 
+  test(`builds an inline-styled HTML table with escaped cells and right-aligned numbers`, () => {
+    const html = table_to_text(
+      {
+        headers: [`Name`, `Val`],
+        rows: [
+          [`<b>Fe</b> & "x"`, `1`],
+          [`a\r\nb\nc\n\nd\re`, `2`],
+        ],
+        numeric: [false, true],
+      },
+      `html`,
+    )
+    const cell = (tag: string, align: string, text: string) =>
+      `<${tag} style="border: 1px solid #ccc; padding: 4px 8px; text-align: ${align}">${text}</${tag}>`
+    expect(html).toBe(
+      `<table style="border-collapse: collapse">` +
+        `<thead><tr>${cell(`th`, `left`, `Name`)}${cell(`th`, `right`, `Val`)}</tr></thead>` +
+        `<tbody><tr>${cell(`td`, `left`, `&lt;b&gt;Fe&lt;/b&gt; &amp; &quot;x&quot;`)}${cell(`td`, `right`, `1`)}</tr>` +
+        `<tr>${cell(`td`, `left`, `a<br>b<br>c<br><br>d<br>e`)}${cell(`td`, `right`, `2`)}</tr></tbody></table>`,
+    )
+    // a row longer than the headers still gets a full style, not `undefined`
+    expect(table_to_text({ headers: [`A`], rows: [[`x`, `y`]] }, `html`)).not.toContain(
+      `undefined`,
+    )
+    // without numeric flags every column is left-aligned
+    expect(table_to_text({ headers: [`A`], rows: [] }, `html`)).toBe(
+      `<table style="border-collapse: collapse"><thead><tr>${cell(`th`, `left`, `A`)}</tr></thead><tbody></tbody></table>`,
+    )
+  })
+
   test(`exports JSON keyed by stable IDs despite repeated or renamed headers`, () => {
     const when = new Date(Date.UTC(2024, 0, 2))
     const rows = [{ 'n<sub>val</sub>': 1, Name: `<b>Fe</b>`, When: when, Skip: 5 }]
@@ -512,6 +611,11 @@ describe(`table exporters`, () => {
   test(`escapes LaTeX specials once and builds a booktabs tabular`, () => {
     const lines = table_to_text(matrix, `tex`).split(`\n`)
     expect(lines[0]).toBe(`\\begin{tabular}{llr}`)
+    // OT1 text mode prints bare | < > as an em dash, ¡ and ¿
+    expect(lines[2]).toBe(`  Name & a\\textbar{}b & Val \\\\`)
+    expect(table_to_text({ headers: [`<b>\\{}`], rows: [] }, `tex`)).toContain(
+      `  \\textless{}b\\textgreater{}\\textbackslash{}\\{\\} \\\\`,
+    )
     // a line break inside a cell would end the paragraph mid-tabular
     expect([lines[4], lines[6]]).toEqual([
       `  x, "q" & multi line & 1 \\\\`,

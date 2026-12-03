@@ -102,9 +102,8 @@ test(`toggle all button opens/closes all, tracks (custom) label, and handles par
   Reflect.set(button_props, `type`, `submit`)
   render(FileDetails, {
     files,
-    toggle_all_btn_title: `toggle all`,
     button_props,
-    labels: { close_all: `Alle schließen` },
+    labels: { toggle_all: `toggle all`, close_all: `Alle schließen` },
   })
 
   const details = [...document.querySelectorAll(`details`)]

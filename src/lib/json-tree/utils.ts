@@ -1,8 +1,11 @@
+import type { JsonTreeLabels } from '../labels'
 import { build_path, parse_path } from './path'
 import type { DiffEntry, JsonTreeContext, JsonValueType } from './types'
 
 type JsonChild = { key: string | number; value: unknown }
 type NodeKey = JsonChild[`key`] | null
+// the words in collapsed previews, from JsonTree's merged labels
+type PreviewLabels = Pick<JsonTreeLabels, `n_keys` | `anonymous_function`>
 
 // Circular-safe JSON.stringify that keeps Maps, Sets, Errors and RegExps readable instead of
 // emitting `{}` for them at any depth
@@ -175,13 +178,14 @@ export function serialize_for_copy(value: unknown): string {
 export const to_json = (value: unknown): string => safe_stringify(value) ?? `null`
 
 // Inline preview of a collapsed node or leaf
-export function format_preview(value: unknown, max_length = 50): string {
+export function format_preview(
+  value: unknown,
+  labels: PreviewLabels,
+  max_length = 50,
+): string {
   const type = get_value_type(value)
   if (type === `array`) return `Array(${(value as unknown[]).length})`
-  if (type === `object`) {
-    const len = Object.keys(value as object).length
-    return `{${len} ${len === 1 ? `key` : `keys`}}`
-  }
+  if (type === `object`) return `{${labels.n_keys(Object.keys(value as object).length)}}`
   if (type === `map`) return `Map(${(value as Map<unknown, unknown>).size})`
   if (type === `set`) return `Set(${(value as Set<unknown>).size})`
   if (type === `string`) {
@@ -189,7 +193,7 @@ export function format_preview(value: unknown, max_length = 50): string {
     return str.length > max_length ? `"${str.slice(0, max_length)}..."` : `"${str}"`
   }
   if (type === `function`)
-    return `ƒ ${(value as (...args: unknown[]) => unknown).name || `anonymous`}()`
+    return `ƒ ${(value as (...args: unknown[]) => unknown).name || labels.anonymous_function}()`
   return format_special_value(value, type) ?? String(value)
 }
 
@@ -199,13 +203,14 @@ export function node_matches_search(
   key: NodeKey,
   value: unknown,
   query: string,
+  labels: PreviewLabels,
 ): boolean {
   if (!query) return false
   const lower_query = query.toLowerCase()
   if (key !== null && String(key).toLowerCase().includes(lower_query)) return true
   const type = get_value_type(value)
   if (is_expandable_type(type)) return false
-  const text = type === `string` ? (value as string) : format_preview(value)
+  const text = type === `string` ? (value as string) : format_preview(value, labels)
   return text.toLowerCase().includes(lower_query)
 }
 
@@ -248,13 +253,14 @@ export function collect_all_paths(
 export function find_matching_paths(
   value: unknown,
   query: string,
+  labels: PreviewLabels,
   current_path = ``,
   sort_keys = false,
 ): string[] {
   const matches: string[] = []
   if (!query) return matches
   walk_tree(value, current_path, sort_keys, (val, path, key) => {
-    if (node_matches_search(key, val, query)) matches.push(path)
+    if (node_matches_search(key, val, query, labels)) matches.push(path)
     return true
   })
   return matches

@@ -19,7 +19,6 @@
     // spellings rather than silently doing nothing on macOS
     focus_hotkey = [`alt+t`, `alt+†`],
     assertive,
-    dismiss_label,
     labels,
     children,
     ...rest
@@ -35,8 +34,6 @@
     // Rendered into the assertive live region, interrupting whatever is being read.
     // Defaults to the store's sticky priorities, so urgency tracks what stays on screen.
     assertive?: readonly string[]
-    // wins over labels.dismiss when set
-    dismiss_label?: string
     labels?: Partial<ToastLabels>
     children?: Snippet<[ToastItem<string>]>
   } = $props()
@@ -158,7 +155,7 @@
       <button
         class="toast-dismiss"
         type="button"
-        aria-label={dismiss_label ?? msg.dismiss}
+        aria-label={msg.dismiss}
         onclick={() => dismiss(item.id)}>&times;</button
       >
     {/if}

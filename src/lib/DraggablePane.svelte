@@ -23,7 +23,6 @@
   // animation while the pane is dragged over it.
   type PaneState = {
     open: boolean
-    show_controls: boolean
     has_been_dragged: boolean
     dragging: boolean
   }
@@ -110,12 +109,10 @@
       `min(${default_pane_width_px}px, ${viewport_max_width})`,
   )
 
-  const pane_state = $derived({
-    open,
-    show_controls: has_been_dragged,
-    has_been_dragged,
-    dragging,
-  })
+  const pane_state = $derived({ open, has_been_dragged, dragging })
+  // the toggle's aria-controls target; a caller's pane_props.id is kept
+  const uid = $props.id()
+  const pane_id = $derived(pane_props.id ?? `${uid}-pane`)
 
   // One mapping drives the attachment, its disabled state and the content gutters.
   const edges_by_resize: Record<typeof resize, NonNullable<ResizableOptions[`edges`]>> = {
@@ -253,6 +250,7 @@
     fallback_name(open ? msg.close_pane : msg.open_pane)}
   type="button"
   aria-expanded={open}
+  aria-controls={pane_id}
   onclick={chain_handlers(toggle_pane, toggle_props.onclick)}
   class={[`pane-toggle`, toggle_props.class]}
   {@attach tooltip({
@@ -274,8 +272,9 @@
 several panes can be renamed via pane_props -->
 <div
   bind:this={pane}
-  aria-label="Draggable pane"
+  aria-label={msg.pane}
   {...pane_props}
+  id={pane_id}
   role="dialog"
   aria-modal="false"
   data-resize={resize}

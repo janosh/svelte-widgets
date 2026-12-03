@@ -59,7 +59,7 @@ export type ObjectOption = {
   value?: unknown // associated value; option identity falls back to label when null or undefined
   title?: string // on-hover tooltip
   disabled?: boolean // make this option unselectable
-  disabled_title?: string // override MultiSelect's default_disabled_title for this option
+  disabled_title?: string // override labels.option_disabled for this option
   selected_title?: string // tooltip to display when this option is selected and hovered
   style?: OptionStyle
   group?: string // optional group name for grouping options in dropdown
@@ -299,7 +299,6 @@ export interface OptionListProps<T extends Option = Option>
   auto_active_first_option?: boolean
   autocomplete?: HTMLInputAttributes[`autocomplete`]
   auto_scroll?: boolean
-  default_disabled_title?: string
   disabled?: boolean
   // Unique option key, default value ?? label for objects and the primitive otherwise.
   key?: (opt: T) => unknown
@@ -323,7 +322,6 @@ export interface OptionListProps<T extends Option = Option>
   // included, rendered rows are pinned to it) and `overscan` (extra rows each side, default 10) tune it. Groups work, but
   // not with sticky_group_headers: a header outside the render window cannot stay pinned.
   virtual_list?: boolean | { item_height?: number; overscan?: number }
-  no_matching_options_msg?: string
   options?: T[] // static options, or omit when using load_options
   outer_div?: HTMLDivElement | null
   pattern?: string | null
@@ -352,7 +350,6 @@ export interface OptionListProps<T extends Option = Option>
 interface MultiSelectBaseProps<T extends Option = Option>
   extends OptionListProps<T>, MultiSelectEvents<T>, MultiSelectSnippets<T> {
   breakpoint?: number // wider screens count as desktop, narrower as mobile
-  disabled_input_title?: string
   expand_icon_position?: `left` | `right` | `none`
   close_dropdown_on_select?: boolean | `if-mobile` | `retain-focus`
   form_input?: HTMLInputElement | null
@@ -378,7 +375,6 @@ interface MultiSelectBaseProps<T extends Option = Option>
       }) => string)
     | null
   allow_user_options?: boolean | `append`
-  duplicate_option_msg?: string
   // false (default) blocks dupes case-sensitively, true allows all, 'case-insensitive'
   // also blocks case variants
   duplicates?: boolean | `case-insensitive`
@@ -395,8 +391,6 @@ interface MultiSelectBaseProps<T extends Option = Option>
   // Chips rendered before the rest collapse into a "+N more" toggle; null (default) renders
   // all. Ignored for selected_display="input"; keyboard chip navigation auto-expands.
   max_visible_chips?: number | null
-  remove_all_title?: string
-  remove_btn_title?: string
   min_select?: number | null // null means there is no lower limit for selected.length
   parse_paste?: (text: string) => T[]
   sort_selected?: boolean | ((op1: T, op2: T) => number)

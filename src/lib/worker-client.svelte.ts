@@ -251,7 +251,11 @@ export function create_worker_client<
   const mount = (): (() => void) => {
     n_mounts++
     end_when_idle = false
+    let released = false
+    // a second call is a no-op: it would release another component's claim
     return () => {
+      if (released) return
+      released = true
       end_when_idle = --n_mounts === 0
       if (end_when_idle) end_if_idle()
     }

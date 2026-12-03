@@ -25,9 +25,13 @@ export const storage_remove = (key: string): void =>
 export const storage_get_json = (key: string, fallback: unknown): unknown =>
   guarded((): unknown => JSON.parse(storage_get(key) ?? ``), fallback)
 
+// Unserializable values (cycles, BigInt, a toJSON returning undefined) are caller bugs and
+// throw; only the storage write itself is best-effort.
 export const storage_set_json = (key: string, value: object): void => {
-  const serialized = guarded(() => JSON.stringify(value), undefined)
-  if (serialized !== undefined) storage_set(key, serialized)
+  const serialized: string | undefined = JSON.stringify(value)
+  if (serialized === undefined)
+    throw new TypeError(`storage_set_json: value for ${key} serializes to undefined`)
+  storage_set(key, serialized)
 }
 
 // Stored option while valid, otherwise fallback. Pair with storage_set on change.

@@ -51,22 +51,18 @@ const decode_html_entities = (text: string): string => {
   return textarea.value
 }
 
-const page_title_from_url = (url: string): string => {
+export const page_title_from_url = (url: string): string => {
   const path = url
     .split(/[?#]/)[0]
     .replace(/(?:\/index)?\.html$/, ``)
     .replace(/\/+$/, ``)
   if (!path) return `Home`
   const final_segment = path.slice(path.lastIndexOf(`/`) + 1)
-  return slug_to_title(decode_segment(final_segment))
-}
-
-// a stray `%` (e.g. `100%-coverage`) is not an escape; keep the raw segment
-const decode_segment = (segment: string): string => {
+  // a stray `%` (e.g. `100%-coverage`) is not an escape; keep the raw segment
   try {
-    return decodeURIComponent(segment)
+    return slug_to_title(decodeURIComponent(final_segment))
   } catch {
-    return segment // decodeURIComponent only throws URIError
+    return slug_to_title(final_segment) // decodeURIComponent only throws URIError
   }
 }
 

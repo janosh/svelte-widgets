@@ -52,11 +52,30 @@
       "svelte": "./dist/code-editor/DiffView.svelte",
       "default": "./dist/code-editor/DiffView.svelte"
     },
+    "./ColumnFilter.svelte": {
+      "types": "./dist/table/ColumnFilter.svelte.d.ts",
+      "svelte": "./dist/table/ColumnFilter.svelte",
+      "default": "./dist/table/ColumnFilter.svelte"
+    },
+    "./ColumnPicker.svelte": {
+      "types": "./dist/table/ColumnPicker.svelte.d.ts",
+      "svelte": "./dist/table/ColumnPicker.svelte",
+      "default": "./dist/table/ColumnPicker.svelte"
+    },
+    "./DataTable.svelte": {
+      "types": "./dist/table/DataTable.svelte.d.ts",
+      "svelte": "./dist/table/DataTable.svelte",
+      "default": "./dist/table/DataTable.svelte"
+    },
     "./*.svelte": {
       "types": "./dist/*.svelte.d.ts",
       "svelte": "./dist/*.svelte",
       "default": "./dist/*.svelte"
     },
+    "./internal/*": null,
+    "./code-editor/*": null,
+    "./json-tree/*": null,
+    "./table/*": null,
     ".": {
       "types": "./dist/index.d.ts",
       "svelte": "./dist/index.js",
@@ -272,14 +291,15 @@
     "test": "vp test run && playwright test",
     "test:coverage": "vp test run --coverage",
     "test:package": "npm run package && node scripts/test-package.ts",
-    "package": "npm run gen:icons && svelte-package && node scripts/finalize-package.ts",
+    "package": "svelte-package && node scripts/finalize-package.ts",
     "prepare": "vp config --no-agent && npm run package",
     "prepublishOnly": "npm run package",
     "gen:icons": "node scripts/generate-icons.ts"
   },
   "dependencies": {
+    "entities": "^7.0.1",
     "js-yaml": "^5.5.0",
-    "marked": "^18.3.0"
+    "marked": "^18.4.0"
   },
   "devDependencies": {
     "@iconify-json/academicons": "^1.2.4",
@@ -288,33 +308,33 @@
     "@iconify-json/file-icons": "^1.2.2",
     "@iconify-json/gis": "^1.2.6",
     "@iconify-json/iconoir": "^1.2.12",
-    "@iconify-json/lucide": "^1.2.160",
+    "@iconify-json/lucide": "^1.2.163",
     "@iconify-json/material-symbols": "^1.2.101",
     "@iconify-json/mdi": "^1.2.3",
     "@iconify-json/octicon": "^1.2.41",
     "@iconify-json/ri": "^1.2.10",
-    "@iconify-json/simple-icons": "^1.2.104",
+    "@iconify-json/simple-icons": "^1.2.105",
     "@iconify-json/zondicons": "^1.2.2",
     "@iconify/types": "^2.0.0",
     "@iconify/utils": "^3.1.7",
-    "@playwright/test": "^1.65.1",
+    "@playwright/test": "^1.65.2",
     "@sveltejs/adapter-static": "^4.0.1",
     "@sveltejs/kit": "^3.4.1",
     "@sveltejs/package": "^3.0.3",
     "@sveltejs/vite-plugin-svelte": "^7.3.2",
     "@types/node": "^26.6.11",
     "@typescript/native": "npm:typescript@7.1.0-beta",
-    "@vitest/coverage-v8": "5.1.1",
+    "@vitest/coverage-v8": "5.1.2",
     "@wooorm/starry-night": "^3.11.0",
     "happy-dom": "21.0.4",
-    "mermaid": "^12.4.0",
+    "mermaid": "^12.4.1",
     "pagefind": "^1.6.0",
     "svelte": "^5.59.2",
-    "svelte-check": "^4.7.8",
+    "svelte-check": "^4.7.9",
     "temml": "^0.14.0",
     "typescript": "^6.0.3",
-    "vite": "npm:@voidzero-dev/vite-plus-core@8.3.8001",
-    "vite-plus": "1.8.0",
+    "vite": "npm:@voidzero-dev/vite-plus-core@8.4.0",
+    "vite-plus": "1.9.0",
     "vscode-oniguruma": "^2.0.1"
   },
   "peerDependencies": {
@@ -345,7 +365,7 @@
   "overrides": {
     "svelte": "$svelte",
     "vite": "$vite",
-    "vitest": "5.1.1"
+    "vitest": "5.1.2"
   },
   "devEngines": {
     "runtime": {

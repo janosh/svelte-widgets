@@ -19,7 +19,6 @@
 
   let {
     files = [],
-    toggle_all_btn_title = `Toggle all`,
     default_lang = `svelte`,
     highlight,
     as = `ol`,
@@ -30,7 +29,6 @@
     ...rest
   }: {
     files?: readonly File[]
-    toggle_all_btn_title?: string
     default_lang?: string
     // Omit for plain code; the caller owns the highlighting engine and grammars.
     highlight?: CodeHighlighter
@@ -86,7 +84,7 @@
 
 {#if files.length > 1}
   <button
-    title={toggle_all_btn_title}
+    title={msg.toggle_all}
     {...button_props}
     type="button"
     onclick={chain_handlers(toggle_all, button_props?.onclick)}

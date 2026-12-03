@@ -9,7 +9,9 @@
     CmdAction,
     CmdSection,
   } from './types'
+  import { show_popover } from './attachments/anchored-popover'
   import { focusable } from './attachments/shared'
+  import { ACTION_MENU_LABELS, merge_defaults, type ActionMenuLabels } from './labels'
   import { validate_cmd_actions } from './internal/command'
   import { track_open } from './internal/open-state.svelte.ts'
   import { chain_handlers } from './utils'
@@ -48,6 +50,8 @@
     // inside regions switch to the custom dismissal path.
     dismiss?: DismissConfig
     item?: Snippet<[{ action: Action; section?: CmdSection<Action>; checked?: boolean }]>
+    // i18n overrides, shallow-merged over ACTION_MENU_LABELS (see labels.ts)
+    labels?: Partial<ActionMenuLabels>
     on_execute?: (detail: { action: Action; section?: CmdSection<Action> }) => unknown
     // Each real change of the open state (`open`, or `at` in context mode) reports once,
     // never on mount.
@@ -65,6 +69,7 @@
     disabled = false,
     dismiss,
     item,
+    labels,
     on_execute,
     on_open,
     on_close,
@@ -79,6 +84,7 @@
     ...rest
   }: Props = $props()
 
+  const msg = $derived(merge_defaults(ACTION_MENU_LABELS, labels))
   const menu_id = $derived(rest.id ?? `action-menu-${unique_id}`)
   const trigger_snippet = $derived(typeof trigger === `function` ? trigger : undefined)
   const context_trigger = $derived.by(() => {
@@ -98,7 +104,6 @@
       !dismiss?.scope,
   )
   let focus_origin: HTMLElement | SVGElement | null = null
-  let hiding_closed_menu = false // set while show_menu's cleanup hides a closing menu
   let context_open_timeout: ReturnType<typeof setTimeout> | undefined
 
   // A right-click is a zero-size anchor; dropdown mode uses the rendered trigger element.
@@ -186,44 +191,16 @@
   ]
   const show_menu = (node: HTMLMenuElement) => {
     remember_focus_origin()
-    const source = trigger_element instanceof HTMLElement ? trigger_element : undefined
-    node.showPopover(source ? { source } : undefined)
+    const hide = show_popover(node, {
+      source: trigger_element,
+      on_close: close,
+      close_on_secondary_press: true,
+    })
     enabled_items(node)[0]?.focus()
     return () => {
-      if (node.matches(`:popover-open`)) {
-        hiding_closed_menu = true
-        node.hidePopover()
-        hiding_closed_menu = false
-      }
+      hide()
       restore_focus(node)
     }
-  }
-
-  // Chromium 156+ light-dismisses auto popovers on primary presses only, while a native
-  // context menu closes on any press outside it
-  const close_on_secondary_press = (node: HTMLMenuElement) => {
-    const on_press = (event: PointerEvent) => {
-      const inside = event.target instanceof Node && node.contains(event.target)
-      native_dismiss_via = inside ? null : `pointer`
-      if (event.button !== 0 && !inside) close(`pointer`)
-    }
-    // native light-dismiss reports no cause; the last input before it names one
-    const on_key = (event: KeyboardEvent) => {
-      native_dismiss_via = event.key === `Escape` ? `escape` : null
-    }
-    document.addEventListener(`pointerdown`, on_press, true)
-    document.addEventListener(`keydown`, on_key, true)
-    return () => {
-      document.removeEventListener(`pointerdown`, on_press, true)
-      document.removeEventListener(`keydown`, on_key, true)
-    }
-  }
-  let native_dismiss_via: `escape` | `pointer` | null = null
-
-  const handle_popover_toggle = (event: ToggleEvent) => {
-    const via = native_dismiss_via ?? `programmatic`
-    native_dismiss_via = null
-    if (event.newState === `closed` && anchor && !hiding_closed_menu) close(via)
   }
 
   // Arrows wrap enabled items; Tab closes and resumes page order.
@@ -257,9 +234,8 @@
     {...rest}
     id={menu_id}
     popover={native_dismiss ? `auto` : `manual`}
-    aria-label={rest[`aria-label`] ?? (rest[`aria-labelledby`] ? undefined : `Actions`)}
+    aria-label={rest[`aria-label`] ?? (rest[`aria-labelledby`] ? undefined : msg.menu)}
     class={[`action-menu`, rest.class]}
-    ontoggle={chain_handlers(handle_popover_toggle, rest.ontoggle)}
     onkeydown={chain_handlers(handle_menu_keys, rest.onkeydown)}
     {@attach show_menu}
     {@attach float({
@@ -272,7 +248,7 @@
       strategy,
     })}
     {@attach native_dismiss
-      ? close_on_secondary_press
+      ? null
       : click_outside({
           escape: true,
           ...dismiss,

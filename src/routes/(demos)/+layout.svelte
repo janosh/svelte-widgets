@@ -1,13 +1,15 @@
 <script lang="ts">
   import { goto } from '$app/navigation'
   import { page } from '$app/state'
-  import { PrevNext } from '#lib'
+  import { PrevNext, PropsTable } from '#lib'
   import type { Snippet } from 'svelte'
   import {
     current_demo_route,
     demo_link,
     resolve_demo_path as resolve_path,
   } from '#site/paths.ts'
+  import { page_components } from '#site/component-props.ts'
+  import loaders from 'virtual:prop-docs'
   import { demo_nav_routes, demo_title, multiselect_recipes } from './index'
 
   let { children }: { children?: Snippet<[]> } = $props()
@@ -56,6 +58,14 @@
 
   {#if current}
     {@const style = `max-width: var(--main-max-width); margin: 2em auto`}
+    {#if page_components[current]?.length}
+      <section aria-labelledby="component-props" {style}>
+        <h2 id="component-props">Component props</h2>
+        {#each page_components[current] as name (name)}
+          <PropsTable {name} {loaders} />
+        {/each}
+      </section>
+    {/if}
     <PrevNext {items} current={page.url.pathname} {style} />
   {/if}
 </main>

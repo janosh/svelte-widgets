@@ -1,11 +1,20 @@
 // Prop docs extraction from component scripts and the virtual:prop-docs plugin serving them
+import { component_css_vars, root_css_vars } from '#lib/prop-docs/css-vars.ts'
 import type { ComponentDoc, PropDoc } from '#lib/prop-docs/types.ts'
 import {
+  attributes_element,
   extract_prop_docs,
   prop_docs_plugin,
   sentence_case,
 } from '#lib/prop-docs/vite-plugin.ts'
-import { mkdirSync, rmSync as rm_file, symlinkSync, writeFileSync } from 'node:fs'
+import {
+  globSync,
+  mkdirSync,
+  readFileSync,
+  rmSync as rm_file,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { afterAll, beforeAll, describe, expect, test, vi } from 'vite-plus/test'
@@ -85,6 +94,10 @@ export const GRID = { grid_step: 0.1 }`,
   } & Pick<ComponentProps<typeof Plot>, \`grid_step\`> = $props()
 </script>`,
   'src/lib/NoProps.svelte': `<p>static</p>`,
+  // theme tokens on :root, also inside an at-rule; `.card`'s isn't one
+  'src/app.css': `:root { --accent: red; }
+@media (prefers-color-scheme: dark) { :root { --surface: black; } }
+.card { --card-pad: 1em; }`,
 }
 
 let root = ``
@@ -310,6 +323,96 @@ describe(`extract_prop_docs`, () => {
   })
 })
 
+describe(`css_vars`, () => {
+  // writes a one-off component, extracts it against the fixture app.css and removes it
+  const extract_styled = (markup: string) => {
+    const file = `${root}/src/lib/Styled.svelte`
+    writeFileSync(
+      file,
+      `<script lang="ts">
+  let { size = 1 }: { size?: number } = $props()
+  const fg = \`var(--styled-script, red)\`
+  $effect(() => node.style.setProperty(\`--styled-measured\`, \`\${size}px\`))
+</script>
+${markup}`,
+    )
+    try {
+      return extract_prop_docs([file], { shared_css: `${root}/src/app.css` }).Styled
+    } finally {
+      rm_file(file, { force: true })
+    }
+  }
+
+  test(`lists public variables with every distinct default, nested fallbacks too`, () => {
+    const { css_vars } = extract_styled(`<div
+  style:--styled-gap="{size}px"
+  style="color: var(--styled-fg, var(--accent, blue)); --styled-inline: 2px"
+>
+  <span style:border-color="var(--styled-border, light-dark(#fff, rgb(0 0 0 / 0.5)))"></span>
+  <Child --child-width="var(--styled-width, 10em)" />
+  <p style="width: var(--{size}-col, auto)"></p>
+</div>
+
+<style>
+  div {
+    --styled-radius: 3pt;
+    gap: var(--styled-gap, 1em);
+    background: var(--styled-bg, var(--surface, white));
+    padding: var(--styled-inline) var(--styled-measured);
+    margin: var(--styled-fg, 0);
+    border-width: var(--card-pad);
+    border-radius: var(--styled-radius, 2pt);
+    outline-color: var(--styled-bg, var(--surface, white));
+    /* var(--styled-commented, 1px) */
+  }
+  @media (forced-colors: active) {
+    div { --styled-fg: CanvasText; }
+  }
+</style>`)
+    // left out: shared tokens (--accent, --surface), variables set at runtime (style:,
+    // inline, setProperty, a child's --child-width) and script strings (--styled-script).
+    // A root rule's declaration is a default, a media query's (--styled-fg) isn't. A name
+    // built at runtime lists as its pattern.
+    expect(css_vars).toEqual([
+      { name: `--{size}-col`, defaults: [`auto`] },
+      { name: `--card-pad`, defaults: [] },
+      { name: `--styled-bg`, defaults: [`var(--surface, white)`] },
+      { name: `--styled-border`, defaults: [`light-dark(#fff, rgb(0 0 0 / 0.5))`] },
+      { name: `--styled-fg`, defaults: [`0`, `var(--accent, blue)`] },
+      { name: `--styled-radius`, defaults: [`3pt`, `2pt`] },
+      { name: `--styled-width`, defaults: [`10em`] },
+    ])
+  })
+
+  test(`omits css_vars when the component reads only shared and own variables`, () => {
+    const styled = extract_styled(
+      `<p style:--own="1px" style="margin: var(--own); color: var(--accent, red)"></p>`,
+    )
+    expect(styled).toEqual({ props: [{ name: `size`, type: `number`, default: `1` }] })
+  })
+
+  // only :root/:host compounds (qualified or in an at-rule) declare shared tokens
+  test(`root_css_vars`, () => {
+    const css = `:root, .x { --a: 1; }
+:host(.dark) { --b: 1; }
+@media print { :root[data-theme='dark'] { --c: 1; } }
+:root .x, :not(:root) .y, :host-context(.x), [data-x=":root"] { --d: 1; }
+:root { .child { --e: 1; } }`
+    expect([...root_css_vars(css)]).toEqual([`--a`, `--b`, `--c`])
+  })
+
+  // the library documents every variable by name: a runtime-built one would list as a
+  // pattern no one can set without reading the source
+  test(`no library component reads a CSS variable with a runtime-built name`, () => {
+    const patterns = globSync(`src/lib/**/*.svelte`).flatMap((file) =>
+      component_css_vars(readFileSync(file, `utf8`), file, new Set())
+        .filter(({ name }) => name.includes(`{`))
+        .map(({ name }) => `${file}: ${name}`),
+    )
+    expect(patterns).toEqual([])
+  })
+})
+
 // tsconfig shapes the `paths` lookup must handle: a Svelte-only `include` (TS reports no inputs,
 // since it doesn't enumerate .svelte files) and `paths` relative to `baseUrl`
 test.each([
@@ -348,7 +451,9 @@ test.each([
 })
 
 const plugin_hooks = () => {
-  const { configResolved, resolveId, load, hotUpdate } = prop_docs_plugin()
+  const { configResolved, resolveId, load, hotUpdate } = prop_docs_plugin({
+    shared_css: `src/app.css`,
+  })
   if (
     typeof configResolved !== `function` ||
     typeof resolveId !== `function` ||
@@ -392,6 +497,7 @@ test.each([
   [`src/lib/types.ts`, `update`, true, false],
   [`src/lib/New.svelte`, `create`, true, true],
   [`src/lib/app.css`, `update`, false, false],
+  [`src/app.css`, `update`, true, false], // the shared_css stylesheet
   [`src/routes/+page.svelte`, `update`, false, false],
 ])(
   `hotUpdate for %s (%s) invalidates: %s, updates the index: %s`,
@@ -454,4 +560,39 @@ test.each([
   [`λ_qν values`, `λ_qν values`],
 ])(`sentence_case(%j) is %j`, (text, expected) => {
   expect(sentence_case(text)).toBe(expected)
+})
+
+// real tag names, never the interface stem lowercased (`<ulist>`, `<anchor>`)
+test.each([
+  [`HTMLAttributes<HTMLDivElement>`, `<div>`],
+  [`BaseProps & HTMLAttributes<HTMLUListElement>`, `<ul>`],
+  [`HTMLAttributes<HTMLAnchorElement>`, `<a>`],
+  [`HTMLAttributes<HTMLOListElement>`, `<ol>`],
+  [`HTMLAttributes<HTMLDListElement>`, `<dl>`],
+  [`HTMLAttributes<HTMLParagraphElement>`, `<p>`],
+  [`HTMLAttributes<HTMLImageElement>`, `<img>`],
+  [`HTMLAttributes<HTMLTextAreaElement>`, `<textarea>`],
+  [`HTMLAttributes<HTMLFieldSetElement>`, `<fieldset>`],
+  [`HTMLAttributes<HTMLHeadingElement>`, `<h1> to <h6>`],
+  [`HTMLAttributes<HTMLTableCellElement>`, `<td> or <th>`],
+  [`HTMLAttributes<HTMLElement>`, `HTML`], // no single tag
+  [`SVGAttributes<SVGSVGElement>`, `<svg>`],
+  [`SVGAttributes<SVGLinearGradientElement>`, `<linearGradient>`],
+  [`SVGAttributes<SVGFEGaussianBlurElement>`, `<feGaussianBlur>`],
+  [`SVGAttributes<SVGTSpanElement>`, `<tspan>`],
+  [`SVGAttributes<SVGElement>`, `SVG`],
+  // abstract interfaces several tags share
+  ...[
+    `Animation`,
+    `ComponentTransferFunction`,
+    `Geometry`,
+    `Gradient`,
+    `Graphics`,
+    `TextContent`,
+    `TextPositioning`,
+  ].map((stem): [string, string] => [`SVGAttributes<SVG${stem}Element>`, `SVG`]),
+  [`SVGAttributes<SVGTextPathElement>`, `<textPath>`], // concrete despite the Text prefix
+  [`HTMLAttributes<E>`, undefined], // a type parameter names no element
+])(`attributes_element(%j) is %j`, (type_text, expected) => {
+  expect(attributes_element(type_text)).toBe(expected)
 })

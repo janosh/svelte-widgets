@@ -42,7 +42,7 @@ Demo pages live in [`src/routes/(demos)`](https://github.com/janosh/svelte-widge
 
 The [CI workflow](https://github.com/janosh/svelte-widgets/actions/workflows/ci.yml) ([workflow code](https://github.com/janosh/svelte-widgets/blob/main/.github/workflows/ci.yml)) runs these jobs:
 
-- tests: `unit` (vitest with coverage plus the package smoke test) and `e2e` (Playwright)
+- tests: `unit` (vitest with coverage plus the package smoke test) and `e2e` (Playwright in two `e2e-shards` jobs, gated by one `e2e` check)
 - linting and type checks: `check` runs `vp check` plus `svelte-check`
 - links: `link-check` runs lychee over every markdown, Svelte and TS file
 - docs: `build` prerenders pages, validates local links and builds the Pagefind index; `deploy` publishes to GitHub Pages only on `main`

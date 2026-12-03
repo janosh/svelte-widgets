@@ -263,3 +263,26 @@ test.each([
     expect(weights_from(query, false)).toStrictEqual(expected)
   },
 )
+
+// the decimal grammar: plain decimals with an optional exponent, nothing JS-only
+test.each([
+  ...[`1`, `-1`, `1.`, `1.5`, `.5`, `1e3`, `1E-3`, `-.5e+2`, `1.e5`, `00`].map(
+    (token) => [token, true] as const,
+  ),
+  ...[``, `-`, `.`, `1.2.3`, `+1`, `1e`, `1e+`, `.e1`, `--1`, `abc`].map(
+    (token) => [token, false] as const,
+  ),
+])(`numbers_from_param accepts %j: %s`, (token, accepted) => {
+  const query = new URLSearchParams({ w: `${token},0,0` }).toString()
+  const expected = accepted ? [Number(token), 0, 0] : default_weights
+  expect(weights_from(query, false)).toStrictEqual(expected)
+})
+
+// a backtracking pattern took ~15 s on this input; the linear one takes well under 1 ms
+test(`numbers_from_param rejects a long digit run ending in junk in linear time`, () => {
+  const start = performance.now()
+  expect(weights_from(`w=${`1`.repeat(200_000)}x,0,0`, false)).toStrictEqual(
+    default_weights,
+  )
+  expect(performance.now() - start).toBeLessThan(1000)
+})

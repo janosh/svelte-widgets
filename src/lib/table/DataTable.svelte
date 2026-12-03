@@ -11,6 +11,7 @@
   import Icon from '../Icon.svelte'
   import { tooltip } from '../attachments/index'
   import { copy_text, download } from '../browser/index'
+  import { merge_defaults } from '../labels'
   import { format_locale, format_num } from '../format'
   import { Columns, Cross, Download, Search as SearchIcon } from '../icons'
   import type { IconData } from '../icons'
@@ -41,7 +42,12 @@
     TableExportFormat,
     DataTableProps,
   } from './data-table'
-  import { compute_column_stats, NULL_CELL_COLOR, resolve_domain } from './data-table'
+  import {
+    compute_column_stats,
+    NULL_CELL_COLOR,
+    resolve_domain,
+    VIRTUAL_ROW_THRESHOLD,
+  } from './data-table'
   import {
     cell_readers,
     cell_text,
@@ -62,6 +68,7 @@
   } from './data'
   import { table_to_json, table_to_text, tsv_cell } from './export'
   import { compile_filter } from './filter'
+  import { COLUMN_PICKER_LABELS, DATA_TABLE_LABELS } from './labels'
   import {
     cell_range_select,
     CellSelection,
@@ -118,8 +125,10 @@
     controls_props,
     controls_active = false,
     container_el = $bindable(),
+    labels,
     ...rest
   }: DataTableProps<Row, Prefs> = $props()
+  const msg = $derived(merge_defaults(DATA_TABLE_LABELS, labels))
 
   // Split rendered markup at a grapheme boundary, retaining inline formatting on both sides.
   // A link crossing the split is split inside itself, so it stays one link (one hover state,
@@ -225,13 +234,12 @@
   // Writable: the page-size selector overrides it until the parent changes pagination
   let page_size = $derived(pagination_config?.page_size ?? 25)
   let search_config = $derived(
-    with_defaults(search, { placeholder: `Filter...`, expanded: false }),
+    with_defaults(search, { placeholder: msg.search_placeholder, expanded: false }),
   )
   let search_expanded = $derived(search_config?.expanded ?? false)
-  // Unset, rows virtualize past 500: there a 30-column table takes ~0.35 s to mount in
-  // Chromium with every cell rendered, ~60 ms virtualized at any row count. A boolean of its
-  // own, so data updates that stay on one side of 500 keep virtual_config's identity.
-  let virtual_on = $derived(virtual ?? data.length > 500)
+  // A boolean of its own, so data updates that stay on one side of the threshold keep
+  // virtual_config's identity
+  let virtual_on = $derived(virtual ?? data.length > VIRTUAL_ROW_THRESHOLD)
   let virtual_config = $derived(
     pagination_config
       ? null
@@ -250,6 +258,8 @@
     summary === true ? [`mean`] : summary === false ? [] : summary,
   )
 
+  // the toolbar button is ColumnPicker's trigger, so it shares that label
+  let columns_label = $derived(msg.column_picker.trigger ?? COLUMN_PICKER_LABELS.trigger)
   let export_menu_open = $state(false)
   let columns_open = $state(false)
   // At most one header popover open: one column's filter panel or date/time format list
@@ -602,19 +612,12 @@
   )
   let virtual_range = $derived({ start: virtual_start, end: virtual_end })
 
-  // The rows on screen: the scroller's box clipped to the window's, so a scroller with no
-  // height limit, as tall as all its rows, renders those in the page's viewport. Its own
-  // scroll events only read offsets: measuring the box can force layout.
-  let clipped_top = 0
+  // The rows on screen: the scroller's own box, which virtualization always bounds (see
+  // .table-scroll.virtual). Scroll events only read offsets; clientHeight can force layout.
   const sync_viewport = (measure_size = false) => {
     if (!scroll_el || !virtual_config) return
-    if (measure_size) {
-      const { top } = scroll_el.getBoundingClientRect()
-      const bottom = Math.min(top + scroll_el.clientHeight, window.innerHeight)
-      clipped_top = Math.max(0, -top)
-      viewport_height = Math.max(0, bottom - Math.max(top, 0))
-    }
-    scroll_top = scroll_el.scrollTop + clipped_top
+    scroll_top = scroll_el.scrollTop
+    if (measure_size) viewport_height = scroll_el.clientHeight
   }
 
   // Measured once, then only on width or density change: re-measuring on every append forces
@@ -701,16 +704,23 @@
   // One numeric pass per visible column, shared by color scales, summary row, best-cell
   // highlighting and data bars, carrying its resolved color domain. Quantiles only on request.
   let needs_median = $derived(summary_stats.includes(`median`))
+  // Built once per filter change and read by every column, rather than each column copying
+  // its filtered values out (50k x 30, no quantiles: ~14 -> ~3 ms)
+  let filtered_row_idxs = $derived.by(() => {
+    const idxs = new Int32Array(filtered_items.length) // a loop: Int32Array.from is ~25x slower
+    for (let pos = 0; pos < idxs.length; pos++) idxs[pos] = filtered_items[pos].row_idx
+    return idxs
+  })
   let column_stats = $derived.by(() => {
     const stats = new Map<string, ColumnStats & { domain: [number, number] }>()
     const groups = new Map<string, [number, number]>()
     for (const col of visible_columns) {
       const parsed = parsed_columns.get(cell_key(col))
       if (!parsed?.any_numeric) continue
-      const { nums } = parsed
       const col_stats = compute_column_stats(
-        filtered_items.map(({ row_idx }) => nums[row_idx]),
+        parsed.nums,
         needs_median || col.normalize === `quantile`,
+        filtered_row_idxs,
       )
       if (!col_stats) continue
       let domain = resolve_domain(col_stats, col.normalize)
@@ -977,7 +987,8 @@
   })
 
   // active_cell clamped to rendered cells, else an off-page anchor would leave every cell at
-  // tabindex=-1 and drop the table out of the tab order.
+  // tabindex=-1 and drop the table out of the tab order. Its row is also the clickable rows'
+  // tab stop, so the table is one Tab stop, not one per row.
   let tab_stop = $derived.by(() => {
     if (display_rows.length === 0 || visible_columns.length === 0)
       return { row: -1, col: -1 }
@@ -1092,11 +1103,17 @@
   })
 
   function handle_body_focusin(event: FocusEvent & BodyEvent) {
-    // One of this table's own cells, not a link or nested table inside it: that focus leaves
-    // the tab stop where it was
+    // One of this table's own rows or cells, not a link or nested table inside it: that
+    // focus leaves the tab stop where it was
     const target = event.target
-    if (!keyboard_cells || !(target instanceof Element)) return
-    if (target.parentElement?.parentElement !== event.currentTarget) return
+    if (!(target instanceof Element)) return
+    if (on_row_click && target.parentElement === event.currentTarget) {
+      const row = row_under(event)
+      if (row !== null) active_cell = { row, col: active_cell.col }
+      return
+    }
+    if (!keyboard_cells || target.parentElement?.parentElement !== event.currentTarget)
+      return
     const pos = cell_under(event)
     if (pos) active_cell = pos
   }
@@ -1117,13 +1134,17 @@
     cell_at: (target) => (tbody_el ? cell_in(target, tbody_el) : null),
     cell_text: selected_cell_text,
     // the copy event already filled the clipboard, so only confirm it
-    on_copy: (text) => void copy_text(text, { write: async () => {} }),
+    on_copy: (text) =>
+      void copy_text(text, { write: async () => {}, labels: copy_labels }),
   })
-  const copy_selected_cells = () => void copy_text(selection.to_tsv(selected_cell_text))
+  const copy_labels = $derived({ success: msg.copied, error: msg.copy_failed })
+  const copy_selected_cells = () =>
+    void copy_text(selection.to_tsv(selected_cell_text), { labels: copy_labels })
   // Every sorted+filtered value of one column (all pages), one per line
   const copy_column_values = (col_id: string) =>
     void copy_text(
       sorted_data.map((row) => tsv_cell(cell_text(row[key_of_id(col_id)]))).join(`\n`),
+      { labels: copy_labels },
     )
 
   // Arrow keys walk the active cell, Shift+arrow grows the selection rectangle from it,
@@ -1162,10 +1183,8 @@
     if (!virtual_config || !scroll_el) return
     if (row >= virtual_range.start && row < virtual_range.end) return
     const leading_edge = align_bottom ? Math.max(0, viewport_height - avg_row_height) : 0
-    // Moves the window itself: a scroller with no height limit can't scroll, so focusing
-    // the row scrolls the page to it instead
-    scroll_top = Math.max(0, row * avg_row_height - leading_edge)
-    scroll_el.scrollTop = scroll_top - clipped_top
+    scroll_el.scrollTop = Math.max(0, row * avg_row_height - leading_edge)
+    sync_viewport()
   }
 
   // Move focus to a cell by absolute coordinates, paging/scrolling it into view first
@@ -1229,18 +1248,18 @@
   })
   let context_menu_actions = $derived([
     {
-      title: `Copy`,
+      title: msg.copy,
       actions: [
         {
           id: `copy_column`,
-          label: `Copy column (${sorted_data.length} values)`,
+          label: msg.copy_column(sorted_data.length),
           action: () => context_menu_col && copy_column_values(context_menu_col),
         },
         ...(selection.size > 0
           ? [
               {
                 id: `copy_selection`,
-                label: `Copy selection (${selection.size} cells)`,
+                label: msg.copy_selection(selection.size),
                 action: copy_selected_cells,
               },
             ]
@@ -1257,22 +1276,22 @@
       sections.push(
         pref_section(
           col.id,
-          `Better direction`,
+          msg.better_direction,
           `better`,
           prefs_of(col.id).better,
           undefined,
           [
-            [`higher`, `▲ Higher is better`],
-            [`lower`, `▼ Lower is better`],
+            [`higher`, msg.higher_is_better],
+            [`lower`, msg.lower_is_better],
           ],
         ),
       )
     }
     if (allow_pinning) {
       sections.push(
-        pref_section(col.id, `Pin column`, `pinned`, pin_of(col), null, [
-          [`left`, `Pin left`],
-          [`right`, `Pin right`],
+        pref_section(col.id, msg.pin_column, `pinned`, pin_of(col), null, [
+          [`left`, msg.pin_left],
+          [`right`, msg.pin_right],
         ]),
       )
     }
@@ -1316,7 +1335,9 @@
   const is_highlighted = (row: Row & RowData): boolean =>
     highlighted_row_id !== null && get_row_id(row) === highlighted_row_id
   // Shared by the animated and static row loops
-  const row_attrs = (row: Row & RowData, abs_idx: number) => ({
+  // is_tab_stop comes from a per-row {@const}: reading tab_row here would re-apply every
+  // row's attributes whenever the tab stop moves
+  const row_attrs = (row: Row & RowData, abs_idx: number, is_tab_stop: boolean) => ({
     style: row.style,
     class: [
       row.class,
@@ -1326,7 +1347,7 @@
       },
     ],
     'data-row-idx': abs_idx,
-    tabindex: on_row_click ? 0 : undefined,
+    tabindex: on_row_click ? (is_tab_stop ? 0 : -1) : undefined,
   })
   function toggle_row_select(row: Row) {
     const row_id = get_row_id(row)
@@ -1381,22 +1402,22 @@
     md: () => table_to_text(table_matrix(), `md`),
     tex: () => table_to_text(table_matrix(), `tex`),
   }
-  const EXPORT_FILES: Record<TableExportFormat, { mime: string; label: string }> = {
-    csv: { mime: `text/csv`, label: `CSV` },
-    tsv: { mime: `text/tab-separated-values`, label: `TSV (copy)` },
-    json: { mime: `application/json`, label: `JSON` },
-    md: { mime: `text/markdown`, label: `Markdown` },
-    tex: { mime: `application/x-tex`, label: `LaTeX` },
+  const EXPORT_MIME_TYPES: Record<TableExportFormat, string> = {
+    csv: `text/csv`,
+    tsv: `text/tab-separated-values`,
+    json: `application/json`,
+    md: `text/markdown`,
+    tex: `application/x-tex`,
   }
   // TSV pastes into spreadsheet columns, so it goes to the clipboard; the rest download
   const export_actions = $derived<CmdAction[]>(
     export_formats.map((format) => ({
       id: format,
-      label: EXPORT_FILES[format].label,
+      label: msg[`export_${format}`],
       action: () => {
         const text = export_sources[format]()
-        if (format === `tsv`) void copy_text(text)
-        else download(text, `${export_filename}.${format}`, EXPORT_FILES[format].mime)
+        if (format === `tsv`) void copy_text(text, { labels: copy_labels })
+        else download(text, `${export_filename}.${format}`, EXPORT_MIME_TYPES[format])
         on_export?.({ format, text })
       },
     })),
@@ -1573,19 +1594,6 @@ to the delegated tooltip (otherwise plain text, no extra node) -->
   {/if}
 {/snippet}
 
-<!-- Scrolling the page or an ancestor moves the table across the window's edges. Its own
-     scroll is handled on the scroller: in a shadow root it never reaches the window. -->
-<svelte:window
-  onscrollcapture={({ target }) =>
-    // the page or a container around this table, not unrelated scrollers or its own
-    target instanceof Node &&
-    target !== scroll_el &&
-    scroll_el &&
-    target.contains(scroll_el) &&
-    sync_viewport(true)}
-  onresize={() => sync_viewport(true)}
-/>
-
 <div
   {@attach table_tooltips}
   {@attach cell_selection}
@@ -1611,12 +1619,12 @@ to the delegated tooltip (otherwise plain text, no extra node) -->
               if (!search_query) search_expanded = false
             }}
           />
-          {@render icon_btn(Cross, `Clear`, () => {
+          {@render icon_btn(Cross, msg.clear_search, () => {
             search_query = ``
             search_expanded = false
           })}
         {:else}
-          {@render icon_btn(SearchIcon, `Search`, () => (search_expanded = true))}
+          {@render icon_btn(SearchIcon, msg.search, () => (search_expanded = true))}
         {/if}
       {/if}
 
@@ -1636,11 +1644,12 @@ to the delegated tooltip (otherwise plain text, no extra node) -->
               .filter(Boolean)
               .join(` `)}
           on_toggle={(col, visible) => set_column_visible(col.id, visible)}
+          labels={msg.column_picker}
         >
           {#snippet trigger({ open })}
             <span
               class={['icon-btn', { active: open }]}
-              {@attach tooltip({ content: `Columns`, placement: `top` })}
+              {@attach tooltip({ content: columns_label, placement: `top` })}
               ><Icon icon={Columns} /></span
             >
           {/snippet}
@@ -1654,6 +1663,7 @@ to the delegated tooltip (otherwise plain text, no extra node) -->
       {#if export_actions.length}
         <ActionMenu
           actions={export_actions}
+          aria-label={msg.export_menu}
           bind:open={
             () => export_menu_open,
             (open) => {
@@ -1668,9 +1678,9 @@ to the delegated tooltip (otherwise plain text, no extra node) -->
             <button
               type="button"
               class="icon-btn"
-              aria-label="Export"
+              aria-label={msg.export}
               {...trigger_props}
-              {@attach tooltip({ content: `Export`, placement: `top` })}
+              {@attach tooltip({ content: msg.export, placement: `top` })}
             >
               <Icon icon={Download} />
             </button>
@@ -1682,7 +1692,7 @@ to the delegated tooltip (otherwise plain text, no extra node) -->
         <button
           class="icon-btn selection-badge"
           onclick={() => (selected_ids = [])}
-          title="Clear {selected_ids.length} selected rows"
+          title={msg.clear_selected(selected_ids.length)}
         >
           <span class="badge">{selected_ids.length}</span>
           <Icon icon={Cross} />
@@ -1700,7 +1710,11 @@ to the delegated tooltip (otherwise plain text, no extra node) -->
     class={[
       'table-scroll',
       scroll_props.class,
-      { 'has-scroll': scroll_props.style, 'no-y-overflow': !y_overflow },
+      {
+        'has-scroll': scroll_props.style,
+        'no-y-overflow': !y_overflow,
+        virtual: virtual_config,
+      },
     ]}
     bind:this={scroll_el}
     onscroll={virtual_config ? () => sync_viewport() : undefined}
@@ -1737,16 +1751,14 @@ to the delegated tooltip (otherwise plain text, no extra node) -->
             <th class="select-col">
               <input
                 type="checkbox"
-                aria-label={all_page_selected
-                  ? `Deselect all`
-                  : `Select all on this page`}
+                aria-label={all_page_selected ? msg.deselect_all : msg.select_page}
                 data-no-tooltip
                 checked={all_page_selected}
                 onchange={toggle_select_all}
               />
             </th>
           {/if}
-          {#if show_row_numbers}<th class="row-num-col">#</th>{/if}
+          {#if show_row_numbers}<th class="row-num-col">{msg.row_number}</th>{/if}
           {#each cols as view (view.id)}
             {@const { col, id: col_id, dt_mode } = view}
             {@const sorted_by = sort_indicator(col_id)}
@@ -1764,16 +1776,15 @@ to the delegated tooltip (otherwise plain text, no extra node) -->
               class:numeric-col={view.numeric}
               class:not-sortable={!sortable}
               class:resizing={resize?.col_id === col_id}
+              class:dragging={drag_col_id === col_id}
               class:popover-open={header_popover?.col_id === col_id}
               data-drag-side={drag_side(col_id)}
               draggable="true"
-              aria-dropeffect="move"
               aria-sort={sort[0]?.column === col_id
                 ? sort[0].dir === `asc`
                   ? `ascending`
                   : `descending`
                 : `none`}
-              aria-grabbed={drag_col_id === col_id ? `true` : undefined}
               ondragstart={(event) => handle_drag_start(event, col_id)}
               ondragover={(event) => handle_drag_over(event, col)}
               ondragleave={() => (drag_over_col_id = null)}
@@ -1802,6 +1813,7 @@ to the delegated tooltip (otherwise plain text, no extra node) -->
                 <ColumnFilter
                   class="header-popover"
                   column={html_to_text(col.label)}
+                  labels={msg.column_filter}
                   values={() => data.map((row) => row[view.key])}
                   options={{
                     kind: col.filter || `auto`,
@@ -1826,6 +1838,7 @@ to the delegated tooltip (otherwise plain text, no extra node) -->
                   open={popover_open(`datetime`, col_id)}
                   on_toggle={() => toggle_popover(`datetime`, col_id)}
                   on_change={(mode) => set_pref(col_id, `datetime_format`, mode)}
+                  labels={msg}
                 />
               {/if}
               <!-- focusable column resize handle (drag or arrow keys); its click must not sort -->
@@ -1841,7 +1854,7 @@ to the delegated tooltip (otherwise plain text, no extra node) -->
                 ondblclick={(event) => autofit_column(event, col_id)}
                 role="separator"
                 tabindex="0"
-                aria-label="Resize {html_to_text(col.label)} column"
+                aria-label={msg.resize_column(html_to_text(col.label))}
                 data-no-tooltip
                 aria-orientation="vertical"
                 aria-valuenow={view.width}
@@ -1873,7 +1886,7 @@ to the delegated tooltip (otherwise plain text, no extra node) -->
             <td class="select-col">
               <input
                 type="checkbox"
-                aria-label="Select row {abs_idx + 1}"
+                aria-label={msg.select_row(abs_idx + 1)}
                 data-no-tooltip
                 checked={is_row_selected(row)}
                 onchange={() => toggle_row_select(row)}
@@ -1932,7 +1945,7 @@ to the delegated tooltip (otherwise plain text, no extra node) -->
                 {@render num_text(val, col.format ?? default_num_format)}
               {:else if is_invalid(val)}
                 <!-- data-title feeds the delegated tooltip, so no per-cell attachment -->
-                <span data-title="Not available">n/a</span>
+                <span data-title={msg.missing_title}>{msg.missing}</span>
               {:else if typeof val === `string` && !is_html}
                 {@render plain_text(val)}
               {:else}
@@ -1948,13 +1961,14 @@ to the delegated tooltip (otherwise plain text, no extra node) -->
           {/each}
         {/snippet}
         {#if display_rows.length === 0}
-          <tr class="empty-row"><td colspan={body_colspan}>No data</td></tr>
+          <tr class="empty-row"><td colspan={body_colspan}>{msg.no_data}</td></tr>
         {:else if !prefersReducedMotion.current && row_animation_ms > 0 && !virtual_config}
           {#each display_rows as row, row_idx (row_each_key(row, display_range.start + row_idx))}
             {@const abs_idx = display_range.start + row_idx}
+            {@const tab_stop_row = tab_row === abs_idx}
             <tr
               animate:flip={{ duration: row_animation_ms }}
-              {...row_attrs(row, abs_idx)}
+              {...row_attrs(row, abs_idx, tab_stop_row)}
               class:hovered={is_highlighted(row)}
             >
               {@render row_cells(row, abs_idx)}
@@ -1963,7 +1977,11 @@ to the delegated tooltip (otherwise plain text, no extra node) -->
         {:else}
           {#each display_rows as row, row_idx (row_each_key(row, display_range.start + row_idx))}
             {@const abs_idx = display_range.start + row_idx}
-            <tr {...row_attrs(row, abs_idx)} class:hovered={is_highlighted(row)}>
+            {@const tab_stop_row = tab_row === abs_idx}
+            <tr
+              {...row_attrs(row, abs_idx, tab_stop_row)}
+              class:hovered={is_highlighted(row)}
+            >
               {@render row_cells(row, abs_idx)}
             </tr>
           {/each}
@@ -1975,15 +1993,16 @@ to the delegated tooltip (otherwise plain text, no extra node) -->
           <!-- One row per stat over searched/filtered rows. The stat name goes in a leading
                cell when there is one, so a numeric first column keeps its value. -->
           {#each summary_stats as stat (stat)}
+            {@const stat_name = msg.summary_stat(stat)}
             <tr class="summary-row">
               {#if show_row_select}
-                <td class="select-col">{show_row_numbers ? `` : stat}</td>
+                <td class="select-col">{show_row_numbers ? `` : stat_name}</td>
               {/if}
-              {#if show_row_numbers}<td class="row-num-col">{stat}</td>{/if}
+              {#if show_row_numbers}<td class="row-num-col">{stat_name}</td>{/if}
               {#each cols as { col, id: identifier, numeric, stats, pin_class, pin_style }, col_idx (identifier)}
                 <td class={pin_class} class:numeric-col={numeric} style={pin_style}>
                   {#if col_idx === 0 && leading_cols === 0}
-                    <span class="summary-label">{stat}</span>
+                    <span class="summary-label">{stat_name}</span>
                   {:else if stats && numeric && stats[stat] != null}
                     <!-- only columns that are numeric throughout get a statistic; a mixed
                          text column would otherwise report a mean of the few parseable cells -->
@@ -2001,7 +2020,9 @@ to the delegated tooltip (otherwise plain text, no extra node) -->
   {@render sort_hint_element(`bottom`)}
 
   {#if virtual_config && sorted_data.length > display_rows.length}
-    <div class="row-count-info">{display_rows.length} of {sorted_data.length} rows</div>
+    <div class="row-count-info">
+      {msg.rendered_rows(display_rows.length, sorted_data.length)}
+    </div>
   {/if}
 
   <!-- named by aria-label (also its tooltip): the arrow glyph alone would be its name -->
@@ -2019,13 +2040,14 @@ to the delegated tooltip (otherwise plain text, no extra node) -->
   {#if pagination_config && (total_pages > 1 || page_sizes)}
     <div class="pagination">
       {#if total_pages > 1}
-        {@render page_btn(`«`, `First page`, 1, page === 1)}
-        {@render page_btn(`‹`, `Previous page`, page - 1, page === 1)}
+        {@render page_btn(`«`, msg.first_page, 1, page === 1)}
+        {@render page_btn(`‹`, msg.previous_page, page - 1, page === 1)}
         <span class="page-info">
-          Page
+          {msg.page}
           <input
             type="number"
             class="page-input"
+            aria-label={msg.page}
             min="1"
             max={total_pages}
             value={page}
@@ -2035,15 +2057,16 @@ to the delegated tooltip (otherwise plain text, no extra node) -->
               event.currentTarget.value = String(current_page)
             }}
           />
-          of {total_pages}
-          <span class="row-count">({sorted_data.length} rows)</span>
+          {msg.of_pages(total_pages)}
+          <span class="row-count">{msg.total_rows(sorted_data.length)}</span>
         </span>
-        {@render page_btn(`›`, `Next page`, page + 1, page === total_pages)}
-        {@render page_btn(`»`, `Last page`, total_pages, page === total_pages)}
+        {@render page_btn(`›`, msg.next_page, page + 1, page === total_pages)}
+        {@render page_btn(`»`, msg.last_page, total_pages, page === total_pages)}
       {/if}
       {#if page_sizes}
         <select
           class="page-size-select"
+          aria-label={msg.rows_per_page}
           onchange={(event) => {
             page_size = parseInt(event.currentTarget.value, 10)
             current_page = 1
@@ -2051,7 +2074,9 @@ to the delegated tooltip (otherwise plain text, no extra node) -->
           }}
         >
           {#each page_sizes as size (size)}
-            <option value={size} selected={size === page_size}>{size} / page</option>
+            <option value={size} selected={size === page_size}
+              >{msg.page_size(size)}</option
+            >
           {/each}
         </select>
       {/if}
@@ -2064,6 +2089,7 @@ to the delegated tooltip (otherwise plain text, no extra node) -->
     trigger="none"
     bind:at={context_menu_at}
     actions={context_menu_actions}
+    aria-label={msg.context_menu}
     on_execute={() => (context_menu_col = null)}
     style={[
       `--action-menu-bg: light-dark(#fff, #1e1e1e)`,
@@ -2152,6 +2178,10 @@ to the delegated tooltip (otherwise plain text, no extra node) -->
   .table-scroll {
     position: relative;
     overflow: auto;
+  }
+  /* virtualization windows rows by this box, so it always gets a height limit */
+  .table-scroll.virtual {
+    max-height: var(--table-virtual-max-height, 70vh);
   }
   .table-scroll.no-y-overflow {
     overflow-y: hidden;
@@ -2278,8 +2308,7 @@ to the delegated tooltip (otherwise plain text, no extra node) -->
       transform-origin: 0 100%;
       white-space: nowrap;
     }
-    /* styled off aria-grabbed rather than a second class computed from the same state */
-    &[aria-grabbed='true'] {
+    &.dragging {
       opacity: 0.4;
       cursor: grabbing;
     }

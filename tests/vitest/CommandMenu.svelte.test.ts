@@ -203,12 +203,15 @@ test(`opens a labeled native light-dismiss modal and forwards styling props`, as
   mount_menu({
     // more rows than the two an arrow key moves between, so re-running all would show
     actions: make_actions(`a1`, `a2`, `a3`, `a4`, `a5`, `a6`),
-    aria_label: `Run command`,
     open: true,
     backdrop_dim: false,
     backdrop_blur: true,
     class: `my-custom-class`,
-    placeholder: `Custom placeholder`,
+    labels: {
+      menu: `Run command`,
+      search: `Find a command`,
+      search_placeholder: `Custom placeholder`,
+    },
     dialog_props: { style: `padding: 20px;` },
     get li_option_props() {
       style_reads++
@@ -226,6 +229,7 @@ test(`opens a labeled native light-dismiss modal and forwards styling props`, as
   expect(dialog.style.padding).toBe(`20px`)
   expect(doc_query(`dialog div.option-list`).classList).toContain(`my-custom-class`)
   expect(menu_input().placeholder).toBe(`Custom placeholder`)
+  expect(menu_input().getAttribute(`aria-label`)).toBe(`Find a command`)
   expect(doc_query(`dialog ul.options li`).style.fontWeight).toBe(`bold`)
   // an arrow key re-renders only the two rows whose active state flips, not every row
   style_reads = 0
@@ -584,7 +588,7 @@ test.each([
 })
 
 // an empty-list row would contradict a pending load or render as a blank option
-test.each([{ loading: true }, { no_matching_options_msg: `` }])(
+test.each([{ loading: true }, { labels: { no_matches: `` } }])(
   `omits the empty-list row for %j`,
   async (props) => {
     mount_menu({ open: true, actions: [], ...props })
@@ -739,10 +743,13 @@ test(`selects the first enabled action and preserves pointer selection across gr
     active_index: null as number | null,
     collapsible_groups: true,
     max_options: undefined as number | undefined,
+    labels: { option_disabled: `Gesperrt` },
   })
   mount_menu(props)
 
   expect(doc_query(`li.active`).textContent).toContain(`Alpha`)
+  // OptionList titles disabled rows from the shared MultiSelect labels
+  expect(doc_query(`li[role=option].disabled`).title).toBe(`Gesperrt`)
 
   const beta_option = [...document.querySelectorAll(`li[role=option]`)].find((option) =>
     option.textContent?.includes(`Beta`),
@@ -1284,6 +1291,29 @@ describe(`PageSearch`, () => {
       )
     },
   )
+
+  // site-search defaults sit over CommandMenu's, and an override replaces only its own key
+  test.each([
+    [
+      undefined,
+      [`Site search`, `Site search`, `Search every page...`, `No matching pages`],
+    ],
+    [
+      { menu: `Suche`, no_matches: `Keine Seiten` },
+      [`Suche`, `Site search`, `Search every page...`, `Keine Seiten`],
+    ],
+  ])(`labels=%j names the dialog and input`, async (labels, expected) => {
+    const search = async () => ({ results: [] })
+    mount_page_search({ labels, load_pagefind: async () => ({ search }) })
+    await search_pagefind(`zzz`)
+    const input = menu_input()
+    expect([
+      doc_query(`dialog`).getAttribute(`aria-label`),
+      input.getAttribute(`aria-label`),
+      input.placeholder,
+      doc_query(`dialog li.user-msg`).textContent?.trim(),
+    ]).toEqual(expected)
+  })
 
   // PageSearch forwards the callbacks to its CommandMenu, which alone tracks open
   test(`forwards on_open and on_close, each change reported once`, async () => {

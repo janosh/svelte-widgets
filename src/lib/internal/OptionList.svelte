@@ -70,8 +70,6 @@
     li_active_option_class,
     ul_options_props = {},
     li_group_header_props = {},
-    default_disabled_title = `This option is disabled`,
-    no_matching_options_msg = `No matching options`,
     option,
     children: option_children,
     group_header,
@@ -317,7 +315,7 @@
             ]}
             style:height={row_height}
             style:box-sizing={row_height && `border-box`}
-            title={disabled_option ? default_disabled_title : li_option_props.title}
+            title={disabled_option ? msg.option_disabled : li_option_props.title}
             onmousemove={() => {
               if (!disabled_option) active_index = row.flat_idx
             }}
@@ -348,12 +346,12 @@
         {/if}
       {/snippet}
     </OptionRows>
-    {#if !matching_options.length && !loading && !loader.pending && !loader.error && no_matching_options_msg}<li
+    {#if !matching_options.length && !loading && !loader.pending && !loader.error && msg.no_matches}<li
         class="user-msg"
         role="option"
         aria-selected="false"
       >
-        {no_matching_options_msg}
+        {msg.no_matches}
       </li>{/if}
     {#if loading || loader.loading}<li role="status">{msg.loading_more}</li>{/if}
   </ul>

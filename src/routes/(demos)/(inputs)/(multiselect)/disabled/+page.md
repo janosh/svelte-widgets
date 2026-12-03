@@ -1,6 +1,6 @@
 ## Disabled MultiSelect
 
-While disabled, the component shows a custom `disabled_icon` and, on hover, `disabled_input_title`.
+While disabled, the component shows a custom `disabled_icon` and, on hover, `labels.input_disabled`.
 
 ```svelte example id="disabled-input-title"
 <script lang="ts">
@@ -20,7 +20,7 @@ While disabled, the component shows a custom `disabled_icon` and, on hover, `dis
   options={[`Svelte`, `React`, `Vue`, `Angular`]}
   bind:value={selected}
   {disabled}
-  disabled_input_title="Super special disabled message (shows on hover)"
+  labels={{ input_disabled: `Super special disabled message (shows on hover)` }}
   --sms-disabled-bg="darkred"
 >
   {#snippet disabled_icon()}

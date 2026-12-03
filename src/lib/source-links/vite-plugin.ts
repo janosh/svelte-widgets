@@ -12,8 +12,9 @@ const RESOLVED_ID = `\0${SOURCE_SYMBOLS_MODULE_ID}`
 // .svelte and .ts sources, minus tests and declaration files
 const is_source_file = (name: string): boolean =>
   /\.(?:svelte|ts)$/.test(name) && !/\.(?:test|d)\.ts$/.test(name)
+// `function*` generators may write the star against either word or spaced from both
 const EXPORT_DEFINITION_RE =
-  /^export (?:async function|function|abstract class|class|const|let|interface|type|enum) (?<name>[A-Za-z_$][\w$]*)/
+  /^export (?:(?:async )?function(?: *\* *| )|(?:abstract )?class |const |let |interface |type |enum )(?<name>[A-Za-z_$][\w$]*)/
 
 // Accepts every package.json `repository` form — URL string or `{ url }` record — and
 // normalizes the ones it knows: `user/repo`, `github:user/repo`, `bitbucket:user/repo`

@@ -232,16 +232,6 @@
     return cols
   })
 
-  let warned_missing_height = false
-  $effect.pre(() => {
-    if (virtualize && height === undefined && !warned_missing_height) {
-      warned_missing_height = true
-      console.warn(
-        `Masonry: virtualize=true requires a height prop. Falling back to 400px.`,
-      )
-    }
-  })
-
   let scroll_top = $state(0)
   let ticking = false
 
@@ -268,17 +258,17 @@
   )
 
   // viewport height: numbers used directly, CSS strings like `80vh` need the measured value
-  let container_height = $derived(
-    typeof height === `number` ? height : masonry_height || 400,
-  )
+  let container_height = $derived(typeof height === `number` ? height : masonry_height)
 
   // Emitted after any consumer style so virtualization keeps the sizing it depends on.
-  // Strings like `80vh` pass through as the CSS height.
-  let virtual_style = $derived(
-    virtualize
-      ? `overflow-y: auto; height: ${typeof height === `number` ? `${height}px` : (height ?? `400px`)};`
-      : ``,
-  )
+  // Strings like `80vh` pass through as the CSS height. Read while rendering, so a missing
+  // height also fails server-side rendering.
+  let virtual_style = $derived.by(() => {
+    if (!virtualize) return ``
+    if (height === undefined)
+      throw new Error(`Masonry: virtualize=true requires a height prop`)
+    return `overflow-y: auto; height: ${typeof height === `number` ? `${height}px` : height};`
+  })
 
   // wait for a real container height, else CSS units like `80vh` flicker
   let can_virtualize = $derived(

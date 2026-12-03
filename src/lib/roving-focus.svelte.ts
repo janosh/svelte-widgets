@@ -5,10 +5,15 @@ import {
   is_focus_available,
 } from './attachments/shared'
 import { create_key_selector } from './internal/key-selector.svelte.ts'
-import { is_editable_event_target, is_modifier_chord } from './shortcuts'
+import {
+  is_editable_event_target,
+  is_modifier_chord,
+  reading_order_key,
+} from './shortcuts'
 import { SvelteSet } from 'svelte/reactivity'
 // Roving tabindex over keyed HTML or SVG items in DOM order.
-// Home scans forward from the first item, End backward from the last
+// Home scans forward from the first item, End backward from the last. ArrowLeft/Right follow
+// the container's reading direction, except over SVG items, which RTL doesn't mirror.
 const FORWARD_KEYS = new Set([`ArrowRight`, `ArrowDown`, `Home`])
 const BACKWARD_KEYS = new Set([`ArrowLeft`, `ArrowUp`, `End`])
 const groups = new SvelteSet<Element>()
@@ -151,20 +156,22 @@ export function create_roving_focus(opts: {
         focused_key = mark.getAttribute(ROVING_ATTR)
     },
     handle_keydown: (event) => {
-      const step = FORWARD_KEYS.has(event.key) ? 1 : BACKWARD_KEYS.has(event.key) ? -1 : 0
+      const container = opts.container()
       if (
-        !step ||
+        !container ||
+        !(FORWARD_KEYS.has(event.key) || BACKWARD_KEYS.has(event.key)) ||
         event.defaultPrevented ||
         is_composing(event) ||
         is_modifier_chord(event) ||
         is_editable_event_target(event.target)
       )
         return false
-      const container = opts.container()
-      const marks = container ? marks_in(container) : []
+      const marks = marks_in(container)
       const current = (event.target as Element | null)?.closest?.(`[${ROVING_ATTR}]`)
-      if (!container || !marks.length || (current && !owns(current, container)))
-        return false
+      if (!marks.length || (current && !owns(current, container))) return false
+      const is_svg = marks[0] instanceof SVGElement
+      const key = reading_order_key(event.key, is_svg ? null : container)
+      const step = FORWARD_KEYS.has(key) ? 1 : -1
       // Arrows step from the focused item; Home, End and focus outside items start at an end
       const current_idx = marks.indexOf(current as HTMLElement | SVGElement)
       let idx = step > 0 ? 0 : marks.length - 1

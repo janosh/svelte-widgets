@@ -66,6 +66,24 @@ describe(`column stats and domains`, () => {
     }
   })
 
+  // row_idxs reads a subset in place (DataTable's filtered rows): same stats as copying it out
+  const column = Float64Array.of(4, NaN, -0, 9, 1, Number.MAX_VALUE, 2, 7)
+  it.each([
+    [[0, 2, 3, 4, 6, 7]],
+    [[7, 1, 0]],
+    [[1]],
+    [[]],
+    [[5, 5]],
+    [[0, 1, 2, 3, 4, 6, 7]],
+  ])(`summarizes the rows at %j in place, as if copied out`, (row_idxs) => {
+    for (const with_quantiles of [true, false]) {
+      const subset = row_idxs.map((idx) => column[idx])
+      expect(
+        compute_column_stats(column, with_quantiles, Int32Array.from(row_idxs)),
+      ).toEqual(compute_column_stats(subset, with_quantiles))
+    }
+  })
+
   // Pinned exactly: a loose "somewhere below the outlier" bound would pass for almost any
   // wrong quantile implementation. 21 values -> q05 index 1.0, q95 index 19.0.
   it(`clips a quantile domain inside the outlier-driven full range`, () => {

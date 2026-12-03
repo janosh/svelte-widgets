@@ -3,15 +3,10 @@ import {
   create_sequence_player,
   is_sequence_key_target,
 } from '#lib/sequence-player.svelte.ts'
-import {
-  TransportNext,
-  TransportPause,
-  TransportPlay,
-  TransportPrevious,
-} from '#lib/icons.ts'
+import { SkipNext, Pause, Play, SkipPrevious } from '#lib/icons.ts'
 import { flushSync, type ComponentProps } from 'svelte'
 import { describe, expect, onTestFinished, test, vi } from 'vite-plus/test'
-import { doc_query, fire_input, press_key, render } from './index'
+import { doc_query, fire_input, hover, press_key, render } from './index'
 
 const flashed_controls = (player: Player) =>
   ([`play`, `previous`, `next`, `step`, `fps`] as const).filter((control) =>
@@ -277,6 +272,18 @@ describe(`create_sequence_player`, () => {
     expect(player.fps_step).toBe(`fps_step` in overrides ? overrides.fps_step : 0.1)
   })
 
+  test.each([0, -0.1, Number.NaN, Infinity])(`rejects fps_step=%s`, (fps_step) => {
+    // svelte appends a component stack to errors thrown in an effect root
+    expect(() => make_player({ fps_step })).toThrow(
+      expect.objectContaining({
+        name: `RangeError`,
+        message: expect.stringContaining(
+          `fps_step must be a finite number > 0, got ${fps_step}`,
+        ),
+      }),
+    )
+  })
+
   test.each([
     [{ key: ` ` }, 2, 10, true, true, `play`],
     [{ key: ` `, repeat: true }, 2, 10, false, true, undefined],
@@ -370,6 +377,19 @@ describe(`SequenceControls`, () => {
     props: Partial<ComponentProps<typeof SequenceControls>> = {},
   ) => render(SequenceControls, { playback: player, ...props })
 
+  // with nothing to step to, the step input, slider and Next are disabled like Play (an empty
+  // sequence's Next compared index 0 with count - 1 = -1 and stayed enabled)
+  test.each([
+    [0, true],
+    [1, true],
+    [2, false],
+  ])(`%i items: step input, slider and Next disabled=%s`, (count, disabled) => {
+    const { player } = make_player({ count, index: 0 })
+    mount_controls(player)
+    for (const selector of [`.step-input`, `.step-slider`, `[aria-label="Next step"]`])
+      expect(doc_query<HTMLInputElement>(selector).disabled, selector).toBe(disabled)
+  })
+
   test.each([true, false])(
     `slider scrub pauses and previews, then commits and restores playing=%s on release`,
     async (was_playing) => {
@@ -384,11 +404,7 @@ describe(`SequenceControls`, () => {
         expect(btn.hasAttribute(`disabled`)).toBe(was_playing)
       expect(play.getAttribute(`aria-label`)).toBe(was_playing ? `Pause` : `Play`)
       // SVG glyphs: ⏮ ▶ ⏸ ⏭ text sits at a font-dependent height off the button's center
-      const icons = [
-        TransportPrevious,
-        was_playing ? TransportPause : TransportPlay,
-        TransportNext,
-      ]
+      const icons = [SkipPrevious, was_playing ? Pause : Play, SkipNext]
       expect(
         [previous, play, next].map((btn) => btn.querySelector(`path`)?.getAttribute(`d`)),
       ).toEqual(icons.map((icon) => icon.d))
@@ -432,6 +448,86 @@ describe(`SequenceControls`, () => {
     await fire_input(fps_input, ``, `input`, `change`)
     // snapped to the 0.1 grid; the cleared field leaves the fps and then shows it again
     expect([host.fps, fps_input.value]).toEqual([12.3, `12.3`])
+  })
+
+  // the tooltip attachment moves a title into its popover, opened on a hover delay
+  const tooltip_text = async (target: Element) => {
+    hover(target)
+    return (await vi.waitFor(() => doc_query(`.tooltip-content`))).textContent
+  }
+
+  // item_name="frame", count 5, index 1, fps 10; omitted keys keep the English defaults
+  test.each([
+    [
+      {},
+      {
+        play: `Play`,
+        previous: `Previous frame`,
+        next: `Next frame`,
+        step_input: `frame input`,
+        step_input_title: `Enter frame number to jump to`,
+        total: `5 total frames`,
+        slider_title: `Drag to navigate frames`,
+        position: `2 of 5`,
+        fps: `FPS`,
+        fps_title: `Frame rate: 10 fps`,
+      },
+    ],
+    [
+      {
+        play: `Abspielen`,
+        previous: (item: string) => `Vorheriger ${item}`,
+        next: (item: string) => `Nächster ${item}`,
+        step_input: (item: string) => `${item}-Eingabe`,
+        step_input_title: (item: string) => `${item}-Nummer eingeben`,
+        total: (count: string, item: string) => `${count} ${item}s insgesamt`,
+        slider_title: (item: string) => `${item}s durchlaufen`,
+        position: (position: number, count: number) => `${position} von ${count}`,
+        fps: `BpS`,
+        fps_title: (fps: string) => `Bildrate: ${fps} BpS`,
+      },
+      {
+        play: `Abspielen`,
+        previous: `Vorheriger frame`,
+        next: `Nächster frame`,
+        step_input: `frame-Eingabe`,
+        step_input_title: `frame-Nummer eingeben`,
+        total: `5 frames insgesamt`,
+        slider_title: `frames durchlaufen`,
+        position: `2 von 5`,
+        fps: `BpS`,
+        fps_title: `Bildrate: 10 BpS`,
+      },
+    ],
+  ])(`labels %j name every control`, async (labels, expected) => {
+    const { player } = make_player({ index: 1 })
+    mount_controls(player, { item_name: `frame`, labels })
+    const [previous, play, next] = document.querySelectorAll(`.nav-section button`)
+    const step_input = doc_query(`.step-input`)
+    const slider = doc_query(`.step-slider`)
+    const fps_span = doc_query(`.fps-section span`)
+    expect({
+      play: play.getAttribute(`aria-label`),
+      previous: previous.getAttribute(`aria-label`),
+      next: next.getAttribute(`aria-label`),
+      step_input: step_input.getAttribute(`aria-label`),
+      step_input_title: await tooltip_text(step_input),
+      total: doc_query(`.step-section > span`).getAttribute(`aria-label`),
+      slider_title: slider.getAttribute(`title`),
+      position: slider.getAttribute(`aria-valuetext`),
+      fps: fps_span.textContent,
+      fps_title: fps_span.getAttribute(`title`),
+    }).toEqual(expected)
+    // the shortcut hint reuses the button's own label
+    expect(play.getAttribute(`title`)).toBe(`${expected.play} (␣)`)
+  })
+
+  test(`labels.pause names the play button while playing`, () => {
+    stub_animation_frames()
+    const { player } = make_player({ index: 1 })
+    player.play()
+    mount_controls(player, { labels: { pause: `Anhalten` } })
+    expect(doc_query(`.play-button`).getAttribute(`aria-label`)).toBe(`Anhalten`)
   })
 })
 

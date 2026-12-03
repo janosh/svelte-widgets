@@ -332,7 +332,7 @@ To keep the list and your buttons' hints in sync, describe each shortcut once as
   const shortcuts = [
     { keys: `mod+k`, label: `Open command menu` },
     { keys: [`ArrowLeft`, `ArrowRight`], label: `Previous / next frame` },
-    { keys: `shift+?`, label: `Show help` },
+    { keys: `?`, label: `Show help` },
     { keys: `Escape`, label: `Close the open pane` },
     { keys: [], keys_label: `⌘/Ctrl + scroll`, label: `Zoom` },
   ]
@@ -419,7 +419,7 @@ The placeholder's colors come from `--lazy-mount-placeholder-color` and `--lazy-
 
 ### `PropsTable`
 
-A collapsible reference of a component's props: name, type, default and the `//` comment above or beside each prop in its `$props()` type, extracted at build time by the `prop_docs_plugin` Vite plugin. Inherited props (shared prop types, `Pick<ComponentProps<typeof X>, ...>`, `HTMLAttributes`) resolve to their declaring comment, and a constant default also shows the value it stands for. The docs load per component and only once the browser idles.
+A collapsible reference of a component's props: name, type, default and the `//` comment above or beside each prop in its `$props()` type, extracted at build time by the `prop_docs_plugin` Vite plugin. Inherited props (shared prop types, `Pick<ComponentProps<typeof X>, ...>`, `HTMLAttributes`) resolve to their declaring comment, and a constant default also shows the value it stands for. Below the props it lists the CSS variables the component's styles and markup read, with every default they're read with, minus those it sets at runtime and the theme tokens a `shared_css` stylesheet declares on `:root`/`:host`. The docs load per component and only once the browser idles.
 
 ```svelte example id="props-table-demo"
 <script lang="ts">
@@ -427,7 +427,7 @@ A collapsible reference of a component's props: name, type, default and the `//`
   import loaders from 'virtual:prop-docs'
 </script>
 
-<PropsTable name="LazyMount" {loaders} />
+<PropsTable name="RangeSlider" {loaders} />
 ```
 
 Wire it up with the plugin, which documents every `.svelte` file under `dir` (default `src/lib`) calling `$props(`, resolving their imports with the nearest tsconfig's `paths`:
@@ -436,7 +436,7 @@ Wire it up with the plugin, which documents every `.svelte` file under `dir` (de
 // vite.config.ts
 import { prop_docs_plugin } from 'svelte-widgets/prop-docs/vite-plugin'
 
-export default { plugins: [prop_docs_plugin()] }
+export default { plugins: [prop_docs_plugin({ shared_css: `src/app.css` })] }
 ```
 
 ```ts

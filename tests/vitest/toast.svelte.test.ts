@@ -551,12 +551,6 @@ describe(`<Toast />`, () => {
       `Dismiss notification`,
     ],
     [`dismiss`, { labels: { dismiss: `Close` } }, `1 more notification pending`, `Close`],
-    [
-      `dismiss with a winning dismiss_label`,
-      { labels: { dismiss: `Close` }, dismiss_label: `Shut` },
-      `1 more notification pending`,
-      `Shut`,
-    ],
   ] as const)(
     `a labels.%s override replaces only its own wording`,
     async (_key, props, pending_text, dismiss_label) => {

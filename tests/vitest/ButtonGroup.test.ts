@@ -7,6 +7,7 @@ import { createRawSnippet, tick } from 'svelte'
 import { describe, expect, test, vi } from 'vite-plus/test'
 import {
   click,
+  create_element,
   doc_query,
   hover as dispatch_hover,
   render,
@@ -198,6 +199,22 @@ describe(`ButtonGroup`, () => {
       expect(on_change).toHaveBeenCalledTimes(walk.length)
     },
   )
+
+  // ArrowLeft/Right follow the reading direction, selecting along with focus
+  test.each([
+    [`ltr`, `ArrowRight`, 1],
+    [`ltr`, `ArrowLeft`, 2],
+    [`rtl`, `ArrowRight`, 2],
+    [`rtl`, `ArrowLeft`, 1],
+  ] as const)(`%s: %s moves to option %i`, async (direction, key, idx) => {
+    const props = { options: letters, value: `alpha` }
+    render(ButtonGroup, props, create_element(`div`, { direction }))
+    const buttons = [...document.querySelectorAll<HTMLButtonElement>(`[data-value]`)]
+    buttons[0].focus()
+    await press(key)
+    expect(document.activeElement).toBe(buttons[idx])
+    expect(checked_state(buttons[idx])).toBe(`true`)
+  })
 
   test.each([
     [`ArrowLeft`, 2],

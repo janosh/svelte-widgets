@@ -212,13 +212,20 @@ test(`copy_text defaults to the focus inside open shadow roots`, async () => {
   shadow_host.remove()
 })
 
-test(`copy_text resolves false and says so when the write fails`, async () => {
-  write_text.mockRejectedValue(new Error(`blocked`))
-  expect(await copy_text(`x`, { labels: { error: `No clipboard` } })).toBe(false)
+test(`copy_text resolves false, says so and hands on_error the failure`, async () => {
+  const failure = new Error(`blocked`)
+  write_text.mockRejectedValue(failure)
+  const on_error = vi.fn()
+  const labels = { error: `No clipboard` }
+  expect(await copy_text(`x`, { labels, on_error })).toBe(false)
   expect([toast()?.textContent, toast()?.hasAttribute(`data-error`)]).toEqual([
     `No clipboard`,
     true,
   ])
+  expect(on_error).toHaveBeenCalledExactlyOnceWith(failure, `x`)
+  // without on_error the toast still reports it and the promise never rejects
+  expect(await copy_text(`y`, { labels })).toBe(false)
+  expect(toast()?.textContent).toBe(`No clipboard`)
 })
 
 // The live region stays empty until the write settles (an announced "Copied!" must be true),

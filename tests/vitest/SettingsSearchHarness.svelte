@@ -62,4 +62,9 @@
       </label>
     </SettingsSection>
   </SettingsGroup>
+  <SettingsGroup title="Units" collapsible={false}>
+    <SettingsSection title="Lengths">
+      <label data-key="length_unit"><span>Length</span><select></select></label>
+    </SettingsSection>
+  </SettingsGroup>
 </SettingsSearch>

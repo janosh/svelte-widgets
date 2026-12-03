@@ -4,7 +4,8 @@
   import { page } from '$app/state'
   import { CopyButton, Footer, GitHubCorner, PageSearch, ThemeScript, Toc } from '#lib'
   import { Edit } from '#lib/icons.ts'
-  import { observe_subtree, slug_to_title } from '#lib/utils.ts'
+  import { observe_subtree } from '#lib/utils.ts'
+  import { page_title_from_url } from '#lib/pagefind.ts'
   import { flash_toc_target } from '#lib/toc-utils.ts'
   import { fragment_href } from '#lib/heading-anchors.ts'
   import { highlight_matches } from '#lib/attachments/index.ts'
@@ -76,14 +77,13 @@
     action: () => goto(resolve_path(route)),
   }))
   const demo_route = $derived(current_demo_route())
-  const page_title = $derived.by(() => {
-    const route_slug = page.url.pathname
-      .split(`/`)
-      .findLast(Boolean)
-      ?.replace(/\.html$/, ``)
-    if (page.route.id === `/` || !route_slug) return `Svelte Widgets`
-    return demo_route ? demo_title(demo_route) : slug_to_title(route_slug)
-  })
+  const page_title = $derived(
+    page.route.id === `/`
+      ? `Svelte Widgets`
+      : demo_route
+        ? demo_title(demo_route)
+        : page_title_from_url(page.url.pathname),
+  )
 
   // source file behind each route, so the footer's edit link hits the page you're on
   const page_sources: Record<string, string> = {

@@ -44,7 +44,7 @@ test.each([`running`, `error`, `cancelled`] as const)(
 // value clamping belongs to Progress and is tested there
 test(`forwards progress, children and attributes, and runs cancel/retry`, async () => {
   const children = raw_snippet(`<em>3 of 7 files</em>`)
-  const labels = { cancel_label: `Stop`, retry_label: `Again` }
+  const labels = { labels: { cancel: `Stop`, retry: `Again` } }
   const fns = { on_cancel: vi.fn(), on_retry: vi.fn() }
   const props = $state<Props>({
     label: `Parsing`,

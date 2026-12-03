@@ -177,6 +177,34 @@ describe(`Toc`, () => {
     },
   )
 
+  test.each<[string, TocProps, string, string, string | undefined]>([
+    [`defaults`, {}, `Open table of contents`, `Close table of contents`, undefined],
+    [
+      `labels and a caller's nav id`,
+      {
+        labels: { open: `Inhalt öffnen`, close: `Inhalt schließen` },
+        nav_props: { id: `page-toc` },
+      },
+      `Inhalt öffnen`,
+      `Inhalt schließen`,
+      `page-toc`,
+    ],
+  ])(
+    `mobile toggle with %s: names follow labels, aria-controls targets the nav`,
+    async (_desc, props, open_name, close_name, nav_id) => {
+      set_nested_pair()
+      set_window_width(500)
+      await mount_toc(props)
+      const toggle = doc_query(`aside.toc > button`)
+      expect(toggle.getAttribute(`aria-label`)).toBe(open_name)
+      const controls = toggle.getAttribute(`aria-controls`)
+      expect(controls).toEqual(nav_id ?? expect.stringMatching(/\S/u))
+      await click(toggle)
+      expect(toggle.getAttribute(`aria-label`)).toBe(close_name)
+      expect(doc_query(`aside.toc nav`).id).toBe(controls)
+    },
+  )
+
   // the server renders the desktop panel, so until hydration a media query at the breakpoint
   // hides it on narrow windows instead of letting it flash and fade out
   test(`hides the server-rendered panel below the breakpoint and guesses the first item until hydration`, async () => {
@@ -832,9 +860,7 @@ describe(`Toc`, () => {
     onTestFinished(() => style.remove())
     const restyle = async (id: string, css_class: string, on = true) => {
       doc_query(`#${id}`).classList.toggle(css_class, on)
-      await new Promise((resolve) => {
-        setTimeout(resolve, 0)
-      })
+      await next_task()
       await tick()
     }
     await restyle(`heading-2`, `gone`)

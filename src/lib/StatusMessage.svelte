@@ -2,19 +2,26 @@
   import type { HTMLAttributes } from 'svelte/elements'
   import Icon from './Icon.svelte'
   import { Cross } from './icons'
+  import {
+    merge_defaults,
+    STATUS_MESSAGE_LABELS,
+    type StatusMessageLabels,
+  } from './labels'
 
   let {
     message = $bindable(),
     type = `info`,
     dismissible = false,
-    dismiss_label = `Dismiss message`,
+    labels,
     ...rest
   }: {
     message?: string
     type?: `info` | `error` | `warning` | `success`
     dismissible?: boolean
-    dismiss_label?: string
+    labels?: Partial<StatusMessageLabels>
   } & Omit<HTMLAttributes<HTMLDivElement>, `children`> = $props()
+
+  const msg = $derived(merge_defaults(STATUS_MESSAGE_LABELS, labels))
 </script>
 
 {#snippet status_box()}
@@ -24,7 +31,7 @@
       <button
         type="button"
         onclick={() => (message = undefined)}
-        aria-label={dismiss_label}
+        aria-label={msg.dismiss}
       >
         <Icon icon={Cross} />
       </button>

@@ -354,7 +354,7 @@
         </span>
       </div>
       <div class="panel-actions">
-        {@render nav_button(msg.prev_change, -1, `↑`)}
+        {@render nav_button(msg.previous_change, -1, `↑`)}
         {@render nav_button(msg.next_change, 1, `↓`)}
         <div class="layout-toggle">
           {@render layout_option(`side-by-side`, msg.side_by_side, `M8 3v10`)}

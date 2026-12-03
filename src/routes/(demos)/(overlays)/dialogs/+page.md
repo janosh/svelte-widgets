@@ -113,7 +113,7 @@ Prints the page with an optional suggested PDF filename, temporarily setting `do
 
 ### `create_clipboard_feedback`
 
-`create_clipboard_feedback(duration_ms = 1000, on_error?)` returns reactive "recently copied" state keyed by string, for UIs that render their own copy affordances where `CopyButton`'s markup is in the way. Each key runs its own timer, and re-copying a key restarts it so the checkmark cannot blink out early. Without `on_error`, a failed write throws. For a one-off copy with a toast beside the anchor, call `copy_text(text, { anchor })` from `svelte-widgets/browser` instead.
+`create_clipboard_feedback(duration_ms = 1000, on_error?)` returns reactive "recently copied" state keyed by string, for UIs that render their own copy affordances where `CopyButton`'s markup is in the way. Each key runs its own timer, and re-copying a key restarts it so the checkmark cannot blink out early. Without `on_error`, a failed write throws. For a one-off copy with a toast beside the anchor, call `copy_text(text, { anchor })` from `svelte-widgets/browser` instead. A failed `copy_text` write shows in the toast, resolves `false` and passes its error to `on_error` when given, so the promise never needs a `catch`.
 
 ```svelte example id="clipboard-feedback-demo"
 <script lang="ts">

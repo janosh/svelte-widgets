@@ -32,7 +32,7 @@
   import Spinner from './Spinner.svelte'
   import Icon from './Icon.svelte'
   import LiveMessage from './LiveMessage.svelte'
-  import { ChevronDown, ChevronExpand, ChevronRight, Cross, Disabled } from './icons'
+  import { ChevronDown, ChevronExpand, ChevronRight, Cross, Ban } from './icons'
   import { merge_defaults, MULTI_SELECT_LABELS } from './labels'
   import type {
     MultiSelectCloseVia,
@@ -60,10 +60,7 @@
     autocomplete = `off`,
     auto_scroll = true,
     breakpoint = 800,
-    default_disabled_title = `This option is disabled`,
     disabled = false,
-    disabled_input_title = `This input is disabled`,
-    duplicate_option_msg = `This option is already selected`,
     duplicates = false,
     keep_selected_in_dropdown = false,
     key = (opt) => get_option_key(opt),
@@ -94,15 +91,12 @@
     max_select_msg_props = {},
     max_visible_chips = null,
     name = null,
-    no_matching_options_msg = `No matching options`,
     open = $bindable(false),
     dismiss_on = `press`,
     options = $bindable([]),
     outer_div = $bindable(null),
     pattern = null,
     placeholder = null,
-    remove_all_title = `Remove all`,
-    remove_btn_title = `Remove`,
     min_select = null,
     required = false,
     reset_filter_on_add = true,
@@ -682,7 +676,7 @@
       disabled: option_disabled = null,
       title = null,
       selected_title = null,
-      disabled_title = default_disabled_title,
+      disabled_title = msg.option_disabled,
     } = is_object(option_item) ? option_item : {}
     return {
       disabled: option_disabled,
@@ -988,7 +982,7 @@
       if (!typed && allow_user_options) return null
       if (typed && duplicates !== true && is_label_selected(search_text)) {
         // a blank message must not leave a navigable row that blocks the create row
-        return duplicate_option_msg ? { type: `dupe`, msg: duplicate_option_msg } : null
+        return msg.duplicate_option ? { type: `dupe`, msg: msg.duplicate_option } : null
       }
       if (loader.pending) return null
       if (allow_user_options && resolved_create_msg) {
@@ -997,11 +991,8 @@
       // an empty list gets the message even without a query (e.g. a faceted filter whose
       // loader returns nothing), once external `loading` settles too. matching_options, not
       // navigable_options: matches hidden in collapsed groups still exist.
-      return !load_error &&
-        !loading &&
-        matching_options.length === 0 &&
-        no_matching_options_msg
-        ? { type: `no-match`, msg: no_matching_options_msg }
+      return !load_error && !loading && matching_options.length === 0 && msg.no_matches
+        ? { type: `no-match`, msg: msg.no_matches }
         : null
     },
   )
@@ -1643,7 +1634,7 @@
     callback: () => close_dropdown(`pointer`),
   })}
   {@attach (node) => escape_layer(() => open, { while_focused: node })}
-  title={disabled ? disabled_input_title : null}
+  title={disabled ? msg.input_disabled : null}
   data-id={id}
   tabindex="-1"
   {style}
@@ -1707,7 +1698,7 @@
           {#if !disabled && can_remove}
             {@render remove_btn(
               (event) => remove(option, event, idx),
-              msg.remove_option(remove_btn_title, label_of(option)),
+              msg.remove_option(label_of(option)),
               { option, is_remove_all: false },
             )}
           {/if}
@@ -1789,7 +1780,7 @@
       {@render disabled_icon()}
     {:else}
       <Icon
-        icon={Disabled}
+        icon={Ban}
         style="width: 14pt; margin: 0 2pt"
         data-name="disabled-icon"
         aria-disabled="true"
@@ -1806,7 +1797,7 @@
       </span>
     {/if}
     {#if mode !== `single` && selected.length > 1 && can_remove}
-      {@render remove_btn(remove_all, remove_all_title, { is_remove_all: true })}
+      {@render remove_btn(remove_all, msg.remove_all, { is_remove_all: true })}
     {/if}
   {/if}
 
@@ -1874,7 +1865,7 @@
           title={all_selected ? disabled_title : null}
           tabindex={all_selected ? -1 : 0}
         >
-          {typeof select_all_option === `string` ? select_all_option : `Select all`}
+          {typeof select_all_option === `string` ? select_all_option : msg.select_all}
         </li>
       {/if}
       <!-- option <li> shared by the virtual and non-virtual render paths. flat_idx comes in

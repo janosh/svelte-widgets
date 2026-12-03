@@ -113,6 +113,10 @@ describe(`DraggablePane`, () => {
     const { toggle, pane } = await setup()
     expect(is_open(pane)).toBe(false)
     expect(toggle.getAttribute(`aria-expanded`)).toBe(`false`)
+    // the always-mounted pane gets a generated id for the toggle to point at
+    expect(pane.id).not.toBe(``)
+    expect(toggle.getAttribute(`aria-controls`)).toBe(pane.id)
+    expect(pane.getAttribute(`aria-label`)).toBe(`Draggable pane`)
 
     await click(toggle)
     expect(is_open(pane)).toBe(true)
@@ -336,6 +340,9 @@ describe(`DraggablePane`, () => {
     widget: ComponentProps<typeof TestPaneEscape>[`widget`]
     arm: () => Promise<void>
     dismissed: () => boolean
+    // the browser's own Escape close (an auto popover's close watcher), which a
+    // prevented keydown never reaches
+    native_close?: () => void
   }
   // a typed draft that Escape reverts to the committed value
   const draft = (
@@ -383,16 +390,40 @@ describe(`DraggablePane`, () => {
       },
       dismissed: () => !document.querySelector(`.json-node.selected`),
     },
+    {
+      name: `CommandMenu`,
+      widget: `command`,
+      arm: async () => {
+        press_key(globalThis, `k`, { metaKey: true })
+        await tick()
+      },
+      dismissed: () => !document.querySelector(`dialog`)?.open,
+    },
+    {
+      name: `ActionMenu`,
+      widget: `action`,
+      arm: () => click(`[data-testid="menu-trigger"]`),
+      dismissed: () => !document.querySelector(`menu`),
+      native_close: () => doc_query(`menu`).hidePopover(),
+    },
+    {
+      name: `Popover`,
+      widget: `popover`,
+      arm: () => click(`[data-testid="menu-trigger"]`),
+      dismissed: () => !document.querySelector(`.popover`),
+      native_close: () => doc_query(`.popover`).hidePopover(),
+    },
   ])(
     `Escape in a $name dismisses it first, the pane second`,
-    async ({ widget, arm, dismissed }) => {
+    async ({ widget, arm, dismissed, native_close }) => {
       render(TestPaneEscape, { widget })
       await tick()
       const pane = doc_query<HTMLDivElement>(`.draggable-pane`)
       await arm()
       expect(dismissed()).toBe(false)
 
-      press_key(document.activeElement ?? document.body, `Escape`)
+      const event = press_key(document.activeElement ?? document.body, `Escape`)
+      if (!event.defaultPrevented) native_close?.()
       await tick()
       expect(dismissed()).toBe(true)
       expect(is_open(pane)).toBe(true)
@@ -500,9 +531,11 @@ describe(`DraggablePane`, () => {
       resize: `both`,
       labels: {
         close_pane: `Bereich schließen`,
+        pane: `Einstellungen`,
         resize_handle: (edge: string) => `Kante ${edge}`,
       },
     })
+    expect(pane.getAttribute(`aria-label`)).toBe(`Einstellungen`)
 
     const attrs = (selector: string) => {
       const btn = doc_query(selector)
@@ -576,12 +609,7 @@ describe(`DraggablePane`, () => {
     }))
     const { toggle: toggle_btn } = await setup({ open: true, toggle })
 
-    const pane_state = {
-      open: true,
-      show_controls: false,
-      has_been_dragged: false,
-      dragging: false,
-    }
+    const pane_state = { open: true, has_been_dragged: false, dragging: false }
     expect(last_pane_state).toEqual(pane_state)
     expect(toggle_state).toEqual(pane_state)
     expect(toggle_btn.querySelector(`[data-testid="custom-toggle"]`)).not.toBeNull()
@@ -801,6 +829,8 @@ describe(`DraggablePane`, () => {
     const { toggle, pane } = await setup({ pane_props, toggle_props, icon_props })
 
     expect(pane.id).toBe(`my-pane`)
+    // a caller's id stays the toggle's aria-controls target
+    expect(toggle.getAttribute(`aria-controls`)).toBe(`my-pane`)
     expect(
       toggle.querySelector(`svg.consumer-icon[width="20"][height="20"]`),
     ).not.toBeNull()

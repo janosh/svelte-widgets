@@ -3,7 +3,7 @@
   // listbox of the modes the column's kind supports. The host owns `open` (only one header
   // popover may be open at a time) and persists the chosen mode itself through `on_change`.
   import type { DateTimeFormatMode } from './data-table'
-  import { DATETIME_MODE_LABELS } from './data'
+  import type { DataTableLabels } from './labels'
   import { html_to_text } from '../utils'
   import Icon from '../Icon.svelte'
   import { anchored_popover, close_before_removal, tooltip } from '../attachments/index'
@@ -16,6 +16,7 @@
     open,
     on_toggle,
     on_change,
+    labels,
   }: {
     col_label: string
     mode: DateTimeFormatMode
@@ -23,6 +24,7 @@
     open: boolean
     on_toggle: () => void
     on_change: (mode: DateTimeFormatMode) => void
+    labels: DataTableLabels
   } = $props()
 
   const label_id = $props.id()
@@ -50,13 +52,13 @@
     data-mode={mode}
     onclick={on_toggle}
     {@attach tooltip({
-      content: `Date/time format: ${DATETIME_MODE_LABELS[mode]}`,
+      content: labels.datetime_format(labels.datetime_mode(mode)),
       placement: `top`,
     })}
   >
     <Icon icon={Calendar} />
     <span id={label_id} class="sr-only"
-      >Date/time format for {html_to_text(col_label)}</span
+      >{labels.datetime_format_for(html_to_text(col_label))}</span
     >
   </button>
   {#if open}
@@ -78,7 +80,7 @@
       }}
     >
       {#each options as option (option)}
-        <option value={option}>{DATETIME_MODE_LABELS[option]}</option>
+        <option value={option}>{labels.datetime_mode(option)}</option>
       {/each}
     </select>
   {/if}

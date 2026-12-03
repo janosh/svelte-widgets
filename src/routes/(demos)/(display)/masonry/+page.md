@@ -44,7 +44,7 @@ A grid that balances items across as many columns as the container fits. It meas
 
 ### Virtualization
 
-Set `virtualize` with a `height` (else it warns and uses 400px) to render only items near the viewport, worth it past a few hundred items.
+Set `virtualize` with a `height` (required, else it throws) to render only items near the viewport, worth it past a few hundred items.
 
 ```svelte example id="masonry-virtualized"
 <script lang="ts">

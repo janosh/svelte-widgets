@@ -5,6 +5,7 @@
   import { file_drop } from './attachments/file-drop'
   import { create_file_accept_filter } from './file-drop'
   import TaskStatus from './TaskStatus.svelte'
+  import { FILE_INPUT_LABELS, merge_defaults, type FileInputLabels } from './labels'
 
   let {
     files = $bindable([]),
@@ -13,12 +14,11 @@
     max_size = Infinity,
     max_files = Infinity,
     disabled = false,
-    label = `Choose files or drop them here`,
     on_files,
     on_reject,
     on_remove,
     children,
-    remove_label = `Remove`,
+    labels,
     ...rest
   }: Omit<HTMLAttributes<HTMLDivElement>, `onerror` | `children`> & {
     files?: File[]
@@ -27,22 +27,20 @@
     max_size?: number
     max_files?: number
     disabled?: boolean
-    label?: string
-    remove_label?: string
-    // Parsing/upload is caller-owned. Replacement, cancel and unmount abort this signal.
+    // Parsing/upload is caller-owned. Replacement, cancel, unmount and removing the batch's
+    // last file abort this signal. Removing one of several files leaves the run going, so
+    // the rest still get processed: drop the removed file's result in on_remove, which may
+    // fire before on_files settles.
     on_files?: (files: File[], signal: AbortSignal) => void | Promise<void>
     on_reject?: (rejections: FileRejection[]) => void
     on_remove?: (file: File) => void
     children?: Snippet<[File[]]>
+    labels?: Partial<FileInputLabels>
   } = $props()
+  const msg = $derived(merge_defaults(FILE_INPUT_LABELS, labels))
   let controller = $state.raw<AbortController>()
   let error = $state(``)
   let rejected = $state<FileRejection[]>([])
-  const rejection_messages: Record<FileRejection['reason'], string> = {
-    type: `File type not accepted`,
-    size: `File too large`,
-    count: `Too many files`,
-  }
   const cancel = () => {
     const previous = controller
     controller = undefined
@@ -109,7 +107,7 @@
   })}
 >
   <label
-    >{label}<input
+    >{msg.choose}<input
       type="file"
       {accept}
       {multiple}
@@ -130,12 +128,12 @@
           <button
             type="button"
             {disabled}
-            aria-label={`${remove_label} ${file.name}`}
+            aria-label={msg.remove_file(file.name)}
             onclick={() => {
-              cancel()
               files = files.filter((_file, file_idx) => file_idx !== idx)
+              if (!files.length) cancel()
               on_remove?.(file)
-            }}>{remove_label}</button
+            }}>{msg.remove}</button
           >
         </li>
       {/each}
@@ -143,14 +141,15 @@
   {/if}
   <div role="status">
     {#each rejected as { file, reason }, idx (idx)}
-      <div>{file.name}: {rejection_messages[reason]}</div>
+      <div>{file.name}: {msg[`rejected_${reason}`]}</div>
     {/each}
   </div>
   {#if controller || error}<TaskStatus
       state={error ? `error` : `running`}
-      label={error || `Processing files`}
+      label={error || msg.processing}
       on_cancel={cancel}
       on_retry={() => receive(files)}
+      labels={msg}
     />{/if}
 </div>
 

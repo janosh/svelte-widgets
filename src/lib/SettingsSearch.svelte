@@ -14,8 +14,6 @@
 
   let {
     query = $bindable(``),
-    label = `Search settings`,
-    placeholder = `Search settings`,
     labels,
     // `inline` keeps the field permanently in flow. `icon` parks a magnifier in the top-right
     // corner and expands it in flow once opened, for panes with no room for a standing field.
@@ -24,8 +22,6 @@
     ...rest
   }: HTMLAttributes<HTMLDivElement> & {
     query?: string
-    label?: string
-    placeholder?: string
     labels?: Partial<SettingsSearchLabels>
     trigger?: `inline` | `icon`
     children: Snippet
@@ -49,7 +45,8 @@
   // Rows opt into per-row reset with `data-key`, but a setting must not be unreachable by search
   // just because nothing resets it individually, so plain section rows count too.
   const ROW_SELECTOR = `section.settings-section [data-key], section.settings-section > :is(label, .setting)`
-  const CONTAINER_SELECTOR = `section.settings-section, details.settings-group`
+  // SettingsGroup renders a <details>, or a <fieldset> with collapsible={false}
+  const CONTAINER_SELECTOR = `section.settings-section, .settings-group`
   // A component-specific marker preserves rows the caller hides with `hidden`.
   // Clearing the query needs no record of who hid what.
   const HIDDEN_ATTR = `data-search-hidden`
@@ -75,8 +72,8 @@
     // Read the heading's title element, not the heading itself, or a section's own action
     // buttons ("Explain", "Reset") would count as searchable text on every row it holds.
     const title_of = (container: HTMLElement): string =>
-      (container instanceof HTMLDetailsElement
-        ? container.querySelector(`:scope > summary .group-title`)
+      (container.matches(`.settings-group`)
+        ? container.querySelector(`:scope > :is(summary, legend) .group-title`)
         : container.previousElementSibling?.querySelector(`.section-title, h4`)
       )?.textContent ?? ``
 
@@ -213,14 +210,14 @@
 <div {...rest} class={[`settings-search`, rest.class, trigger]}>
   <div class="search-field" class:open={field_open}>
     {#if field_open}
-      {#if !collapsible}<label for={input_id}>{label}</label>{/if}
+      {#if !collapsible}<label for={input_id}>{msg.search}</label>{/if}
       <input
         bind:this={search_input}
         id={input_id}
         type="search"
         bind:value={query}
-        {placeholder}
-        aria-label={collapsible ? label : undefined}
+        placeholder={msg.search_placeholder}
+        aria-label={collapsible ? msg.search : undefined}
         onkeydown={handle_keydown}
         {@attach (node) =>
           escape_layer(() => Boolean(query) || collapsible, { while_focused: node })}
@@ -249,8 +246,8 @@
         bind:this={search_trigger}
         type="button"
         class="open-search"
-        aria-label={label}
-        title={label}
+        aria-label={msg.search}
+        title={msg.search}
         onclick={open_search}><Icon icon={Search} /></button
       >
     {/if}

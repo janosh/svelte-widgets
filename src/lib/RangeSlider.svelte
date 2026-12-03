@@ -11,6 +11,7 @@
   } from './range-slider'
   import { escape_layer, is_composing, is_primary_press } from './attachments/shared'
   import { clamp } from './utils'
+  import { merge_defaults, RANGE_SLIDER_LABELS, type RangeSliderLabels } from './labels'
 
   let {
     min = 0,
@@ -20,8 +21,7 @@
     value = $bindable<RangeValue>([min, max]),
     label = `Range`,
     description,
-    lower_label = `Minimum`,
-    upper_label = `Maximum`,
+    labels,
     format_value = String,
     show_inputs = true,
     tick_position = `below`,
@@ -38,10 +38,10 @@
     // Log mode requires positive bounds; step is measured in base-10 decades.
     scale?: RangeScale
     value?: RangeValue
+    // visible name of the control, which also prefixes each thumb's accessible name
     label?: string
     description?: string
-    lower_label?: string
-    upper_label?: string
+    labels?: Partial<RangeSliderLabels>
     format_value?: (value: number) => string
     show_inputs?: boolean
     // Place domain bounds below the track or beside its shortened ends.
@@ -61,7 +61,8 @@
     validate_range(value, min, max, step, scale)
     return value
   })
-  const names = $derived([lower_label, upper_label])
+  const msg = $derived(merge_defaults(RANGE_SLIDER_LABELS, labels))
+  const names = $derived([msg.lower, msg.upper])
   const domain = $derived(create_range_scale(min, max, scale))
   const coordinates = $derived(values.map(domain.to_position))
   const positions = $derived(
@@ -257,7 +258,7 @@
               min={bounds(thumb)[0]}
               max={bounds(thumb)[1]}
               step="any"
-              aria-label={`${label} ${names[thumb]}`}
+              aria-label={msg.endpoint(label, names[thumb])}
               value={drafts[thumb]}
               style:width={`${Math.max(3, drafts[thumb].length)}ch`}
               title={names[thumb]}
@@ -317,7 +318,7 @@
           class:active={active === thumb}
           style:inset-inline-start={`${positions[thumb]}%`}
           {disabled}
-          aria-label={`${label} ${names[thumb]}`}
+          aria-label={msg.endpoint(label, names[thumb])}
           aria-describedby={description ? `${uid}-description` : undefined}
           aria-valuemin={bounds(thumb)[0]}
           aria-valuemax={bounds(thumb)[1]}

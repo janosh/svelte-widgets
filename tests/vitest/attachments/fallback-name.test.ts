@@ -1,11 +1,7 @@
 import { fallback_name } from '#lib/attachments/shared.ts'
 import { describe, expect, it, onTestFinished } from 'vite-plus/test'
+import { next_task } from '../index'
 
-// MutationObserver callbacks run as microtasks, ahead of the next task
-const flush = () =>
-  new Promise((resolve) => {
-    setTimeout(resolve, 0)
-  })
 const attach = (html = ``) => {
   const button = document.createElement(`button`)
   button.innerHTML = html
@@ -31,10 +27,10 @@ describe(`fallback_name`, () => {
   it(`follows content changes and removes its label on cleanup`, async () => {
     const { button, cleanup } = attach()
     button.textContent = `Copied`
-    await flush()
+    await next_task()
     expect(button.hasAttribute(`aria-label`)).toBe(false)
     button.textContent = ``
-    await flush()
+    await next_task()
     expect(button.getAttribute(`aria-label`)).toBe(`Copy`)
     cleanup()
     expect(button.hasAttribute(`aria-label`)).toBe(false)
@@ -46,9 +42,9 @@ describe(`fallback_name`, () => {
     async (label) => {
       const { button, cleanup } = attach()
       button.setAttribute(`aria-label`, label)
-      await flush()
+      await next_task()
       button.textContent = `x`
-      await flush()
+      await next_task()
       expect(button.getAttribute(`aria-label`)).toBe(label)
       cleanup()
       expect(button.getAttribute(`aria-label`)).toBe(label)

@@ -50,7 +50,7 @@ Use it for export options, plot controls or a settings panel hanging off a widge
 
 `on_open` and `on_close` report each change once with its cause: `trigger` (the toggle), `close` (the close button), `pointer`, `escape`, or `programmatic` for a change to the bound `open`. Mounting reports nothing.
 
-The `children` snippet receives `{ open, show_controls, has_been_dragged, dragging }`, so content can react to the pane's chrome, e.g. pause an animation while the pane is dragged.
+The `children` snippet receives `{ open, has_been_dragged, dragging }`, so content can react to the pane's chrome, e.g. pause an animation while the pane is dragged.
 
 The pane carries `toc-exclude`, so headings in its content stay out of a page's [`Toc`](toc).
 

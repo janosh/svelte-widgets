@@ -19,14 +19,14 @@ Choose or drop up to three text files. A new accepted selection replaces the pre
   multiple
   max_files={3}
   max_size={1000000}
-  label="Choose text files"
+  labels={{ choose: `Choose text files` }}
 />
 <p>{files.length ? `${files.length} files selected` : `No files selected yet.`}</p>
 ```
 
 ### Parse JSON with cancellation and retry
 
-Select a valid JSON file to preview it, or a malformed one to see the error state. Throwing from `on_files` shows the error with a Retry button. The signal aborts when accepted files replace the selection, the operation is cancelled, a file is removed, the input becomes disabled or the component unmounts. `File.text()` cannot be cancelled, so check the signal before publishing its result.
+Select a valid JSON file to preview it, or a malformed one to see the error state. Throwing from `on_files` shows the error with a Retry button. The signal aborts when accepted files replace the selection, the operation is cancelled, the last file is removed, the input becomes disabled or the component unmounts. `File.text()` cannot be cancelled, so check the signal before publishing its result.
 
 ```svelte example id="file-input-json"
 <script lang="ts">
@@ -45,7 +45,7 @@ Select a valid JSON file to preview it, or a malformed one to see the error stat
 <FileInput
   accept=".json,application/json"
   max_size={1000000}
-  label="Choose a JSON file"
+  labels={{ choose: `Choose a JSON file` }}
   on_files={read_json}
   on_remove={() => (preview = undefined)}
 />
@@ -56,20 +56,21 @@ Select a valid JSON file to preview it, or a malformed one to see the error stat
 {/if}
 ```
 
-For uploads, build a `FormData`, pass the signal to `fetch` and throw when `response.ok` is false. Retry calls `on_files` again with the current files. Cancellation only ends the component's processing state; your callback must respect the signal to avoid stale results.
+For uploads, build a `FormData`, pass the signal to `fetch` and throw when `response.ok` is false. Retry calls `on_files` again with the current files. Cancellation only ends the component's processing state; your callback must respect the signal to avoid stale results. Removing one of several files leaves the run going so the others still finish: drop the removed file's result in `on_remove`.
 
 ### Main API
 
-| Prop                                        | Purpose                                                                                                    |
-| ------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| `bind:files`                                | Current accepted `File[]`, initially empty.                                                                |
-| `accept`                                    | Comma-separated extensions, MIME types or MIME wildcards. Checked for both picker and drops.               |
-| `multiple={false}`, `max_files`, `max_size` | Per-selection count and per-file byte limits, default unlimited. Without `multiple`, one file is accepted. |
-| `on_files(files, signal)`                   | Parse or upload accepted files, synchronously or asynchronously.                                           |
-| `on_reject(rejections)`                     | Called only when files are rejected, with `{ file, reason }` entries (reason `type`, `size` or `count`).   |
-| `on_remove(file)`                           | Observe removal from the default file list.                                                                |
-| `children(files)`                           | Replace the default list with a custom preview; provide your own removal controls if needed.               |
-| `label`, `remove_label`, `disabled`         | Picker label, removal button text and disabled state.                                                      |
+| Prop                                        | Purpose                                                                                                                                                                                            |
+| ------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `bind:files`                                | Current accepted `File[]`, initially empty.                                                                                                                                                        |
+| `accept`                                    | Comma-separated extensions, MIME types or MIME wildcards. Checked for both picker and drops.                                                                                                       |
+| `multiple={false}`, `max_files`, `max_size` | Per-selection count and per-file byte limits, default unlimited. Without `multiple`, one file is accepted.                                                                                         |
+| `on_files(files, signal)`                   | Parse or upload accepted files, synchronously or asynchronously.                                                                                                                                   |
+| `on_reject(rejections)`                     | Called only when files are rejected, with `{ file, reason }` entries (reason `type`, `size` or `count`).                                                                                           |
+| `on_remove(file)`                           | Observe removal from the default file list.                                                                                                                                                        |
+| `children(files)`                           | Replace the default list with a custom preview; provide your own removal controls if needed.                                                                                                       |
+| `labels`                                    | Overrides `FILE_INPUT_LABELS`: picker label (`choose`), removal button text, rejection messages (`rejected_type`, `rejected_size`, `rejected_count`), status message and cancel/retry button text. |
+| `disabled`                                  | Disables the picker, drops and removal, and aborts in-flight work.                                                                                                                                 |
 
 ### Keyboard and feedback
 

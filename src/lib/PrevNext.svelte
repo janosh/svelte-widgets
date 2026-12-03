@@ -37,9 +37,9 @@
   const total = $derived(items.length)
   // prev/next wrap around the ends
   const nav_entries = $derived([
-    { kind: `prev` as const, item: items[index - 1] ?? items.at(-1), title: msg.prev },
-    { kind: `next` as const, item: items[index + 1] ?? items[0], title: msg.next },
-  ])
+    { kind: `prev`, item: items[index - 1] ?? items.at(-1), title: msg.previous },
+    { kind: `next`, item: items[index + 1] ?? items[0], title: msg.next },
+  ] as const)
 </script>
 
 {#if index >= 0 && total >= min_items}

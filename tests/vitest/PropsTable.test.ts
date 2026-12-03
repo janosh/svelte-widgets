@@ -25,6 +25,10 @@ const doc: ComponentDoc = {
     { name: `trajectory_props`, type: long_type, default: `{}` },
   ],
   rest_attributes: `<span>`,
+  css_vars: [
+    { name: `--traj-bg`, defaults: [] },
+    { name: `--traj-gap`, defaults: [`1em`, `var(--gap, 4px)`] },
+  ],
 }
 
 const toggle = (details: HTMLDetailsElement, open: boolean) => {
@@ -84,6 +88,12 @@ test(`renders the docs, retrying a failed load when the table is reopened`, asyn
   expect(details.querySelector(`.rest-attributes`)?.textContent).toContain(
     `Also takes any <span> attribute`,
   )
+  // CSS variables list every default they're read with
+  expect(
+    [...details.querySelectorAll(`.css-vars li`)].map((item) =>
+      [...item.querySelectorAll(`code`)].map((code) => code.textContent),
+    ),
+  ).toEqual([[`--traj-bg`], [`--traj-gap`, `1em`, `var(--gap, 4px)`]])
 })
 
 test(`prefetches when idle, which opening reuses, and reports a component without docs`, async () => {

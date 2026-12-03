@@ -4,6 +4,7 @@ import type {
   ColorStats,
   ColumnPrefs,
   Column,
+  DataTableLabels,
   DateTimeFormatMode,
   RowData,
   RowId,
@@ -16,7 +17,13 @@ import * as table_data from '#lib/table/data.ts'
 import data_table_source from '#lib/table/DataTable.svelte?raw'
 import * as data_table_module from '#lib/table/data-table.ts'
 import * as table_index from '#lib/table/index.ts'
-import { CellSelection, TABLE_EXPORT_FORMATS } from '#lib/table/index.ts'
+import {
+  CellSelection,
+  DATA_TABLE_LABELS,
+  TABLE_EXPORT_FORMATS,
+  VIRTUAL_ROW_THRESHOLD,
+} from '#lib/table/index.ts'
+import { audit_a11y } from '#lib/a11y.ts'
 import { html_to_text, is_plain_object } from '#lib/utils.ts'
 import type { Component, ComponentProps } from 'svelte'
 import { createRawSnippet, flushSync, tick } from 'svelte'
@@ -789,7 +796,11 @@ describe(`DataTable`, () => {
       const options: DateTimeFormatMode[] = [`date`, `relative`]
       // its own target: Svelte delegates events to the mount root, here a stand-in header
       const props = { col_label: `Created`, mode: options[0], options, open: true }
-      render(DateTimeFormatMenu, { ...props, on_toggle, on_change }, create_element())
+      render(
+        DateTimeFormatMenu,
+        { ...props, on_toggle, on_change, labels: DATA_TABLE_LABELS },
+        create_element(),
+      )
       const types = [`click`, `input`, `keydown`, `mousedown`, `pointerdown`]
       for (const type of types) document.body.addEventListener(type, header)
       onTestFinished(() => {
@@ -1636,7 +1647,7 @@ describe(`DataTable`, () => {
     })
 
     // a default page size missing from page_sizes showed as the first option instead
-    it(`lists the current page size among page_sizes`, () => {
+    it(`lists the current page size among page_sizes and names both controls`, () => {
       mount_sample({ data: large_data, pagination: { page_sizes: [10, 50] } })
       const select = doc_query<HTMLSelectElement>(`.page-size-select`)
       expect([...select.options].map((option) => option.value)).toEqual([
@@ -1645,6 +1656,11 @@ describe(`DataTable`, () => {
         `50`,
       ])
       expect(select.value).toBe(`25`)
+      const names = [`.page-input`, `.page-size-select`].map((selector) =>
+        doc_query(selector).getAttribute(`aria-label`),
+      )
+      expect(names).toEqual([`Page`, `Rows per page`])
+      expect(audit_a11y(doc_query(`.pagination`), { rules: [`name`] })).toEqual([])
     })
 
     it.each([`parent`, `select`])(`applies page-size changes from %s`, async (origin) => {
@@ -1916,8 +1932,9 @@ describe(`DataTable`, () => {
       }
     })
 
-    // aria-grabbed follows the drag state reactively rather than being poked onto the DOM
-    // by the drag handlers, so it can't fall out of sync with what the component thinks.
+    // The dragging class follows the drag state reactively rather than being poked onto the
+    // DOM by the drag handlers, so it can't fall out of sync with what the component thinks.
+    // No deprecated aria-grabbed/aria-dropeffect: keyboard users reorder with Alt+Arrow.
     // Dropping a header on another of its group moves it there; other groups refuse the drop,
     // so group headers stay contiguous.
     it(`drags headers to reorder within a group, marking the grab and landing side`, async () => {
@@ -1942,9 +1959,13 @@ describe(`DataTable`, () => {
       for (const type of [`dragover`, `drop`])
         expect((await drag(type, `B`)).defaultPrevented, type).toBe(false)
       expect(sides()).toEqual(no_sides)
-      expect(header(`B`).getAttribute(`aria-grabbed`)).toBeNull()
+      const dragging = () =>
+        [`A`, `B`, `C`, `D`].filter((id) => header(id).matches(`.dragging`))
+      expect(dragging()).toEqual([])
       await drag(`dragstart`, `B`)
-      expect(header(`B`).getAttribute(`aria-grabbed`)).toBe(`true`)
+      expect(dragging()).toEqual([`B`])
+      for (const attr of [`aria-grabbed`, `aria-dropeffect`])
+        expect(header(`B`).hasAttribute(attr), attr).toBe(false)
       expect([transfer.effectAllowed, transfer.setData.mock.calls]).toEqual([
         `move`,
         [[`text/html`, ``]],
@@ -1963,7 +1984,7 @@ describe(`DataTable`, () => {
       expect(sides()).toEqual(no_sides)
       await drag(`drop`, `A`) // another group: refused, and the drag is over
       expect(state.column_order).toEqual([`A`, `B`, `C`, `D`])
-      expect(header(`B`).getAttribute(`aria-grabbed`)).toBeNull()
+      expect(dragging()).toEqual([])
 
       await drag(`dragstart`, `D`)
       await drag(`dragover`, `B`)
@@ -1976,7 +1997,7 @@ describe(`DataTable`, () => {
       await drag(`drop`, `C`) // onto itself: nothing moves
       await drag(`dragend`, `C`)
       expect(state.column_order).toEqual([`A`, `D`, `B`, `C`])
-      expect(header(`C`).getAttribute(`aria-grabbed`)).toBeNull()
+      expect(dragging()).toEqual([])
     })
 
     // An angled label starts at its column's center: the header row grows to the tallest
@@ -2261,11 +2282,18 @@ describe(`DataTable`, () => {
       mount_sample({ on_row_click })
 
       const rows = document.querySelectorAll<HTMLElement>(`tbody tr`)
+      // one tab stop for the table (roving), not one per row
       const tab_stops = [...rows].map((row) => row.getAttribute(`tabindex`))
-      expect(tab_stops).toEqual([`0`, `0`, `0`])
+      expect(tab_stops).toEqual([`0`, `-1`, `-1`])
       await press(rows[0], key)
 
       expect(on_row_click.mock.calls.map((call) => call[1])).toEqual([sample_data[0]])
+      // a focused row takes the tab stop, re-applying only the two changed rows' attributes
+      const attribute_updates = count_attribute_updates([...rows])
+      rows[1].focus()
+      await tick()
+      expect([...rows].map((row) => row.tabIndex)).toEqual([-1, 0, -1])
+      expect(attribute_updates.map(Boolean)).toEqual([true, true, false])
     })
 
     // Row actions are delegated to <tbody> and resolve their row from the DOM, so a table
@@ -3140,6 +3168,145 @@ describe(`DataTable`, () => {
       expect(document.querySelector(`.control-buttons`)).toBeNull()
       expect(document.querySelectorAll(`tbody tr`)).toHaveLength(sample_data.length)
     })
+
+    // Every built-in string goes through `labels`: each key's override must show up in the
+    // rendered text or an attribute (aria-label, title, placeholder, data-title) once the
+    // part using it is on screen. `satisfies` keeps this list in step with the defaults.
+    const new_label = `⟦label⟧`
+    const as_label = () => new_label
+    const label_rows = [
+      { Model: `A`, Score: 1 },
+      { Model: `B`, Score: null },
+      { Model: `C`, Score: 3 },
+    ]
+    const paged = { pagination: { page_size: 1, page_sizes: [1, 2] } }
+    const exporting = { export_formats: TABLE_EXPORT_FORMATS }
+    const selectable = { show_row_select: true }
+    const better = { allow_better_toggle: true }
+    const open_export = () => open_export_menu()
+    const open_score_menu = () => open_context_menu(doc_query(`th[data-col-id="Score"]`))
+    // copies a column, then waits for the toast: it mounts before the write settles
+    const copy_toast = async (fail = false) => {
+      if (fail) write_clipboard.mockRejectedValueOnce(new Error(`denied`))
+      await open_score_menu()
+      await click(doc_query(`[role="menuitem"]`))
+      await vi.waitUntil(
+        () => document.querySelector(`.copy-toast`)?.textContent === new_label,
+      )
+    }
+    const dated = {
+      data: [{ Model: `A`, Score: new Date(2024, 0, 2) }],
+      columns: [
+        { id: `Model`, label: `Model` },
+        { id: `Score`, label: `Score`, datetime_format: `date` as const },
+      ],
+    }
+    // props to mount with, then how to reveal the labelled part
+    type LabelCase = [Partial<TableProps>, (() => Promise<void>)?]
+    const label_cases = {
+      search: [{ search: true }],
+      clear_search: [{ search: { expanded: true } }],
+      search_placeholder: [{ search: { expanded: true } }],
+      export: [exporting],
+      export_csv: [exporting, open_export],
+      export_tsv: [exporting, open_export],
+      export_json: [exporting, open_export],
+      export_md: [exporting, open_export],
+      export_tex: [exporting, open_export],
+      clear_selected: [{ ...selectable, selected_ids: [`A`] }],
+      select_page: [selectable],
+      deselect_all: [{ ...selectable, selected_ids: [`A`, `B`, `C`] }],
+      select_row: [selectable],
+      row_number: [{ show_row_numbers: true }],
+      resize_column: [{}],
+      missing: [{}],
+      missing_title: [{}],
+      no_data: [{ data: [] }],
+      summary_stat: [{ summary: [`mean`] }],
+      rendered_rows: [
+        {
+          virtual: true,
+          data: Array.from({ length: 100 }, (_, idx) => ({ Model: idx, Score: idx })),
+        },
+      ],
+      first_page: [paged],
+      previous_page: [paged],
+      next_page: [paged],
+      last_page: [paged],
+      page: [paged],
+      of_pages: [paged],
+      total_rows: [paged],
+      rows_per_page: [paged],
+      page_size: [paged],
+      copy: [{}, open_score_menu],
+      copy_column: [{}, open_score_menu],
+      copy_selection: [
+        { keyboard_cells: true },
+        async () => {
+          await press(cell_at(0, 1), `ArrowDown`) // selects one cell
+          await open_context_menu(cell_at(1, 1))
+        },
+      ],
+      better_direction: [better, open_score_menu],
+      higher_is_better: [better, open_score_menu],
+      lower_is_better: [better, open_score_menu],
+      pin_column: [{}, open_score_menu],
+      pin_left: [{}, open_score_menu],
+      pin_right: [{}, open_score_menu],
+      export_menu: [exporting, open_export],
+      context_menu: [{}, open_score_menu],
+      copied: [{}, () => copy_toast()],
+      copy_failed: [{}, () => copy_toast(true)],
+      datetime_format: [
+        dated,
+        async () => {
+          const trigger = doc_query(`.datetime-format-trigger`)
+          trigger.dispatchEvent(new FocusEvent(`focusin`, { bubbles: true }))
+          await tick()
+        },
+      ],
+      datetime_format_for: [dated],
+      datetime_mode: [dated, () => click(`.datetime-format-trigger`)],
+      column_picker: [{ show_column_toggle: true }],
+      column_filter: [{ show_filters: true }],
+    } satisfies Record<keyof DataTableLabels, LabelCase>
+    // the override: a message function where the default is one, a nested record's trigger
+    const nested_labels: Partial<DataTableLabels> = {
+      column_picker: { trigger: new_label },
+      column_filter: { trigger: as_label },
+    }
+    it.each(Object.entries<LabelCase>(label_cases))(
+      `labels.%s replaces its built-in text`,
+      async (key, [props, open]) => {
+        const default_label: unknown = Reflect.get(DATA_TABLE_LABELS, key)
+        const override = Reflect.get(nested_labels, key)
+        const labels = {
+          [key]: override ?? (typeof default_label === `function` ? as_label : new_label),
+        }
+        mount_table({
+          data: label_rows,
+          columns: plain_columns(`Model`, `Score`),
+          row_key: `Model`,
+          ...props,
+          labels,
+        })
+        await tick()
+        await open?.()
+        expect(document.body.innerHTML).toContain(new_label)
+      },
+    )
+    // English defaults pluralize by count
+    it.each([
+      [DATA_TABLE_LABELS.total_rows, `(1 row)`, `(2 rows)`],
+      [DATA_TABLE_LABELS.copy_column, `Copy column (1 value)`, `Copy column (2 values)`],
+      [
+        DATA_TABLE_LABELS.copy_selection,
+        `Copy selection (1 cell)`,
+        `Copy selection (2 cells)`,
+      ],
+    ])(`default %# pluralizes: %s`, (label, one, two) => {
+      expect([label(1), label(2)]).toEqual([one, two])
+    })
   })
 
   describe(`cell range selection and column copy`, () => {
@@ -3341,7 +3508,7 @@ describe(`DataTable`, () => {
     const rows_of = (count: number) =>
       Array.from({ length: count }, (_, idx) => ({ Model: `Model ${idx}`, Score: idx }))
     const many_rows = rows_of(200)
-    const big_rows = rows_of(501) // past the 500 rows where unset `virtual` turns on
+    const big_rows = rows_of(VIRTUAL_ROW_THRESHOLD + 1) // where unset `virtual` turns on
     const two_cols = plain_columns(`Model`, `Score`)
     const rendered_rows = () =>
       document.querySelectorAll(`tbody tr:not(.virtual-spacer):not(.empty-row)`)
@@ -3364,9 +3531,9 @@ describe(`DataTable`, () => {
       [`virtual={true} caps rendered rows`, { virtual: true }, min_window, true],
       [`custom min_window bounds the window`, { virtual: { min_window: 40 } }, 40, true],
       [
-        `virtual={false} renders past 500 rows`,
+        `virtual={false} renders past the threshold`,
         { data: big_rows, virtual: false },
-        501,
+        big_rows.length,
         false,
       ],
       [
@@ -3390,38 +3557,34 @@ describe(`DataTable`, () => {
       expect(document.querySelector(`.pagination`) !== null).toBe(`pagination` in props)
     })
 
-    // Unset, it follows the data across 500 rows both ways (live appends, a smaller
+    // Unset, it follows the data across the threshold both ways (live appends, a smaller
     // replacement), but not a search: typing would flip the rendering mode back and forth
-    it(`unset virtual turns on past 500 data rows, whatever the search leaves`, async () => {
+    it(`unset virtual turns on past the row threshold, whatever the search leaves`, async () => {
       vi.useFakeTimers()
-      const state = $state({ data: rows_of(500), search_query: `` })
+      const state = $state({ data: rows_of(VIRTUAL_ROW_THRESHOLD), search_query: `` })
       mount_table(bind_props({ columns: two_cols, search: true }, state))
       const shape = () => [rendered_rows().length, spacers().length]
-      expect(shape()).toEqual([500, 0])
+      expect(shape()).toEqual([VIRTUAL_ROW_THRESHOLD, 0])
       state.data = big_rows
       await tick()
       expect(shape()).toEqual([min_window, 1])
-      await settle_search(state, `Model 1`) // 111 of the 501 rows
+      await settle_search(state, `Model 1`)
       expect(shape()).toEqual([min_window, 1])
-      state.data = rows_of(500)
+      state.data = rows_of(VIRTUAL_ROW_THRESHOLD)
       await tick()
-      expect(shape()).toEqual([111, 0])
+      const n_matches = state.data.filter(({ Model }) => Model.includes(`Model 1`)).length
+      expect(shape()).toEqual([n_matches, 0])
     })
 
-    // A scroller with no height limit is as tall as all its rows, so the page's viewport, not
-    // the scroller's, decides which render: here the page has scrolled 101 rows into the table.
-    // The window then starts at row 91 behind a spacer <tr>, which flips :nth-child parity, so
-    // `striped` must go by row index: the 1st, 3rd, ... data rows (even indices) get the stripe
-    it(`windows an unbounded scroller by the page viewport, striped by row index`, async () => {
+    // Virtualizing bounds the table's own scroller (class `virtual`: a default max-height), so
+    // its scroll alone decides which rows render: a page scroll leaves the window be. Scrolled
+    // 101 rows in, the window starts at row 91 behind a spacer <tr>, which flips :nth-child
+    // parity, so `striped` must go by row index: even indices get the stripe
+    it(`windows rows by its own bounded scroller, striped by row index`, async () => {
       mount_virtual({ striped: true })
-      const scroller = doc_query<HTMLDivElement>(`.table-scroll`)
-      const height = many_rows.length * row_height_px
-      Object.defineProperty(scroller, `clientHeight`, { value: height })
-      scroller.getBoundingClientRect = () =>
-        new DOMRect(0, -101 * row_height_px, 500, height)
-      await fire(document, new Event(`scroll`))
+      const scroller = await scroll_to(101 * row_height_px)
+      expect(scroller.classList).toContain(`virtual`)
       expect(spacers()[0].style.height).toBe(`${(101 - overscan) * row_height_px}px`)
-      expect(rendered_rows()).toHaveLength(min_window)
       const rows = [...rendered_rows()]
       expect(rows[0].getAttribute(`data-row-idx`)).toBe(`91`)
       const off_parity = rows.filter(
@@ -3430,21 +3593,8 @@ describe(`DataTable`, () => {
           (Number(row.getAttribute(`data-row-idx`)) % 2 === 0),
       )
       expect(off_parity).toEqual([])
-      // a window resize re-measures too
-      scroller.getBoundingClientRect = () =>
-        new DOMRect(0, -150 * row_height_px, 500, height)
-      await fire(window, new Event(`resize`))
-      expect(spacers()[0].style.height).toBe(`${(150 - overscan) * row_height_px}px`)
-      // an unrelated scroller leaves the window alone; one containing the table moves it
-      scroller.getBoundingClientRect = () =>
-        new DOMRect(0, -180 * row_height_px, 500, height)
-      const unrelated = document.createElement(`div`)
-      document.body.append(unrelated)
-      await fire(unrelated, new Event(`scroll`))
-      expect(spacers()[0].style.height).toBe(`${(150 - overscan) * row_height_px}px`)
-      await fire(document.body, new Event(`scroll`))
-      expect(spacers()[0].style.height).toBe(`${(180 - overscan) * row_height_px}px`)
-      unrelated.remove()
+      await fire(document, new Event(`scroll`))
+      expect(spacers()[0].style.height).toBe(`${(101 - overscan) * row_height_px}px`)
     })
 
     // a row a linked view names (an atom hovered in 3D) outside the window is scrolled to, and
@@ -3559,8 +3709,8 @@ describe(`DataTable`, () => {
 
     // Clickable rows step by absolute index, not DOM sibling: the element after the last
     // rendered row is a spacer (or, paged, nothing), so keyboard users were stranded at the
-    // window or page edge. An unbounded scroller (no height limit) can't scroll at all.
-    it.each([`virtual`, `unbounded`, `paged`])(
+    // window or page edge.
+    it.each([`virtual`, `paged`])(
       `arrow keys walk clickable rows across the %s window boundary`,
       async (mode) => {
         if (mode !== `paged`) mount_virtual({ on_row_click: () => {} })
@@ -3576,13 +3726,12 @@ describe(`DataTable`, () => {
         const scroller = doc_query<HTMLDivElement>(`.table-scroll`)
         const row_at = (abs_idx: number) =>
           doc_query(`tbody tr[data-row-idx="${abs_idx}"]`)
-        if (mode === `unbounded`) {
-          Object.defineProperties(scroller, {
-            clientHeight: { value: many_rows.length * row_height_px },
-            scrollTop: { get: () => 0, set: () => {} },
-          })
-          await fire(document, new Event(`scroll`))
-        }
+        // the single tabbable row (roving tab stop), as its absolute index
+        const tab_stop_rows = () =>
+          [...document.querySelectorAll<HTMLElement>(`tbody tr[tabindex="0"]`)].map(
+            (row) => Number(row.dataset.rowIdx),
+          )
+        expect(tab_stop_rows()).toEqual([0])
 
         // the first row has nothing above it: the key is spent without moving anything
         row_at(0).focus()
@@ -3591,36 +3740,29 @@ describe(`DataTable`, () => {
         if (mode === `paged`)
           expect(doc_query<HTMLInputElement>(`.page-input`).value).toBe(`1`)
 
+        row_at(min_window - 1).focus() // focusing a row (click or script) moves the tab stop
+        await tick()
+        expect(tab_stop_rows()).toEqual([min_window - 1])
         await press(row_at(min_window - 1), `ArrowDown`)
 
         if (mode === `virtual`) expect(scroller.scrollTop).toBeGreaterThan(0)
-        if (mode === `paged`)
-          expect(doc_query<HTMLInputElement>(`.page-input`).value).toBe(`2`)
+        else expect(doc_query<HTMLInputElement>(`.page-input`).value).toBe(`2`)
         expect(document.activeElement).toBe(row_at(min_window))
+        expect(tab_stop_rows()).toEqual([min_window])
 
         await press(row_at(min_window), `ArrowUp`)
         expect(document.activeElement).toBe(row_at(min_window - 1))
+        expect(tab_stop_rows()).toEqual([min_window - 1])
+
+        // moving the rendered range past the tab stop clamps it into the rendered rows, so
+        // the table never drops out of the tab order
+        if (mode === `virtual`) await scroll_to(150 * row_height_px)
+        else await click(doc_query(`[aria-label="Last page"]`))
+        const first_rendered = Number(rendered_rows()[0].getAttribute(`data-row-idx`))
+        expect(first_rendered).toBeGreaterThan(min_window - 1)
+        expect(tab_stop_rows()).toEqual([first_rendered])
       },
     )
-
-    // A scroller whose top 20 rows sit above the page shows rows from further down: stepping
-    // past the window scrolls it so the next row lands on screen, not 20 rows below it
-    it(`a keyboard step past the window of a clipped scroller keeps the row rendered`, async () => {
-      mount_virtual({ on_row_click: () => {} })
-      await tick()
-      const scroller = doc_query<HTMLDivElement>(`.table-scroll`)
-      scroller.getBoundingClientRect = () =>
-        new DOMRect(0, -20 * row_height_px, 500, scroller.clientHeight)
-      await fire(document, new Event(`scroll`))
-      const last = [...rendered_rows()].at(-1)
-      if (!last) throw new Error(`no rendered rows`)
-      const next_idx = Number(last.getAttribute(`data-row-idx`)) + 1
-      await press(last, `ArrowDown`)
-      await fire(scroller, new Event(`scroll`)) // the scroll the browser fires after the jump
-      expect(document.activeElement).toBe(
-        doc_query(`tbody tr[data-row-idx="${next_idx}"]`),
-      )
-    })
 
     it(`clamps the rendered window when data shrinks below the scroll position`, async () => {
       const state = $state({ data: many_rows })

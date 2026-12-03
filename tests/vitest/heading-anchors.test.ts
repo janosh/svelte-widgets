@@ -39,6 +39,13 @@ describe(`fragment_href`, () => {
   })
 })
 
+// how the HTML parser reads `html` as text, the oracle heading text must match
+const dom_text = (html: string) => {
+  const template = document.createElement(`template`)
+  template.innerHTML = html
+  return template.content.textContent
+}
+
 describe(`decode_entities`, () => {
   const c1_codes = Array.from({ length: 32 }, (_, idx) => 0x80 + idx)
   it.each([
@@ -55,11 +62,27 @@ describe(`decode_entities`, () => {
       new TextDecoder(`windows-1252`).decode(Uint8Array.from(c1_codes)),
     ],
     [`&#128;&#X9F;&#159;`, `€ŸŸ`],
+    // every HTML5 named reference, incl. names with digits; case-sensitive like the parser
+    [`A &rarr; B`, `A → B`],
+    [`Na&iuml;ve`, `Naïve`],
+    [`&frac12;&frac34;`, `½¾`],
+    [`&amp;&AMP;&Amp;`, `&&&Amp;`],
+    [`&#x27;&#39;`, `''`],
+    [`&foo;`, `&foo;`],
   ])(`%s -> %s`, (html, expected) => {
     expect(decode_entities(html)).toBe(expected)
-    const template = document.createElement(`template`)
-    template.innerHTML = html
-    expect(template.content.textContent).toBe(expected)
+    expect(dom_text(html)).toBe(expected)
+  })
+
+  // URLs and Markdown tokens: unlike text, only `;`-terminated references decode, so a query
+  // string's `&not`/`&copy` prefix survives; heading_text decodes like the DOM reads text
+  it.each([
+    [`?a=1&notify=2&copy=3`, `?a=1¬ify=2©=3`],
+    [`&copy 2024 &#38 x`, `© 2024 & x`],
+  ])(`%s stays literal, heading text %s`, (html, as_text) => {
+    expect(decode_entities(html)).toBe(html)
+    expect(heading_text(html)).toBe(as_text)
+    expect(dom_text(html)).toBe(as_text)
   })
 })
 
@@ -89,6 +112,9 @@ describe(`heading_text`, () => {
       `\\fracab < c d`,
     ],
     [`x {@html "<b>y</b>"} y {@html "\\x"} z`, true, `x  y  z`],
+    // any HTML5 named or numeric reference decodes, after tags are gone
+    [`A &rarr; <em>B</em>`, true, `A → B`],
+    [`Na&iuml;ve &frac12; &amp; &#x27;&#39; &foo;`, false, `Naïve ½ & '' &foo;`],
   ])(`heading_text(%j, %s) -> %j`, (inner, svelte, expected) => {
     expect(heading_text(inner, svelte)).toBe(expected)
   })

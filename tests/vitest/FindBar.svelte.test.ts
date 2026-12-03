@@ -186,7 +186,7 @@ describe(`FindBar`, () => {
     // one find_in override moves both the placeholder and the input label
     expect(input().placeholder).toBe(`Suchen in x…`)
     expect(input().getAttribute(`aria-label`)).toBe(`Suchen in x`)
-    // omitted keys (prev_match, close_shortcut) keep the defaults
+    // omitted keys (previous_match, close_shortcut) keep the defaults
     const buttons = [...document.querySelectorAll(`.find-bar button`)].map((btn) => [
       btn.getAttribute(`aria-label`),
       btn.getAttribute(`title`),
