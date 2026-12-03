@@ -1145,7 +1145,7 @@ describe(`code and math`, () => {
 
   test(`fence metadata handles delimiters and escaped quotes inside JSON values`, async () => {
     const result = await compile_page(
-      '```svelte example wrapper=["./Wrapper].svelte", "Wrapper"] id="quoted\\\" id"\n<p>Example</p>\n```',
+      '```svelte example wrapper=["./Wrapper].svelte", "Wrapper"] id="quoted\\" id"\n<p>Example</p>\n```',
       { examples: {} },
     )
     expect(result.code).toContain(`from "./Wrapper].svelte"`)
