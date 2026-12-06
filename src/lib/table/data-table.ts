@@ -1,13 +1,10 @@
 // Types and column statistics for DataTable. Everything here is DOM-free.
 import type { Snippet } from 'svelte'
 import type { ClassValue, HTMLAttributes } from 'svelte/elements'
+import type { ExportProps } from '../export'
 import type { CmdSection, ElementProps } from '../types'
 import type { DataTableLabels } from './labels'
 import type { ColumnFilterValue } from './types'
-
-// Every format a table can export, for opting in: <DataTable export_formats={TABLE_EXPORT_FORMATS}>
-export const TABLE_EXPORT_FORMATS = [`csv`, `tsv`, `json`, `md`, `tex`] as const
-export type TableExportFormat = (typeof TABLE_EXPORT_FORMATS)[number]
 
 // Cell value types for table data
 export type CellVal =
@@ -288,114 +285,112 @@ export function resolve_domain(
 export type DataTableProps<
   Row extends object = RowData,
   Prefs extends ColumnPrefs = ColumnPrefs,
-> = HTMLAttributes<HTMLDivElement> & {
-  // Hold large datasets in $state.raw: a deep $state proxy routes every cell read through a
-  // signal. Replace, don't mutate.
-  data: Row[]
-  // Discovered from the first 50 rows' keys when omitted
-  columns?: Column<Row>[]
-  sort_hint?: SortHint
-  cell?: CellSnippet<Row>
-  // Extra toolbar content, after the built-in buttons. Receives the export sources (text
-  // of the visible columns over the exported rows) for hosts rendering their own export UI.
-  controls?: Snippet<[{ sources: Record<TableExportFormat, () => string> }]>
-  // Sort keys by column ID in priority order: empty keeps the data's order, several sort by
-  // each in turn (Shift+click adds or removes one). Its initial value is the starting sort;
-  // bind it to control or persist the sort.
-  sort?: TableSort[]
-  // Format passed to format_number for columns without their own `format`
-  default_num_format?: string
-  // Numeric cells and summary values. Defaults to format_num: integers in full and other
-  // numbers to 3 significant digits, grouped from 5 digits on; pass e.g. a d3-format wrapper to honor
-  // `format` strings.
-  format_number?: (num: number, format?: string) => string
-  // Turns HTML-looking cells, labels and descriptions into markup for {@html}. Defaults to
-  // escaped plain text: pass a sanitizer to render formatting (never the raw string).
-  render_html?: (html: string) => string
-  // Per-column cell colors: a value-to-color function, or undefined to leave the column
-  // unpainted. Called again only when the column, its color stats or reactive state the hook
-  // reads change, so a data update that moves no extremum repaints only the edited cells.
-  column_color?: (
-    col: Column<Row>,
-    stats: ColorStats,
-  ) => ((num: number | null) => CellColor) | undefined
-  // Extra sections appended to a column's context menu (right-click a header or cell)
-  menu_sections?: (col: Column<Row>) => CmdSection[]
-  on_row_click?: (event: MouseEvent | KeyboardEvent, row: Row) => void
-  on_row_double_click?: (event: MouseEvent, row: Row) => void
-  // The row under the pointer, or null once it leaves the body; fires on row changes only
-  on_row_hover?: (row: Row | null) => void
-  // A row a linked view points at, shaded like the hovered row and scrolled into view.
-  // Needs row_key.
-  highlighted_row_id?: RowId | null
-  // Column IDs in display order. Bindable so drag reorders persist.
-  column_order?: string[]
-  // Per-column user tuning (width, pin, better direction, date format, filter), keyed
-  // by column ID. Bindable so hosts can persist and restore it.
-  column_prefs?: Record<string, Prefs>
-  // Built-in export menu (download a file); empty hides it. TSV goes to the clipboard.
-  export_formats?: readonly TableExportFormat[]
-  export_filename?: string
-  on_export?: (detail: { format: TableExportFormat; text: string }) => void
-  show_column_toggle?: boolean
-  // Show a per-column filter funnel in each header (range, checklist or substring,
-  // picked from the column's data). Individual columns opt out with `filter: false`.
-  show_filters?: boolean
-  // Append summary rows for every numeric column, computed over the rows left after
-  // search and filters. `true` shows mean; pass an array to pick and order the stats.
-  summary?: boolean | SummaryStat[]
-  // Row height preset, driving --table-cell-padding
-  density?: `compact` | `cosy` | `comfortable`
-  // Make cells keyboard-navigable: arrows move the active cell, Shift+arrow extends the
-  // selection, Alt+Left/Right moves a column. Off by default so tables that only display
-  // data don't add a tab stop; rows with on_row_click keep their own row-level keys.
-  keyboard_cells?: boolean
-  search?: Search
-  // Current search query. Bindable so parents can control or persist it.
-  search_query?: string
-  show_row_select?: boolean
-  pagination?: Pagination
-  // Row virtualization: only rows in view render, with spacer rows preserving scroll
-  // geometry, so DOM size stays bounded for any data length. The table then scrolls in its
-  // own box, capped at --table-virtual-max-height (70vh) unless scroll_props.style sets a
-  // max-height. Unset, it turns on past VIRTUAL_ROW_THRESHOLD data rows; false renders every
-  // row (page flow). Inactive when pagination is enabled.
-  virtual?: VirtualScroll
-  // Required for selection; identifies rows across sorting and data replacement. Without
-  // it rows are keyed by object identity, so a new object for a row remounts that row:
-  // pass it for live data that replaces row objects, to update their cells in place.
-  row_key?: Extract<keyof Row, string> | ((row: Row) => RowId)
-  // Zebra-stripe every other row (the 1st, 3rd, ...) in --table-stripe-bg, pinned cells
-  // included. Goes by row index, so virtualization's spacer rows can't flip the stripes the
-  // way a consumer's tr:nth-child(odd) rule would.
-  striped?: boolean
-  // Row reorder duration in ms; disabled for reduced motion and virtualized tables.
-  row_animation_ms?: number
-  selected_ids?: RowId[]
-  // Read-only output: every row left after search and filters, in the current sort order
-  // and across all pages (bind it to export or pick from what the table shows)
-  visible_rows?: Row[]
-  // Hidden column IDs. While undefined, the columns with `visible: false` are hidden (and
-  // follow column changes); the first toggle writes the full list. Bindable for persistence:
-  // bind an undefined state to start from the defaults.
-  hidden_columns?: string[]
-  // Attributes for the scroll container around the table; a `style` (e.g. a max-height)
-  // makes it the scroller, under a sticky header
-  scroll_props?: ElementProps<HTMLDivElement>
-  // Show a row number column as the first column
-  show_row_numbers?: boolean
-  // Offer a higher/lower-is-better toggle in the context menu of numeric columns
-  allow_better_toggle?: boolean
-  // Offer pin left / pin right / unpin in every column's context menu
-  allow_pinning?: boolean
-  // Toolbar visibility: on hover/focus (default), always, or never
-  show_controls?: `hover` | `always` | `never`
-  // Attributes spread onto the toolbar <section>; class merges with the built-in ones
-  controls_props?: HTMLAttributes<HTMLElement>
-  // Keep the toolbar shown, e.g. while a host's own pane in it is open
-  controls_active?: boolean
-  // The root .table-container element. Bindable for hosts resolving styles against it.
-  container_el?: HTMLDivElement
-  // Overrides for the built-in text (DATA_TABLE_LABELS), e.g. to translate it
-  labels?: Partial<DataTableLabels>
-}
+> = HTMLAttributes<HTMLDivElement> &
+  // The table as an image and its rows as CSV, TSV, JSON, Markdown and LaTeX: all offered
+  // unless `export_formats` picks some, [] hides the export pane
+  ExportProps & {
+    // Hold large datasets in $state.raw: a deep $state proxy routes every cell read through a
+    // signal. Replace, don't mutate.
+    data: Row[]
+    // Discovered from the first 50 rows' keys when omitted
+    columns?: Column<Row>[]
+    sort_hint?: SortHint
+    cell?: CellSnippet<Row>
+    // Extra toolbar content, after the built-in buttons
+    controls?: Snippet
+    // Sort keys by column ID in priority order: empty keeps the data's order, several sort by
+    // each in turn (Shift+click adds or removes one). Its initial value is the starting sort;
+    // bind it to control or persist the sort.
+    sort?: TableSort[]
+    // Format passed to format_number for columns without their own `format`
+    default_num_format?: string
+    // Numeric cells and summary values. Defaults to format_num: integers in full and other
+    // numbers to 3 significant digits, grouped from 5 digits on; pass e.g. a d3-format wrapper to honor
+    // `format` strings.
+    format_number?: (num: number, format?: string) => string
+    // Turns HTML-looking cells, labels and descriptions into markup for {@html}. Defaults to
+    // escaped plain text: pass a sanitizer to render formatting (never the raw string).
+    render_html?: (html: string) => string
+    // Per-column cell colors: a value-to-color function, or undefined to leave the column
+    // unpainted. Called again only when the column, its color stats or reactive state the hook
+    // reads change, so a data update that moves no extremum repaints only the edited cells.
+    column_color?: (
+      col: Column<Row>,
+      stats: ColorStats,
+    ) => ((num: number | null) => CellColor) | undefined
+    // Extra sections appended to a column's context menu (right-click a header or cell)
+    menu_sections?: (col: Column<Row>) => CmdSection[]
+    on_row_click?: (event: MouseEvent | KeyboardEvent, row: Row) => void
+    on_row_double_click?: (event: MouseEvent, row: Row) => void
+    // The row under the pointer, or null once it leaves the body; fires on row changes only
+    on_row_hover?: (row: Row | null) => void
+    // A row a linked view points at, shaded like the hovered row and scrolled into view.
+    // Needs row_key.
+    highlighted_row_id?: RowId | null
+    // Column IDs in display order. Bindable so drag reorders persist.
+    column_order?: string[]
+    // Per-column user tuning (width, pin, better direction, date format, filter), keyed
+    // by column ID. Bindable so hosts can persist and restore it.
+    column_prefs?: Record<string, Prefs>
+    show_column_toggle?: boolean
+    // Show a per-column filter funnel in each header (range, checklist or substring,
+    // picked from the column's data). Individual columns opt out with `filter: false`.
+    show_filters?: boolean
+    // Append summary rows for every numeric column, computed over the rows left after
+    // search and filters. `true` shows mean; pass an array to pick and order the stats.
+    summary?: boolean | SummaryStat[]
+    // Row height preset, driving --table-cell-padding
+    density?: `compact` | `cosy` | `comfortable`
+    // Make cells keyboard-navigable: arrows move the active cell, Shift+arrow extends the
+    // selection, Alt+Left/Right moves a column. Off by default so tables that only display
+    // data don't add a tab stop; rows with on_row_click keep their own row-level keys.
+    keyboard_cells?: boolean
+    search?: Search
+    // Current search query. Bindable so parents can control or persist it.
+    search_query?: string
+    show_row_select?: boolean
+    pagination?: Pagination
+    // Row virtualization: only rows in view render, with spacer rows preserving scroll
+    // geometry, so DOM size stays bounded for any data length. The table then scrolls in its
+    // own box, capped at --table-virtual-max-height (70vh) unless scroll_props.style sets a
+    // max-height. Unset, it turns on past VIRTUAL_ROW_THRESHOLD data rows; false renders every
+    // row (page flow). Inactive when pagination is enabled.
+    virtual?: VirtualScroll
+    // Required for selection; identifies rows across sorting and data replacement. Without
+    // it rows are keyed by object identity, so a new object for a row remounts that row:
+    // pass it for live data that replaces row objects, to update their cells in place.
+    row_key?: Extract<keyof Row, string> | ((row: Row) => RowId)
+    // Zebra-stripe every other row (the 1st, 3rd, ...) in --table-stripe-bg, pinned cells
+    // included. Goes by row index, so virtualization's spacer rows can't flip the stripes the
+    // way a consumer's tr:nth-child(odd) rule would.
+    striped?: boolean
+    // Row reorder duration in ms; disabled for reduced motion and virtualized tables.
+    row_animation_ms?: number
+    selected_ids?: RowId[]
+    // Read-only output: every row left after search and filters, in the current sort order
+    // and across all pages (bind it to export or pick from what the table shows)
+    visible_rows?: Row[]
+    // Hidden column IDs. While undefined, the columns with `visible: false` are hidden (and
+    // follow column changes); the first toggle writes the full list. Bindable for persistence:
+    // bind an undefined state to start from the defaults.
+    hidden_columns?: string[]
+    // Attributes for the scroll container around the table; a `style` (e.g. a max-height)
+    // makes it the scroller, under a sticky header
+    scroll_props?: ElementProps<HTMLDivElement>
+    // Show a row number column as the first column
+    show_row_numbers?: boolean
+    // Offer a higher/lower-is-better toggle in the context menu of numeric columns
+    allow_better_toggle?: boolean
+    // Offer pin left / pin right / unpin in every column's context menu
+    allow_pinning?: boolean
+    // Toolbar visibility: on hover/focus (default), always, or never
+    show_controls?: `hover` | `always` | `never`
+    // Attributes spread onto the toolbar <section>; class merges with the built-in ones
+    controls_props?: HTMLAttributes<HTMLElement>
+    // Keep the toolbar shown, e.g. while a host's own pane in it is open
+    controls_active?: boolean
+    // The root .table-container element. Bindable for hosts resolving styles against it.
+    container_el?: HTMLDivElement
+    // Overrides for the built-in text (DATA_TABLE_LABELS), e.g. to translate it
+    labels?: Partial<DataTableLabels>
+  }

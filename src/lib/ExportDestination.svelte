@@ -1,22 +1,32 @@
 <script lang="ts">
   import type { ExportTarget, FileExportState } from './browser/file-export.svelte.ts'
   import { file_pickers, PICKER_ID } from './internal/file-pickers'
+  import {
+    EXPORT_DESTINATION_LABELS,
+    merge_defaults,
+    type ExportDestinationLabels,
+  } from './labels'
   import { to_error } from './utils'
 
   let {
     state: export_state,
     disabled = false,
-  }: { state: FileExportState; disabled?: boolean } = $props()
+    labels,
+  }: {
+    state: FileExportState
+    disabled?: boolean
+    labels?: Partial<ExportDestinationLabels>
+  } = $props()
+  const msg = $derived(merge_defaults(EXPORT_DESTINATION_LABELS, labels))
   let choosing = $state(false)
   // the last chosen folder, kept so its radio can be picked again after another destination
   let folder = $state.raw<FileSystemDirectoryHandle | null>(null)
   const pickers = file_pickers()
   const name = $props.id()
+  const problem = $derived(export_state.filename_problem)
   const options = $derived<[ExportTarget, string][]>([
-    [`downloads`, `Downloads`],
-    ...(pickers.save
-      ? [[`save-as`, `Ask each time`] satisfies [ExportTarget, string]]
-      : []),
+    [`downloads`, msg.downloads],
+    ...(pickers.save ? [[`save-as`, msg.save_as] satisfies [ExportTarget, string]] : []),
     ...(folder ? [[folder, `${folder.name}/`] satisfies [ExportTarget, string]] : []),
   ])
   async function choose_folder() {
@@ -43,19 +53,19 @@
 
 <fieldset class="export-destination" disabled={disabled || export_state.busy || choosing}>
   <label>
-    File name
+    {msg.file_name}
     <input
       type="text"
       bind:value={export_state.filename}
-      aria-invalid={Boolean(export_state.filename_error)}
-      title="Base file name; the selected format adds its extension"
+      aria-invalid={Boolean(problem)}
+      title={msg.file_name_title}
     />
   </label>
   <!-- Only a browser with a file picker has a destination to choose; elsewhere exports go
     where the browser or the host app's download hook sends them, which this group cannot name -->
   {#if pickers.directory || pickers.save}
     <fieldset class="destination">
-      <legend>Save to</legend>
+      <legend>{msg.save_to}</legend>
       {#each options as [value, label] (label)}
         <label
           ><input
@@ -67,13 +77,13 @@
         >
       {/each}
       {#if pickers.directory}
-        <button type="button" onclick={choose_folder}>Choose folder…</button>
+        <button type="button" onclick={choose_folder}>{msg.choose_folder}</button>
       {/if}
     </fieldset>
   {/if}
 </fieldset>
-{#if export_state.filename_error || export_state.error}
-  <div role="alert">{export_state.filename_error || export_state.error}</div>
+{#if problem || export_state.error}
+  <div role="alert">{problem ? msg[`filename_${problem}`] : export_state.error}</div>
 {/if}
 
 <style>

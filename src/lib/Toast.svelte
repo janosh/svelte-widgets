@@ -168,6 +168,7 @@ announced by only some screen readers, and swapping aria-live mid-flight is as u
   bind:this={stack}
   {...rest}
   class={[`toast-stack`, rest.class]}
+  data-export-exclude
   data-position={position}
   onpointerenter={chain_handlers(() => set_hovered(true), rest.onpointerenter)}
   onpointerleave={chain_handlers(() => set_hovered(false), rest.onpointerleave)}

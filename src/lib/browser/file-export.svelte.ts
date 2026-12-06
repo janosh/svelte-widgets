@@ -24,6 +24,20 @@ export interface FileExportContext {
 
 export type ExportTarget = `downloads` | `save-as` | FileSystemDirectoryHandle
 
+// Where an export writes its files: an export pane's FileExportContext, or BROWSER_DOWNLOADS
+// for exports run outside one
+export type FileDestination = Omit<FileExportContext, `filename`>
+export const BROWSER_DOWNLOADS: FileDestination = {
+  destination: `downloads`,
+  open: async (filename, mime, signal) => {
+    signal?.throwIfAborted()
+    return async (data) => {
+      signal?.throwIfAborted()
+      download(data, filename, mime)
+    }
+  },
+}
+
 // Folder writes in progress, claimed page-wide so same-name exports can't clobber each other
 const writing = new Set<string>()
 
@@ -38,7 +52,7 @@ const assert_free = async (directory: FileSystemDirectoryHandle, filename: strin
 }
 
 // One destination per export UI, shared by all its formats. Native handles stay in memory.
-// `run` validates the name and hands the task `open`.
+// `run` hands the task `open`, unless the name is unusable (`disabled`).
 export class FileExportState {
   // follows the default until the user types a name, which then sticks (a default derived from
   // e.g. the current trajectory frame changes during playback)
@@ -52,15 +66,14 @@ export class FileExportState {
   destination = $state.raw<ExportTarget>(`downloads`)
   busy = $state(false)
   error = $state(``)
-  // checks the trimmed name `run` passes on, so ` .` can't slip through as a dotfile
-  filename_error = $derived.by(() => {
+  // What makes the name unusable, checked on the trimmed name `run` passes on, so ` .` can't
+  // slip through as a dotfile. Export UIs show their own text for it (see ExportDestination).
+  filename_problem = $derived.by((): `empty` | `separator` | null => {
     const name = this.filename.trim()
-    if (!name || /^[.]+$/.test(name)) return `Enter a file name.`
-    if (/[/\\\p{Cc}]/u.test(name))
-      return `Enter a name without path separators; choose the folder below.`
-    return ``
+    if (!name || /^[.]+$/.test(name)) return `empty`
+    return /[/\\\p{Cc}]/u.test(name) ? `separator` : null
   })
-  disabled = $derived(this.busy || Boolean(this.filename_error))
+  disabled = $derived(this.busy || this.filename_problem !== null)
 
   constructor(private readonly default_filename: () => string) {}
 
@@ -68,23 +81,19 @@ export class FileExportState {
   // passed to `open` ends the task without an error message; any other error shows, even an
   // AbortError from elsewhere
   async run(task: (context: FileExportContext) => unknown) {
-    if (this.busy) return
+    if (this.disabled) return
     this.error = ``
     this.busy = true
     const signals: AbortSignal[] = []
     // Save As files picked but not (fully) written yet, removed again while still empty
     const unwritten = new Set<FileSystemFileHandle>()
     try {
-      if (this.filename_error) throw new Error(this.filename_error)
       const { destination } = this
       const open = async (filename: string, mime: string, signal?: AbortSignal) => {
         if (signal) signals.push(signal)
-        signal?.throwIfAborted()
         if (destination === `downloads`)
-          return async (data: DownloadData) => {
-            signal?.throwIfAborted()
-            download(data, filename, mime)
-          }
+          return BROWSER_DOWNLOADS.open(filename, mime, signal)
+        signal?.throwIfAborted()
         if (destination === `save-as`) {
           const handle = await save_file_dialog(filename, mime)
           unwritten.add(handle)

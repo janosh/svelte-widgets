@@ -171,6 +171,110 @@ test(`the default pane is capped to the viewport at phone width`, async ({ page 
   )
 })
 
+// An absolute pane inside a query container that an ancestor clips: layout the unit tests can
+// only mock. The pane anchors with its tab hanging off the container's right edge, taller
+// than the clipping box.
+test.describe(`an absolute pane in a clipped query container`, () => {
+  const open_contained = async (page: Page) => {
+    await goto(page, `/draggable-pane`, { waitUntil: `networkidle` })
+    const host = page.locator(`.contained-pane-demo`)
+    await host.scrollIntoViewIfNeeded()
+    await host.locator(`button.pane-toggle`).click()
+    const pane = host.locator(`div.draggable-pane`)
+    await expect(pane).toBeVisible()
+    return { host, pane, handle: pane.locator(`.drag-handle`) }
+  }
+  // the pane's box with its protruding control tab, beside the host's and the viewport's
+  const geometry = (pane: Locator) =>
+    pane.evaluate((node) => {
+      const [rect, tab, host] = [
+        node,
+        node.querySelector(`:scope > .control-tab`),
+        node.closest(`.contained-pane-demo`),
+      ].map((element) => {
+        if (!element) throw new Error(`incomplete pane geometry`)
+        return element.getBoundingClientRect()
+      })
+      return {
+        left: rect.left,
+        top: rect.top,
+        right: Math.max(rect.right, tab.right),
+        bottom: rect.bottom,
+        host_left: host.left,
+        host_right: host.right,
+        host_bottom: host.bottom,
+        viewport: [innerWidth, innerHeight],
+      }
+    })
+
+  test(`sits inside the container and ends above the box that clips it`, async ({
+    page,
+  }) => {
+    const { pane } = await open_contained(page)
+    await expect
+      .poll(async () => {
+        const { left, right, bottom, host_left, host_right, host_bottom } =
+          await geometry(pane)
+        return {
+          // 4px container gap, less 1px of host border and sub-pixel rounding
+          contained: left >= host_left + 3 && right <= host_right - 3,
+          reachable: bottom <= host_bottom - 3,
+        }
+      })
+      .toEqual({ contained: true, reachable: true })
+    // capped by the clipping box, not by content that fits
+    const content = pane.locator(`.pane-content`)
+    expect(
+      await content.evaluate((node) => node.scrollHeight > node.clientHeight),
+      `the pane content should scroll`,
+    ).toBe(true)
+  })
+
+  test(`a dragged pane is pulled back in when the container narrows`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1200, height: 800 })
+    const { pane, handle } = await open_contained(page)
+    const before = await geometry(pane)
+    // stays where it is dropped (inside the container still)
+    await mouse_drag(page, await center_of(handle), [-40, 0])
+    await expect
+      .poll(async () => (await geometry(pane)).left)
+      .toBeCloseTo(before.left - 40, 0)
+
+    await page.setViewportSize({ width: 700, height: 800 })
+    await expect
+      .poll(async () => {
+        const { left, right, host_left, host_right } = await geometry(pane)
+        return (
+          host_right < before.right && left >= host_left + 3 && right <= host_right - 3
+        )
+      })
+      .toBe(true)
+  })
+
+  test(`a pane dragged off screen in fullscreen comes back, tab included`, async ({
+    page,
+  }) => {
+    const { host, pane, handle } = await open_contained(page)
+    await host.getByRole(`button`, { name: `Fullscreen` }).click()
+    await page.waitForFunction(() =>
+      document.fullscreenElement?.classList.contains(`contained-pane-demo`),
+    )
+    // the press on the button, outside the pane, dismissed it
+    await host.locator(`button.pane-toggle`).click()
+    await expect(pane).toBeVisible()
+    await mouse_drag(page, await center_of(handle), [2000, 1500])
+    await expect
+      .poll(async () => {
+        const { left, top, right, bottom, viewport } = await geometry(pane)
+        const [width, height] = viewport
+        return left >= 3.5 && top >= 3.5 && right <= width - 3.5 && bottom <= height - 3.5
+      })
+      .toBe(true)
+  })
+})
+
 // The pane's Escape layer listens on the document in capture phase, so it used to close the
 // whole pane before an open dropdown or popover inside it saw the key. The auto popover
 // closes through the browser's close watcher, which happy-dom lacks.

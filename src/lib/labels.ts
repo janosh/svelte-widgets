@@ -147,6 +147,48 @@ export const DRAGGABLE_PANE_LABELS = {
 }
 export type DraggablePaneLabels = typeof DRAGGABLE_PANE_LABELS
 
+// the file name field and destination choice above an export pane's formats
+export const EXPORT_DESTINATION_LABELS = {
+  file_name: `File name`,
+  file_name_title: `Base file name; the selected format adds its extension`,
+  // shown in place of an unusable file name
+  filename_empty: `Enter a file name.`,
+  filename_separator: `Enter a name without path separators; choose the folder below.`,
+  save_to: `Save to`,
+  downloads: `Downloads`,
+  save_as: `Ask each time`,
+  choose_folder: `Choose folder…`,
+}
+export type ExportDestinationLabels = typeof EXPORT_DESTINATION_LABELS
+
+const EXPORT_FORMAT_NAMES: Record<string, string> = {
+  webp: `WebP`,
+  md: `Markdown`,
+  tex: `LaTeX`,
+}
+export const EXPORT_PANEL_LABELS = {
+  ...EXPORT_DESTINATION_LABELS, // forwarded to ExportDestination
+  // titles of the standard sections and names of their formats (see export_sections)
+  image: `Image`,
+  data: `Data`,
+  format: (format: string): string => EXPORT_FORMAT_NAMES[format] ?? format.toUpperCase(),
+  // aria-label and tooltip of each format's buttons
+  download: (format: string) => `Download ${format}`,
+  copy: (format: string) => `Copy ${format} to clipboard`,
+  copied: `Copied!`,
+  copy_failed: `Copy failed`,
+  // appended to a raster format's download tooltip
+  at_dpi: (dpi: number) => `(${dpi} DPI)`,
+  dpi: `DPI`,
+  dpi_title: `Resolution of PNG, WebP and JPEG in dots per inch`,
+  background: `Background`,
+  background_title: `Paint the page's background behind the figure (default: transparent)`,
+  // aria-labels of the hover popovers holding a section's or format's hint
+  section_details: `Export section details`,
+  format_details: `Export format details`,
+}
+export type ExportPanelLabels = typeof EXPORT_PANEL_LABELS
+
 export const FILE_DETAILS_LABELS = {
   toggle_all: `Toggle all`, // title of the open/close-all button
   open_all: `Open all`,

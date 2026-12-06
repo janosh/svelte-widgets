@@ -1,11 +1,14 @@
 import {
   dpi_to_scale,
+  encode_canvas,
   export_figure,
   observe_canvas_presence,
   set_export_painter,
+  set_export_renderer,
   set_png_dpi,
   type FigureExportOptions,
 } from '#lib/figure-export.ts'
+import { figure_sources } from '#lib/export.ts'
 import { crc32 } from 'node:zlib'
 import { next_task as flush } from './index'
 import {
@@ -86,7 +89,12 @@ const mock_offscreen_canvas = (): HTMLCanvasElement & {
     }),
     toBlob: make_mock_toBlob(),
   }
-  vi.spyOn(document, `createElement`).mockReturnValue(canvas as unknown as HTMLElement)
+  // other elements stay real: get_bg_color probes colors with a <div>
+  vi.spyOn(document, `createElement`).mockImplementation((tag: string) =>
+    tag === `canvas`
+      ? (canvas as unknown as HTMLElement)
+      : document.createElementNS(`http://www.w3.org/1999/xhtml`, tag),
+  )
   return canvas as unknown as HTMLCanvasElement & { getContext: ReturnType<typeof vi.fn> }
 }
 
@@ -142,6 +150,15 @@ test(`observe_canvas_presence hands over canvases coming and going, ignoring oth
   await flush()
   expect(set).toHaveBeenLastCalledWith(null)
   expect(query_spy).toHaveBeenCalledTimes(3)
+  // a selector picks the viewer's canvas over an earlier one (a plot's marker canvas)
+  const picked = vi.fn()
+  const stop_picked = observe_canvas_presence(wrapper, picked, `.stage canvas`)
+  onTestFinished(() => stop_picked?.())
+  const stage = Object.assign(document.createElement(`div`), { className: `stage` })
+  stage.append(document.createElement(`canvas`))
+  wrapper.append(document.createElement(`canvas`), stage)
+  await flush()
+  expect(picked.mock.calls).toEqual([[null], [stage.firstChild]])
   // without a wrapper there is nothing to observe
   const unwrapped = vi.fn()
   expect(observe_canvas_presence(undefined, unwrapped)).toBeUndefined()
@@ -450,8 +467,9 @@ test(`HTML figures redraw backgrounds and text in CSS stacking order, skipping e
   // like a split periodic-table tile: value label (z 2) before its segment (z 1) in the DOM
   document.body.innerHTML = `<div class="tile">
     <span style="position: absolute; z-index: 2">18</span>
-    <span>Fe</span>
+    <span style="text-transform: uppercase">Fe</span>
     <div style="position: absolute; z-index: 1; background-color: rgb(0, 0, 255)"></div>
+    <section data-export-backdrop style="background-color: rgb(9, 9, 9)"><b style="text-transform: lowercase">Iron</b></section>
     <i style="position: absolute; z-index: -1; background-color: rgb(0, 255, 0)"></i>
     <figcaption data-export-exclude>hint</figcaption>
     <svg viewBox="0 0 1000 1000"><path style="vector-effect: non-scaling-stroke" d="M0 0h9"/></svg>
@@ -472,11 +490,24 @@ test(`HTML figures redraw backgrounds and text in CSS stacking order, skipping e
       ? node.textContent
       : (node.getAttribute(`fill`) ?? node.localName),
   )
-  expect(painted).toEqual([`rgb(0, 255, 0)`, `Fe`, `svg`, `rgb(0, 0, 255)`, `18`])
+  // text in the case CSS shows it in; a backdrop's own background stays out, its content in
+  expect(painted).toEqual([`rgb(0, 255, 0)`, `FE`, `iron`, `svg`, `rgb(0, 0, 255)`, `18`])
   // stretched tile-plot viewBoxes need their strokes kept at screen width
   expect(group?.querySelector(`path`)?.getAttribute(`vector-effect`)).toBe(
     `non-scaling-stroke`,
   )
+  // z-index: 0 starts a stacking context like any number: its z-index 5 child stays under
+  // the z-index 1 sibling that follows the context
+  document.body.innerHTML = `<div class="stack">
+    <div style="position: relative; z-index: 0"><b style="position: absolute; z-index: 5; background-color: rgb(255, 0, 0)"></b></div>
+    <i style="position: absolute; z-index: 1; background-color: rgb(0, 0, 255)"></i>
+  </div>`
+  const stack = document.querySelector<HTMLElement>(`.stack`)
+  if (!stack) throw new Error(`stack not mounted`)
+  const fills = [...parse_svg(await svg_markup(stack)).querySelectorAll(`rect`)].map(
+    (rect) => rect.getAttribute(`fill`),
+  )
+  expect(fills).toEqual([`rgb(255, 0, 0)`, `rgb(0, 0, 255)`])
   // a chart's overlays must not inherit its root's centered text or stroke
   document.body.innerHTML = `<div><svg viewBox="0 0 40 20" text-anchor="middle" stroke="red"></svg><div data-export-overlay><span>legend</span></div></div>`
   const chart = document.querySelector(`svg`)
@@ -502,13 +533,13 @@ describe(`export_figure as PNG`, () => {
   // one row per svg_viewbox() rejection branch (length !== 4, non-finite, width/height <= 0)
   // and per invalid DPI
   test.each<[string | undefined, number, string]>([
-    [undefined, 72, `Invalid SVG dimensions for PNG export`],
-    [`0 0`, 72, `Invalid SVG dimensions for PNG export`],
-    [`0 0 foo 100`, 72, `Invalid SVG dimensions for PNG export`],
-    [`0 0 0 100`, 72, `Invalid SVG dimensions for PNG export`],
-    [`0 0 100 -50`, 72, `Invalid SVG dimensions for PNG export`],
-    [`0 0 100 100`, 0, `Invalid PNG DPI`],
-    [`0 0 100 100`, NaN, `Invalid PNG DPI`],
+    [undefined, 72, `Invalid SVG dimensions for image export`],
+    [`0 0`, 72, `Invalid SVG dimensions for image export`],
+    [`0 0 foo 100`, 72, `Invalid SVG dimensions for image export`],
+    [`0 0 0 100`, 72, `Invalid SVG dimensions for image export`],
+    [`0 0 100 -50`, 72, `Invalid SVG dimensions for image export`],
+    [`0 0 100 100`, 0, `Invalid DPI for export`],
+    [`0 0 100 100`, NaN, `Invalid DPI for export`],
   ])(`rejects viewBox %s at %s DPI`, async (viewbox, dpi, message) => {
     await expect(png_of(make_svg(viewbox), dpi)).rejects.toThrow(message)
   })
@@ -582,7 +613,7 @@ describe(`export_figure as PNG`, () => {
     [`throw`, `load`, `encoding failed`],
     [`timeout`, `load`, `toBlob timed out`],
     [`image-throw`, `throw`, `image setup failed`],
-    [`image-error`, `error`, `Failed to load SVG for PNG export`],
+    [`image-error`, `error`, `Failed to load SVG for image export`],
     [`image-timeout`, `never`, `SVG image load timed out`],
     [`image-slow`, `load`, null],
   ] as const)(`PNG export cleanup: %s`, async (outcome, image_event, message) => {
@@ -612,150 +643,159 @@ describe(`export_figure as PNG`, () => {
   })
 })
 
-describe(`export_figure of a canvas`, () => {
-  // a frame canvas with a canvas layer over its right half and an HTML legend, the frame
-  // laid out at 40x20 CSS px
+describe(`export_figure of a figure holding canvases`, () => {
+  // a viewer laid out at 40x20 CSS px: a frame canvas filling it, a canvas layer over its
+  // right half and an HTML legend
   const mount_scene = () => {
-    document.body.innerHTML = `<div><canvas class="frame"></canvas><canvas class="layer"></canvas><div class="legend" style="background-color: rgb(255, 0, 0)"><span>Fe</span></div></div>`
+    document.body.innerHTML = `<div class="viewer" style="background-color: rgb(9, 9, 9)" data-export-backdrop><canvas class="frame"></canvas><canvas class="layer"></canvas><div class="legend" style="background-color: rgb(255, 0, 0)"><span>Fe</span></div><button>Reset</button><span class="sr-only" style="overflow: hidden">3 of 9 selected</span><span style="opacity: 0">ghost</span><span style="opacity: 0" data-export-only>Na</span></div>`
+    const viewer = document.querySelector<HTMLElement>(`.viewer`)
     const [frame, layer] = document.querySelectorAll(`canvas`)
-    const legend = document.querySelector<HTMLElement>(`.legend`)
-    if (!frame || !layer || !legend) throw new Error(`scene not mounted`)
+    if (!viewer || !frame || !layer) throw new Error(`scene not mounted`)
+    for (const canvas of [frame, layer]) Object.assign(canvas, { width: 40, height: 20 })
+    frame.toDataURL = () => `data:image/png;base64,FRAME`
     layer.toDataURL = () => `data:image/png;base64,LAYER`
     vi.spyOn(Element.prototype, `getBoundingClientRect`).mockImplementation(function (
       this: Element,
     ) {
+      if (this.matches(`.sr-only`)) return new DOMRect(10, 10, 1, 1)
       return this === layer ? new DOMRect(30, 15, 20, 10) : new DOMRect(10, 10, 40, 20)
     })
     vi.spyOn(Range.prototype, `getBoundingClientRect`).mockReturnValue(
       new DOMRect(12, 12, 10, 10),
     )
-    const render_frame = vi.fn(async () => png_blob())
-    return { frame, layer, legend, render_frame }
+    return { viewer, frame, layer }
   }
+  const box_of = (node: Element) =>
+    [`x`, `y`, `width`, `height`].map((attr) => node.getAttribute(attr))
 
-  test(`SVG embeds the frame, then canvas layers, then HTML overlays as vectors`, async () => {
-    const { frame, layer, legend, render_frame } = mount_scene()
-    const blob = await export_figure(frame, {
+  test(`SVG embeds each canvas at its box under the HTML drawn over it`, async () => {
+    const { viewer, frame, layer } = mount_scene()
+    // a renderer (a GPU scene re-rendering itself) wins over the canvas's pixels
+    const renderer = vi.fn(async () => png_blob())
+    const remove_renderer = set_export_renderer(frame, renderer)
+    expect(Reflect.get(frame, Symbol.for(`svelte-widgets.export-renderer`))).toBe(
+      renderer,
+    )
+    const painter = vi.fn((target: HTMLCanvasElement) => {
+      target.toDataURL = () => `data:image/png;base64,PAINTED`
+    })
+    set_export_painter(layer, painter)
+    const blob = await export_figure(viewer, {
       format: `svg`,
       dpi: 216,
       background: `white`,
-      overlays: [legend, layer],
-      render_frame,
     })
-    expect(render_frame).toHaveBeenCalledExactlyOnceWith(frame, 216)
+    expect(renderer).toHaveBeenCalledExactlyOnceWith(216)
+    expect(painter).toHaveBeenCalledExactlyOnceWith(expect.any(HTMLCanvasElement), 3)
     expect(blob.type).toBe(`image/svg+xml`)
     const exported = parse_svg(await blob.text())
     expect(
       [`viewBox`, `width`, `height`].map((attr) => exported.getAttribute(attr)),
     ).toEqual([`0 0 40 20`, `40`, `20`])
-    const layers = [...exported.children].map(
+    // the backdrop, then the viewer in paint order: its own background, controls and live
+    // regions left out
+    expect([...exported.children].map((node) => node.localName)).toEqual([`rect`, `g`])
+    expect(exported.firstElementChild?.getAttribute(`fill`)).toBe(`white`)
+    const drawn = [...(exported.querySelector(`g`)?.children ?? [])].map(
       (node) =>
-        `${node.localName} ${node.getAttribute(`fill`) ?? node.getAttribute(`href`)?.slice(0, 27) ?? ``}`,
+        `${node.localName} ${node.getAttribute(`href`)?.slice(0, 29) ?? (node.textContent || node.getAttribute(`fill`))}`,
     )
-    expect(layers).toEqual([
-      `rect white`, // the backdrop, under everything
-      `image data:image/png;base64,iVBOR`,
-      `image data:image/png;base64,LAYER`,
-      `g `,
+    expect(drawn).toEqual([
+      `image data:image/png;base64,iVBORw0`,
+      `image data:image/png;base64,PAINTED`,
+      `rect rgb(255, 0, 0)`,
+      `text Fe`,
+      // a stand-in the screen hides by opacity, unlike the hidden text before it
+      `text Na`,
     ])
-    const layer_image = exported.querySelectorAll(`image`)[1]
-    expect(
-      [`x`, `y`, `width`, `height`].map((attr) => layer_image.getAttribute(attr)),
-    ).toEqual([`20`, `5`, `20`, `10`])
-    expect(exported.querySelector(`g text`)?.textContent).toBe(`Fe`)
-    expect(exported.querySelector(`g rect`)?.getAttribute(`fill`)).toBe(`rgb(255, 0, 0)`)
+    const [frame_image, layer_image] = exported.querySelectorAll(`image`)
+    expect(box_of(frame_image)).toEqual([`0`, `0`, `40`, `20`])
+    expect(box_of(layer_image)).toEqual([`20`, `5`, `20`, `10`])
+    expect(frame_image.getAttribute(`preserveAspectRatio`)).toBe(`none`)
+
+    // without renderer or painter a canvas embeds its screen pixels
+    remove_renderer()
+    const plain = parse_svg(await svg_markup(viewer)).querySelector(`image`)
+    expect(plain?.getAttribute(`href`)).toBe(`data:image/png;base64,FRAME`)
   })
 
-  test(`PNG composites frame, layers and the rasterized HTML overlays at export resolution`, async () => {
-    const { frame, layer, legend, render_frame } = mount_scene()
-    // without overlays or a backdrop the frame is the file
+  // only the walk's own unclipped content groups are flattened, never a chart's
+  test(`a chart inside the figure keeps its groups and their transforms`, async () => {
+    const { viewer } = mount_scene()
+    viewer.style.overflow = `hidden`
+    viewer
+      .querySelector(`.legend`)
+      ?.insertAdjacentHTML(
+        `beforeend`,
+        `<svg viewBox="0 0 40 20"><g transform="translate(1, 2)"><circle r="1"/></g></svg>`,
+      )
+    const exported = parse_svg(await svg_markup(viewer))
+    expect(exported.querySelector(`svg svg > g[transform] > circle`)).not.toBeNull()
+    expect(exported.querySelectorAll(`g`)).toHaveLength(2)
+  })
+
+  test(`raster output rasterizes the same SVG at export resolution`, async () => {
+    const { viewer, frame } = mount_scene()
     const frame_png = png_blob()
-    render_frame.mockResolvedValueOnce(frame_png)
-    expect(await export_figure(frame, { format: `png`, render_frame })).toBe(frame_png)
+    const renderer = vi.fn(async () => frame_png)
+    set_export_renderer(frame, renderer)
+    // a bare canvas as PNG without a backdrop is its frame
+    expect(await export_figure(frame, { format: `png` })).toBe(frame_png)
     const target = mock_offscreen_canvas()
     const object_url = mock_object_url()
     const images = mock_image(`load`)
-    const bitmap = { close: vi.fn() }
-    vi.stubGlobal(
-      `createImageBitmap`,
-      vi.fn(async () => bitmap),
-    )
-    const png = await export_figure(frame, {
-      format: `png`,
-      background: `white`,
-      overlays: [legend, layer],
-      render_frame,
-    })
+    const png = await export_figure(viewer, { format: `png` })
     expect((await read_png(png)).dpi).toBeCloseTo(144, 1)
     expect([target.width, target.height]).toEqual([80, 40])
-    target.getContext(`2d`)
-    const ctx = target.getContext.mock.results[0].value as Record<
-      `scale` | `fillRect` | `drawImage`,
-      ReturnType<typeof vi.fn>
-    > & { fillStyle?: string }
-    expect(ctx.scale).toHaveBeenCalledExactlyOnceWith(2, 2)
-    expect(ctx.fillStyle).toBe(`white`)
-    expect(ctx.fillRect).toHaveBeenCalledExactlyOnceWith(0, 0, 40, 20)
-    expect(ctx.drawImage.mock.calls).toEqual([
-      [bitmap, 0, 0, 40, 20],
-      [layer, 20, 5, 20, 10],
-      [images[0], 0, 0, 40, 20],
-    ])
-    expect(bitmap.close).toHaveBeenCalledOnce()
-    // the HTML overlays rasterize sized in export pixels, without the canvas layer
-    const overlay_svg = parse_svg(
-      await (object_url.create.mock.calls[0][0] as Blob).text(),
-    )
-    expect(
-      [`width`, `height`, `viewBox`].map((attr) => overlay_svg.getAttribute(attr)),
-    ).toEqual([`80`, `40`, `0 0 40 20`])
-    expect(overlay_svg.querySelector(`text`)?.textContent).toBe(`Fe`)
-    expect(overlay_svg.querySelector(`image`)).toBeNull()
-    // a backdrop alone still composites: the frame is drawn over it
-    ctx.drawImage.mockClear()
-    await export_figure(frame, { format: `png`, background: `black`, render_frame })
-    expect(ctx.fillStyle).toBe(`black`)
-    expect(ctx.drawImage.mock.calls).toEqual([[bitmap, 0, 0, 40, 20]])
-  })
-
-  // a layer with a painter (an annotation canvas) is redrawn at export scale, not upscaled
-  test(`canvas layers repaint through their export painter at the export scale`, async () => {
-    const { frame, layer, render_frame } = mount_scene()
-    const painter = vi.fn((target: HTMLCanvasElement) => {
-      target.toDataURL = () => `data:image/png;base64,PAINTED`
-    })
-    set_export_painter(layer, painter)
-    const svg_blob = await export_figure(frame, {
-      format: `svg`,
-      dpi: 216,
-      overlays: [layer],
-      render_frame,
-    })
-    expect(painter).toHaveBeenCalledExactlyOnceWith(expect.any(HTMLCanvasElement), 3)
-    const layer_image = parse_svg(await svg_blob.text()).querySelectorAll(`image`)[1]
-    expect(
-      [`href`, `x`, `y`, `width`, `height`].map((attr) => layer_image.getAttribute(attr)),
-    ).toEqual([`data:image/png;base64,PAINTED`, `20`, `5`, `20`, `10`])
-
-    painter.mockClear()
-    const target = mock_offscreen_canvas()
-    const bitmap = { close: vi.fn() }
-    vi.stubGlobal(
-      `createImageBitmap`,
-      vi.fn(async () => bitmap),
-    )
-    await export_figure(frame, { format: `png`, overlays: [layer], render_frame })
-    expect(painter).toHaveBeenCalledExactlyOnceWith(target, 2)
     const ctx = target.getContext.mock.results[0].value as {
       drawImage: ReturnType<typeof vi.fn>
     }
-    expect(ctx.drawImage.mock.calls).toEqual([
-      [bitmap, 0, 0, 40, 20],
-      [target, 20, 5, 20, 10],
-    ])
+    expect(ctx.drawImage.mock.calls).toEqual([[images[0], 0, 0, 80, 40]])
+    const rasterized = parse_svg(
+      await (object_url.create.mock.calls[0][0] as Blob).text(),
+    )
+    expect(
+      [`width`, `height`, `viewBox`].map((attr) => rasterized.getAttribute(attr)),
+    ).toEqual([`80`, `40`, `0 0 40 20`])
+    expect(rasterized.querySelectorAll(`image`)).toHaveLength(2)
+    expect(rasterized.querySelector(`text`)?.textContent).toBe(`Fe`)
   })
 
-  test(`the default frame repaints through the export painter at the export scale`, async () => {
+  test.each([
+    [`data-export-backdrop`, `10 20 51 31`], // whole px around the legend
+    [``, `0 0 100 80`],
+  ])(`a figure marked "%s" spans viewBox %s`, async (marker, viewbox) => {
+    document.body.innerHTML = `<div class="viewer" ${marker}><button>Reset</button><p style="background-color: red"></p></div>`
+    const viewer = document.querySelector<HTMLElement>(`.viewer`)
+    if (!viewer) throw new Error(`viewer not mounted`)
+    vi.spyOn(Element.prototype, `getBoundingClientRect`).mockImplementation(function (
+      this: Element,
+    ) {
+      return this === viewer
+        ? new DOMRect(5, 5, 100, 80)
+        : new DOMRect(15.4, 25.6, 50, 30)
+    })
+    expect(parse_svg(await svg_markup(viewer)).getAttribute(`viewBox`)).toBe(viewbox)
+  })
+
+  test(`a canvas without pixels is left out, one that cannot be read back fails the export`, async () => {
+    const { viewer, frame, layer } = mount_scene()
+    layer.width = 0
+    expect(parse_svg(await svg_markup(viewer)).querySelectorAll(`image`)).toHaveLength(1)
+    // a figure missing its canvas would pass for the whole one
+    frame.toDataURL = () => {
+      throw new DOMException(`tainted`, `SecurityError`)
+    }
+    await expect(svg_markup(viewer)).rejects.toThrow(
+      `Cannot export a canvas holding cross-origin content`,
+    )
+    frame.toDataURL = () => {
+      throw new Error(`context lost`)
+    }
+    await expect(svg_markup(viewer)).rejects.toThrow(`context lost`)
+  })
+
+  test(`a bare canvas repaints through its export painter at the export scale`, async () => {
     const { frame } = mount_scene()
     const target = mock_offscreen_canvas()
     const painter = vi.fn()
@@ -765,24 +805,173 @@ describe(`export_figure of a canvas`, () => {
     expect((await read_png(png)).dpi).toBeCloseTo(216, 1)
   })
 
-  test.each([
-    [`an unlaid canvas`, `canvas`, `Cannot export a canvas that has not been laid out`],
-    [
-      `overlays on an SVG root`,
-      `svg`,
-      `overlays and render_frame apply to canvas figures only`,
-    ],
-  ])(`rejects %s`, async (_label, root_kind, message) => {
-    const { frame, legend, render_frame } = mount_scene()
+  test(`rejects a figure that has not been laid out`, async () => {
+    const { viewer, frame } = mount_scene()
+    const renderer = vi.fn(async () => png_blob())
+    set_export_renderer(frame, renderer)
     vi.spyOn(Element.prototype, `getBoundingClientRect`).mockReturnValue(new DOMRect())
-    const root = root_kind === `canvas` ? frame : make_svg(`0 0 10 10`)
-    await expect(
-      // @ts-expect-error -- the overloads keep canvas-only options off non-canvas roots
-      export_figure(root, { format: `svg`, overlays: [legend], render_frame }),
-    ).rejects.toThrow(message)
+    await expect(svg_markup(viewer)).rejects.toThrow(
+      `Cannot export an element that has not been laid out`,
+    )
     // checked before the (possibly GPU) frame render
-    expect(render_frame).not.toHaveBeenCalled()
+    expect(renderer).not.toHaveBeenCalled()
   })
+})
+
+describe(`raster formats`, () => {
+  const encoding_canvas = (
+    type: string | null,
+    bytes = type === `image/jpeg` ? jpeg_bytes : Buffer.from(png_base64, `base64`),
+  ) => {
+    const canvas = document.createElement(`canvas`)
+    canvas.toBlob = vi.fn((callback: BlobCallback) =>
+      callback(type === null ? null : new Blob([bytes], { type })),
+    )
+    return canvas
+  }
+  // start of image, a JFIF header declaring 72 dots per inch, end of image
+  // oxfmt-ignore
+  const jpeg_bytes = Uint8Array.of(0xff, 0xd8, 0xff, 0xe0, 0, 16, 0x4a, 0x46, 0x49, 0x46, 0, 1, 1, 1, 0, 72, 0, 72, 0, 0, 0xff, 0xd9)
+  const jpeg_density = async (blob: Blob) => {
+    const bytes = new Uint8Array(await blob.arrayBuffer())
+    const view = new DataView(bytes.buffer)
+    return { unit: bytes[13], x: view.getUint16(14), y: view.getUint16(16), bytes }
+  }
+
+  test.each([
+    [`png`, `image/png`],
+    [`webp`, `image/webp`],
+    [`jpeg`, `image/jpeg`],
+  ] as const)(`encode_canvas writes %s with the quality given`, async (format, mime) => {
+    const canvas = encoding_canvas(mime)
+    const blob = await encode_canvas(canvas, 300, format, 0.5)
+    expect(blob.type).toBe(mime)
+    expect(canvas.toBlob).toHaveBeenCalledExactlyOnceWith(expect.any(Function), mime, 0.5)
+    if (format === `png`) expect((await read_png(blob)).dpi).toBeCloseTo(300, 1)
+    if (format === `jpeg`)
+      expect(await jpeg_density(blob)).toMatchObject({ unit: 1, x: 300, y: 300 })
+  })
+
+  // a browser without the encoder answers with a PNG, which would be saved under the wrong name
+  test.each([
+    [`image/png`, `This browser cannot encode WEBP images`],
+    [null, `Failed to generate WEBP`],
+  ])(`encode_canvas rejects a %s answer to a WebP request`, async (type, message) => {
+    await expect(encode_canvas(encoding_canvas(type), 144, `webp`)).rejects.toThrow(
+      message,
+    )
+  })
+
+  test(`a JPEG's DPI replaces its JFIF header or adds one, and other bytes are refused`, async () => {
+    const encode = (bytes: Uint8Array<ArrayBuffer>, dpi: number) =>
+      encode_canvas(encoding_canvas(`image/jpeg`, bytes), dpi, `jpeg`)
+    const with_header = await jpeg_density(await encode(jpeg_bytes, 600))
+    expect(with_header).toMatchObject({ unit: 1, x: 600, y: 600 })
+    expect(with_header.bytes).toHaveLength(jpeg_bytes.length)
+    // straight from start of image to end of image: the header is inserted between them
+    const added = await jpeg_density(
+      await encode(Uint8Array.of(0xff, 0xd8, 0xff, 0xd9), 96),
+    )
+    expect(added).toMatchObject({ unit: 1, x: 96, y: 96 })
+    expect([...added.bytes.subarray(-2)]).toEqual([0xff, 0xd9])
+    await expect(encode(new TextEncoder().encode(`test`), 96)).rejects.toThrow(
+      `Canvas encoder returned no JPEG (4 bytes)`,
+    )
+  })
+
+  // answers are kept per module instance, which test files share: a fresh one starts unasked
+  // and is dropped again, so no later file inherits this canvas's answers
+  test(`can_encode asks the canvas once per lossy format and always grants PNG`, async () => {
+    vi.resetModules()
+    onTestFinished(() => void vi.resetModules())
+    const { can_encode } = await import(`#lib/figure-export.ts`)
+    const to_data_url = vi
+      .spyOn(HTMLCanvasElement.prototype, `toDataURL`)
+      .mockImplementation((type?: string) =>
+        type === `image/webp` ? `data:image/webp;base64,AA` : `data:image/png;base64,AA`,
+      )
+    expect(
+      [`png`, `webp`, `jpeg`, `webp`].map((format) => can_encode(format as `png`)),
+    ).toEqual([true, true, false, true])
+    expect(to_data_url).toHaveBeenCalledTimes(2)
+  })
+
+  // figure_sources draws transparent by default; the pane's Background option and JPEG (no
+  // alpha) get the color the figure is seen on
+  test.each([
+    [`png`, false, null],
+    [`png`, true, `rgb(20, 20, 20)`],
+    [`webp`, false, null],
+    [`jpeg`, false, `rgb(20, 20, 20)`],
+    [`svg`, false, null],
+    [`svg`, true, `rgb(20, 20, 20)`],
+  ] as const)(
+    `figure_sources draws %s with opaque=%s on background %s`,
+    async (format, opaque, fill) => {
+      document.body.innerHTML = `<main style="background-color: rgb(20, 20, 20)"><svg viewBox="0 0 10 10"></svg></main>`
+      const figure = document.querySelector(`svg`)
+      const object_url = mock_object_url()
+      if (format !== `svg`) {
+        const bytes = format === `jpeg` ? jpeg_bytes : Buffer.from(png_base64, `base64`)
+        vi.mocked(mock_offscreen_canvas().toBlob).mockImplementation((callback) =>
+          callback(new Blob([bytes], { type: `image/${format}` })),
+        )
+        mock_image(`load`)
+      }
+      const file = await figure_sources(() => figure)[format]?.({ png_dpi: 144, opaque })
+      // SVG is handed on as text (copyable), a raster as the file encoded from that SVG
+      expect(typeof file === `string`).toBe(format === `svg`)
+      const drawn =
+        typeof file === `string`
+          ? file
+          : await (object_url.create.mock.calls[0][0] as Blob).text()
+      expect(parse_svg(drawn).querySelector(`rect`)?.getAttribute(`fill`) ?? null).toBe(
+        fill,
+      )
+    },
+  )
+
+  // JPEG has no alpha, so its transparent pixels would come out black without a backdrop
+  test.each([
+    [`jpeg`, undefined, null],
+    [`jpeg`, `black`, `black`],
+    // a color only CSS knows is written as one SVG renderers read
+    [`jpeg`, `oklch(0 0 0)`, `rgb(0, 0, 0)`],
+    [`jpeg`, `rgba(0, 0, 0, 0.5)`, `rgba(0, 0, 0, 0.5)`],
+    [`webp`, undefined, null],
+  ] as const)(
+    `%s with background %s paints %s behind the figure`,
+    async (format, background, fill) => {
+      const mime = `image/${format}`
+      const target = mock_offscreen_canvas()
+      vi.mocked(target.toBlob).mockImplementation((callback) =>
+        callback(new Blob([format === `jpeg` ? jpeg_bytes : `x`], { type: mime })),
+      )
+      const object_url = mock_object_url()
+      mock_image(`load`)
+      const blob = await export_figure(make_svg(`0 0 10 10`), {
+        format,
+        background,
+        quality: 0.8,
+      })
+      expect(blob.type).toBe(mime)
+      expect(target.toBlob).toHaveBeenCalledExactlyOnceWith(
+        expect.any(Function),
+        mime,
+        0.8,
+      )
+      const rasterized = parse_svg(
+        await (object_url.create.mock.calls[0][0] as Blob).text(),
+      )
+      expect(rasterized.querySelector(`rect`)?.getAttribute(`fill`) ?? null).toBe(fill)
+      // and a translucent one would blend over black: the JPEG canvas starts white
+      const context = target.getContext.mock.results[0].value
+      expect(context.fillRect.mock.calls).toEqual(
+        format === `jpeg` ? [[0, 0, target.width, target.height]] : [],
+      )
+      if (format === `jpeg`) expect(context.fillStyle).toBe(`#fff`)
+    },
+  )
 })
 
 test(`a background paints the whole padded viewBox behind an SVG figure`, async () => {
@@ -798,8 +987,10 @@ test(`a background paints the whole padded viewBox behind an SVG figure`, async 
   expect(exported.getAttribute(`viewBox`)).toBe(`-2 -2 104 54`)
 })
 
-// Computed color-bar backgrounds, whose colors carry their own commas, become SVG gradients.
-// Only the `to right` / `to top` form is recognized; any other background paints nothing.
+// Computed color-bar backgrounds, whose colors carry their own commas, become SVG gradients
+// over the element's background color. A side or a deg angle sets the direction; any other
+// background image (a corner, another angle unit, several layers, px offsets, color hints)
+// leaves just the color, never a gradient with stops that are no colors.
 // oxfmt-ignore
 test.each([
   [`linear-gradient(to right, rgb(0, 0, 255) 0%, rgb(255, 0, 0) 100%)`, { vector: [`0`, `0.5`, `1`, `0.5`], stops: [[`rgb(0, 0, 255)`, `0%`], [`rgb(255, 0, 0)`, `100%`]] }],
@@ -809,23 +1000,29 @@ test.each([
   // no direction is `to bottom`; angles map onto the bounding box
   [`linear-gradient(red, blue)`, { vector: [`0.5`, `0`, `0.5`, `1`], stops: [[`red`, `0%`], [`blue`, `100%`]] }],
   [`linear-gradient(270deg, red 0%, blue 100%)`, { vector: [`1`, `0.5`, `0`, `0.5`], stops: [[`red`, `0%`], [`blue`, `100%`]] }],
+  // wide-gamut and mixed colors compute to syntax only browsers read
+  [`linear-gradient(to right, color(srgb 1 0 0 / 0.5) 0%, oklch(1 0 0) 100%)`, { vector: [`0`, `0.5`, `1`, `0.5`], stops: [[`rgba(255, 0, 0, 0.5)`, `0%`], [`rgb(255, 255, 255)`, `100%`]] }],
   [`linear-gradient(to top right, red, blue)`, null],
   [`linear-gradient(0.5turn, red, blue)`, null],
+  [`linear-gradient(rgba(128, 128, 128, 0.2), rgba(128, 128, 128, 0.2)), linear-gradient(red, blue)`, null],
+  [`linear-gradient(rgb(255, 0, 0) 10px, rgb(0, 0, 255) 30px)`, null],
+  [`linear-gradient(red 0%, 30%, blue 100%)`, null],
   [`none`, null],
 ])(`HTML figures redraw background %s as an SVG gradient`, async (background, expected) => {
   const bar = document.createElement(`div`)
   bar.style.backgroundImage = background
+  bar.style.backgroundColor = `rgb(9, 9, 9)`
   document.body.replaceChildren(bar)
   vi.spyOn(Element.prototype, `getBoundingClientRect`).mockReturnValue(new DOMRect(0, 0, 40, 20))
   const svg = parse_svg(await svg_markup(bar))
   const gradient = svg.querySelector(`linearGradient`)
-  const rect = svg.querySelector(`rect`)
+  const fills = [...svg.querySelectorAll(`rect`)].map((rect) => rect.getAttribute(`fill`))
   if (!expected) {
-    expect([gradient, rect]).toEqual([null, null])
+    expect([gradient, fills]).toEqual([null, [`rgb(9, 9, 9)`]])
     return
   }
   expect([`x1`, `y1`, `x2`, `y2`].map((attr) => gradient?.getAttribute(attr))).toEqual(expected.vector)
   const stops = [...(gradient?.children ?? [])].map((stop) => [stop.getAttribute(`stop-color`), stop.getAttribute(`offset`)])
   expect(stops).toEqual(expected.stops)
-  expect(rect?.getAttribute(`fill`)).toBe(`url(#${gradient?.id})`)
+  expect(fills).toEqual([`rgb(9, 9, 9)`, `url(#${gradient?.id})`])
 })

@@ -1,6 +1,7 @@
 <!-- Label/value Tag that copies its value on click (or runs onclick) and flashes a checkmark,
   with an optional hover popover. Other props (color, variant, disabled, on_remove, ...) go to
-  Tag. label, value and title render as trusted HTML: sanitize untrusted input first. -->
+  Tag. label, value and title render as trusted HTML: sanitize untrusted input first (see
+  svelte-widgets/sanitize). -->
 <script lang="ts">
   import type { ComponentProps, Snippet } from 'svelte'
   import { create_clipboard_feedback } from './browser/clipboard.svelte.ts'

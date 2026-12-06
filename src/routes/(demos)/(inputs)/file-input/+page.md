@@ -96,3 +96,33 @@ The save-side counterpart: a file name field plus, where the File System Access 
 <ExportDestination state={export_state} />
 <button onclick={save_notes} disabled={export_state.disabled}>Save as .txt</button>
 ```
+
+## ExportPanel
+
+The destination above plus a download and a copy button per export format, built from the `svelte-widgets/export` model: a component lists the serializers it supports as `ExportSources`, `figure_sources` adds PNG, WebP, JPEG and SVG images of a live element, and `export_sections` turns both into the panel's sections. The DPI and background options show for the image formats they apply to. `DataTable` puts this panel in its toolbar.
+
+```svelte example id="export-panel"
+<script lang="ts">
+  import { ExportPanel } from 'svelte-widgets'
+  import { export_sections, figure_sources } from 'svelte-widgets/export'
+
+  const rows = [
+    [`Fe`, 26],
+    [`Cu`, 29],
+  ]
+  let figure = $state<HTMLElement>()
+  const sections = export_sections({
+    ...figure_sources(() => figure),
+    csv: () => rows.map((row) => row.join(`,`)).join(`\n`),
+    json: () => JSON.stringify(rows),
+  })
+</script>
+
+<p
+  bind:this={figure}
+  style="padding: 1em; background: teal; color: white; width: max-content"
+>
+  {rows.map(([symbol, number]) => `${symbol} (${number})`).join(`, `)}
+</p>
+<ExportPanel {sections} filename="elements" />
+```

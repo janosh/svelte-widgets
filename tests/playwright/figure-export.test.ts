@@ -125,58 +125,333 @@ for (const [viewbox, size] of [
   })
 }
 
-// canvas roots composite in the browser: the frame (here the canvas's own pixels), a canvas
-// layer at its box and HTML redrawn over both, all at the export resolution
-test(`canvas figures composite frame, canvas layers and HTML overlays into the PNG`, async ({
+// A figure of canvases under HTML rasterizes as one image: each canvas at its box (repainted
+// or re-rendered at the export resolution where it says how), HTML redrawn over them
+for (const format of [`png`, `webp`, `jpeg`] as const) {
+  test(`a figure of canvases under HTML exports as one ${format}`, async ({ page }) => {
+    await load_figure_export(
+      page,
+      `<body style="margin: 0"><div class="figure" style="position: relative; width: 40px; height: 20px">
+        <canvas class="frame" width="40" height="20" style="position: absolute; width: 40px; height: 20px"></canvas>
+        <canvas class="layer" width="10" height="10" style="position: absolute; left: 30px; top: 10px; width: 10px; height: 10px"></canvas>
+        <div style="position: absolute; left: 0; top: 0; width: 10px; height: 10px; background: rgb(0, 0, 255)"></div>
+        <button style="position: absolute; left: 20px; top: 0">x</button>
+      </div></body>`,
+    )
+    const exported = await page.evaluate(async (raster_format) => {
+      const { export_figure, set_export_renderer } = (globalThis as unknown as Module)
+        .figure_export
+      const [frame, layer] = document.querySelectorAll(`canvas`)
+      const fill = (canvas: HTMLCanvasElement, color: string, width: number) => {
+        const ctx = canvas.getContext(`2d`)
+        if (!ctx) throw new Error(`no 2d context`)
+        ctx.fillStyle = color
+        ctx.fillRect(0, 0, width, canvas.height)
+      }
+      fill(frame, `rgb(255, 0, 0)`, frame.width / 2) // left half only
+      // the layer's screen pixels are stale: its renderer draws the export frame in green
+      fill(layer, `rgb(0, 0, 0)`, layer.width)
+      const dpis: number[] = []
+      set_export_renderer(layer, (dpi) => {
+        dpis.push(dpi)
+        const scale = dpi / 72
+        const target = new OffscreenCanvas(layer.width * scale, layer.height * scale)
+        const ctx = target.getContext(`2d`)
+        if (!ctx) throw new Error(`no 2d context`)
+        ctx.fillStyle = `rgb(0, 255, 0)`
+        ctx.fillRect(0, 0, target.width, target.height)
+        return target.convertToBlob()
+      })
+      const figure = document.querySelector<HTMLElement>(`.figure`)
+      if (!figure) throw new Error(`missing figure`)
+      const blob = await export_figure(figure, {
+        format: raster_format,
+        dpi: 144,
+        quality: 1,
+        background: `rgb(255, 255, 255)`,
+      })
+      const bitmap = await createImageBitmap(blob)
+      const decoded = new OffscreenCanvas(bitmap.width, bitmap.height).getContext(`2d`)
+      if (!decoded) throw new Error(`no 2d context`)
+      decoded.drawImage(bitmap, 0, 0)
+      // export px (2x CSS) at: the HTML overlay, the bare frame, the backdrop, the layer
+      const points = [
+        [5, 5],
+        [30, 30],
+        [50, 10],
+        [65, 30],
+      ]
+      return {
+        type: blob.type,
+        size: [bitmap.width, bitmap.height],
+        pixels: points.map(([x, y]) => [...decoded.getImageData(x, y, 1, 1).data]),
+        dpis,
+      }
+    }, format)
+    expect(exported.type).toBe(`image/${format}`)
+    expect(exported.size).toEqual([80, 40])
+    expect(exported.dpis).toEqual([144])
+    const expected = [
+      [0, 0, 255],
+      [255, 0, 0],
+      [255, 255, 255],
+      [0, 255, 0],
+    ]
+    // lossy encoders may move a flat color by a few levels
+    const tolerance = format === `png` ? 0 : 6
+    exported.pixels.forEach(([red, green, blue, alpha], idx) => {
+      expect(alpha, `alpha of point ${idx}`).toBe(255)
+      ;[red, green, blue].forEach((channel, channel_idx) =>
+        expect(
+          Math.abs(channel - expected[idx][channel_idx]),
+          `point ${idx} is ${[red, green, blue]}`,
+        ).toBeLessThanOrEqual(tolerance),
+      )
+    })
+  })
+}
+
+// a canvas embedded at the export resolution keeps its pixels: nothing resamples it
+test(`a canvas re-rendered for export lands pixel for pixel in the PNG`, async ({
   page,
 }) => {
   await load_figure_export(
     page,
-    `<body style="margin: 0"><div style="position: relative; width: 40px; height: 20px">
-      <canvas class="frame" width="40" height="20" style="position: absolute; width: 40px; height: 20px"></canvas>
-      <canvas class="layer" width="10" height="10" style="position: absolute; left: 30px; top: 10px; width: 10px; height: 10px"></canvas>
-      <div style="position: absolute; left: 0; top: 0; width: 10px; height: 10px; background: rgb(0, 0, 255)"></div>
+    `<body style="margin: 0"><div class="figure" style="position: relative; width: 64px; height: 48px">
+      <canvas width="64" height="48" style="display: block; width: 64px; height: 48px"></canvas>
     </div></body>`,
   )
-  const pixels = await page.evaluate(async () => {
-    const { export_figure } = (globalThis as unknown as Module).figure_export
-    const [frame, layer] = document.querySelectorAll(`canvas`)
-    const fill = (canvas: HTMLCanvasElement, color: string) => {
-      const ctx = canvas.getContext(`2d`)
+  const max_diff = await page.evaluate(async () => {
+    const { export_figure, set_export_renderer } = (globalThis as unknown as Module)
+      .figure_export
+    const canvas = document.querySelector(`canvas`)
+    const figure = document.querySelector<HTMLElement>(`.figure`)
+    if (!canvas || !figure) throw new Error(`missing figure`)
+    // a checkerboard of 1px noise cells: any resampling blurs neighbors into each other
+    const render = (dpi: number) => {
+      const [width, height] = [64, 48].map((len) => Math.round((len * dpi) / 72))
+      const target = new OffscreenCanvas(width, height)
+      const ctx = target.getContext(`2d`)
       if (!ctx) throw new Error(`no 2d context`)
-      ctx.fillStyle = color
-      ctx.fillRect(0, 0, canvas.width / 2, canvas.height) // left half only
+      const image = ctx.createImageData(width, height)
+      for (let idx = 0; idx < image.data.length; idx += 4) {
+        const cell = idx / 4
+        image.data.set(
+          [(cell * 37) % 256, (cell * 91) % 256, (cell * 13) % 256, 255],
+          idx,
+        )
+      }
+      ctx.putImageData(image, 0, 0)
+      return target
     }
-    fill(frame, `rgb(255, 0, 0)`)
-    fill(layer, `rgb(0, 255, 0)`)
-    const overlay = document.querySelector<HTMLElement>(`div > div`)
-    if (!overlay) throw new Error(`missing overlay`)
-    const png = await export_figure(frame, {
-      format: `png`,
-      dpi: 144,
-      background: `rgb(255, 255, 255)`,
-      overlays: [layer, overlay],
-    })
-    const bitmap = await createImageBitmap(png)
-    const canvas = new OffscreenCanvas(bitmap.width, bitmap.height)
-    const ctx = canvas.getContext(`2d`)
-    if (!ctx) throw new Error(`no 2d context`)
-    ctx.drawImage(bitmap, 0, 0)
-    // export px (2x CSS) at: the HTML overlay, the bare frame, the backdrop, the layer
-    const at = (x: number, y: number) => [...ctx.getImageData(x, y, 1, 1).data].join(`,`)
+    set_export_renderer(canvas, (dpi) => render(dpi).convertToBlob())
+    const read = async (source: ImageBitmap | OffscreenCanvas) => {
+      const target = new OffscreenCanvas(source.width, source.height)
+      const ctx = target.getContext(`2d`)
+      if (!ctx) throw new Error(`no 2d context`)
+      ctx.drawImage(source, 0, 0)
+      return ctx.getImageData(0, 0, source.width, source.height).data
+    }
+    const diffs: Record<number, number> = {}
+    for (const dpi of [72, 144, 300]) {
+      const exported = await read(
+        await createImageBitmap(await export_figure(figure, { format: `png`, dpi })),
+      )
+      const direct = await read(render(dpi))
+      if (exported.length !== direct.length)
+        throw new Error(`size mismatch at ${dpi} DPI`)
+      let worst = 0
+      for (let idx = 0; idx < direct.length; idx++)
+        worst = Math.max(worst, Math.abs(exported[idx] - direct[idx]))
+      diffs[dpi] = worst
+    }
+    return diffs
+  })
+  expect(max_diff).toEqual({ 72: 0, 144: 0, 300: 0 })
+})
+
+// HTML redraws from its layout: a wrapped label gets a line of text per laid-out line, and
+// borders their strokes (one box where uniform, else a line per side)
+test(`HTML figures keep wrapped text on its lines and draw borders`, async ({ page }) => {
+  await load_figure_export(
+    page,
+    `<body style="margin: 0"><div class="figure" style="width: 120px; font: 16px/20px monospace">
+      <p style="margin: 0; width: 60px; border: 2px solid rgb(255, 0, 0); border-radius: 6px; box-sizing: border-box">one two three</p>
+      <p style="margin: 0; height: 20px; border-bottom: 4px solid rgb(0, 0, 255)">flat</p>
+    </div></body>`,
+  )
+  const drawn = await page.evaluate(async () => {
+    const { export_figure } = (globalThis as unknown as Module).figure_export
+    const figure = document.querySelector<HTMLElement>(`.figure`)
+    if (!figure) throw new Error(`missing figure`)
+    const exported = new DOMParser().parseFromString(
+      await (await export_figure(figure, { format: `svg` })).text(),
+      `image/svg+xml`,
+    ).documentElement
+    const attrs = (element: Element, names: string[]) =>
+      names.map((name) => element.getAttribute(name)).join(` `)
     return {
-      size: [bitmap.width, bitmap.height],
-      overlay: at(5, 5),
-      frame: at(30, 30),
-      backdrop: at(50, 10),
-      layer: at(65, 30),
+      text: [...exported.querySelectorAll(`text`)].map(
+        (text) => `${text.textContent} @ ${attrs(text, [`x`, `y`])}`,
+      ),
+      box: [...exported.querySelectorAll(`rect`)].map((rect) =>
+        attrs(rect, [`x`, `y`, `width`, `height`, `rx`, `stroke`, `stroke-width`]),
+      ),
+      line: [...exported.querySelectorAll(`line`)].map((line) =>
+        attrs(line, [`x1`, `y1`, `x2`, `y2`, `stroke`, `stroke-width`]),
+      ),
     }
   })
-  expect(pixels).toEqual({
-    size: [80, 40],
-    overlay: `0,0,255,255`,
-    frame: `255,0,0,255`,
-    backdrop: `255,255,255,255`,
-    layer: `0,255,0,255`,
+  expect(drawn).toEqual({
+    // 60px holds one 5-6 character word per 20px line, inside the 2px border
+    text: [`one @ 2 12`, `two @ 2 32`, `three @ 2 52`, `flat @ 0 74`],
+    box: [`1 1 58 62 5 rgb(255, 0, 0) 2`],
+    line: [`0 86 120 86 rgb(0, 0, 255) 4`],
   })
 })
+
+// A box that cuts off its overflow (a scrolled table, a rounded card) shows only what fits its
+// padding box, content none of which shows is left out, and a backdrop figure spans only what
+// shows. A box nothing overflows needs no clip. The figure sits off the page origin.
+test(`HTML figures clip what a box scrolls or hides out of view`, async ({ page }) => {
+  await load_figure_export(
+    page,
+    `<body style="margin: 20px 10px"><div class="figure" data-export-backdrop style="width: 200px; padding-top: 30px">
+      <div class="scroller" style="width: 100px; height: 40px; overflow: hidden; border: 2px solid rgb(0, 0, 0); border-radius: 8px">
+        <div style="width: 300px; height: 200px; background: rgb(255, 0, 0)"></div>
+        <div style="width: 50px; height: 20px; background: rgb(0, 255, 0)">never on screen</div>
+      </div>
+      <div style="width: 50px; height: 10px; overflow: hidden; background: rgb(0, 0, 255)">
+        <div style="height: 10px; background: color-mix(in srgb, rgb(255, 0, 0) 50%, transparent)"></div>
+      </div>
+      <div style="width: 50px; height: 20px; overflow: hidden; border-radius: 10px">
+        <div style="height: 20px; background: rgb(0, 0, 0)"></div>
+      </div>
+    </div></body>`,
+  )
+  const drawn = await page.evaluate(async () => {
+    const { export_figure } = (globalThis as unknown as Module).figure_export
+    const figure = document.querySelector<HTMLElement>(`.figure`)
+    const scroller = document.querySelector(`.scroller`)
+    if (!figure || !scroller) throw new Error(`missing figure`)
+    scroller.scrollLeft = 50
+    const exported = new DOMParser().parseFromString(
+      await (await export_figure(figure, { format: `svg` })).text(),
+      `image/svg+xml`,
+    ).documentElement
+    const attrs = (element: Element | null | undefined, names: string[]) =>
+      names.map((name) => element?.getAttribute(name)).join(` `)
+    const clips = [...exported.querySelectorAll(`clipPath`)]
+    return {
+      view_box: exported.getAttribute(`viewBox`),
+      clips: clips.map((clip) =>
+        attrs(clip.querySelector(`rect`), [`x`, `y`, `width`, `height`, `rx`]),
+      ),
+      clipped: clips.map((clip) =>
+        [...(exported.querySelector(`g[clip-path="url(#${clip.id})"]`)?.children ?? [])]
+          .map((child) => attrs(child, [`x`, `y`, `width`, `height`, `fill`]))
+          .join(`, `),
+      ),
+      // the color-mix computes to color(srgb …), which only browsers read
+      fills: [...exported.querySelectorAll(`rect`)]
+        .filter((rect) => !rect.closest(`clipPath`))
+        .map((rect) => rect.getAttribute(`fill`)),
+      text: exported.querySelectorAll(`text`).length,
+    }
+  })
+  expect(drawn).toEqual({
+    view_box: `0 30 104 74`,
+    clips: [`2 32 100 40 6`, `0 84 50 20 10`],
+    clipped: [`-48 32 300 200 rgb(255, 0, 0)`, `0 84 50 20 rgb(0, 0, 0)`],
+    fills: [
+      `none`,
+      `rgb(255, 0, 0)`,
+      `rgb(0, 0, 255)`,
+      `rgba(255, 0, 0, 0.5)`,
+      `rgb(0, 0, 0)`,
+    ],
+    text: 0,
+  })
+})
+
+// Positioned elements paint after the in-flow content of their whole stacking context, not
+// just of their siblings: a sticky header stays over the rows scrolled under it. A stand-in
+// (data-export-only) is drawn though the screen hides it.
+test(`HTML figures paint positioned elements in stacking order`, async ({ page }) => {
+  const rows = Array.from(
+    { length: 6 },
+    (_, idx) =>
+      `<tr><td style="height: 20px; padding: 0; background: rgb(255, 0, 0)">row ${idx + 1}</td></tr>`,
+  ).join(``)
+  await load_figure_export(
+    page,
+    `<body style="margin: 0"><div class="figure" style="width: 100px; height: 60px; overflow: hidden; font: 12px monospace">
+      <table style="border-collapse: collapse; width: 100px">
+        <thead><tr><th style="position: sticky; top: 0; z-index: 2; height: 20px; padding: 0; background: rgb(0, 0, 255)">
+          <span style="opacity: 0" data-export-only>head</span><span style="opacity: 0">ghost</span>
+        </th></tr></thead>
+        <tbody>${rows}</tbody>
+      </table>
+    </div></body>`,
+  )
+  const drawn = await page.evaluate(async () => {
+    const { export_figure } = (globalThis as unknown as Module).figure_export
+    const figure = document.querySelector<HTMLElement>(`.figure`)
+    if (!figure) throw new Error(`missing figure`)
+    figure.scrollTop = 30
+    const exported = new DOMParser().parseFromString(
+      await (await export_figure(figure, { format: `svg` })).text(),
+      `image/svg+xml`,
+    ).documentElement
+    return [...exported.querySelectorAll(`rect:not(clipPath rect), text`)].map(
+      (node) =>
+        node.textContent || `${node.getAttribute(`fill`)} @ ${node.getAttribute(`y`)}`,
+    )
+  })
+  // rows 1 to 4 show (the first under the header, the last cut off), rows 5 and 6 don't
+  expect(drawn).toEqual([
+    ...[1, 2, 3, 4].flatMap((row) => [`rgb(255, 0, 0) @ ${20 * row - 30}`, `row ${row}`]),
+    `rgb(0, 0, 255) @ 0`,
+    `head`,
+  ])
+})
+
+// the viewBox pads only by how far strokes actually reach past it: a wide stroke inside the
+// figure (a Sankey link) pads nothing, one on the edge pads by what would be clipped
+for (const [name, shape, viewbox] of [
+  [`a wide stroke inside`, `<path d="M40 50H160" stroke-width="60"/>`, `0 0 200 100`],
+  [`a stroke along the edge`, `<path d="M0 0H200" stroke-width="4"/>`, `-2 -2 204 104`],
+  [`a stroke 1px inside`, `<path d="M1 1H199" stroke-width="4"/>`, `-1 -1 202 102`],
+  [
+    `a transformed stroke`,
+    `<g transform="translate(0 99) scale(2)"><path d="M10 0H90" stroke-width="3"/></g>`,
+    `-2 -2 204 104`,
+  ],
+  // which keeps its 3px screen width under the scale: half of it past the 1px to the edge
+  [
+    `a transformed non-scaling stroke`,
+    `<g transform="translate(0 99) scale(2)"><path d="M10 0H90" stroke-width="3" vector-effect="non-scaling-stroke"/></g>`,
+    `-0.5 -0.5 201 101`,
+  ],
+] as const) {
+  test(`the exported viewBox pads for ${name} by its reach past the figure`, async ({
+    page,
+  }) => {
+    await load_figure_export(
+      page,
+      `<body style="margin: 0"><svg viewBox="0 0 200 100" width="200" height="100" fill="none" stroke="black">
+        ${shape}
+      </svg></body>`,
+    )
+    const exported = await page.evaluate(async () => {
+      const { export_figure } = (globalThis as unknown as Module).figure_export
+      const svg = document.querySelector(`svg`)
+      if (!svg) throw new Error(`missing svg`)
+      const file = await (await export_figure(svg, { format: `svg` })).text()
+      return new DOMParser()
+        .parseFromString(file, `image/svg+xml`)
+        .documentElement.getAttribute(`viewBox`)
+    })
+    expect(exported).toBe(viewbox)
+  })
+}

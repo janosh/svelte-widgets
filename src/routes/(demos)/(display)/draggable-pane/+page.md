@@ -101,6 +101,37 @@ The pane carries `toc-exclude`, so headings in its content stay out of a page's 
 </div>
 ```
 
+An absolute pane stays within reach of the host it scrolls with. Inside a query container (an ancestor with `container-type`) it shifts sideways until it and its control tab sit inside that container, and a pane dragged elsewhere is pulled back in when the container narrows under it. There it also ends above any ancestor that clips it (`overflow: hidden` or `clip`), which caps `--pane-viewport-clamp` the way the viewport does for a fixed pane, and inside a fullscreen element it stays on screen wherever it is dragged.
+
+```svelte example id="draggable-pane-contained"
+<script lang="ts">
+  import DraggablePane from 'svelte-widgets/DraggablePane.svelte'
+
+  let host = $state<HTMLDivElement>()
+</script>
+
+<div
+  bind:this={host}
+  class="contained-pane-demo"
+  style="box-sizing: border-box; border: 1px solid gray; border-radius: 5pt; height: 12em; overflow: hidden; background: var(--page-bg, Canvas)"
+>
+  <div
+    style="box-sizing: border-box; container-type: inline-size; position: relative; height: 100%; padding: 6pt; display: flex; gap: 1em; justify-content: flex-end; align-items: flex-start"
+  >
+    <button type="button" onclick={() => host?.requestFullscreen()}>Fullscreen</button>
+    <DraggablePane max_width="min(300px, 100cqw - 32px)">
+      {#snippet children()}
+        {#each { length: 12 }, idx (idx)}
+          <p style="margin: 0">
+            Row {idx + 1} of a pane taller than the box that clips it.
+          </p>
+        {/each}
+      {/snippet}
+    </DraggablePane>
+  </div>
+</div>
+```
+
 ### Styling
 
 CSS custom properties on the pane: `--pane-bg`, `--pane-color`, `--pane-border`, `--pane-radius`, `--pane-box-shadow`, `--pane-width`, `--pane-min-height`, `--pane-max-height`, `--pane-padding`, `--pane-gap`, `--pane-align-content`, `--pane-overflow-x`, `--pane-overflow-y`, `--pane-z-index`, `--pane-control-tab-z-index`, plus `--pane-toggle-*` for the button. `pane_props` and `toggle_props` spread onto the two elements for anything else.

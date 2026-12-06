@@ -1,4 +1,4 @@
-import { FileExportState } from '#lib/browser/index.ts'
+import { BROWSER_DOWNLOADS, FileExportState } from '#lib/browser/index.ts'
 import ExportDestination from '#lib/ExportDestination.svelte'
 import { mount, tick, unmount } from 'svelte'
 import { afterEach, beforeEach, expect, test, vi } from 'vite-plus/test'
@@ -32,6 +32,29 @@ const checked = (): (string | undefined)[] =>
   [...document.querySelectorAll(`input[type="radio"]:checked`)].map((node) =>
     node.parentElement?.textContent?.trim(),
   )
+
+// exports run outside a pane write as a pane's downloads destination does, abort included
+test.each([
+  [`never`, [`hello`]],
+  [`before open`, []],
+  [`before write`, []],
+])(`BROWSER_DOWNLOADS aborted %s saves %j`, async (abort_at, saved) => {
+  const controller = new AbortController()
+  const reason = new Error(`stopped`)
+  const save = async () => {
+    if (abort_at === `before open`) controller.abort(reason)
+    const write = await BROWSER_DOWNLOADS.open(
+      `notes.txt`,
+      `text/plain`,
+      controller.signal,
+    )
+    if (abort_at === `before write`) controller.abort(reason)
+    await write(`hello`)
+  }
+  if (saved.length) await save()
+  else await expect(save()).rejects.toBe(reason)
+  expect(download.mock.calls.map(([data]) => data)).toEqual(saved)
+})
 
 test(`filename follows the source until edited, then keeps the typed name; rejects paths`, async () => {
   let source = $state(`initial`)
@@ -73,7 +96,6 @@ test(`filename follows the source until edited, then keeps the typed name; rejec
   expect(radio(`Ask each time`)).toBeUndefined()
   await unmount(framed)
   const task = vi.fn()
-  vi.spyOn(console, `error`).mockImplementation(() => {})
   for (const invalid of [
     ``,
     `..`,
@@ -85,7 +107,9 @@ test(`filename follows the source until edited, then keeps the typed name; rejec
   ]) {
     export_state.filename = invalid
     await export_state.run(task)
-    expect(export_state.error).not.toBe(``)
+    // the name's own alert explains it: the export never starts
+    await tick()
+    expect(document.querySelector(`[role="alert"]`)?.textContent).toMatch(/^Enter a/)
     expect(export_state.disabled).toBe(true)
   }
   expect(task).not.toHaveBeenCalled()
