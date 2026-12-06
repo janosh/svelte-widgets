@@ -424,6 +424,43 @@ test(`HTML figures paint positioned elements in stacking order`, async ({ page }
   ])
 })
 
+// Opacity, a transform and the like make a box a stacking context without any z-index: its
+// z-index 100 child then stays under the z-index 1 sibling after the box, which the child of
+// a plain box paints over. (A real engine: happy-dom computes no default position or z-index.)
+const [RED, BLUE] = [`rgb(255, 0, 0)`, `rgb(0, 0, 255)`]
+for (const [box_style, fills] of [
+  [`opacity: 0.5`, [RED, BLUE]],
+  [`transform: scale(1)`, [RED, BLUE]],
+  [`filter: blur(0)`, [RED, BLUE]],
+  [`isolation: isolate`, [RED, BLUE]],
+  [`position: relative; opacity: 0.5`, [RED, BLUE]],
+  [`color: black`, [BLUE, RED]],
+] as const) {
+  test(`HTML figures stack a z-index child of a box with ${box_style} against the box's siblings`, async ({
+    page,
+  }) => {
+    const square = `width: 20px; height: 20px; top: 0; left: 0`
+    await load_figure_export(
+      page,
+      `<body style="margin: 0"><div class="figure" style="position: relative; width: 40px; height: 40px">
+        <div style="${box_style}"><b style="position: absolute; z-index: 100; ${square}; background: ${RED}"></b></div>
+        <i style="position: absolute; z-index: 1; ${square}; background: ${BLUE}"></i>
+      </div></body>`,
+    )
+    const painted = await page.evaluate(async () => {
+      const { export_figure } = (globalThis as unknown as Module).figure_export
+      const figure = document.querySelector<HTMLElement>(`.figure`)
+      if (!figure) throw new Error(`missing figure`)
+      const markup = await (await export_figure(figure, { format: `svg` })).text()
+      const exported = new DOMParser().parseFromString(markup, `image/svg+xml`)
+      return [...exported.querySelectorAll(`rect`)].map((rect) =>
+        rect.getAttribute(`fill`),
+      )
+    })
+    expect(painted).toEqual(fills)
+  })
+}
+
 // the viewBox pads only by how far strokes actually reach past it: a wide stroke inside the
 // figure (a Sankey link) pads nothing, one on the edge pads by what would be clipped
 for (const [name, shape, viewbox] of [
@@ -433,6 +470,12 @@ for (const [name, shape, viewbox] of [
   [
     `a transformed stroke`,
     `<g transform="translate(0 99) scale(2)"><path d="M10 0H90" stroke-width="3"/></g>`,
+    `-2 -2 204 104`,
+  ],
+  // squeezed tenfold along x only: the stroke still reaches its full 2 units past the top
+  [
+    `an unevenly scaled stroke`,
+    `<path d="M0 0H2000" stroke-width="4" transform="scale(0.1 1)"/>`,
     `-2 -2 204 104`,
   ],
   // which keeps its 3px screen width under the scale: half of it past the 1px to the edge

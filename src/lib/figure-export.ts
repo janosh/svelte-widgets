@@ -414,7 +414,8 @@ const NESTED = { pad: Infinity, frame: null }
 // How far a stroke of half-width `half` on `live` reaches past the figure's viewBox, in its
 // user units and at most the half-width: only that much is clipped without padding. Wide
 // strokes well inside the figure (Sankey links) reach nowhere near an edge. A non-scaling
-// stroke keeps its screen width whatever transforms its element.
+// stroke keeps its screen width whatever transforms its element. Under an uneven scale the
+// stroke reaches a different distance along each axis.
 function stroke_reach(
   live: Element,
   half: number,
@@ -433,15 +434,17 @@ function stroke_reach(
   )
   const [xs, ys] = [corners.map((point) => point.x), corners.map((point) => point.y)]
   const [left, top, box_width, box_height] = frame.viewbox
-  const scaled_by = non_scaling ? frame.to_user : to_figure
-  const reach = half * Math.hypot(scaled_by.a, scaled_by.b)
-  const overflow = Math.max(
-    left - Math.min(...xs),
-    Math.max(...xs) - left - box_width,
-    top - Math.min(...ys),
-    Math.max(...ys) - top - box_height,
-  )
-  return clamp(overflow + reach, 0, reach)
+  // the stroke's round pen maps to an ellipse: its half-extents along the figure's axes
+  const { a, b, c, d } = non_scaling ? frame.to_user : to_figure
+  const [reach_x, reach_y] = [half * Math.hypot(a, c), half * Math.hypot(b, d)]
+  const past = (along: number[], start: number, size: number, reach: number) => {
+    const overflow = Math.max(
+      start - Math.min(...along),
+      Math.max(...along) - start - size,
+    )
+    return clamp(overflow + reach, 0, reach)
+  }
+  return Math.max(past(xs, left, box_width, reach_x), past(ys, top, box_height, reach_y))
 }
 
 // Walk the live tree and its clone in lockstep: inline styles, strip what renders nothing,
@@ -802,6 +805,20 @@ type Clip = { shown: Bounds; cut: () => void }
 // A positioned element its stacking context paints after the in-flow content
 type Layered = { node: Element; layer: number; paint: () => void }
 
+// The CSS properties that make any element a stacking context, with the value that doesn't
+const STACKING_PROPS = [
+  [`opacity`, `1`],
+  [`transform`, `none`],
+  [`filter`, `none`],
+  [`perspective`, `none`],
+  [`clipPath`, `none`],
+  [`isolation`, `auto`],
+  [`mixBlendMode`, `normal`],
+] as const
+// (an engine that leaves a property out of computed styles reports it empty)
+const makes_stacking_context = (style: CSSStyleDeclaration): boolean =>
+  STACKING_PROPS.some(([prop, plain]) => ![``, plain].includes(style[prop]))
+
 // Redraw an HTML element as SVG in the coordinate frame of `origin` (the figure's box): solid
 // and gradient backgrounds become rects, borders strokes, nested SVGs (legend markers, whole
 // charts) are cloned in place, canvases become images (see embed_canvases), text runs become
@@ -1081,13 +1098,15 @@ function overlay_to_svg(
     // first), then in-flow content. Positioned ones (z-index auto or 0, then positive) wait
     // for the stacking context they belong to, which may be far up: a sticky table header
     // paints over the rows of a later <tbody>. A numeric z-index starts a context of its own,
-    // 0 and negative ones included; a 0 one paints with the auto ones.
+    // 0 and negative ones included; a 0 one paints with the auto ones. So does an element
+    // that opacity, a transform or the like makes a context, positioned or not.
     const layer_of = (node: ChildNode): [layer: number, isolated: boolean] => {
       if (!(node instanceof Element)) return [0, false]
-      const { position, zIndex } = getComputedStyle(node)
-      if (position === `static`) return [0, false]
-      const z_index = Number(zIndex) // NaN for auto
-      return [z_index || 0.5, !Number.isNaN(z_index)]
+      const computed = getComputedStyle(node)
+      const isolated = makes_stacking_context(computed)
+      if (computed.position === `static`) return isolated ? [0.5, true] : [0, false]
+      const z_index = Number(computed.zIndex) // NaN for auto
+      return [z_index || 0.5, isolated || !Number.isNaN(z_index)]
     }
     const below: [layer: number, node: Element][] = []
     const in_flow: (Element | Text)[] = []
