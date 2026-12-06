@@ -236,8 +236,8 @@
 
   // === Absolute panes: staying within reach ===
   // A fixed pane is clamped to the viewport as it is anchored. An absolute one scrolls with the
-  // page inside its host, so it is kept on screen in fullscreen, inside its container (the
-  // nearest container-query ancestor) and above whatever clips it.
+  // page inside its host, so it is kept on screen in fullscreen, above whatever clips it and,
+  // where it has one, inside its container (the nearest container-query ancestor).
   const container_gap_px = 4
   const viewport_shift = (start: number, end: number, viewport_size: number) =>
     Math.max(
@@ -357,8 +357,8 @@
       (getComputedStyle(container).containerType || `normal`) === `normal`
     )
       container = container.parentElement
-    if (!container) return
     if (has_been_dragged) {
+      if (!container) return
       // Manual placement is the user's until Reset, unless the container narrows under it (a
       // docking sidebar) and pulls it back inside; leaving fullscreen doesn't count.
       if (!manual_width) manual_fullscreen = document.fullscreenElement
@@ -390,10 +390,10 @@
       const room_above = (bound: HTMLElement) =>
         clip_bottom(bound) - pane_rect.top - container_gap_px
       const phone = globalThis.innerWidth <= 640
-      if (phone || clippers.length) {
+      if ((phone && container) || clippers.length) {
         const cap = Math.min(
           globalThis.innerHeight - 64,
-          phone ? Math.max(room_above(container), 150) : Infinity,
+          phone && container ? Math.max(room_above(container), 150) : Infinity,
           ...clippers.map(room_above),
         )
         const height = `${Math.max(cap, 0)}px`
@@ -401,11 +401,11 @@
           pane_element.style.setProperty(`--pane-viewport-clamp`, height)
       } else if (pane_element.style.getPropertyValue(`--pane-viewport-clamp`))
         pane_element.style.removeProperty(`--pane-viewport-clamp`)
-      shift_into(pane_element, container)
+      if (container) shift_into(pane_element, container)
     }
     // the pane's own resizes reach `constrain` through reanchor
     const resize_observer = new ResizeObserver(constrain)
-    resize_observer.observe(container)
+    if (container) resize_observer.observe(container)
     constrain_to_container = constrain
     constrain()
     return () => {

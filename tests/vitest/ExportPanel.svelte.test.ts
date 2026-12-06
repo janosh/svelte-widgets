@@ -40,8 +40,8 @@ const mount_panel = ({
   ...rest
 }: PanelProps & { wrapper?: HTMLDivElement } = {}) => {
   const sources = { ...figure_sources(() => wrapper?.querySelector(`svg`)), json }
-  const sections = export_sections(sources, { export_formats, on_export })
-  const props = { filename: `figure`, sections, ...rest }
+  const sections = export_sections(sources, { export_formats })
+  const props = { filename: `figure`, sections, on_export, ...rest }
   return mount(ExportPanel, { target: document.body, props })
 }
 const texts = (selector: string) =>
@@ -109,11 +109,43 @@ describe(`ExportPanel`, () => {
     await click(download_button(`SVG`))
     await vi.waitFor(() => expect(on_export).toHaveBeenCalledOnce())
     const [format, context] = on_export.mock.calls[0]
-    expect([format, context.filename]).toEqual([`svg`, `figure`])
+    expect([format, context.filename]).toEqual([`svg`, `figure.svg`])
     expect(context.data).toContain(
       `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 600"`,
     )
+    expect(download).not.toHaveBeenCalled()
   })
+
+  // a component's own item: each file it writes goes to on_export under the item's format,
+  // and one without a format is saved as before
+  test.each([
+    [`obj`, [`part.obj`, `part.mtl`], 0],
+    [undefined, [], 2],
+  ])(
+    `an item of format %s hands on_export %j and saves %s files`,
+    async (format, names, saved) => {
+      const on_export = vi.fn()
+      const on_download: ExportItem[`on_download`] = async ({ filename, open }) => {
+        for (const ext of [`obj`, `mtl`])
+          await (
+            await open(`${filename}.${ext}`, `text/plain`)
+          )(ext)
+      }
+      const sections = [{ items: [{ label: `OBJ`, format, on_download }] }]
+      mount(ExportPanel, {
+        target: document.body,
+        props: { sections, filename: `part`, on_export },
+      })
+      await click(download_button(`OBJ`))
+      await vi.waitFor(() =>
+        expect(on_export.mock.calls.length + download.mock.calls.length).toBe(2),
+      )
+      expect(
+        on_export.mock.calls.map(([id, file]) => [id, file.filename, file.data]),
+      ).toEqual(names.map((name) => [`obj`, name, name.split(`.`)[1]]))
+      expect(download).toHaveBeenCalledTimes(saved)
+    },
+  )
 
   test.each([
     [`SVG`, expect.stringContaining(`<svg`)],

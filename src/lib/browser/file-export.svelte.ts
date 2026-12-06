@@ -24,6 +24,15 @@ export interface FileExportContext {
 
 export type ExportTarget = `downloads` | `save-as` | FileSystemDirectoryHandle
 
+// One file of an export, and the sink `run` hands each to in place of the destination (a
+// host taking over saving). Its context still opens the destination itself.
+export interface ExportedFile {
+  filename: string
+  mime: string
+  data: DownloadData
+}
+export type ExportSink = (file: ExportedFile, context: FileExportContext) => unknown
+
 // Where an export writes its files: an export pane's FileExportContext, or BROWSER_DOWNLOADS
 // for exports run outside one
 export type FileDestination = Omit<FileExportContext, `filename`>
@@ -79,8 +88,8 @@ export class FileExportState {
 
   // A dismissed Save As dialog (ExportCancelledError) or the abort reason of a signal the task
   // passed to `open` ends the task without an error message; any other error shows, even an
-  // AbortError from elsewhere
-  async run(task: (context: FileExportContext) => unknown) {
+  // AbortError from elsewhere. With a `sink`, the task's files go to it and nothing is saved.
+  async run(task: (context: FileExportContext) => unknown, sink?: ExportSink) {
     if (this.disabled) return
     this.error = ``
     this.busy = true
@@ -108,7 +117,16 @@ export class FileExportState {
         }
         return open_in_folder(destination, filename, mime, signal)
       }
-      await task({ filename: this.filename.trim(), destination, open })
+      const context = { filename: this.filename.trim(), destination, open }
+      const to_sink: FileExportContext[`open`] = async (filename, mime, signal) => {
+        if (signal) signals.push(signal)
+        signal?.throwIfAborted()
+        return async (data) => {
+          signal?.throwIfAborted()
+          await sink?.({ filename, mime, data }, context)
+        }
+      }
+      await task(sink ? { ...context, open: to_sink } : context)
     } catch (error) {
       if (
         error instanceof ExportCancelledError ||

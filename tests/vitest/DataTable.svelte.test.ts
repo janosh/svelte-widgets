@@ -3071,10 +3071,8 @@ describe(`DataTable`, () => {
       await click(export_button(format))
       await vi.waitFor(() => expect(on_export).toHaveBeenCalledOnce())
       const [id, context] = on_export.mock.calls[0]
-      expect([id, context.filename]).toEqual([
-        { CSV: `csv`, Markdown: `md`, LaTeX: `tex`, JSON: `json` }[format],
-        `table-export`,
-      ])
+      const ext = { CSV: `csv`, Markdown: `md`, LaTeX: `tex`, JSON: `json` }[format]
+      expect([id, context.filename]).toEqual([ext, `table-export.${ext}`])
       return context.data
     }
 

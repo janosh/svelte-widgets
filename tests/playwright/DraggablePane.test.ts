@@ -175,10 +175,14 @@ test(`the default pane is capped to the viewport at phone width`, async ({ page 
 // only mock. The pane anchors with its tab hanging off the container's right edge, taller
 // than the clipping box.
 test.describe(`an absolute pane in a clipped query container`, () => {
-  const open_contained = async (page: Page) => {
+  const open_contained = async (page: Page, query_container = true) => {
     await goto(page, `/draggable-pane`, { waitUntil: `networkidle` })
     const host = page.locator(`.contained-pane-demo`)
     await host.scrollIntoViewIfNeeded()
+    if (!query_container)
+      await host
+        .locator(`:scope > div`)
+        .evaluate((node: HTMLElement) => (node.style.containerType = `normal`))
     await host.locator(`button.pane-toggle`).click()
     const pane = host.locator(`div.draggable-pane`)
     await expect(pane).toBeVisible()
@@ -228,6 +232,18 @@ test.describe(`an absolute pane in a clipped query container`, () => {
       await content.evaluate((node) => node.scrollHeight > node.clientHeight),
       `the pane content should scroll`,
     ).toBe(true)
+  })
+
+  test(`ends above the box that clips it without a query container too`, async ({
+    page,
+  }) => {
+    const { pane } = await open_contained(page, false)
+    await expect
+      .poll(async () => {
+        const { bottom, host_bottom } = await geometry(pane)
+        return bottom <= host_bottom - 3
+      })
+      .toBe(true)
   })
 
   test(`a dragged pane is pulled back in when the container narrows`, async ({

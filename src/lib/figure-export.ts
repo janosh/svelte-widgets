@@ -27,7 +27,9 @@ export type ExportPainter = (target: HTMLCanvasElement, pixel_ratio: number) => 
 
 // Renders a canvas's content as a PNG at `dpi`, for canvases that cannot repaint onto another:
 // a GPU scene re-renders its own drawing buffer at the export size and encodes that.
-export type ExportRenderer = (dpi: number) => Promise<Blob>
+// `background` is the color the export paints behind the figure (none on a transparent one),
+// for effects that blend into the page, like a depth fade.
+export type ExportRenderer = (dpi: number, background?: string) => Promise<Blob>
 
 // Stored on the canvas under registered symbols, so duplicate copies of this package (an
 // app and a library each bundling one) still find each other's painters and renderers
@@ -384,12 +386,16 @@ const NO_EXTENT = [Infinity, Infinity, -Infinity, -Infinity]
 // One at a time, since GPU renderers resize a drawing buffer they share with the live view.
 // A canvas tainted by a cross-origin draw cannot be read back: the export fails, since a
 // figure missing its canvas would pass for the whole one.
-async function embed_canvases(canvases: WalkState[`canvases`], dpi: number) {
+async function embed_canvases(
+  canvases: WalkState[`canvases`],
+  dpi: number,
+  background?: string,
+) {
   for (const [canvas, image] of canvases) {
     const renderer = (canvas as ExportableCanvas)[EXPORT_RENDERER]
     try {
       const href = renderer
-        ? await blob_to_data_url(await renderer(dpi))
+        ? await blob_to_data_url(await renderer(dpi, background))
         : painted(canvas, dpi_to_scale(dpi)).toDataURL(`image/png`)
       image.setAttribute(`href`, href)
     } catch (error) {
@@ -624,7 +630,11 @@ type Figure = { svg: SVGElement; box: SvgViewbox | null; pad: number }
 // The clone of a live SVG chart, never mutating it: computed paint styles inlined minimally,
 // hidden and interaction-only elements dropped, HTML overlays (legends, color bars) redrawn
 // as SVG and canvases embedded at `dpi`
-async function chart_figure(live: SVGElement, dpi: number): Promise<Figure> {
+async function chart_figure(
+  live: SVGElement,
+  dpi: number,
+  background?: string,
+): Promise<Figure> {
   const svg = live.cloneNode(true) as SVGElement
   const box = svg_viewbox(live)
   // null for an SVG that is not rendered
@@ -637,7 +647,7 @@ async function chart_figure(live: SVGElement, dpi: number): Promise<Figure> {
   }
   prepare_clone(live, svg, null, false, state)
   svg.append(...export_overlays(live, state))
-  await embed_canvases(state.canvases, dpi)
+  await embed_canvases(state.canvases, dpi, background)
   svg.style.removeProperty(`width`)
   svg.style.removeProperty(`height`)
   return { svg, box, pad: state.pad }
@@ -1140,7 +1150,11 @@ function export_overlays(svg: SVGElement, state: WalkState): SVGElement[] {
 // An HTML element (a CSS-grid heatmap, a viewer's canvas under its labels, a panel of charts)
 // as a standalone SVG: the overlay redraw applied to the element itself inside an SVG of its
 // size, so HTML figures share the SVG and raster path. Its canvases embed at `dpi`.
-async function html_figure(element: HTMLElement, dpi: number): Promise<Figure> {
+async function html_figure(
+  element: HTMLElement,
+  dpi: number,
+  background?: string,
+): Promise<Figure> {
   const rect = element.getBoundingClientRect()
   if (!(rect.width > 0 && rect.height > 0))
     throw new Error(`Cannot export an element that has not been laid out (zero size)`)
@@ -1160,7 +1174,7 @@ async function html_figure(element: HTMLElement, dpi: number): Promise<Figure> {
     : [0, 0, rect.width, rect.height]
   const svg = svg_el(`svg`, {})
   svg.append(group)
-  await embed_canvases(state.canvases, dpi)
+  await embed_canvases(state.canvases, dpi, background)
   // borders stroke inside their boxes and nested charts inside theirs: nothing to pad for
   return { svg, box, pad: 0 }
 }
@@ -1203,8 +1217,8 @@ export async function export_figure(
     return canvas_png(root, dpi)
   const figure =
     root instanceof SVGElement
-      ? await chart_figure(root, dpi)
-      : await html_figure(root, dpi)
+      ? await chart_figure(root, dpi, background)
+      : await html_figure(root, dpi, background)
   const scale = dpi_to_scale(dpi)
   const { markup, size } = serialize_svg(
     figure,

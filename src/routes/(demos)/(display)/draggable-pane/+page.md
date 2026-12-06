@@ -101,7 +101,7 @@ The pane carries `toc-exclude`, so headings in its content stay out of a page's 
 </div>
 ```
 
-An absolute pane stays within reach of the host it scrolls with. Inside a query container (an ancestor with `container-type`) it shifts sideways until it and its control tab sit inside that container, and a pane dragged elsewhere is pulled back in when the container narrows under it. There it also ends above any ancestor that clips it (`overflow: hidden` or `clip`), which caps `--pane-viewport-clamp` the way the viewport does for a fixed pane, and inside a fullscreen element it stays on screen wherever it is dragged.
+An absolute pane stays within reach of the host it scrolls with. Inside a query container (an ancestor with `container-type`) it shifts sideways until it and its control tab sit inside that container, and a pane dragged elsewhere is pulled back in when the container narrows under it. With or without one, it ends above any ancestor that clips it (`overflow: hidden` or `clip`), which caps `--pane-viewport-clamp` the way the viewport does for a fixed pane, and inside a fullscreen element it stays on screen wherever it is dragged.
 
 ```svelte example id="draggable-pane-contained"
 <script lang="ts">

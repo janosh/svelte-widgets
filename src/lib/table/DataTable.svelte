@@ -1415,7 +1415,6 @@
   const export_panel_sections = $derived(
     export_sections(export_sources, {
       export_formats,
-      on_export,
       labels: msg.export_panel,
     }),
   )
@@ -1687,6 +1686,7 @@ to the delegated tooltip (otherwise plain text, no extra node) -->
               state={export_state}
               bind:png_dpi={export_dpi}
               bind:opaque={export_opaque}
+              {on_export}
               labels={{
                 copied: msg.copied,
                 copy_failed: msg.copy_failed,

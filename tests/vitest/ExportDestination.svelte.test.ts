@@ -281,6 +281,25 @@ test.each([
   expect(export_state.destination).toBe(`save-as`)
   expect(checked()).toEqual([`Ask each time`])
   const controller = new AbortController()
+  // a sink takes the files in place of the destination: no dialog opens, and an abort
+  // through the signal handed to `open` stays as silent as with a real destination
+  const sunk = new FileExportState(() => `figure`)
+  sunk.destination = `save-as`
+  const sink = vi.fn()
+  const sink_controller = new AbortController()
+  await sunk.run(async ({ open }) => {
+    await (
+      await open(`figure.cif`, `chemical/x-cif`, sink_controller.signal)
+    )(`data`)
+    sink_controller.abort()
+    await open(`second.cif`, `chemical/x-cif`, sink_controller.signal)
+  }, sink)
+  expect(sink).toHaveBeenCalledExactlyOnceWith(
+    { filename: `figure.cif`, mime: `chemical/x-cif`, data: `data` },
+    expect.objectContaining({ filename: `figure`, destination: `save-as` }),
+  )
+  expect([sunk.error, picker.mock.calls.length]).toEqual([``, 0])
+
   const encode = vi.fn(() => {
     if (outcome === `encoder abort`)
       throw new DOMException(`Encoder gave up`, `AbortError`)

@@ -1,7 +1,12 @@
 <script lang="ts">
   import type { Snippet } from 'svelte'
   import { copy_text, FileExportState } from './browser/index'
-  import type { ExportItem, ExportSection } from './export'
+  import {
+    export_sink,
+    type ExportItem,
+    type ExportProps,
+    type ExportSection,
+  } from './export'
   import ExportDestination from './ExportDestination.svelte'
   import { DEFAULT_PNG_DPI } from './figure-export'
   import Icon from './Icon.svelte'
@@ -17,6 +22,7 @@
     filename = `export`,
     state = new FileExportState(() => filename),
     busy = false,
+    on_export,
     png_dpi = $bindable(DEFAULT_PNG_DPI),
     opaque = $bindable(false),
     render_html = escape_html,
@@ -31,6 +37,8 @@
     state?: FileExportState
     // Disables every button, e.g. while the host runs an export of its own
     busy?: boolean
+    // Takes each downloaded file of an item with a `format` instead of saving it
+    on_export?: ExportProps[`on_export`]
     png_dpi?: number
     // Paint the page's background behind image exports (default: transparent)
     opaque?: boolean
@@ -117,7 +125,10 @@
           <button
             type="button"
             onclick={() =>
-              state.run((context) => item.on_download?.({ ...context, png_dpi, opaque }))}
+              state.run(
+                (context) => item.on_download?.({ ...context, png_dpi, opaque }),
+                export_sink(item.format, on_export, { png_dpi, opaque }),
+              )}
             disabled={busy || state.disabled || disabled || save_as_blocked}
             aria-label={msg.download(item.label)}
             aria-describedby={hint_id}

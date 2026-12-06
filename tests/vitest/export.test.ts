@@ -1,5 +1,6 @@
 import {
   export_sections,
+  export_sink,
   figure_sources,
   filename_slug,
   json_source,
@@ -57,6 +58,30 @@ describe(`export_sections`, () => {
     expect(labels(export_sections(sources, { export_formats }))).toEqual(expected)
   })
 
+  // a component's own sections follow the standard ones under the same export_formats; an
+  // item without a format is always offered
+  test.each([
+    [undefined, [`Image`, `Data`, `Model`, `Extras`], [`GLB`, `OBJ`]],
+    [[`png`, `glb`], [`Image`, `Model`, `Extras`], [`GLB`]],
+    [[`json`], [`Data`, `Extras`], undefined],
+  ])(
+    `export_formats=%j keeps sections %j with model items %j`,
+    (formats, titles, model) => {
+      const sections = [
+        {
+          title: `Model`,
+          items: [`glb`, `obj`].map((id) => ({ label: id.toUpperCase(), format: id })),
+        },
+        { title: `Extras`, items: [{ label: `Notes` }] },
+      ]
+      const offered = export_sections(sources, { export_formats: formats, sections })
+      expect(offered.map(({ title }) => title)).toEqual(titles)
+      expect(
+        offered.find(({ title }) => title === `Model`)?.items.map(({ label }) => label),
+      ).toEqual(model)
+    },
+  )
+
   test.each([
     [`PNG`, `chart.png`, `image/png`, true],
     [`WebP`, `chart.webp`, `image/webp`, true],
@@ -88,18 +113,17 @@ describe(`export_sections`, () => {
     expect(Boolean(item?.copy_text)).toBe(!raster)
   })
 
-  test(`on_export receives the serialized file instead of the default save`, async () => {
+  // the sink a pane hands FileExportState.run: each file goes to on_export under its format,
+  // with the pane's context and image options; without on_export or a format files are saved
+  test(`export_sink hands on_export each file under its format`, async () => {
     const on_export = vi.fn()
-    const [section] = export_sections(sources, { export_formats: [`json`], on_export })
-    const open = vi.fn()
-    await section.items[0].on_download?.(context(open))
-    expect(open).not.toHaveBeenCalled()
-    const data = `{\n  "a": 1\n}`
-    expect(on_export).toHaveBeenCalledExactlyOnceWith(
-      `json`,
-      expect.objectContaining({ data, mime: `application/json`, filename: `chart` }),
-    )
-    expect(await section.items[0].copy_text?.({ png_dpi: 144 })).toBe(data)
+    const image = { png_dpi: 300, opaque: true }
+    expect(export_sink(`cif`, undefined, image)).toBeUndefined()
+    expect(export_sink(undefined, on_export, image)).toBeUndefined()
+    const file = { filename: `Fe.cif`, mime: `chemical/x-cif`, data: `data_Fe` }
+    const pane = context()
+    await export_sink(`cif`, on_export, image)?.(file, pane)
+    expect(on_export).toHaveBeenCalledExactlyOnceWith(`cif`, { ...pane, ...file })
   })
 })
 

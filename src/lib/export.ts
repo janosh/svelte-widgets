@@ -1,10 +1,11 @@
 // The export model: every exporting component names its figure (the element it draws in) and
 // lists the data serializers it supports as `ExportSources`. `export_sections` turns both into
 // the download and copy buttons ExportPanel renders: the figure as PNG, WebP, JPEG and SVG
-// (see figure_sources), the data as given. Callers pick formats with `export_formats` and may
-// take over saving with `on_export`.
+// (see figure_sources), the data as given, then the component's own sections (structure
+// files, 3D models). Callers pick formats with `export_formats` and may take over saving
+// with `on_export`.
 import { get_bg_color } from './attachments/index'
-import type { DownloadData, FileExportContext } from './browser/index'
+import type { DownloadData, ExportSink, FileExportContext } from './browser/index'
 import { can_encode, export_figure } from './figure-export'
 import { EXPORT_PANEL_LABELS, merge_defaults, type ExportPanelLabels } from './labels'
 import { html_to_text } from './utils'
@@ -23,6 +24,9 @@ export interface ExportPaneContext extends FileExportContext, ImageOptions {}
 // Single item in an export section, rendered as `label [⬇] [📋]`
 export interface ExportItem {
   label: string
+  // What `export_formats` offers the item as and `on_export` receives its files under: a
+  // standard format (set by export_sections) or the component's own id (`cif`, `glb`)
+  format?: string
   // Tooltip for the item label (HTML, rendered through ExportPanel's `render_html`)
   hint?: string
   // Disables the download and copy buttons
@@ -51,8 +55,11 @@ export interface ExportSection {
 
 const IMAGE_FORMATS = [`png`, `webp`, `jpeg`, `svg`] as const
 type ImageFormat = (typeof IMAGE_FORMATS)[number]
-export type ExportFormat = ImageFormat | `csv` | `tsv` | `json` | `md` | `tex`
-const EXPORT_MIME: Record<ExportFormat, string> = {
+// The formats export_sections builds from sources
+export type StandardFormat = ImageFormat | `csv` | `tsv` | `json` | `md` | `tex`
+// A standard format or a component's own (`cif`, `glb`, `webm`)
+export type ExportFormat = StandardFormat | (string & {})
+const EXPORT_MIME: Record<StandardFormat, string> = {
   png: `image/png`,
   webp: `image/webp`,
   jpeg: `image/jpeg`,
@@ -63,16 +70,17 @@ const EXPORT_MIME: Record<ExportFormat, string> = {
   md: `text/markdown;charset=utf-8`,
   tex: `text/x-tex;charset=utf-8`,
 }
-const EXPORT_ORDER = Object.keys(EXPORT_MIME) as ExportFormat[]
-const is_image = (format: ExportFormat): format is ImageFormat =>
-  (IMAGE_FORMATS as readonly ExportFormat[]).includes(format)
+const EXPORT_ORDER = Object.keys(EXPORT_MIME) as StandardFormat[]
+const is_image = (format: StandardFormat): format is ImageFormat =>
+  (IMAGE_FORMATS as readonly StandardFormat[]).includes(format)
 
 // Serializes one format; image sources draw with the pane's image options, the others
 // ignore them
 export type ExportSource = (image: ImageOptions) => DownloadData | Promise<DownloadData>
-export type ExportSources = Partial<Record<ExportFormat, ExportSource>>
+export type ExportSources = Partial<Record<StandardFormat, ExportSource>>
 
-// The serialized file handed to `on_export`, alongside the pane's destination and DPI
+// One file handed to `on_export`: its data under its full name (extension included),
+// alongside the pane's destination and image options
 export interface ExportContext extends ExportPaneContext {
   data: DownloadData
   mime: string
@@ -82,51 +90,62 @@ export interface ExportContext extends ExportPaneContext {
 // props intersecting it must stay assignable to Record<string, unknown> (mount helpers,
 // spreads).
 export type ExportProps = {
-  // Formats offered (default: all the component supports); [] hides the export pane
+  // Formats offered, the component's own included (default: all it supports); [] hides the
+  // export pane
   export_formats?: readonly ExportFormat[]
   // Default base name of exported files; the pane appends each format's extension
   export_filename?: string
-  // Receives each serialized file instead of the default save to the pane's destination. The
-  // data is encoded before this runs, so a Save As `open` here may come after the click's
-  // user activation has lapsed (about 5 s in Chromium) and be refused
+  // Receives each file of an export instead of the default save to the pane's destination,
+  // once per file for a format writing several. The data is encoded before this runs, so a
+  // Save As `open` here may come after the click's user activation has lapsed (about 5 s in
+  // Chromium) and be refused
   on_export?: (format: ExportFormat, context: ExportContext) => void | Promise<void>
 }
 
-// Serialize one format and save it, or hand it to on_export. Without on_export the file opens
-// first, so the destination is checked (or a Save As dialog answered) before encoding.
+// Serialize one standard format and write it. The file opens first, so the destination is
+// checked (or a Save As dialog answered) before encoding.
 export async function run_export(
-  format: ExportFormat,
+  format: StandardFormat,
   source: ExportSource,
   context: ExportPaneContext,
-  on_export?: ExportProps[`on_export`],
 ): Promise<void> {
-  const mime = EXPORT_MIME[format]
-  if (on_export) {
-    const data = await source(context)
-    return on_export(format, { ...context, data, mime })
-  }
-  const write = await context.open(`${context.filename}.${format}`, mime)
+  const write = await context.open(`${context.filename}.${format}`, EXPORT_MIME[format])
   await write(await source(context))
 }
 
+// The sink FileExportState.run hands an export's files to in place of its destination when
+// the component was given `on_export`; undefined (files are saved) without one or a format
+export const export_sink = (
+  format: string | undefined,
+  on_export: ExportProps[`on_export`],
+  image: ImageOptions,
+): ExportSink | undefined =>
+  format === undefined || !on_export
+    ? undefined
+    : (file, context) => on_export(format, { ...context, ...image, ...file })
+
 // Sections for the offered sources: an Image section (PNG, WebP, JPEG, SVG) and a Data
-// section (CSV, TSV, JSON, Markdown, LaTeX). Every text format also gets a copy-to-clipboard
-// button. A raster format this browser's canvas cannot encode (WebP in Safari) is left out.
-// `labels` names the sections and formats (the ones ExportPanel takes).
+// section (CSV, TSV, JSON, Markdown, LaTeX), then the component's own `sections`, each
+// without the items `export_formats` leaves out. Every text format also gets a
+// copy-to-clipboard button. A raster format this browser's canvas cannot encode (WebP in
+// Safari) is left out. `labels` names the standard sections and formats (the ones
+// ExportPanel takes).
 export function export_sections(
   sources: ExportSources,
   {
     export_formats,
-    on_export,
     labels,
-  }: Omit<ExportProps, `export_filename`> & { labels?: Partial<ExportPanelLabels> } = {},
+    sections = [],
+  }: Pick<ExportProps, `export_formats`> & {
+    labels?: Partial<ExportPanelLabels>
+    sections?: ExportSection[]
+  } = {},
 ): ExportSection[] {
   const msg = merge_defaults(EXPORT_PANEL_LABELS, labels)
   const items = (image: boolean): ExportItem[] =>
     EXPORT_ORDER.flatMap((format) => {
       const source = sources[format]
       if (!source || is_image(format) !== image) return []
-      if (export_formats && !export_formats.includes(format)) return []
       const raster = is_image(format) && format !== `svg`
       // nothing is encoded while rendering on the server, where panes are closed anyway
       if (raster && typeof document !== `undefined` && !can_encode(format)) return []
@@ -137,16 +156,22 @@ export function export_sections(
       return [
         {
           label: msg.format(format),
+          format,
           image: image ? (raster ? `raster` : `vector`) : undefined,
-          on_download: (context) => run_export(format, source, context, on_export),
+          on_download: (context) => run_export(format, source, context),
           copy_text: raster ? undefined : copy_text,
         },
       ]
     })
+  const offered = ({ format }: ExportItem) =>
+    !export_formats || format === undefined || export_formats.includes(format)
   return [
     { title: msg.image, items: items(true) },
     { title: msg.data, items: items(false) },
-  ].filter((section) => section.items.length > 0)
+    ...sections,
+  ]
+    .map((section) => ({ ...section, items: section.items.filter(offered) }))
+    .filter((section) => section.items.length > 0)
 }
 
 // Image sources for a live figure: an SVG chart, or any element laid out as one (a viewer's

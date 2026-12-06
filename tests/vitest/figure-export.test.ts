@@ -685,7 +685,8 @@ describe(`export_figure of a figure holding canvases`, () => {
       dpi: 216,
       background: `white`,
     })
-    expect(renderer).toHaveBeenCalledExactlyOnceWith(216)
+    // with the background it is drawn over, for effects that blend into the page
+    expect(renderer).toHaveBeenCalledExactlyOnceWith(216, `white`)
     expect(painter).toHaveBeenCalledExactlyOnceWith(expect.any(HTMLCanvasElement), 3)
     expect(blob.type).toBe(`image/svg+xml`)
     const exported = parse_svg(await blob.text())
