@@ -292,7 +292,10 @@ test(`HTML figures keep wrapped text on its lines and draw borders`, async ({ pa
       names.map((name) => element.getAttribute(name)).join(` `)
     return {
       text: [...exported.querySelectorAll(`text`)].map(
-        (text) => `${text.textContent} @ ${attrs(text, [`x`, `y`])}`,
+        (text) => `${text.textContent} @ ${text.getAttribute(`x`)}`,
+      ),
+      text_y: [...exported.querySelectorAll(`text`)].map((text) =>
+        Number(text.getAttribute(`y`)),
       ),
       box: [...exported.querySelectorAll(`rect`)].map((rect) =>
         attrs(rect, [`x`, `y`, `width`, `height`, `rx`, `stroke`, `stroke-width`]),
@@ -302,12 +305,17 @@ test(`HTML figures keep wrapped text on its lines and draw borders`, async ({ pa
       ),
     }
   })
-  expect(drawn).toEqual({
+  const { text_y, ...marks } = drawn
+  expect(marks).toEqual({
     // 60px holds one 5-6 character word per 20px line, inside the 2px border
-    text: [`one @ 2 12`, `two @ 2 32`, `three @ 2 52`, `flat @ 0 74`],
+    text: [`one @ 2`, `two @ 2`, `three @ 2`, `flat @ 0`],
     box: [`1 1 58 62 5 rgb(255, 0, 0) 2`],
     line: [`0 86 120 86 rgb(0, 0, 255) 4`],
   })
+  // each line's text sits mid-line (10px into its 20px line). A font whose glyph box is an
+  // odd number of pixels tall (Linux's monospace on CI) centers half a pixel off.
+  for (const [idx, middle] of [12, 32, 52, 74].entries())
+    expect(Math.abs(text_y[idx] - middle), `line ${idx + 1}`).toBeLessThanOrEqual(0.5)
 })
 
 // A box that cuts off its overflow (a scrolled table, a rounded card) shows only what fits its
