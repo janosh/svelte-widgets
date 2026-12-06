@@ -1,6 +1,7 @@
 // Defaults for the table components' `labels` overrides, merged with `merge_defaults`
 
 import { plural } from '../internal/plural'
+import type { ExportPanelLabels } from '../labels'
 import type { DateTimeFormatMode, SummaryStat } from './data-table'
 
 export const COLUMN_PICKER_LABELS = {
@@ -35,12 +36,6 @@ export const DATA_TABLE_LABELS = {
   // search input placeholder; a `search.placeholder` prop wins
   search_placeholder: `Filter...`,
   export: `Export`,
-  // export menu items (TSV goes to the clipboard, the rest download)
-  export_csv: `CSV`,
-  export_tsv: `TSV (copy)`,
-  export_json: `JSON`,
-  export_md: `Markdown`,
-  export_tex: `LaTeX`,
   // title of the badge that clears the row selection
   clear_selected: (count: number) => `Clear ${count} selected ${plural(count, `row`)}`,
   // header checkbox, by whether the whole page is selected, and each row's checkbox
@@ -78,8 +73,8 @@ export const DATA_TABLE_LABELS = {
   pin_column: `Pin column`,
   pin_left: `Pin left`,
   pin_right: `Pin right`,
-  // aria-labels of the export and right-click menus
-  export_menu: `Export formats`,
+  // aria-labels of the export pane and the right-click menu
+  export_pane: `Export options`,
   context_menu: `Column and cell actions`,
   // copy confirmation toast (also announced)
   copied: `Copied!`,
@@ -100,5 +95,7 @@ export const DATA_TABLE_LABELS = {
   // and every header's ColumnFilter
   column_picker: {} as Partial<ColumnPickerLabels>,
   column_filter: {} as Partial<ColumnFilterLabels>,
+  // and the export pane's ExportPanel, which also names its sections and formats
+  export_panel: {} as Partial<ExportPanelLabels>,
 }
 export type DataTableLabels = typeof DATA_TABLE_LABELS

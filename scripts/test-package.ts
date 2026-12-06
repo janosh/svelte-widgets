@@ -162,6 +162,7 @@ for (const name of [
   `@types/node`,
   `@wooorm/starry-night`,
   `temml`,
+  `dompurify`, // svelte-widgets/sanitize imports it
 ]) {
   const {
     version,

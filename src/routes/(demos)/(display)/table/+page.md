@@ -1,19 +1,14 @@
 ## DataTable
 
-`DataTable` from `svelte-widgets/table` is a ready-made table assembled from the pieces below. Click a header to sort (Shift-click adds sort keys), open a funnel to filter a column, search, show or hide columns, drag a header edge (or focus it and press the arrow keys) to resize, double-click the edge to fit the content, drag a header to reorder it within its group, and right-click a header or cell to pin the column to either edge or copy it. Drag across cells and press Cmd/Ctrl+C to copy them, or export the visible rows.
+`DataTable` from `svelte-widgets/table` is a ready-made table assembled from the pieces below. Click a header to sort (Shift-click adds sort keys), open a funnel to filter a column, search, show or hide columns, drag a header edge (or focus it and press the arrow keys) to resize, double-click the edge to fit the content, drag a header to reorder it within its group, and right-click a header or cell to pin the column to either edge or copy it. Drag across cells and press Cmd/Ctrl+C to copy them, or export the table as an image (PNG, WebP, JPEG, SVG) or its visible rows as CSV, TSV, JSON, Markdown or LaTeX. `export_formats` picks the formats (`[]` hides the export pane) and `on_export(format, context)` takes over saving.
 
 Bind `sort` (a list of `{ column, dir }` keys in priority order, empty for the data's order) and `hidden_columns` to persist them. A column with `visible: false` starts hidden but stays in the column picker, whose Reset hides it again; `disabled` locks a column's toggle, and `pin` sticks it to the `left` or `right` edge. Attributes for the toolbar go in `controls_props`. To translate the built-in text (toolbar, pagination, context menu, empty state and the nested column picker and filters), pass `labels`, a partial override of `DATA_TABLE_LABELS`.
 
-Number formatting, HTML rendering and cell colors are hooks: `format_number`, `render_html` (cells and labels render as escaped text unless you pass a sanitizer) and `column_color` (here shading the mass column), which reruns only when the column's extrema or color domain change, so it needs no caching. MatterViz's `HeatmapTable` wraps `DataTable` with d3 color scales in the same way.
+Number formatting, HTML rendering and cell colors are hooks: `format_number`, `render_html` (cells and labels render as escaped text unless you pass a sanitizer, such as `sanitize_html` from `svelte-widgets/sanitize`, which needs the optional peer dependency `dompurify`) and `column_color` (here shading the mass column), which reruns only when the column's extrema or color domain change, so it needs no caching. MatterViz's `HeatmapTable` wraps `DataTable` with d3 color scales in the same way.
 
 ```svelte example id="data-table"
 <script lang="ts">
-  import {
-    type ColorStats,
-    type Column,
-    DataTable,
-    TABLE_EXPORT_FORMATS,
-  } from 'svelte-widgets/table'
+  import { type ColorStats, type Column, DataTable } from 'svelte-widgets/table'
 
   const rows = [
     { name: `Hydrogen`, symbol: `H`, number: 1, mass: 1.008, state: `gas`, year: 1766 },
@@ -94,7 +89,6 @@ Number formatting, HTML rendering and cell colors are hooks: `format_number`, `r
   show_controls="always"
   keyboard_cells
   summary={[`mean`, `max`]}
-  export_formats={TABLE_EXPORT_FORMATS}
   export_filename="elements"
 />
 ```
@@ -443,7 +437,7 @@ Selection coordinates index your current rows and columns, so the selection must
 | `ColumnFilter`                            | `bind:filter` (a `ColumnFilterValue`) and `bind:open` for the `column` it names. `values()` is read lazily while open; `options` (what `filter_panel` takes: `kind`, `numeric`, `category_limit` and the cell readers) and `format_bound` tune the panel. Snippets: `trigger`, `option`. `on_open`/`on_close` as for `ColumnPicker`.                                                                                                                                                                   |
 | `CellSelection`                           | Reactive rectangles with `has(row, col)`, `size`, `start_drag` / `extend_drag` / `end_drag`, `step` for Shift+arrow growth, `clear` and `to_tsv`. The optional constructor argument reads the rows and columns, clearing the selection when they change.                                                                                                                                                                                                                                               |
 | `cell_range_select(selection, options)`   | Attachment wiring pointer drags, Escape, outside presses and copy events (Cmd/Ctrl+C, Edit > Copy, given `cell_text`) onto cells marked `data-row` / `data-col` (or your own `cell_at`). Touch presses scroll instead of selecting.                                                                                                                                                                                                                                                                    |
-| `table_to_text(matrix, format)`           | CSV (RFC 4180 via `svelte-widgets/format`), TSV, Markdown, LaTeX or inline-styled HTML (for pasting into docs and email) from a `TableMatrix` of plain-text headers and rows.                                                                                                                                                                                                                                                                                                                          |
+| `table_to_text(matrix, format)`           | CSV (RFC 4180 via `svelte-widgets/format`), TSV, Markdown or LaTeX from a `TableMatrix` of plain-text headers and rows.                                                                                                                                                                                                                                                                                                                                                                                |
 | `table_to_json(rows, columns, to_value?)` | Rows as objects keyed by stable column IDs, so renamed or repeated headers never collide.                                                                                                                                                                                                                                                                                                                                                                                                              |
 
 Both components take `labels` for translation, `class`, `style` and other attributes on their root, and CSS custom properties prefixed `--column-picker-` and `--column-filter-` (see [theming](theming)).

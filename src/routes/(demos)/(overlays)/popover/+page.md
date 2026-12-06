@@ -59,7 +59,7 @@ The `trigger` snippet receives the event handlers and `aria-expanded`/`aria-hasp
 
 `escape={false}` makes it a manual popover so Escape stays with the page, `dismiss_on="press"` dismisses on press instead of release, and `trap_focus={false}` leaves focus where it is. `strategy="absolute"` (default `fixed`) survives a transformed ancestor at the cost of tracking page scroll, and `match_width` sizes the surface to the trigger for dropdown-like menus. `role` defaults to `dialog`; set `listbox`, `tree` or `grid` when appropriate. The trigger mirrors it in `aria-haspopup` and sets `aria-controls` only while the surface is mounted. Use `ActionMenu` rather than `role="menu"` for full ARIA menu keyboard behavior.
 
-`trigger_mode="hover"` or `"focus"` replaces clicks. Hover mode also opens on focus, and `open_delay_ms` (default 0) and `close_delay_ms` (default 150) keep the surface stable while the pointer crosses from its trigger.
+`trigger_mode="hover"` or `"focus"` replaces clicks. Hover mode also opens on focus, and `open_delay_ms` (default 0) and `close_delay_ms` (default 150) keep the surface stable while the pointer crosses from its trigger. `fit_text` narrows a surface of wrapped text to its longest line, as a tooltip does, instead of leaving it at its max-width.
 
 ```svelte example id="popover-hover"
 <script lang="ts">

@@ -2,7 +2,7 @@ import DraggablePane from '#lib/DraggablePane.svelte'
 import pane_source from '#lib/DraggablePane.svelte?raw'
 import demo_page from '#root/src/routes/(demos)/(display)/draggable-pane/+page.md?raw'
 import { createRawSnippet, tick, type ComponentProps } from 'svelte'
-import { describe, expect, test, vi } from 'vite-plus/test'
+import { describe, expect, onTestFinished, test, vi } from 'vite-plus/test'
 import {
   click,
   create_element,
@@ -14,6 +14,8 @@ import {
   press_escape,
   press_key,
   render,
+  resize_observers,
+  stub_prop,
   stub_props,
   stub_resize_observer,
 } from './index'
@@ -642,22 +644,32 @@ describe(`DraggablePane`, () => {
   )
 
   // An edge strip writes only its own axis; the other stays with the stylesheet, so a
-  // height drag cannot freeze the pane's responsive width (and vice versa).
+  // height drag cannot freeze the pane's responsive width (and vice versa). The height is
+  // never written: the pane stays as tall as its content, and a drag only caps one whose
+  // content scrolls (here 900px of it in a 0px box, or none) and only below the 300px the
+  // pane is without a cap.
   test.each([
-    [`both`, `right`, [545, 150], { width: `550px`, height: `` }],
-    [`both`, `bottom`, [200, 395], { width: ``, height: `400px` }],
-    [`width`, `right`, [545, 150], { width: `550px`, height: `` }],
-    [`height`, `bottom`, [200, 395], { width: ``, height: `400px` }],
+    [`both`, `right`, 900, [545, 150], { width: `550px`, cap: `` }],
+    [`both`, `bottom`, 900, [200, 195], { width: ``, cap: `200px` }],
+    [`both`, `bottom`, 900, [200, 395], { width: ``, cap: `` }],
+    [`both`, `bottom`, 0, [200, 195], { width: ``, cap: `` }],
+    [`width`, `right`, 900, [545, 150], { width: `550px`, cap: `` }],
+    [`height`, `bottom`, 900, [200, 195], { width: ``, cap: `200px` }],
   ] as const)(
-    `resize=%s dragging the %s strip sets the pane size`,
-    async (resize, edge, [end_x, end_y], expected) => {
+    `resize=%s dragging the %s strip over %ipx of content sets the pane size`,
+    async (resize, edge, scrollHeight, [end_x, end_y], expected) => {
       const { pane } = await open_pane({ resize })
       mock_pane_rect(pane)
+      stub_props(doc_query(`.pane-content`), { scrollHeight })
 
       drag(strip_of(pane, edge), [445, 295], [end_x, end_y])
       await tick()
 
-      expect({ width: pane.style.width, height: pane.style.height }).toEqual(expected)
+      expect({
+        width: pane.style.width,
+        height: pane.style.height,
+        cap: pane.style.getPropertyValue(`--pane-resized-height`),
+      }).toEqual({ ...expected, height: `` })
       expect(pane.style.maxWidth).toBe(
         edge === `right` ? `calc(100vw - 16px)` : default_max_width,
       )
@@ -689,21 +701,23 @@ describe(`DraggablePane`, () => {
     mock_viewport(700, 500)
     const { pane } = await open_pane({ resize: `both` })
     mock_pane_rect(pane, 100, 50)
+    stub_props(doc_query(`.pane-content`), { scrollHeight: 900 })
+    const height_cap = () => pane.style.getPropertyValue(`--pane-resized-height`)
     expect(pane.style.maxWidth).toBe(default_max_width)
     expect(document.querySelector(`.reset-button`)).toBeNull()
 
     drag(corner_of(pane), [550, 350], [900, 900])
     await tick()
 
-    // width caps at 700 - left 100 - margin 8 = 592 so the far edge stays visible; height
-    // takes the full drag, since CSS `max-height` bounds it and a JS cap fought the gesture
+    // width caps at 700 - left 100 - margin 8 = 592 so the far edge stays visible; a drag past
+    // the pane's own height leaves no cap, CSS `max-height` bounds it
     expect(pane.style.width).toBe(`592px`)
-    expect(pane.style.height).toBe(`850px`)
+    expect([pane.style.height, height_cap()]).toEqual([``, ``])
     expect(pane.style.maxWidth).toBe(`calc(100vw - 16px)`)
 
     await click(`.reset-button`)
     expect(pane.style.width).toBe(``)
-    expect(pane.style.height).toBe(``)
+    expect(height_cap()).toBe(``)
     expect(pane.style.maxWidth).toBe(default_max_width)
   })
 
@@ -811,6 +825,267 @@ describe(`DraggablePane`, () => {
       expect(pane.style.left).toBe(`20px`)
     },
   )
+
+  // === Absolute panes: staying within reach ===
+  // happy-dom has no Fullscreen API: stub the element and its change event
+  const mock_fullscreen = () => {
+    onTestFinished(stub_prop(document, `fullscreenElement`, null))
+    return (element: Element | null) => {
+      Object.defineProperty(document, `fullscreenElement`, {
+        configurable: true,
+        value: element,
+      })
+      document.dispatchEvent(new Event(`fullscreenchange`))
+    }
+  }
+  // like a browser, deliver each new observation once (a microtask later)
+  const stub_initial_resize_delivery = () =>
+    stub_resize_observer((target, observer) =>
+      queueMicrotask(() => {
+        if (observer.targets.has(target)) observer.fire(target)
+      }),
+    )
+  const px = (value: string) => Number(value.slice(0, -2))
+
+  test.each([
+    [-600, -300, 4, 4],
+    [700, 600, 676, 496],
+    [4, 8, 580, 143],
+  ])(
+    `an absolute pane stays in its container, keeps a manual place and stays on screen in fullscreen (drag by %s,%s)`,
+    async (delta_x, delta_y, fullscreen_left, fullscreen_top) => {
+      const set_fullscreen = mock_fullscreen()
+      stub_initial_resize_delivery()
+      mock_viewport(1000, 700)
+      const container = create_element(`div`, {
+        position: `relative`,
+        containerType: `inline-size`,
+      })
+      onTestFinished(() => container.remove())
+      let container_width = 800
+      container.getBoundingClientRect = () => new DOMRect(100, 100, container_width, 500)
+      Object.defineProperties(container, {
+        clientWidth: { get: () => container_width },
+        offsetWidth: { value: 800 },
+        offsetHeight: { value: 500 },
+      })
+      render(DraggablePane, { children }, container)
+      await tick()
+      const pane = doc_query<HTMLDivElement>(`.draggable-pane`)
+      const toggle = doc_query<HTMLButtonElement>(`button.pane-toggle`)
+      const control_tab = doc_query(`.draggable-pane > .control-tab`)
+      Object.defineProperties(pane, {
+        offsetParent: { get: () => container },
+        offsetLeft: { get: () => Math.round(px(pane.style.left)) },
+        offsetTop: { get: () => Math.round(px(pane.style.top)) },
+      })
+      let [scale, origin] = [1, 100]
+      pane.getBoundingClientRect = () =>
+        new DOMRect(
+          origin + px(pane.style.left) * scale,
+          origin + px(pane.style.top) * scale,
+          300 * scale,
+          200 * scale,
+        )
+      control_tab.getBoundingClientRect = () => {
+        const { right, top } = pane.getBoundingClientRect()
+        return new DOMRect(right, top, 20 * scale, 60 * scale)
+      }
+      toggle.getBoundingClientRect = () => new DOMRect(870, 100, 30, 30)
+      await click(toggle)
+      resize_observers.resize(container)
+      const anchored_left = pane.offsetLeft
+      // anchored, the tab would end at 925: the pane is shifted in to the container's 4px gap
+      expect(control_tab.getBoundingClientRect().right).toBe(896)
+      // the debounced viewport reanchor lands inside the container too, with no size change
+      pane.style.left = `800px`
+      globalThis.dispatchEvent(new Event(`resize`))
+      await vi.waitFor(() => expect(control_tab.getBoundingClientRect().right).toBe(896))
+
+      drag(doc_query(`.drag-handle`), [890, 150], [890 + delta_x, 150 + delta_y])
+      await tick()
+      const manual_left = `${anchored_left + delta_x}px`
+      expect(pane.style.left).toBe(manual_left)
+
+      resize_observers.resize(container)
+      await tick()
+      expect(pane.style.left).toBe(manual_left)
+      await click(toggle)
+      await click(toggle)
+      expect(pane.style.left).toBe(manual_left)
+      // a container narrowing under it (a sidebar docking), even while closed, pulls it inside
+      await click(toggle)
+      container_width = 600
+      await click(toggle)
+      await tick()
+      expect(control_tab.getBoundingClientRect().right).toBeLessThanOrEqual(696)
+      expect(pane.getBoundingClientRect().left).toBeGreaterThanOrEqual(104)
+      ;[container_width, pane.style.left] = [800, manual_left]
+
+      // Another element entering fullscreen must not reposition this pane.
+      const other_host = create_element()
+      set_fullscreen(other_host)
+      await tick()
+      expect(pane.style.left).toBe(manual_left)
+      other_host.remove()
+
+      // Fullscreen may belong to an outer host of the container.
+      set_fullscreen(document.body)
+      resize_observers.resize(container)
+      await vi.waitFor(() => {
+        const { left, top, bottom } = pane.getBoundingClientRect()
+        expect([left, top]).toEqual([fullscreen_left, fullscreen_top])
+        expect(control_tab.getBoundingClientRect().right).toBeLessThanOrEqual(996)
+        expect(bottom).toBeLessThanOrEqual(696)
+      })
+      // Responsive pane_props can rewrite inline styles after the initial fullscreen layout.
+      Object.assign(pane.style, { left: `1100px`, top: `800px` })
+      await vi.waitFor(() => {
+        const { left, top } = pane.getBoundingClientRect()
+        expect([left, top]).toEqual([676, 496])
+      })
+      // Fractional insets under a scaled ancestor must converge, not bounce between rounded
+      // offsetLeft/Top values on every MutationObserver delivery.
+      ;[scale, origin] = [3, 100.75]
+      container.getBoundingClientRect = () =>
+        new DOMRect(origin, origin, 800 * scale, 500 * scale)
+      Object.assign(pane.style, { left: `-1000.75px`, top: `-1000.75px` })
+      await vi.waitFor(() => {
+        const { left, top } = pane.getBoundingClientRect()
+        expect([left, top]).toEqual([4, 4])
+      })
+      ;[scale, origin] = [1, 100]
+      container.getBoundingClientRect = () => new DOMRect(100, 100, container_width, 500)
+      const corrected = [pane.style.left, pane.style.top]
+      container_width = 600 // leaving fullscreen narrows the container without pulling the pane in
+      set_fullscreen(null)
+      resize_observers.resize(container)
+      await tick()
+      expect([pane.style.left, pane.style.top]).toEqual(corrected)
+      container_width = 800
+      // a manual place is the user's: nothing else moves it outside fullscreen
+      pane.style.left = `2000px`
+      resize_observers.resize(container)
+      await tick()
+      expect(pane.style.left).toBe(`2000px`)
+
+      await click(`.reset-button`)
+      resize_observers.resize(container)
+      expect(pane.style.left).toBe(`${anchored_left}px`)
+      expect(document.querySelector(`.reset-button`)).toBeNull()
+    },
+  )
+
+  // Clipping hosts would cut the pane's bottom off out of reach, so it ends above the tightest
+  // one that contains it: not one an absolute container escapes, nor any above a fixed
+  // container or a scroller (the user can reach the rest). The body clips like an app shell,
+  // at the viewport. A clipping edge stays a hard limit however little room it leaves.
+  // Fullscreen on the outer host drops its cap and all above it. Fixed panes escape clipping
+  // and keep their own viewport cap.
+  test.each([
+    [`visible`, `hidden`, `relative`, `426px`, `376px`, `26px`, `426px`],
+    [`visible`, `clip`, `relative`, `426px`, `376px`, `26px`, `426px`],
+    [`hidden`, `hidden`, `relative`, `326px`, `276px`, `0px`, `426px`],
+    [`hidden`, `auto`, `relative`, ``, ``, ``, ``],
+    [`visible`, `visible`, `relative`, `526px`, `526px`, `526px`, ``],
+    [`visible`, `hidden`, `absolute`, `526px`, `526px`, `526px`, ``],
+    [`hidden`, `hidden`, `fixed`, ``, ``, ``, ``],
+  ])(
+    `absolute pane cap with outer overflow-y: %s, card overflow-y: %s, container %s`,
+    async (
+      outer_y,
+      card_y,
+      container_position,
+      clamp,
+      shrunk_clamp,
+      tight_clamp,
+      fullscreen_clamp,
+    ) => {
+      const set_fullscreen = mock_fullscreen()
+      stub_initial_resize_delivery()
+      mock_viewport(1000, 700)
+      let shrink = 0
+      const [outer, card] = [500, 600].map((bottom, idx) => {
+        const host = document.createElement(`div`)
+        host.style.overflowY = [outer_y, card_y][idx]
+        host.getBoundingClientRect = () => new DOMRect(0, 0, 800, bottom - shrink)
+        return host
+      })
+      const container = document.createElement(`div`)
+      document.body.append(outer)
+      outer.append(card)
+      card.append(container)
+      document.body.style.overflowY = `hidden`
+      onTestFinished(() => {
+        outer.remove()
+        document.body.style.overflowY = ``
+      })
+      container.style.cssText = `position: ${container_position}; container-type: inline-size`
+      // an absolute container's containing block is the outer host, past the card
+      Object.defineProperty(container, `offsetParent`, { get: () => outer })
+      container.getBoundingClientRect = () => new DOMRect(0, 50, 800, 400)
+      render(DraggablePane, { children }, container)
+      await tick()
+      const pane = doc_query<HTMLDivElement>(`.draggable-pane`)
+      const pane_clamp = () => pane.style.getPropertyValue(`--pane-viewport-clamp`)
+      Object.defineProperty(pane, `offsetParent`, { get: () => container })
+      pane.getBoundingClientRect = () => new DOMRect(400, 170, 300, 900)
+      await click(`button.pane-toggle`)
+      expect(pane_clamp()).toBe(clamp)
+
+      // the card is observed whenever it clips, so shrinking it re-caps the pane; one that
+      // doesn't clip is not watched, and the re-check through the container changes nothing
+      const card_clips =
+        [`hidden`, `clip`].includes(card_y) && container_position === `relative`
+      expect(resize_observers.observed().has(card)).toBe(card_clips)
+      const resize_card = () => resize_observers.resize(card_clips ? card : container)
+      shrink = 50
+      resize_card()
+      expect(pane_clamp()).toBe(shrunk_clamp)
+      // a clipping edge just below the pane top is a hard limit: no 150px floor past it
+      shrink = 400
+      resize_card()
+      expect(pane_clamp()).toBe(tight_clamp)
+
+      shrink = 0
+      set_fullscreen(outer)
+      resize_observers.resize(container)
+      expect(pane_clamp()).toBe(fullscreen_clamp)
+    },
+  )
+
+  test(`a fixed pane ignores its container and fullscreen, keeping its own viewport clamp`, async () => {
+    const set_fullscreen = mock_fullscreen()
+    const { created } = stub_initial_resize_delivery()
+    mock_viewport()
+    const container = create_element(`div`, {
+      containerType: `inline-size`,
+      overflowY: `hidden`,
+    })
+    onTestFinished(() => container.remove())
+    container.getBoundingClientRect = () => new DOMRect(0, 0, 200, 100)
+    render(DraggablePane, { children, position: `fixed` }, container)
+    await tick()
+    const pane = doc_query<HTMLDivElement>(`.draggable-pane`)
+    const toggle = doc_query<HTMLButtonElement>(`button.pane-toggle`)
+    mock_rect(toggle, { left: 600, top: 20, width: 20, height: 20 })
+    mock_pane_rect(pane)
+    await click(toggle)
+    const place = () => [
+      pane.style.left,
+      pane.style.top,
+      pane.style.getPropertyValue(`--pane-viewport-clamp`),
+    ]
+    expect(place()).toEqual([`175px`, `45px`, `447px`])
+    // only the reanchor observer exists: nothing watches the container or its clippers
+    expect(created.flatMap(({ targets }) => [...targets])).toEqual([pane, toggle])
+    // hanging off the right edge in fullscreen, where an absolute pane is pulled back in
+    mock_pane_rect(pane, 900)
+    set_fullscreen(document.body)
+    // past the frame an absolute pane's correction waits for
+    await new Promise<void>((resolve) => void setTimeout(resolve, 50))
+    expect(place()).toEqual([`175px`, `45px`, `447px`])
+  })
 
   test(`spreads consumer props (icon_props included) without losing its own class, role or click`, async () => {
     const onclick = vi.fn()

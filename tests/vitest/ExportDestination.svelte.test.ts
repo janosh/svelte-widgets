@@ -1,4 +1,4 @@
-import { FileExportState } from '#lib/browser/index.ts'
+import { BROWSER_DOWNLOADS, FileExportState } from '#lib/browser/index.ts'
 import ExportDestination from '#lib/ExportDestination.svelte'
 import { mount, tick, unmount } from 'svelte'
 import { afterEach, beforeEach, expect, test, vi } from 'vite-plus/test'
@@ -32,6 +32,29 @@ const checked = (): (string | undefined)[] =>
   [...document.querySelectorAll(`input[type="radio"]:checked`)].map((node) =>
     node.parentElement?.textContent?.trim(),
   )
+
+// exports run outside a pane write as a pane's downloads destination does, abort included
+test.each([
+  [`never`, [`hello`]],
+  [`before open`, []],
+  [`before write`, []],
+])(`BROWSER_DOWNLOADS aborted %s saves %j`, async (abort_at, saved) => {
+  const controller = new AbortController()
+  const reason = new Error(`stopped`)
+  const save = async () => {
+    if (abort_at === `before open`) controller.abort(reason)
+    const write = await BROWSER_DOWNLOADS.open(
+      `notes.txt`,
+      `text/plain`,
+      controller.signal,
+    )
+    if (abort_at === `before write`) controller.abort(reason)
+    await write(`hello`)
+  }
+  if (saved.length) await save()
+  else await expect(save()).rejects.toBe(reason)
+  expect(download.mock.calls.map(([data]) => data)).toEqual(saved)
+})
 
 test(`filename follows the source until edited, then keeps the typed name; rejects paths`, async () => {
   let source = $state(`initial`)
@@ -73,7 +96,6 @@ test(`filename follows the source until edited, then keeps the typed name; rejec
   expect(radio(`Ask each time`)).toBeUndefined()
   await unmount(framed)
   const task = vi.fn()
-  vi.spyOn(console, `error`).mockImplementation(() => {})
   for (const invalid of [
     ``,
     `..`,
@@ -85,7 +107,9 @@ test(`filename follows the source until edited, then keeps the typed name; rejec
   ]) {
     export_state.filename = invalid
     await export_state.run(task)
-    expect(export_state.error).not.toBe(``)
+    // the name's own alert explains it: the export never starts
+    await tick()
+    expect(document.querySelector(`[role="alert"]`)?.textContent).toMatch(/^Enter a/)
     expect(export_state.disabled).toBe(true)
   }
   expect(task).not.toHaveBeenCalled()
@@ -209,6 +233,20 @@ test.each([
     await tick()
     expect(export_state.destination).toBe(directory)
     await unmount(pane)
+    // and outlives the pane: reopened on the same state, the folder is still the checked
+    // destination, or one radio away after another was picked
+    const reopened = mount_pane(export_state)
+    await tick()
+    expect(checked()).toEqual([`Movies/`])
+    radio(`Downloads`)?.click()
+    await unmount(reopened)
+    const again = mount_pane(export_state)
+    await tick()
+    expect(checked()).toEqual([`Downloads`])
+    radio(`Movies/`)?.click()
+    await tick()
+    expect(export_state.destination).toBe(directory)
+    await unmount(again)
   },
 )
 
@@ -257,6 +295,25 @@ test.each([
   expect(export_state.destination).toBe(`save-as`)
   expect(checked()).toEqual([`Ask each time`])
   const controller = new AbortController()
+  // a sink takes the files in place of the destination: no dialog opens, and an abort
+  // through the signal handed to `open` stays as silent as with a real destination
+  const sunk = new FileExportState(() => `figure`)
+  sunk.destination = `save-as`
+  const sink = vi.fn()
+  const sink_controller = new AbortController()
+  await sunk.run(async ({ open }) => {
+    await (
+      await open(`figure.cif`, `chemical/x-cif`, sink_controller.signal)
+    )(`data`)
+    sink_controller.abort()
+    await open(`second.cif`, `chemical/x-cif`, sink_controller.signal)
+  }, sink)
+  expect(sink).toHaveBeenCalledExactlyOnceWith(
+    { filename: `figure.cif`, mime: `chemical/x-cif`, data: `data` },
+    expect.objectContaining({ filename: `figure`, destination: `save-as` }),
+  )
+  expect([sunk.error, picker.mock.calls.length]).toEqual([``, 0])
+
   const encode = vi.fn(() => {
     if (outcome === `encoder abort`)
       throw new DOMException(`Encoder gave up`, `AbortError`)

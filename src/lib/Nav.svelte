@@ -300,6 +300,10 @@
     callback: (_node, _config, { via, focus_inside }) => close_menus(via, focus_inside),
   })}
 >
+  <!-- the server can't know the viewport and renders the desktop menu: this applies the
+  mobile layout hydration would (script_tag: see its comment). It must precede the menu: a
+  menu styled before .mobile lands would fade out from visible (opacity transition). -->
+  {@html `<${script_tag}>document.currentScript.parentElement.classList.toggle('mobile', innerWidth <= ${Number(breakpoint)})</${script_tag}>`}
   <button
     bind:this={burger}
     aria-label={msg.toggle_menu}
@@ -441,9 +445,6 @@
     {/each}
     {@render children?.({ open, panel_id, routes })}
   </div>
-  <!-- the server can't know the viewport and renders the desktop menu: this runs before the
-  first paint and applies the mobile layout hydration would (script_tag: see its comment) -->
-  {@html `<${script_tag}>document.currentScript.parentElement.classList.toggle('mobile', innerWidth <= ${Number(breakpoint)})</${script_tag}>`}
 </nav>
 
 <style>

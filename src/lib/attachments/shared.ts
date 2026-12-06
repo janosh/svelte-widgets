@@ -57,6 +57,28 @@ export const css_px = (css_length: string, fallback = 0): number => {
   return Number.isFinite(parsed) ? parsed : fallback
 }
 
+// Narrows `surface` to the longest line of the text in `content`: CSS leaves wrapped text in
+// a box as wide as its max-width, with blank space after the lines. Text on one line (or not
+// laid out) is left alone, the box already fits it.
+export const shrink_to_text = (surface: HTMLElement, content: Node = surface): void => {
+  const range = surface.ownerDocument.createRange()
+  range.selectNodeContents(content)
+  const rects = [...range.getClientRects()]
+  if (rects.length < 2) return
+  const text_width =
+    Math.max(...rects.map(({ right }) => right)) -
+    Math.min(...rects.map(({ left }) => left))
+  const styles = getComputedStyle(surface)
+  const chrome_width =
+    styles.boxSizing === `border-box`
+      ? css_px(styles.paddingLeft) +
+        css_px(styles.paddingRight) +
+        css_px(styles.borderLeftWidth) +
+        css_px(styles.borderRightWidth)
+      : 0
+  surface.style.width = `${Math.ceil(text_width + chrome_width)}px`
+}
+
 export const is_primary_press = (event: PointerEvent) =>
   event.button === 0 && event.isPrimary
 // Presses a gesture (e.g. a resize handle) already owns. Other gestures on the same node or

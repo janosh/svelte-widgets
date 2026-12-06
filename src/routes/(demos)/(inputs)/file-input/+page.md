@@ -96,3 +96,5 @@ The save-side counterpart: a file name field plus, where the File System Access 
 <ExportDestination state={export_state} />
 <button onclick={save_notes} disabled={export_state.disabled}>Save as .txt</button>
 ```
+
+[ExportPanel](export-panel) adds a download and a copy button per format to this destination, for exporting figures and data.

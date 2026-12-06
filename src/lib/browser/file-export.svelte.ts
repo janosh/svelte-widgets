@@ -24,6 +24,29 @@ export interface FileExportContext {
 
 export type ExportTarget = `downloads` | `save-as` | FileSystemDirectoryHandle
 
+// One file of an export, and the sink `run` hands each to in place of the destination (a
+// host taking over saving). Its context still opens the destination itself.
+export interface ExportedFile {
+  filename: string
+  mime: string
+  data: DownloadData
+}
+export type ExportSink = (file: ExportedFile, context: FileExportContext) => unknown
+
+// Where an export writes its files: an export pane's FileExportContext, or BROWSER_DOWNLOADS
+// for exports run outside one
+export type FileDestination = Omit<FileExportContext, `filename`>
+export const BROWSER_DOWNLOADS: FileDestination = {
+  destination: `downloads`,
+  open: async (filename, mime, signal) => {
+    signal?.throwIfAborted()
+    return async (data) => {
+      signal?.throwIfAborted()
+      download(data, filename, mime)
+    }
+  },
+}
+
 // Folder writes in progress, claimed page-wide so same-name exports can't clobber each other
 const writing = new Set<string>()
 
@@ -38,7 +61,7 @@ const assert_free = async (directory: FileSystemDirectoryHandle, filename: strin
 }
 
 // One destination per export UI, shared by all its formats. Native handles stay in memory.
-// `run` validates the name and hands the task `open`.
+// `run` hands the task `open`, unless the name is unusable (`disabled`).
 export class FileExportState {
   // follows the default until the user types a name, which then sticks (a default derived from
   // e.g. the current trajectory frame changes during playback)
@@ -50,41 +73,39 @@ export class FileExportState {
     this.#typed_filename = name
   }
   destination = $state.raw<ExportTarget>(`downloads`)
+  // The last chosen folder, kept so an export UI can offer it again after another destination
+  // was picked or the UI was closed and reopened
+  folder = $state.raw<FileSystemDirectoryHandle | null>(null)
   busy = $state(false)
   error = $state(``)
-  // checks the trimmed name `run` passes on, so ` .` can't slip through as a dotfile
-  filename_error = $derived.by(() => {
+  // What makes the name unusable, checked on the trimmed name `run` passes on, so ` .` can't
+  // slip through as a dotfile. Export UIs show their own text for it (see ExportDestination).
+  filename_problem = $derived.by((): `empty` | `separator` | null => {
     const name = this.filename.trim()
-    if (!name || /^[.]+$/.test(name)) return `Enter a file name.`
-    if (/[/\\\p{Cc}]/u.test(name))
-      return `Enter a name without path separators; choose the folder below.`
-    return ``
+    if (!name || /^[.]+$/.test(name)) return `empty`
+    return /[/\\\p{Cc}]/u.test(name) ? `separator` : null
   })
-  disabled = $derived(this.busy || Boolean(this.filename_error))
+  disabled = $derived(this.busy || this.filename_problem !== null)
 
   constructor(private readonly default_filename: () => string) {}
 
   // A dismissed Save As dialog (ExportCancelledError) or the abort reason of a signal the task
   // passed to `open` ends the task without an error message; any other error shows, even an
-  // AbortError from elsewhere
-  async run(task: (context: FileExportContext) => unknown) {
-    if (this.busy) return
+  // AbortError from elsewhere. With a `sink`, the task's files go to it and nothing is saved.
+  async run(task: (context: FileExportContext) => unknown, sink?: ExportSink) {
+    if (this.disabled) return
     this.error = ``
     this.busy = true
     const signals: AbortSignal[] = []
     // Save As files picked but not (fully) written yet, removed again while still empty
     const unwritten = new Set<FileSystemFileHandle>()
     try {
-      if (this.filename_error) throw new Error(this.filename_error)
       const { destination } = this
       const open = async (filename: string, mime: string, signal?: AbortSignal) => {
         if (signal) signals.push(signal)
-        signal?.throwIfAborted()
         if (destination === `downloads`)
-          return async (data: DownloadData) => {
-            signal?.throwIfAborted()
-            download(data, filename, mime)
-          }
+          return BROWSER_DOWNLOADS.open(filename, mime, signal)
+        signal?.throwIfAborted()
         if (destination === `save-as`) {
           const handle = await save_file_dialog(filename, mime)
           unwritten.add(handle)
@@ -99,7 +120,16 @@ export class FileExportState {
         }
         return open_in_folder(destination, filename, mime, signal)
       }
-      await task({ filename: this.filename.trim(), destination, open })
+      const context = { filename: this.filename.trim(), destination, open }
+      const to_sink: FileExportContext[`open`] = async (filename, mime, signal) => {
+        if (signal) signals.push(signal)
+        signal?.throwIfAborted()
+        return async (data) => {
+          signal?.throwIfAborted()
+          await sink?.({ filename, mime, data }, context)
+        }
+      }
+      await task(sink ? { ...context, open: to_sink } : context)
     } catch (error) {
       if (
         error instanceof ExportCancelledError ||

@@ -25,7 +25,7 @@
 </script>
 
 {#snippet status_box()}
-  <div {...rest} class={[`status-message`, type, rest.class]}>
+  <div {...rest} class={[`status-message`, type, rest.class]} data-export-exclude>
     {message}
     {#if dismissible}
       <button

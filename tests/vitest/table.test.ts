@@ -547,36 +547,6 @@ describe(`table exporters`, () => {
     ])
   })
 
-  test(`builds an inline-styled HTML table with escaped cells and right-aligned numbers`, () => {
-    const html = table_to_text(
-      {
-        headers: [`Name`, `Val`],
-        rows: [
-          [`<b>Fe</b> & "x"`, `1`],
-          [`a\r\nb\nc\n\nd\re`, `2`],
-        ],
-        numeric: [false, true],
-      },
-      `html`,
-    )
-    const cell = (tag: string, align: string, text: string) =>
-      `<${tag} style="border: 1px solid #ccc; padding: 4px 8px; text-align: ${align}">${text}</${tag}>`
-    expect(html).toBe(
-      `<table style="border-collapse: collapse">` +
-        `<thead><tr>${cell(`th`, `left`, `Name`)}${cell(`th`, `right`, `Val`)}</tr></thead>` +
-        `<tbody><tr>${cell(`td`, `left`, `&lt;b&gt;Fe&lt;/b&gt; &amp; &quot;x&quot;`)}${cell(`td`, `right`, `1`)}</tr>` +
-        `<tr>${cell(`td`, `left`, `a<br>b<br>c<br><br>d<br>e`)}${cell(`td`, `right`, `2`)}</tr></tbody></table>`,
-    )
-    // a row longer than the headers still gets a full style, not `undefined`
-    expect(table_to_text({ headers: [`A`], rows: [[`x`, `y`]] }, `html`)).not.toContain(
-      `undefined`,
-    )
-    // without numeric flags every column is left-aligned
-    expect(table_to_text({ headers: [`A`], rows: [] }, `html`)).toBe(
-      `<table style="border-collapse: collapse"><thead><tr>${cell(`th`, `left`, `A`)}</tr></thead><tbody></tbody></table>`,
-    )
-  })
-
   test(`exports JSON keyed by stable IDs despite repeated or renamed headers`, () => {
     const when = new Date(Date.UTC(2024, 0, 2))
     const rows = [{ 'n<sub>val</sub>': 1, Name: `<b>Fe</b>`, When: when, Skip: 5 }]

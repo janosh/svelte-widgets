@@ -8,12 +8,16 @@
   import { prefersReducedMotion } from 'svelte/motion'
   import { SvelteMap } from 'svelte/reactivity'
   import ActionMenu from '../ActionMenu.svelte'
+  import DraggablePane from '../DraggablePane.svelte'
+  import ExportPanel from '../ExportPanel.svelte'
   import Icon from '../Icon.svelte'
   import { tooltip } from '../attachments/index'
-  import { copy_text, download } from '../browser/index'
+  import { copy_text, FileExportState } from '../browser/index'
+  import { export_sections, figure_sources, type ExportSources } from '../export'
+  import { DEFAULT_PNG_DPI } from '../figure-export'
   import { merge_defaults } from '../labels'
   import { format_locale, format_num } from '../format'
-  import { Columns, Cross, Download, Search as SearchIcon } from '../icons'
+  import { Columns, Cross, ExportVariant, Search as SearchIcon } from '../icons'
   import type { IconData } from '../icons'
   import type { CmdAction, CmdSection } from '../types'
   import {
@@ -39,7 +43,6 @@
     RowData,
     RowId,
     SummaryStat,
-    TableExportFormat,
     DataTableProps,
   } from './data-table'
   import {
@@ -98,7 +101,7 @@
     highlighted_row_id = null,
     column_order = $bindable([]),
     column_prefs = $bindable({}),
-    export_formats = [],
+    export_formats,
     export_filename = `table-export`,
     on_export,
     show_column_toggle = false,
@@ -260,7 +263,12 @@
 
   // the toolbar button is ColumnPicker's trigger, so it shares that label
   let columns_label = $derived(msg.column_picker.trigger ?? COLUMN_PICKER_LABELS.trigger)
-  let export_menu_open = $state(false)
+  let export_pane_open = $state(false)
+  // outlive the pane's content, which unmounts on close: the typed name, the picked folder
+  // and the image options stay as the user left them
+  const export_state = new FileExportState(() => export_filename)
+  let export_dpi = $state(DEFAULT_PNG_DPI)
+  let export_opaque = $state(false)
   let columns_open = $state(false)
   // At most one header popover open: one column's filter panel or date/time format list
   type PopoverKind = `filter` | `datetime`
@@ -1388,8 +1396,10 @@
     rows: export_rows.map((row) => cols.map((view) => cell_text(row[view.key]))),
     numeric: cols.map((view) => view.numeric),
   })
-  // CSV/TSV/Markdown/LaTeX share the text matrix; JSON keeps raw values under stable column ids
-  const export_sources: Record<TableExportFormat, () => string> = {
+  // The table as an image, and its rows as text: CSV/TSV/Markdown/LaTeX share the text
+  // matrix, JSON keeps raw values under stable column ids
+  const export_sources: ExportSources = {
+    ...figure_sources(() => container_el),
     csv: () => table_to_text(table_matrix(), `csv`),
     tsv: () => table_to_text(table_matrix(), `tsv`),
     json: () =>
@@ -1402,25 +1412,11 @@
     md: () => table_to_text(table_matrix(), `md`),
     tex: () => table_to_text(table_matrix(), `tex`),
   }
-  const EXPORT_MIME_TYPES: Record<TableExportFormat, string> = {
-    csv: `text/csv`,
-    tsv: `text/tab-separated-values`,
-    json: `application/json`,
-    md: `text/markdown`,
-    tex: `application/x-tex`,
-  }
-  // TSV pastes into spreadsheet columns, so it goes to the clipboard; the rest download
-  const export_actions = $derived<CmdAction[]>(
-    export_formats.map((format) => ({
-      id: format,
-      label: msg[`export_${format}`],
-      action: () => {
-        const text = export_sources[format]()
-        if (format === `tsv`) void copy_text(text, { labels: copy_labels })
-        else download(text, `${export_filename}.${format}`, EXPORT_MIME_TYPES[format])
-        on_export?.({ format, text })
-      },
-    })),
+  const export_panel_sections = $derived(
+    export_sections(export_sources, {
+      export_formats,
+      labels: msg.export_panel,
+    }),
   )
 
   // === Column picker ===
@@ -1553,12 +1549,14 @@ itself since Safari does not focus a tapped button -->
   {#if text.length > MIDDLE_ELLIPSIS_MIN_LENGTH}
     {@const [start, end] = middle_ellipsis_parts(text)}
     <span class="middle-ellipsis">
-      <span class="middle-ellipsis-raw">{text}</span>
+      <!-- exports redraw laid-out text, which the pseudo-elements showing the two ends are not -->
+      <span class="middle-ellipsis-raw" data-export-only>{text}</span>
       <span
         class="middle-ellipsis-visual"
         data-start={start}
         data-end={end}
         aria-hidden="true"
+        data-export-exclude
       ></span>
     </span>
   {:else}
@@ -1579,6 +1577,7 @@ to the delegated tooltip (otherwise plain text, no extra node) -->
     <div
       class={[`sort-hint`, hint_config.class, { permanent: hint_config.permanent }]}
       style={hint_config.style}
+      data-export-exclude
     >
       {hint_config.text}
     </div>
@@ -1601,12 +1600,14 @@ to the delegated tooltip (otherwise plain text, no extra node) -->
   bind:this={container_el}
   class={[`table-container`, rest.class, { 'cell-dragging': selection.dragging }]}
   data-density={density}
+  data-export-backdrop
 >
   {#if show_controls !== `never`}
     <section
       {...controls_props}
       class={[`control-buttons`, `${show_controls}-visible`, controls_props?.class]}
-      class:force-visible={controls_active || columns_open || export_menu_open}
+      class:force-visible={controls_active || columns_open || export_pane_open}
+      data-export-exclude
     >
       {#if search_config}
         {#if search_expanded || search_query}
@@ -1629,14 +1630,14 @@ to the delegated tooltip (otherwise plain text, no extra node) -->
       {/if}
 
       {#if show_column_toggle}
-        <!-- the column list and the export menu overlap, so opening one closes the other -->
+        <!-- the column list and the export pane overlap, so opening one closes the other -->
         <ColumnPicker
           columns={toggle_columns}
           bind:open={
             () => columns_open,
             (open) => {
               columns_open = open
-              if (open) export_menu_open = false
+              if (open) export_pane_open = false
             }
           }
           search_text={(col) =>
@@ -1660,32 +1661,40 @@ to the delegated tooltip (otherwise plain text, no extra node) -->
         </ColumnPicker>
       {/if}
 
-      {#if export_actions.length}
-        <ActionMenu
-          actions={export_actions}
-          aria-label={msg.export_menu}
+      {#if export_panel_sections.length}
+        <DraggablePane
           bind:open={
-            () => export_menu_open,
+            () => export_pane_open,
             (open) => {
-              export_menu_open = open
+              export_pane_open = open
               if (open) columns_open = false
             }
           }
-          placement="bottom"
-          align="end"
+          closed_icon={ExportVariant}
+          position="fixed"
+          toggle_props={{
+            class: `icon-btn export-toggle`,
+            'aria-label': msg.export,
+            title: msg.export,
+            style: `position: static`,
+          }}
+          pane_props={{ class: `export-pane`, 'aria-label': msg.export_pane }}
         >
-          {#snippet trigger(trigger_props)}
-            <button
-              type="button"
-              class="icon-btn"
-              aria-label={msg.export}
-              {...trigger_props}
-              {@attach tooltip({ content: msg.export, placement: `top` })}
-            >
-              <Icon icon={Download} />
-            </button>
-          {/snippet}
-        </ActionMenu>
+          {#if export_pane_open}
+            <ExportPanel
+              sections={export_panel_sections}
+              state={export_state}
+              bind:png_dpi={export_dpi}
+              bind:opaque={export_opaque}
+              {on_export}
+              labels={{
+                copied: msg.copied,
+                copy_failed: msg.copy_failed,
+                ...msg.export_panel,
+              }}
+            />
+          {/if}
+        </DraggablePane>
       {/if}
 
       {#if show_row_select && selected_ids.length > 0}
@@ -1699,7 +1708,7 @@ to the delegated tooltip (otherwise plain text, no extra node) -->
         </button>
       {/if}
 
-      {@render controls?.({ sources: export_sources })}
+      {@render controls?.()}
     </section>
   {/if}
 
@@ -2020,7 +2029,7 @@ to the delegated tooltip (otherwise plain text, no extra node) -->
   {@render sort_hint_element(`bottom`)}
 
   {#if virtual_config && sorted_data.length > display_rows.length}
-    <div class="row-count-info">
+    <div class="row-count-info" data-export-exclude>
       {msg.rendered_rows(display_rows.length, sorted_data.length)}
     </div>
   {/if}
@@ -2038,7 +2047,7 @@ to the delegated tooltip (otherwise plain text, no extra node) -->
   {/snippet}
 
   {#if pagination_config && (total_pages > 1 || page_sizes)}
-    <div class="pagination">
+    <div class="pagination" data-export-exclude>
       {#if total_pages > 1}
         {@render page_btn(`«`, msg.first_page, 1, page === 1)}
         {@render page_btn(`‹`, msg.previous_page, page - 1, page === 1)}

@@ -1,11 +1,19 @@
-// Standalone figure export: a live SVG chart, an HTML element laid out as a figure, or a
-// canvas (2D or WebGL/WebGPU) with HTML laid over it, as self-contained SVG markup or a PNG
-// declaring its DPI, all through export_figure. The DOM conventions it honors:
-// - `data-export-exclude`: element (and subtree) left out of exports
-// - `data-export-only`: static stand-in, hidden on screen (display: none), shown in exports
+// Standalone figure export: a live SVG chart, or any HTML element laid out as a figure (a CSS
+// grid, a viewer holding canvases under HTML labels, a panel of several charts), as
+// self-contained SVG markup or a PNG, WebP or JPEG, all through export_figure. The DOM
+// conventions it honors:
+// - `data-export-exclude`: element (and subtree) left out of exports, as controls (inputs,
+//   buttons) and visually hidden text (`.sr-only`) always are in HTML
+// - `data-export-only`: static stand-in, hidden on screen, shown in exports: by display: none
+//   in an SVG, by opacity: 0 or visibility: hidden in HTML, which is redrawn from its layout
+// - `data-export-backdrop`: HTML element whose own background and border are the page's
+//   backdrop for what it holds (a viewer's panel color), left out so the `background` option
+//   decides it. Exported itself, such a figure spans what it holds, not rows left out of it.
 // - `data-export-overlay`: HTML root laid over a chart's SVG (legend, color bar), a sibling
 //   or descendant of the SVG's parent, redrawn as SVG at its on-screen position
-// - set_export_painter: canvases repaint at export resolution instead of being upscaled
+// - set_export_painter, set_export_renderer: canvases redraw at export resolution instead of
+//   being upscaled
+import { parse_color_syntax } from './attachments/contrast-color'
 import { blob_to_data_url } from './browser/download'
 import { clamp, hash_string, to_error, with_timeout } from './utils'
 
@@ -17,23 +25,45 @@ export const DEFAULT_PNG_DPI = 144
 // not as an upscaled screen bitmap.
 export type ExportPainter = (target: HTMLCanvasElement, pixel_ratio: number) => void
 
-// Stored on the canvas under a registered symbol, so duplicate copies of this package (an
-// app and a library each bundling one) still find each other's painters
-const EXPORT_PAINTER: unique symbol = Symbol.for(`svelte-widgets.export-painter`)
-type PaintableCanvas = HTMLCanvasElement & { [EXPORT_PAINTER]?: ExportPainter }
+// Renders a canvas's content as a PNG at `dpi`, for canvases that cannot repaint onto another:
+// a GPU scene re-renders its own drawing buffer at the export size and encodes that.
+// `background` is the color the export paints behind the figure (none on a transparent one),
+// for effects that blend into the page, like a depth fade.
+export type ExportRenderer = (dpi: number, background?: string) => Promise<Blob>
 
-// Register `painter` as the way exports redraw `canvas`. Returns a cleanup that removes it
-// (unless another painter replaced it since), suited to returning from an $effect.
-export function set_export_painter(
-  canvas: HTMLCanvasElement,
-  painter: ExportPainter,
+// Stored on the canvas under registered symbols, so duplicate copies of this package (an
+// app and a library each bundling one) still find each other's painters and renderers
+const EXPORT_PAINTER: unique symbol = Symbol.for(`svelte-widgets.export-painter`)
+const EXPORT_RENDERER: unique symbol = Symbol.for(`svelte-widgets.export-renderer`)
+type ExportableCanvas = HTMLCanvasElement & {
+  [EXPORT_PAINTER]?: ExportPainter
+  [EXPORT_RENDERER]?: ExportRenderer
+}
+
+// Stores `value` on `canvas` under `key`. Returns a cleanup that removes it (unless another
+// value replaced it since), suited to returning from an $effect.
+function register<Key extends typeof EXPORT_PAINTER | typeof EXPORT_RENDERER>(
+  canvas: ExportableCanvas,
+  key: Key,
+  value: ExportableCanvas[Key],
 ): () => void {
-  const paintable: PaintableCanvas = canvas
-  paintable[EXPORT_PAINTER] = painter
+  canvas[key] = value
   return () => {
-    if (paintable[EXPORT_PAINTER] === painter) paintable[EXPORT_PAINTER] = undefined
+    if (canvas[key] === value) canvas[key] = undefined
   }
 }
+
+// Register `painter` as the way exports redraw `canvas`
+export const set_export_painter = (
+  canvas: HTMLCanvasElement,
+  painter: ExportPainter,
+): (() => void) => register(canvas, EXPORT_PAINTER, painter)
+
+// Register `renderer` as the way exports render `canvas`, ahead of any painter
+export const set_export_renderer = (
+  canvas: HTMLCanvasElement,
+  renderer: ExportRenderer,
+): (() => void) => register(canvas, EXPORT_RENDERER, renderer)
 
 // PNG DPI -> render scale relative to the 72 DPI baseline, capped at 10x. DPI floors
 // at 1 (non-finite -> 72) so bad inputs can't yield 0x0 canvases or NaN pixel ratios.
@@ -92,42 +122,99 @@ export async function set_png_dpi(png: Blob, png_dpi: number): Promise<Blob> {
   return new Blob(parts as Uint8Array<ArrayBuffer>[], { type: `image/png` })
 }
 
-// A canvas's pixels as a PNG declaring `png_dpi`, its encode bounded by export_timeout_ms.
-// Public for frame sources that render their own canvas (see render_frame).
-export const encode_canvas_png = (
+// The JPEG declaring `dpi` as its resolution: a JFIF header (right after the start-of-image
+// marker, replacing the encoder's) with its density in dots per inch
+async function set_jpeg_dpi(jpeg: Blob, dpi: number): Promise<Blob> {
+  const bytes = new Uint8Array(await jpeg.arrayBuffer())
+  if (bytes[0] !== 0xff || bytes[1] !== 0xd8)
+    throw new Error(`Canvas encoder returned no JPEG (${bytes.length} bytes)`)
+  const has_jfif =
+    bytes[2] === 0xff &&
+    bytes[3] === 0xe0 &&
+    String.fromCodePoint(...bytes.subarray(6, 11)) === `JFIF\0`
+  const density = clamp(Math.round(dpi), 1, 0xffff)
+  const [high, low] = [density >> 8, density & 0xff]
+  // marker, segment length 16, "JFIF\0", version 1.1, unit 1 (inch), x and y density, no thumbnail
+  // oxfmt-ignore
+  const header = Uint8Array.of(0xff, 0xe0, 0, 16, 0x4a, 0x46, 0x49, 0x46, 0, 1, 1, 1, high, low, high, low, 0, 0)
+  const rest = bytes.subarray(has_jfif ? 4 + ((bytes[4] << 8) | bytes[5]) : 2)
+  return new Blob([bytes.subarray(0, 2), header, rest] as Uint8Array<ArrayBuffer>[], {
+    type: `image/jpeg`,
+  })
+}
+
+export type RasterFormat = `png` | `webp` | `jpeg`
+const RASTER_MIME: Record<RasterFormat, string> = {
+  png: `image/png`,
+  webp: `image/webp`,
+  jpeg: `image/jpeg`,
+}
+// Quality of WebP and JPEG encodes that set none (0 to 1). WebP at 0.9 came out at about half
+// the PNG's size on charts and a quarter on shaded 3D scenes.
+const DEFAULT_RASTER_QUALITY = 0.9
+
+// Whether this browser's canvas encodes `format`. One that cannot writes PNG without a word
+// (Safari for WebP, every browser for AVIF), so callers offer only the formats this confirms.
+const encodable = new Map<RasterFormat, boolean>()
+export function can_encode(format: RasterFormat): boolean {
+  let known = encodable.get(format)
+  if (known === undefined) {
+    const mime = RASTER_MIME[format]
+    known =
+      format === `png` ||
+      document.createElement(`canvas`).toDataURL(mime).startsWith(`data:${mime}`)
+    encodable.set(format, known)
+  }
+  return known
+}
+
+// A canvas's pixels as a `format` file, its encode bounded by export_timeout_ms. PNG and JPEG
+// declare `dpi` as their physical resolution; WebP has no field for one. `quality` applies to
+// WebP and JPEG. Public for renderers that encode their own canvas (see set_export_renderer).
+export async function encode_canvas(
   canvas: HTMLCanvasElement,
-  png_dpi: number,
-): Promise<Blob> =>
-  with_timeout(
+  dpi: number,
+  format: RasterFormat = `png`,
+  quality = DEFAULT_RASTER_QUALITY,
+): Promise<Blob> {
+  const [mime, name] = [RASTER_MIME[format], format.toUpperCase()]
+  const blob = await with_timeout(
     () =>
       new Promise<Blob>((resolve, reject) => {
         canvas.toBlob(
-          (blob) => (blob ? resolve(blob) : reject(new Error(`Failed to generate PNG`))),
-          `image/png`,
+          (encoded) =>
+            encoded ? resolve(encoded) : reject(new Error(`Failed to generate ${name}`)),
+          mime,
+          quality,
         )
       }),
     export_timeout_ms((canvas.width * canvas.height * 4) / 1e6),
-    `PNG toBlob`,
-  ).then((blob) => set_png_dpi(blob, png_dpi))
+    `${name} toBlob`,
+  )
+  if (blob.type !== mime) throw new Error(`This browser cannot encode ${name} images`)
+  if (format === `png`) return set_png_dpi(blob, dpi)
+  return format === `jpeg` ? set_jpeg_dpi(blob, dpi) : blob
+}
 
-// PNG of a scene drawn in CSS pixels: `paint` runs on a fresh canvas pre-scaled by `scale`,
-// so canvas-drawn marks come out crisp instead of as an upscaled screen bitmap. `png_dpi` is
-// the resolution the file declares, by default the one `scale` realizes (see dpi_to_scale).
-async function paint_png_blob(
-  width: number,
-  height: number,
-  scale: number,
-  paint: (ctx: CanvasRenderingContext2D) => void,
-  png_dpi = scale * 72,
+// `source` drawn to fill a fresh canvas of `width` x `height` pixels, encoded as a `format`
+// file declaring `dpi`
+async function paint_raster(
+  source: CanvasImageSource,
+  [width, height]: [number, number],
+  dpi: number,
+  format?: RasterFormat,
+  quality?: number,
 ): Promise<Blob> {
-  const canvas = document.createElement(`canvas`)
-  canvas.width = Math.max(1, Math.round(width * scale))
-  canvas.height = Math.max(1, Math.round(height * scale))
+  const canvas = Object.assign(document.createElement(`canvas`), { width, height })
   const ctx = canvas.getContext(`2d`)
   if (!ctx) throw new Error(`Canvas 2D context not available`)
-  ctx.scale(scale, scale)
-  paint(ctx)
-  return encode_canvas_png(canvas, png_dpi)
+  // JPEG has no alpha: start from white, or a translucent background would encode over black
+  if (format === `jpeg`) {
+    ctx.fillStyle = `#fff`
+    ctx.fillRect(0, 0, width, height)
+  }
+  ctx.drawImage(source, 0, 0, width, height)
+  return encode_canvas(canvas, dpi, format, quality)
 }
 
 // === SVG serialization ===
@@ -181,13 +268,26 @@ const DEFINITION_TAGS = new Set([
 const SHAPE_TAGS = new Set([`rect`, `circle`, `ellipse`, `path`, `line`, `polyline`, `polygon`])
 const is_no_paint = (paint: string): boolean =>
   paint === `none` || paint === `transparent` || /^rgba\(.*,\s*0\)$/.test(paint)
+// A computed color as paint every SVG reader takes: color-mix() and the wide-gamut functions
+// compute to `color(srgb …)`, `oklch(…)` and the like, which only browsers parse
+const svg_color = (color: string): string => {
+  const rgba = /^(?:color|(?:ok)?l(?:ab|ch))\(/.test(color) && parse_color_syntax(color)
+  if (!rgba) return color
+  const [red, green, blue] = rgba.map(Math.round)
+  const alpha = Math.round(rgba[3] * 1000) / 1000
+  return alpha < 1
+    ? `rgba(${red}, ${green}, ${blue}, ${alpha})`
+    : `rgb(${red}, ${green}, ${blue})`
+}
+const COLOR_STYLES = new Set([`fill`, `stroke`, `stop-color`])
 
 type ResolvedStyles = Record<string, string>
 
 // Write each paint property onto `clone` where it differs from what the clone would inherit,
 // and drop authored ones that are redundant, except in definitions: content a <use> clones
-// inherits from the use site, so its authored values are never redundant. Reads the browser's computed style, falling back
-// to the authored attribute for engines that don't compute SVG presentation attributes.
+// inherits from the use site, so its authored values are never redundant. Reads the browser's
+// computed style, then the authored style and attribute for engines that don't compute SVG
+// presentation attributes.
 function inline_styles(
   live: Element,
   clone: Element,
@@ -203,15 +303,16 @@ function inline_styles(
   ] as const) {
     for (const [prop, initial] of Object.entries(props)) {
       const expected = (inherited ? parent?.[prop] : undefined) ?? initial
-      // empty strings mean "not set" at every level, hence find(Boolean) rather than ??
+      // empty strings mean "not set" at every level, hence || rather than ??
       let value = (
-        [
-          computed.getPropertyValue(prop),
-          (live as SVGElement).style?.getPropertyValue(prop),
-          live.getAttribute(prop),
-        ].find(Boolean) ?? expected
+        computed.getPropertyValue(prop) ||
+        (live as SVGElement).style?.getPropertyValue(prop) ||
+        // oxlint-disable-next-line typescript/prefer-nullish-coalescing -- an empty attribute is unset too
+        live.getAttribute(prop) ||
+        expected
       ).replaceAll(/(?<num>\d)px\b/g, `$<num>`)
       if (prop === `font-weight` && value === `normal`) value = `400`
+      if (COLOR_STYLES.has(prop)) value = svg_color(value)
       resolved[prop] = value
       style?.removeProperty(prop)
       if (value !== expected) clone.setAttribute(prop, value)
@@ -239,40 +340,115 @@ function renders_nothing(live: Element, styles: ResolvedStyles): boolean {
 
 // `canvas` repainted at `scale` by its registered painter (see set_export_painter), else the
 // live canvas with its screen pixels
-function painted(canvas: HTMLCanvasElement, scale: number): HTMLCanvasElement {
-  const painter = (canvas as PaintableCanvas)[EXPORT_PAINTER]
+function painted(canvas: ExportableCanvas, scale: number): HTMLCanvasElement {
+  const painter = canvas[EXPORT_PAINTER]
   if (!painter) return canvas
   const target = document.createElement(`canvas`)
   painter(target, scale)
   return target
 }
 
-// A <canvas> inside a <foreignObject> is a live bitmap, not markup: the serializer would emit
-// an empty element. Swap it for an <image> of its pixels, repainted at `scale` when the chart
-// registered a painter for it (see set_export_painter) so raster exports stay sharp.
-function foreign_canvas_image(live: Element, scale: number): SVGImageElement | null {
-  const canvas = live.querySelector(`canvas`)
-  if (!canvas?.width || !canvas.height) return null
-  const source = painted(canvas, scale)
-  let href: string
-  try {
-    href = source.toDataURL(`image/png`)
-  } catch {
-    return null // tainted by a cross-origin draw: nothing can be read back
-  }
-  const image = document.createElementNS(SVG_NS, `image`)
-  for (const attr of [`x`, `y`, `width`, `height`]) {
-    const value = live.getAttribute(attr)
-    if (value != null) image.setAttribute(attr, value)
-  }
-  image.setAttribute(`href`, href)
-  return image
+// A canvas's content as a PNG at `dpi`: from its export renderer, else repainted by its
+// export painter, else its current pixels scaled to the export size
+async function canvas_png(canvas: ExportableCanvas, dpi: number): Promise<Blob> {
+  const renderer = canvas[EXPORT_RENDERER]
+  if (renderer) return renderer(dpi)
+  const scale = dpi_to_scale(dpi)
+  const export_dpi = scale * 72 // the DPI the scale realizes, after dpi_to_scale's clamping
+  const repainted = painted(canvas, scale)
+  if (repainted !== canvas) return encode_canvas(repainted, export_dpi)
+  const width = Math.max(1, Math.round((canvas.clientWidth || canvas.width) * scale))
+  const height = Math.max(1, Math.round((canvas.clientHeight || canvas.height) * scale))
+  if (width === canvas.width && height === canvas.height)
+    return encode_canvas(canvas, export_dpi)
+  return paint_raster(canvas, [width, height], export_dpi)
 }
 
-type WalkState = { max_stroke: number; raster_scale: number }
+type SvgViewbox = [x: number, y: number, width: number, height: number]
+
+type WalkState = {
+  // how far strokes reach past the figure's viewBox, in its user units (its edge padding)
+  pad: number
+  // The figure's viewBox and the matrix from screen px into its user units, for measuring
+  // that reach. Null where there is nothing to measure against (nested and unrendered SVGs).
+  frame: { viewbox: SvgViewbox; to_user: DOMMatrix } | null
+  // Canvases met on the way, each with the <image> standing in for it (see embed_canvases)
+  canvases: [canvas: HTMLCanvasElement, image: SVGElement][]
+  // [left, top, right, bottom] around the HTML redrawn so far, in its figure's CSS px
+  extent: number[]
+}
+// nothing drawn yet
+const NO_EXTENT = [Infinity, Infinity, -Infinity, -Infinity]
+
+// A <canvas> is a live bitmap, not markup: the serializer would emit an empty element. Each
+// one's stand-in <image> gets its content as a data URL: rendered at `dpi` when it has an
+// export renderer, repainted at that scale when it has a painter, else its screen pixels.
+// One at a time, since GPU renderers resize a drawing buffer they share with the live view.
+// A canvas tainted by a cross-origin draw cannot be read back: the export fails, since a
+// figure missing its canvas would pass for the whole one.
+async function embed_canvases(
+  canvases: WalkState[`canvases`],
+  dpi: number,
+  background?: string,
+) {
+  for (const [canvas, image] of canvases) {
+    const renderer = (canvas as ExportableCanvas)[EXPORT_RENDERER]
+    try {
+      const href = renderer
+        ? await blob_to_data_url(await renderer(dpi, background))
+        : painted(canvas, dpi_to_scale(dpi)).toDataURL(`image/png`)
+      image.setAttribute(`href`, href)
+    } catch (error) {
+      if (!(error instanceof DOMException && error.name === `SecurityError`)) throw error
+      throw new Error(
+        `Cannot export a canvas holding cross-origin content: load its images with CORS (crossorigin="anonymous")`,
+        { cause: error },
+      )
+    }
+  }
+}
+
+// A nested <svg> draws inside its own viewport, so its strokes never pad the figure around it
+const NESTED = { pad: Infinity, frame: null }
+
+// How far a stroke of half-width `half` on `live` reaches past the figure's viewBox, in its
+// user units and at most the half-width: only that much is clipped without padding. Wide
+// strokes well inside the figure (Sankey links) reach nowhere near an edge. A non-scaling
+// stroke keeps its screen width whatever transforms its element. Under an uneven scale the
+// stroke reaches a different distance along each axis.
+function stroke_reach(
+  live: Element,
+  half: number,
+  frame: WalkState[`frame`],
+  non_scaling: boolean,
+): number {
+  if (!frame || !(live instanceof SVGGraphicsElement)) return half
+  const ctm = live.getScreenCTM()
+  if (!ctm) return half // not rendered, so nothing says it stays inside
+  const to_figure = frame.to_user.multiply(ctm)
+  const { x, y, width, height } = live.getBBox()
+  const corners = [x, x + width].flatMap((corner_x) =>
+    [y, y + height].map((corner_y) =>
+      new DOMPoint(corner_x, corner_y).matrixTransform(to_figure),
+    ),
+  )
+  const [xs, ys] = [corners.map((point) => point.x), corners.map((point) => point.y)]
+  const [left, top, box_width, box_height] = frame.viewbox
+  // the stroke's round pen maps to an ellipse: its half-extents along the figure's axes
+  const { a, b, c, d } = non_scaling ? frame.to_user : to_figure
+  const [reach_x, reach_y] = [half * Math.hypot(a, c), half * Math.hypot(b, d)]
+  const past = (along: number[], start: number, size: number, reach: number) => {
+    const overflow = Math.max(
+      start - Math.min(...along),
+      Math.max(...along) - start - size,
+    )
+    return clamp(overflow + reach, 0, reach)
+  }
+  return Math.max(past(xs, left, box_width, reach_x), past(ys, top, box_height, reach_y))
+}
 
 // Walk the live tree and its clone in lockstep: inline styles, strip what renders nothing,
-// rasterize foreign canvases and track the widest stroke (for edge padding)
+// swap foreign canvases for images and track how far strokes reach past the viewBox
 function prepare_clone(
   live: Element,
   clone: Element,
@@ -285,22 +461,37 @@ function prepare_clone(
   if (live.hasAttribute(`data-export-only`)) clone.removeAttribute(`display`)
   if (!in_defs && renders_nothing(live, styles)) return clone.remove()
   if (live.localName === `foreignObject`) {
-    if (!live.querySelector(`canvas`)) return
-    const image = foreign_canvas_image(live, state.raster_scale)
-    if (image) clone.replaceWith(image)
-    else clone.remove()
+    const canvas = live.querySelector(`canvas`)
+    if (!canvas) return
+    if (!canvas.width || !canvas.height) return clone.remove()
+    const image = svg_el(`image`, {})
+    for (const attr of [`x`, `y`, `width`, `height`]) {
+      const value = live.getAttribute(attr)
+      if (value != null) image.setAttribute(attr, value)
+    }
+    clone.replaceWith(image)
+    state.canvases.push([canvas, image])
     return
   }
   if (!in_defs && !is_no_paint(styles.stroke)) {
     // stroke widths may carry units (`1.5px`), which Number() rejects
-    const stroke_width = Number.parseFloat(styles[`stroke-width`]) // oxlint-disable-line unicorn/prefer-number-coercion
-    state.max_stroke = Math.max(state.max_stroke, stroke_width || 0)
+    const half = Number.parseFloat(styles[`stroke-width`]) / 2 // oxlint-disable-line unicorn/prefer-number-coercion
+    // a thinner stroke cannot reach further than one already found, so it is not measured
+    const non_scaling = styles[`vector-effect`] === `non-scaling-stroke`
+    if (half > state.pad)
+      state.pad = Math.max(state.pad, stroke_reach(live, half, state.frame, non_scaling))
   }
   const children_in_defs = in_defs || DEFINITION_TAGS.has(live.localName)
   const clone_children = [...clone.children]
   ;[...live.children].forEach((child, idx) => {
     if (clone_children[idx])
-      prepare_clone(child, clone_children[idx], styles, children_in_defs, state)
+      prepare_clone(
+        child,
+        clone_children[idx],
+        styles,
+        children_in_defs,
+        child.localName === `svg` ? { ...state, ...NESTED } : state,
+      )
   })
 }
 
@@ -347,9 +538,21 @@ function minify_clone(root: Element, digits: number): void {
   // a TreeWalker yields plain Nodes, which lack ChildNode.remove()
   // oxlint-disable-next-line prefer-dom-node-remove
   for (const comment of comments) comment.parentNode?.removeChild(comment)
-  for (const element of [root, ...root.querySelectorAll(`*`)]) {
+  const elements = [root, ...root.querySelectorAll(`*`)]
+  // Custom properties mean something only to styles reading them. Paint styles are inlined
+  // resolved, so unless a style left in the figure still reads one, they are dead weight.
+  const reads_vars = elements.some((element) =>
+    element.getAttribute(`style`)?.includes(`var(`),
+  )
+  for (const element of elements) {
     const style = (element as SVGElement).style
-    for (const prop of INTERACTION_STYLES) style?.removeProperty(prop)
+    const dropped = reads_vars
+      ? INTERACTION_STYLES
+      : [
+          ...INTERACTION_STYLES,
+          ...Array.from(style ?? []).filter((prop) => prop.startsWith(`--`)),
+        ]
+    for (const prop of dropped) style?.removeProperty(prop)
     if (style && !style.length) element.removeAttribute(`style`)
     const classes = element
       .getAttribute(`class`)
@@ -409,9 +612,7 @@ function renumber_ids(root: Element): void {
   rename_ids(root, (idx) => `${prefix}-${idx}`)
 }
 
-type SvgViewbox = [x: number, y: number, width: number, height: number]
-
-function svg_viewbox(svg: SVGElement, padding = 0): SvgViewbox | null {
+function svg_viewbox(svg: SVGElement): SvgViewbox | null {
   const viewbox = svg.getAttribute(`viewBox`)?.trim()
   // Without a viewBox, SVG coordinates use the viewport's resolved length units.
   const { width: css_width, height: css_height } = viewbox ? {} : getComputedStyle(svg)
@@ -419,45 +620,57 @@ function svg_viewbox(svg: SVGElement, padding = 0): SvgViewbox | null {
     ? viewbox.split(/[\s,]+/).map(Number)
     : // oxlint-disable-next-line unicorn/prefer-number-coercion -- computed CSS dimensions include px
       [0, 0, Number.parseFloat(css_width ?? ``), Number.parseFloat(css_height ?? ``)]
-  if (parts.length !== 4) return null
-  const [coord_x, coord_y, width, height] = parts
-  if (!(width > 0 && height > 0)) return null
-  const padded: SvgViewbox = [
-    coord_x - padding,
-    coord_y - padding,
-    width + 2 * padding,
-    height + 2 * padding,
-  ]
-  return padded.every(Number.isFinite) ? padded : null
+  const [, , width, height] = parts
+  return parts.length === 4 && parts.every(Number.isFinite) && width > 0 && height > 0
+    ? (parts as SvgViewbox)
+    : null
 }
 
-// Standalone SVG markup of a live figure, never mutating it: computed paint styles inlined
-// minimally, HTML overlays (legends, color bars) redrawn as SVG, hidden and interaction-only
-// elements dropped, coordinates rounded (see fraction_digits), and the viewBox padded by half
-// the widest stroke so edge strokes aren't clipped. Foreign canvases embed at `scale`; a
-// raster export also sizes the root to its viewBox times `scale` in pixels. A `background`
-// paints the whole viewBox behind the figure.
+// A figure as an SVG tree of its own, ready to serialize: its viewBox (null if it has no
+// valid one) and how far strokes reach past that
+type Figure = { svg: SVGElement; box: SvgViewbox | null; pad: number }
+
+// The clone of a live SVG chart, never mutating it: computed paint styles inlined minimally,
+// hidden and interaction-only elements dropped, HTML overlays (legends, color bars) redrawn
+// as SVG and canvases embedded at `dpi`
+async function chart_figure(
+  live: SVGElement,
+  dpi: number,
+  background?: string,
+): Promise<Figure> {
+  const svg = live.cloneNode(true) as SVGElement
+  const box = svg_viewbox(live)
+  // null for an SVG that is not rendered
+  const ctm = live instanceof SVGGraphicsElement ? live.getScreenCTM() : null
+  const state: WalkState = {
+    pad: 0,
+    frame: box && ctm && { viewbox: box, to_user: DOMMatrix.fromMatrix(ctm).inverse() },
+    canvases: [],
+    extent: [...NO_EXTENT],
+  }
+  prepare_clone(live, svg, null, false, state)
+  svg.append(...export_overlays(live, state))
+  await embed_canvases(state.canvases, dpi, background)
+  svg.style.removeProperty(`width`)
+  svg.style.removeProperty(`height`)
+  return { svg, box, pad: state.pad }
+}
+
+// Standalone markup of a figure, whose tree it finishes in place: coordinates rounded (see
+// fraction_digits), ids renumbered, the viewBox padded by as much as strokes reach past it so
+// edge strokes aren't clipped. A `scale` (raster exports) sizes the root to its viewBox times
+// that in pixels. A `background` paints the whole viewBox behind the figure.
 function serialize_svg(
-  svg: SVGElement,
-  scale: number,
-  raster: boolean,
+  { svg, box, pad }: Figure,
+  scale: number | null,
   background: string | undefined,
 ): { markup: string; size: [width: number, height: number] | null } {
-  const clone = svg.cloneNode(true) as SVGElement
-  const state: WalkState = { max_stroke: 0, raster_scale: scale }
-  prepare_clone(svg, clone, null, false, state)
-  const overlays = export_overlays(svg)
-  clone.append(...overlays.groups)
-  const digits = fraction_digits(svg_viewbox(svg))
-  clone.style.removeProperty(`width`)
-  clone.style.removeProperty(`height`)
-  minify_clone(clone, digits)
-  // set after rounding, which would skew a scale like 1/3 across the whole overlay
-  if (overlays.transform)
-    for (const group of overlays.groups)
-      group.setAttribute(`transform`, overlays.transform)
-  renumber_ids(clone)
-  const viewbox = svg_viewbox(svg, state.max_stroke / 2)
+  const digits = fraction_digits(box)
+  // the figure's accessible name, as a <title> since minify_clone drops aria attributes
+  const name = svg.getAttribute(`aria-label`)
+  minify_clone(svg, digits)
+  renumber_ids(svg)
+  const viewbox = box && [box[0] - pad, box[1] - pad, box[2] + 2 * pad, box[3] + 2 * pad]
   if (background !== undefined) {
     const [x, y] = (viewbox ?? [0, 0]).map((coord) =>
       round_decimals(String(coord), digits),
@@ -467,28 +680,30 @@ function serialize_svg(
       y,
       width: `100%`,
       height: `100%`,
-      fill: background,
+      fill: svg_color(background),
     })
-    clone.prepend(backdrop)
+    svg.prepend(backdrop)
   }
-  // the figure's accessible name, as a <title> since minify_clone drops aria attributes
-  const name = svg.getAttribute(`aria-label`)
   if (name)
-    clone.prepend(
+    svg.prepend(
       Object.assign(document.createElementNS(SVG_NS, `title`), { textContent: name }),
     )
   // Floor at 1px: small viewBoxes at low DPI round to 0 and make toBlob fail confusingly
   const size: [number, number] | null = viewbox
     ? ([viewbox[2], viewbox[3]].map((len) =>
-        raster
-          ? Math.max(1, Math.round(len * scale))
-          : Math.round(len * 10 ** digits) / 10 ** digits,
+        scale === null
+          ? Math.round(len * 10 ** digits) / 10 ** digits
+          : Math.max(1, Math.round(len * scale)),
       ) as [number, number])
     : null
-  if (viewbox) clone.setAttribute(`viewBox`, round_decimals(viewbox.join(` `), digits))
-  if (size) set_attrs(clone, { width: size[0], height: size[1] })
-  clone.setAttribute(`xmlns`, SVG_NS)
-  return { markup: new XMLSerializer().serializeToString(clone), size }
+  if (viewbox) svg.setAttribute(`viewBox`, round_decimals(viewbox.join(` `), digits))
+  if (size) set_attrs(svg, { width: size[0], height: size[1] })
+  // Whole pixels rarely keep the viewBox's aspect ratio exactly. Fitting it would letterbox
+  // the figure by a fraction of a pixel, resampling every canvas frame in it and leaving a
+  // see-through seam beside the background, so the raster stretches that fraction instead.
+  if (scale !== null) svg.setAttribute(`preserveAspectRatio`, `none`)
+  svg.setAttribute(`xmlns`, SVG_NS)
+  return { markup: new XMLSerializer().serializeToString(svg), size }
 }
 
 // Load SVG markup into an <img> (timeout scaled by its pixel count), run `use` on it, then
@@ -511,7 +726,7 @@ async function with_svg_image<Value>(
           img.addEventListener(`load`, () => resolve(), event_options)
           img.addEventListener(
             `error`,
-            () => reject(new Error(`Failed to load SVG for PNG export`)),
+            () => reject(new Error(`Failed to load SVG for image export`)),
             event_options,
           )
           img.src = url
@@ -571,16 +786,50 @@ function parse_linear_gradient(background_image: string) {
       /^(?<color>.+?)\s+(?<offset>-?[\d.]+%)$/.exec(stop)?.groups ?? {}
     return [color, offset]
   })
+  // anything else between the commas (a second layer, a px offset, a color hint) is no stop
+  if (!stops.every(([color]) => parse_color_syntax(color))) return null
   return { vector, stops }
 }
 
 // numbers the clip paths and gradients overlay redraws define (renamed per export, see rename_ids)
 let overlay_def_count = 0
 
-// Redraw an HTML overlay as SVG in the coordinate frame of `origin` (the chart SVG's box):
-// solid and gradient backgrounds become rects, nested SVGs (legend markers) are cloned in
-// place, text runs become <text> at their laid-out position with the computed font.
-function overlay_to_svg(root: HTMLElement, origin: DOMRect): SVGElement {
+// computed CSS lengths carry px, which Number() rejects
+const px = (length: string): number => Number.parseFloat(length) || 0 // oxlint-disable-line unicorn/prefer-number-coercion
+const BORDER_SIDES = [`Top`, `Right`, `Bottom`, `Left`] as const
+
+type Bounds = [left: number, top: number, right: number, bottom: number]
+// What a box that cuts off its overflow shows (its padding box, within what its ancestors
+// show), and the call that clips its content once any of it is cut
+type Clip = { shown: Bounds; cut: () => void }
+// A positioned element its stacking context paints after the in-flow content
+type Layered = { node: Element; layer: number; paint: () => void }
+
+// The CSS properties that make any element a stacking context, with the value that doesn't
+const STACKING_PROPS = [
+  [`opacity`, `1`],
+  [`transform`, `none`],
+  [`filter`, `none`],
+  [`perspective`, `none`],
+  [`clipPath`, `none`],
+  [`isolation`, `auto`],
+  [`mixBlendMode`, `normal`],
+] as const
+// (an engine that leaves a property out of computed styles reports it empty)
+const makes_stacking_context = (style: CSSStyleDeclaration): boolean =>
+  STACKING_PROPS.some(([prop, plain]) => ![``, plain].includes(style[prop]))
+
+// Redraw an HTML element as SVG in the coordinate frame of `origin` (the figure's box): solid
+// and gradient backgrounds become rects, borders strokes, nested SVGs (legend markers, whole
+// charts) are cloned in place, canvases become images (see embed_canvases), text runs become
+// <text> at their laid-out position with the computed font. What a scroller or a rounded box
+// cuts off is clipped (and left out where none of it shows), and positioned elements paint
+// in stacking order.
+function overlay_to_svg(
+  root: HTMLElement,
+  origin: DOMRect,
+  state: WalkState,
+): SVGElement {
   // clipPath and linearGradient never render themselves, so they can live in the group. The
   // reset paints stop it inheriting the chart root's (e.g. a centered text-anchor)
   const group = svg_el(`g`, { 'text-anchor': `start`, stroke: `none` })
@@ -590,305 +839,421 @@ function overlay_to_svg(root: HTMLElement, origin: DOMRect): SVGElement {
     width: rect.width,
     height: rect.height,
   })
-  // A scrolling legend shows only what fits its box
-  if (![``, `visible`].includes(getComputedStyle(root).overflowY)) {
-    const id = `export-overlay-clip-${++overlay_def_count}`
-    const clip = svg_el(`clipPath`, { id })
-    const clip_box = box(root.getBoundingClientRect())
-    clip.append(svg_el(`rect`, clip_box))
-    group.append(clip)
-    group.setAttribute(`clip-path`, `url(#${id})`)
+  // where redraws go, and the clips around them from the outermost in
+  let target = group
+  let clips: Clip[] = []
+  // the content group of every box that cuts off its overflow, outermost first
+  const contents: SVGElement[] = []
+  // Whether any of a box about to be drawn shows. What shows grows the figure's extent, and
+  // a box reaching (by half a px or more) past a clip has that clip cut it.
+  const drawn = ({ x, y, width, height }: ReturnType<typeof box>): boolean => {
+    let [left, top, right, bottom] = [x, y, x + width, y + height]
+    for (const { shown, cut } of clips) {
+      const [inner_left, inner_top, inner_right, inner_bottom] = shown
+      if (
+        left < inner_left - 0.5 ||
+        top < inner_top - 0.5 ||
+        right > inner_right + 0.5 ||
+        bottom > inner_bottom + 0.5
+      )
+        cut()
+      left = Math.max(left, inner_left)
+      top = Math.max(top, inner_top)
+      right = Math.min(right, inner_right)
+      bottom = Math.min(bottom, inner_bottom)
+    }
+    if (left > right || top > bottom) return false
+    const extent = state.extent
+    state.extent = [
+      Math.min(extent[0], left),
+      Math.min(extent[1], top),
+      Math.max(extent[2], right),
+      Math.max(extent[3], bottom),
+    ]
+    return true
   }
+  const faded = (opacity: number) => opacity < 1 && { opacity }
 
-  const add_background = (
-    element: Element,
-    style: CSSStyleDeclaration,
-    opacity: number,
-  ) => {
+  // An element's own box: its background, then its border over that
+  const add_box = (element: Element, style: CSSStyleDeclaration, opacity: number) => {
     const rect = box(element.getBoundingClientRect())
     if (!(rect.width > 0 && rect.height > 0)) return
-    // oxlint-disable-next-line unicorn/prefer-number-coercion -- computed CSS lengths include px
-    const radius = Number.parseFloat(style.borderTopLeftRadius) || 0
+    const radius = px(style.borderTopLeftRadius)
+    // the color, then a gradient over it
+    const fills = [svg_color(style.backgroundColor)]
     const gradient = parse_linear_gradient(style.backgroundImage)
-    let fill = style.backgroundColor
     if (gradient) {
       const id = `export-overlay-gradient-${++overlay_def_count}`
       const [x1, y1, x2, y2] = gradient.vector
       const element_gradient = svg_el(`linearGradient`, { id, x1, y1, x2, y2 })
       for (const [color, offset] of gradient.stops)
-        element_gradient.append(svg_el(`stop`, { offset, 'stop-color': color }))
-      group.append(element_gradient)
-      fill = `url(#${id})`
-    } else if (!fill || is_no_paint(fill)) return
-    group.append(
-      svg_el(`rect`, { ...rect, ...(radius && { rx: radius }), fill, opacity }),
-    )
+        element_gradient.append(
+          svg_el(`stop`, { offset, 'stop-color': svg_color(color) }),
+        )
+      target.append(element_gradient)
+      fills.push(`url(#${id})`)
+    }
+    for (const fill of fills)
+      if (fill && !is_no_paint(fill) && drawn(rect))
+        target.append(
+          svg_el(`rect`, {
+            ...rect,
+            ...(radius && { rx: radius }),
+            fill,
+            ...faded(opacity),
+          }),
+        )
+    // Borders run along the middle of their width (a computed width is 0 for style none)
+    const { x, y, width, height } = rect
+    const [right, bottom] = [x + width, y + height]
+    const ends: ((half: number) => number[])[] = [
+      (half) => [x, y + half, right, y + half],
+      (half) => [right - half, y, right - half, bottom],
+      (half) => [x, bottom - half, right, bottom - half],
+      (half) => [x + half, y, x + half, bottom],
+    ]
+    const sides = BORDER_SIDES.map((side, idx) => ({
+      ends: ends[idx],
+      stroke: svg_color(style[`border${side}Color`]),
+      thick: px(style[`border${side}Width`]),
+    })).filter(({ stroke, thick }) => thick > 0 && !is_no_paint(stroke))
+    const [first] = sides
+    if (!first || !drawn(rect)) return
+    const { stroke, thick } = first
+    // one stroked box keeps the corner radius, which separate sides could not
+    if (
+      sides.length === 4 &&
+      sides.every((side) => side.thick === thick && side.stroke === stroke)
+    ) {
+      const corner = Math.max(0, radius - thick / 2)
+      const inset = {
+        x: x + thick / 2,
+        y: y + thick / 2,
+        width: Math.max(0, width - thick),
+        height: Math.max(0, height - thick),
+      }
+      const paint = { fill: `none`, stroke, 'stroke-width': thick, ...faded(opacity) }
+      target.append(svg_el(`rect`, { ...inset, ...(corner && { rx: corner }), ...paint }))
+      return
+    }
+    for (const side of sides) {
+      const [x1, y1, x2, y2] = side.ends(side.thick / 2)
+      const paint = { stroke: side.stroke, 'stroke-width': side.thick, ...faded(opacity) }
+      target.append(svg_el(`line`, { x1, y1, x2, y2, ...paint }))
+    }
   }
 
+  // One <text> per laid-out line. A text node its container wrapped spans several: its words
+  // are measured one by one, each starting a new line where its box sits below the last.
   const add_text = (node: Text, style: CSSStyleDeclaration, opacity: number) => {
-    const text = node.textContent?.replaceAll(/\s+/g, ` `).trim()
-    if (!text) return
     const range = document.createRange()
     range.selectNodeContents(node)
-    const rect = box(range.getBoundingClientRect())
-    if (!(rect.width > 0 || rect.height > 0)) return
-    const text_el = svg_el(`text`, {
-      x: rect.x,
-      y: rect.y + rect.height / 2,
-      'dominant-baseline': `central`,
-      fill: style.color,
-      'font-size': style.fontSize,
-      'font-family': style.fontFamily,
-      'font-weight': style.fontWeight,
-      'font-style': style.fontStyle,
-      opacity,
-    })
-    text_el.textContent = text
-    group.append(text_el)
+    const lines: { start: number; end: number; top: number }[] = []
+    if (range.getClientRects().length < 2)
+      lines.push({ start: 0, end: node.data.length, top: 0 })
+    else
+      for (const word of node.data.matchAll(/\S+/g)) {
+        range.setStart(node, word.index)
+        range.setEnd(node, word.index + word[0].length)
+        const { top, height } = range.getBoundingClientRect()
+        const line = lines.at(-1)
+        if (line && top - line.top < height / 2) line.end = word.index + word[0].length
+        else lines.push({ start: word.index, end: word.index + word[0].length, top })
+      }
+    for (const { start, end } of lines) {
+      const raw = node.data.slice(start, end).replaceAll(/\s+/g, ` `).trim()
+      if (!raw) continue
+      range.setStart(node, start)
+      range.setEnd(node, end)
+      const rect = box(range.getBoundingClientRect())
+      if (!(rect.width > 0 || rect.height > 0) || !drawn(rect)) continue
+      const text_el = svg_el(`text`, {
+        x: rect.x,
+        y: rect.y + rect.height / 2,
+        'dominant-baseline': `central`,
+        fill: svg_color(style.color),
+        'font-size': px(style.fontSize),
+        'font-family': style.fontFamily,
+        ...(![`400`, `normal`].includes(style.fontWeight) && {
+          'font-weight': style.fontWeight,
+        }),
+        ...(style.fontStyle !== `normal` && { 'font-style': style.fontStyle }),
+        ...faded(opacity),
+      })
+      // the DOM keeps the authored case: CSS changes it only on screen
+      text_el.textContent =
+        style.textTransform === `uppercase`
+          ? raw.toUpperCase()
+          : style.textTransform === `lowercase`
+            ? raw.toLowerCase()
+            : raw
+      target.append(text_el)
+    }
   }
 
-  const walk = (element: Element, parent_opacity: number) => {
+  // Paints what a stacking context deferred: lowest layer first, document order within one.
+  // Painting an element may defer its own descendants, which then need sorting in.
+  const flush = (context: Layered[]) => {
+    const scope = [target, clips] as const
+    let sorted = false
+    while (context.length) {
+      if (!sorted)
+        context.sort(
+          (one, other) =>
+            one.layer - other.layer ||
+            (one.node.compareDocumentPosition(other.node) &
+            Node.DOCUMENT_POSITION_FOLLOWING
+              ? -1
+              : 1),
+        )
+      const n_left = context.length - 1
+      context.shift()?.paint()
+      sorted = context.length === n_left
+    }
+    ;[target, clips] = scope
+  }
+
+  const walk = (element: Element, parent_opacity: number, context: Layered[]) => {
     // Interactive controls have no static rendering (and raster exports must stay untainted)
     if (element.matches(`input, select, button, textarea, [data-export-exclude]`)) return
     const style = getComputedStyle(element)
-    if (style.display === `none` || style.visibility === `hidden`) return
-    const opacity = parent_opacity * (style.opacity === `` ? 1 : Number(style.opacity))
+    // a stand-in hidden on screen keeps its layout, unless it is not displayed at all
+    const stand_in = element.hasAttribute(`data-export-only`)
+    if (style.display === `none` || (style.visibility === `hidden` && !stand_in)) return
+    // clipped to a pixel: screen-reader text (`.sr-only`), on no screen and in no figure
+    const rect = element.getBoundingClientRect()
+    if (style.overflow !== `visible` && rect.width <= 1 && rect.height <= 1) return
+    const own_opacity = stand_in || style.opacity === `` ? 1 : Number(style.opacity)
+    const opacity = parent_opacity * own_opacity
     if (!(opacity > 0)) return
     if (element instanceof SVGSVGElement) {
+      const nested_box = box(rect)
+      if (!drawn(nested_box)) return
       const clone = element.cloneNode(true) as SVGSVGElement
-      prepare_clone(element, clone, null, false, { max_stroke: 0, raster_scale: 1 })
-      const nested_box = box(element.getBoundingClientRect())
-      group.append(set_attrs(clone, { ...nested_box, opacity }))
+      prepare_clone(element, clone, null, false, { ...state, ...NESTED })
+      // a chart drawing past its box (axis labels, edge strokes) does so here too
+      const overflow = style.overflow === `visible` && { overflow: `visible` }
+      target.append(set_attrs(clone, { ...nested_box, ...faded(opacity), ...overflow }))
       return
     }
-    add_background(element, style, opacity)
-    // Paint children in CSS stacking order, not DOM order: negative z-index, then in-flow
-    // content, then positioned (z-index auto or 0), then positive z-index (e.g. colored
-    // segments under their labels). toSorted is stable, so ties keep DOM order.
-    const paint_layer = (node: ChildNode): number => {
-      if (!(node instanceof Element)) return 0
-      const { position, zIndex } = getComputedStyle(node)
-      if (position === `static`) return 0
-      return Number(zIndex) || 0.5 // NaN for auto
+    if (element instanceof HTMLCanvasElement) {
+      const canvas_box = box(rect)
+      const laid_out = canvas_box.width > 0 && canvas_box.height > 0
+      if (!(laid_out && element.width && element.height && drawn(canvas_box))) return
+      // stretched to its box, as CSS stretches a canvas
+      const image = svg_el(`image`, {
+        ...canvas_box,
+        ...faded(opacity),
+        preserveAspectRatio: `none`,
+      })
+      target.append(image)
+      state.canvases.push([element, image])
+      return
     }
-    const layered = [...element.childNodes].map((child) => ({
-      child,
-      layer: paint_layer(child),
-    }))
-    for (const { child } of layered.toSorted((a, b) => a.layer - b.layer)) {
-      if (child instanceof Text) add_text(child, style, opacity)
-      else if (child instanceof Element) walk(child, opacity)
+    if (!element.hasAttribute(`data-export-backdrop`)) add_box(element, style, opacity)
+    const scope = [target, clips] as const
+    // A box that cuts off its overflow (a scrolling table or legend, a rounded card) does so
+    // here too: its content goes in a group, clipped to its padding box once any is cut
+    if (![``, `visible`].includes(style.overflow) && style.display !== `inline`) {
+      const { x, y, width, height } = box(rect)
+      const [top, right, bottom, left] = BORDER_SIDES.map((side) =>
+        px(style[`border${side}Width`]),
+      )
+      const inner = {
+        x: x + left,
+        y: y + top,
+        width: width - left - right,
+        height: height - top - bottom,
+      }
+      const corner = Math.max(0, px(style.borderTopLeftRadius) - left)
+      const content = svg_el(`g`, {})
+      const outer = clips.at(-1)?.shown ?? [-Infinity, -Infinity, Infinity, Infinity]
+      const cut = () => {
+        if (content.hasAttribute(`clip-path`)) return
+        const id = `export-overlay-clip-${++overlay_def_count}`
+        const clip = svg_el(`clipPath`, { id })
+        clip.append(svg_el(`rect`, { ...inner, ...(corner && { rx: corner }) }))
+        content.before(clip)
+        content.setAttribute(`clip-path`, `url(#${id})`)
+      }
+      target.append(content)
+      contents.push(content)
+      target = content
+      clips = [
+        ...clips,
+        {
+          shown: [
+            Math.max(outer[0], inner.x),
+            Math.max(outer[1], inner.y),
+            Math.min(outer[2], inner.x + inner.width),
+            Math.min(outer[3], inner.y + inner.height),
+          ],
+          cut,
+        },
+      ]
+      // round corners cut whatever reaches them
+      if (corner) cut()
     }
+    // Children paint in CSS stacking order, not DOM order: negative z-index first (lowest
+    // first), then in-flow content. Positioned ones (z-index auto or 0, then positive) wait
+    // for the stacking context they belong to, which may be far up: a sticky table header
+    // paints over the rows of a later <tbody>. A numeric z-index starts a context of its own,
+    // 0 and negative ones included; a 0 one paints with the auto ones. So does an element
+    // that opacity, a transform or the like makes a context, positioned or not.
+    const layer_of = (node: ChildNode): [layer: number, isolated: boolean] => {
+      if (!(node instanceof Element)) return [0, false]
+      const computed = getComputedStyle(node)
+      const isolated = makes_stacking_context(computed)
+      if (computed.position === `static`) return isolated ? [0.5, true] : [0, false]
+      const z_index = Number(computed.zIndex) // NaN for auto
+      return [z_index || 0.5, isolated || !Number.isNaN(z_index)]
+    }
+    const below: [layer: number, node: Element][] = []
+    const in_flow: (Element | Text)[] = []
+    for (const node of element.childNodes) {
+      const [layer, isolated] = layer_of(node)
+      if (node instanceof Text) in_flow.push(node)
+      else if (!(node instanceof Element)) continue
+      else if (layer === 0) in_flow.push(node)
+      else if (layer < 0) below.push([layer, node])
+      else {
+        const [into, within] = [target, clips]
+        const paint = () => {
+          ;[target, clips] = [into, within]
+          const own: Layered[] = []
+          walk(node, opacity, isolated ? own : context)
+          flush(own)
+        }
+        context.push({ node, layer, paint })
+      }
+    }
+    // toSorted is stable: equal layers keep their DOM order
+    for (const [, node] of below.toSorted(([one], [other]) => one - other)) {
+      const own: Layered[] = []
+      walk(node, opacity, own)
+      flush(own)
+    }
+    for (const node of in_flow) {
+      if (node instanceof Text) add_text(node, style, opacity)
+      else walk(node, opacity, context)
+    }
+    ;[target, clips] = scope
   }
-  walk(root, 1)
+  const root_context: Layered[] = []
+  walk(root, 1, root_context)
+  flush(root_context)
+  // a content group nothing was cut from only held its content
+  for (const content of contents.toReversed())
+    if (!content.hasAttribute(`clip-path`)) content.replaceWith(...content.childNodes)
   return group
 }
 
-// SVG redraws of the HTML overlays a chart lays over `svg` (siblings marked data-export-overlay)
-// and the transform from their CSS px into its user units (null when they coincide)
-function export_overlays(svg: SVGElement): {
-  groups: SVGElement[]
-  transform: string | null
-} {
+// SVG redraws of the HTML overlays a chart lays over `svg` (siblings marked
+// data-export-overlay), each mapped from its CSS px into the chart's user units
+function export_overlays(svg: SVGElement, state: WalkState): SVGElement[] {
   const overlays = [
     ...(svg.parentElement?.querySelectorAll<HTMLElement>(`[data-export-overlay]`) ?? []),
   ].filter((overlay) => !svg.contains(overlay))
-  if (overlays.length === 0) return { groups: [], transform: null }
+  if (overlays.length === 0) return []
   const origin = svg.getBoundingClientRect()
   // Overlay boxes are CSS px from the SVG's box: a viewBox scaling or offsetting user units
   // (preserveAspectRatio included) needs the inverse screen mapping. Null when not rendered.
   const ctm = svg instanceof SVGGraphicsElement ? svg.getScreenCTM() : null
   const to_user =
     ctm && DOMMatrix.fromMatrix(ctm).inverse().translate(origin.left, origin.top)
-  const { a, b, c, d, e, f } = to_user ?? {}
-  return {
-    groups: overlays.map((overlay) => overlay_to_svg(overlay, origin)),
-    transform: to_user && !to_user.isIdentity ? `matrix(${[a, b, c, d, e, f]})` : null,
-  }
+  const entries = ([`a`, `b`, `c`, `d`, `e`, `f`] as const).map(
+    (entry) => to_user?.[entry],
+  )
+  return overlays.map((overlay) => {
+    const group = overlay_to_svg(overlay, origin, state)
+    if (to_user && !to_user.isIdentity)
+      group.setAttribute(`transform`, `matrix(${entries})`)
+    return group
+  })
 }
 
-// An HTML element (e.g. a CSS-grid heatmap) as a standalone SVG: the overlay redraw applied
-// to the element itself inside an SVG of its size, so HTML figures share the SVG/PNG path
-function html_to_svg(element: HTMLElement): SVGSVGElement {
+// An HTML element (a CSS-grid heatmap, a viewer's canvas under its labels, a panel of charts)
+// as a standalone SVG: the overlay redraw applied to the element itself inside an SVG of its
+// size, so HTML figures share the SVG and raster path. Its canvases embed at `dpi`.
+async function html_figure(
+  element: HTMLElement,
+  dpi: number,
+  background?: string,
+): Promise<Figure> {
   const rect = element.getBoundingClientRect()
   if (!(rect.width > 0 && rect.height > 0))
     throw new Error(`Cannot export an element that has not been laid out (zero size)`)
-  const svg = svg_el(`svg`, {
-    viewBox: `0 0 ${rect.width} ${rect.height}`,
-  }) as SVGSVGElement
-  svg.append(overlay_to_svg(element, rect))
-  return svg
+  const state: WalkState = { pad: 0, frame: null, canvases: [], extent: [...NO_EXTENT] }
+  const group = overlay_to_svg(element, rect, state)
+  const [left, top, right, bottom] = state.extent
+  if (left > right) throw new Error(`Nothing to export: the element draws nothing`)
+  // A backdrop gives up its own box, so the figure spans what it holds (in whole px, within
+  // the element): a viewer without the toolbar row left out above it
+  const box: SvgViewbox = element.hasAttribute(`data-export-backdrop`)
+    ? [
+        Math.max(0, Math.floor(left)),
+        Math.max(0, Math.floor(top)),
+        Math.min(rect.width, Math.ceil(right)) - Math.max(0, Math.floor(left)),
+        Math.min(rect.height, Math.ceil(bottom)) - Math.max(0, Math.floor(top)),
+      ]
+    : [0, 0, rect.width, rect.height]
+  const svg = svg_el(`svg`, {})
+  svg.append(group)
+  await embed_canvases(state.canvases, dpi, background)
+  // borders stroke inside their boxes and nested charts inside theirs: nothing to pad for
+  return { svg, box, pad: 0 }
 }
 
 // === Figure export ===
 
 export interface FigureExportOptions {
-  format: `svg` | `png`
-  // PNG resolution (72 DPI = one pixel per CSS px or viewBox unit), also the resolution
+  format: `svg` | RasterFormat
+  // Raster resolution (72 DPI = one pixel per CSS px or viewBox unit), also the resolution
   // canvases embed at in SVG output
   dpi?: number
-  // CSS color painted behind the figure (default: transparent)
+  // CSS color painted behind the figure (default: transparent, white for JPEG, which has no
+  // alpha and blends a translucent color over white)
   background?: string
-}
-
-// Options only a canvas root takes (the export_figure overloads keep them off other roots)
-export interface CanvasFigureOptions extends FigureExportOptions {
-  // Elements laid over the canvas, at their on-screen boxes. Canvases are
-  // stacked on the frame as raster layers, then HTML (legends, color bars, scene labels) is
-  // redrawn on top as vector SVG, as chart overlays are.
-  overlays?: readonly HTMLElement[]
-  // The frame as a PNG at `dpi`, e.g. a GPU re-render of the scene at
-  // export resolution. Default: the canvas's export painter (see set_export_painter) on a
-  // fresh canvas, else its current pixels scaled to the export size.
-  render_frame?: (canvas: HTMLCanvasElement, dpi: number) => Promise<Blob>
+  // WebP and JPEG quality from 0 to 1 (default: DEFAULT_RASTER_QUALITY)
+  quality?: number
 }
 
 const SVG_MIME = `image/svg+xml`
 const svg_file = (markup: string): Blob =>
   new Blob([`<?xml version="1.0" encoding="UTF-8"?>\n${markup}`], { type: SVG_MIME })
 
-// The default frame of a canvas root at `dpi` (see CanvasFigureOptions.render_frame)
-async function draw_frame(canvas: HTMLCanvasElement, dpi: number): Promise<Blob> {
-  const scale = dpi_to_scale(dpi)
-  const export_dpi = scale * 72 // the DPI the scale realizes, after dpi_to_scale's clamping
-  const repainted = painted(canvas, scale)
-  if (repainted !== canvas) return encode_canvas_png(repainted, export_dpi)
-  const width = Math.max(1, Math.round((canvas.clientWidth || canvas.width) * scale))
-  const height = Math.max(1, Math.round((canvas.clientHeight || canvas.height) * scale))
-  if (width === canvas.width && height === canvas.height)
-    return encode_canvas_png(canvas, export_dpi)
-  return paint_png_blob(
-    width,
-    height,
-    1,
-    (ctx) => ctx.drawImage(canvas, 0, 0, width, height),
-    export_dpi,
-  )
-}
-
-// A canvas frame with `overlays` laid over it. The frame is encoded (a presented WebGPU canvas
-// reads back blank) and embedded or drawn as is; overlay boxes are CSS px from the canvas's.
-async function export_canvas_figure(
-  canvas: HTMLCanvasElement,
-  format: FigureExportOptions[`format`],
-  dpi: number,
-  background: string | undefined,
-  overlays: readonly HTMLElement[],
-  render_frame: (canvas: HTMLCanvasElement, dpi: number) => Promise<Blob>,
-): Promise<Blob> {
-  // a bare PNG frame needs no layout; anything composited on it is checked before rendering
-  if (format === `png` && overlays.length === 0 && background === undefined)
-    return render_frame(canvas, dpi)
-  const origin = canvas.getBoundingClientRect()
-  if (!(origin.width > 0 && origin.height > 0))
-    throw new Error(`Cannot export a canvas that has not been laid out (zero size)`)
-  const frame = await render_frame(canvas, dpi)
-  const { width, height } = origin
-  const scale = dpi_to_scale(dpi)
-  const layer_box = (layer: HTMLCanvasElement) => {
-    const rect = layer.getBoundingClientRect()
-    return [
-      rect.left - origin.left,
-      rect.top - origin.top,
-      rect.width,
-      rect.height,
-    ] as const
-  }
-  // canvas layers keep their on-screen box, repainted at export scale when they have a painter
-  const layers = overlays
-    .filter(
-      (overlay): overlay is HTMLCanvasElement => overlay instanceof HTMLCanvasElement,
-    )
-    .map((layer) => ({ box: layer_box(layer), source: painted(layer, scale) }))
-  const html_overlays = overlays.filter(
-    (overlay) => !(overlay instanceof HTMLCanvasElement),
-  )
-  const svg = svg_el(`svg`, { viewBox: `0 0 ${width} ${height}` })
-  if (format === `svg`) {
-    // serialized like an HTML figure (stable ids, rounded coordinates); data URLs as hrefs
-    // are never rounded
-    const image = (href: string, [x, y, w, h]: readonly number[]) =>
-      svg_el(`image`, { href, x, y, width: w, height: h })
-    svg.append(image(await blob_to_data_url(frame), [0, 0, width, height]))
-    for (const { box, source } of layers)
-      svg.append(image(source.toDataURL(`image/png`), box))
-    for (const overlay of html_overlays) svg.append(overlay_to_svg(overlay, origin))
-    return svg_file(serialize_svg(svg, scale, false, background).markup)
-  }
-  // HTML overlays rasterize as one SVG image sized in export pixels, as crisp as the frame
-  set_attrs(svg, {
-    xmlns: SVG_NS,
-    width: Math.round(width * scale),
-    height: Math.round(height * scale),
-  })
-  for (const overlay of html_overlays) svg.append(overlay_to_svg(overlay, origin))
-  const bitmap = await createImageBitmap(frame)
-  const paint = (img?: HTMLImageElement) =>
-    paint_png_blob(width, height, scale, (ctx) => {
-      if (background !== undefined) {
-        ctx.fillStyle = background
-        ctx.fillRect(0, 0, width, height)
-      }
-      ctx.drawImage(bitmap, 0, 0, width, height)
-      for (const { box, source } of layers) ctx.drawImage(source, ...box)
-      if (img) ctx.drawImage(img, 0, 0, width, height)
-    })
-  try {
-    if (html_overlays.length === 0) return await paint()
-    const markup = new XMLSerializer().serializeToString(svg)
-    return await with_svg_image(markup, width * height * scale ** 2, paint)
-  } finally {
-    bitmap.close()
-  }
-}
-
-// A live figure as a standalone SVG file or a PNG declaring `dpi`, never mutating it. `root`:
+// A live figure as a standalone SVG file or a PNG, WebP or JPEG at `dpi`, never mutating it.
+// `root`:
 // - an SVG chart: computed paint styles inlined minimally, its HTML overlays (siblings marked
 //   data-export-overlay) redrawn as SVG, hidden and interaction-only elements dropped,
-//   coordinates rounded and the viewBox padded by half the widest stroke
-// - any other HTML element (e.g. a CSS-grid heatmap): redrawn as SVG the same way overlays are
-// - a canvas: its frame (see `render_frame`) with `overlays` laid over it, embedded as an
-//   <image> under vector overlays in SVG output
+//   coordinates rounded and the viewBox padded by as much as strokes reach past it
+// - any other element: redrawn as SVG the same way overlays are, with the SVGs in it cloned
+//   in place and its canvases embedded as images under the HTML drawn over them (a 3D viewer
+//   with its labels, a panel of charts). Controls and `data-export-exclude` subtrees stay out.
+// - a canvas: the same, which for a PNG without a background is just its frame
 // SVG markup comes from `(await export_figure(root, { format: 'svg' })).text()`.
-export function export_figure(
-  root: HTMLCanvasElement,
-  options: CanvasFigureOptions,
-): Promise<Blob>
-export function export_figure(
-  root: SVGElement | HTMLElement,
-  options: FigureExportOptions,
-): Promise<Blob>
 export async function export_figure(
   root: SVGElement | HTMLElement,
-  options: CanvasFigureOptions,
+  options: FigureExportOptions,
 ): Promise<Blob> {
-  const {
-    format,
-    dpi = DEFAULT_PNG_DPI,
-    background,
-    overlays = [],
-    render_frame = draw_frame,
-  } = options
-  if (!Number.isFinite(dpi) || dpi <= 0) throw new Error(`Invalid PNG DPI for export`)
-  if (root instanceof HTMLCanvasElement)
-    return export_canvas_figure(root, format, dpi, background, overlays, render_frame)
-  if (overlays.length > 0 || options.render_frame)
-    throw new Error(`overlays and render_frame apply to canvas figures only`)
-  const svg = root instanceof SVGElement ? root : html_to_svg(root)
+  const { format, dpi = DEFAULT_PNG_DPI, quality, background } = options
+  if (!Number.isFinite(dpi) || dpi <= 0) throw new Error(`Invalid DPI for export`)
+  if (root instanceof HTMLCanvasElement && format === `png` && background === undefined)
+    return canvas_png(root, dpi)
+  const figure =
+    root instanceof SVGElement
+      ? await chart_figure(root, dpi, background)
+      : await html_figure(root, dpi, background)
   const scale = dpi_to_scale(dpi)
-  if (format === `svg`)
-    return svg_file(serialize_svg(svg, scale, false, background).markup)
-  const { markup, size } = serialize_svg(svg, scale, true, background)
-  if (!size) throw new Error(`Invalid SVG dimensions for PNG export`)
-  const [width, height] = size
-  return with_svg_image(markup, width * height, (img) =>
-    paint_png_blob(
-      width,
-      height,
-      1,
-      (ctx) => ctx.drawImage(img, 0, 0, width, height),
-      scale * 72,
-    ),
+  const { markup, size } = serialize_svg(
+    figure,
+    format === `svg` ? null : scale,
+    background,
+  )
+  if (format === `svg`) return svg_file(markup)
+  if (!size) throw new Error(`Invalid SVG dimensions for image export`)
+  return with_svg_image(markup, size[0] * size[1], (img) =>
+    paint_raster(img, size, scale * 72, format, quality),
   )
 }
 
@@ -899,12 +1264,14 @@ export async function export_figure(
 export function observe_canvas_presence(
   wrapper: HTMLElement | undefined,
   set: (canvas: HTMLCanvasElement | null) => void,
+  // which canvas, where the wrapper holds others too (a plot painting its markers on one)
+  selector = `canvas`,
 ): (() => void) | undefined {
   if (!wrapper) {
     set(null)
     return undefined
   }
-  const check = () => set(wrapper.querySelector(`canvas`))
+  const check = () => set(wrapper.querySelector<HTMLCanvasElement>(selector))
   check()
   // Only an inserted or removed canvas (or subtree holding one) can change the answer: a
   // viewer's tables and labels re-render on every frame, and querying its whole tree each

@@ -5,7 +5,7 @@
   import type { DismissConfig } from './attachments/index'
   import { click_outside, float, focus_trap } from './attachments/index'
   import { show_popover } from './attachments/anchored-popover'
-  import { focusable } from './attachments/shared'
+  import { focusable, shrink_to_text } from './attachments/shared'
   import { track_open } from './internal/open-state.svelte.ts'
   import { chain_handlers } from './utils'
   import type { Placement, PositionOptions } from './position'
@@ -22,6 +22,7 @@
     offset = 8,
     padding = 8,
     match_width = false,
+    fit_text = false,
     strategy = `fixed`,
     escape = true,
     dismiss_on = `release`,
@@ -44,6 +45,8 @@
     offset?: number
     padding?: number // closest the surface may come to a viewport edge
     match_width?: boolean // size the surface to the trigger, for dropdown-like menus
+    // narrow the surface to its longest line of wrapped text, tooltip-like (match_width wins)
+    fit_text?: boolean
     // `fixed` escapes overflow: hidden ancestors but is clipped by a transformed one
     strategy?: `fixed` | `absolute`
     escape?: boolean
@@ -199,6 +202,7 @@
     aria-label={rest[`aria-label`] ?? (rest[`aria-labelledby`] ? undefined : `Popover`)}
     class={[`popover`, rest.class]}
     {@attach (node) => show_popover(node, { source: anchor, on_close: close })}
+    {@attach fit_text && shrink_to_text}
     {@attach float({ anchor, placement, align, offset, padding, match_width, strategy })}
     {@attach native_dismiss
       ? null

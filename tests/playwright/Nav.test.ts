@@ -255,6 +255,34 @@ for (const [stored_mode, width] of [
   })
 }
 
+// The parser runs a microtask checkpoint before each inline script, so this observer
+// resolves the menu's style as soon as it is parsed, like a browser painting mid-parse.
+// A menu styled before the .mobile script runs fades out from visible after load.
+test(`closed mobile menu starts hidden without a fade-out on load`, async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 800 })
+  await page.addInitScript(() => {
+    new MutationObserver((records, observer) => {
+      for (const { addedNodes } of records)
+        for (const node of addedNodes)
+          if (node instanceof HTMLElement && node.matches(`.site-header nav .menu`)) {
+            Object.assign(globalThis, { parsed_opacity: getComputedStyle(node).opacity })
+            observer.disconnect()
+          }
+    }).observe(document, { childList: true, subtree: true })
+  })
+  await page.route(/\.(?:js|ts|svelte)(?:\?.*)?$/u, (route) => route.abort())
+  await page.goto(`/json-tree`)
+  const menu = page.locator(`.site-header nav.mobile .menu`)
+  expect(
+    await menu.evaluate((element) => ({
+      // proves the observer saw the parsed menu
+      parsed_opacity: Reflect.get(globalThis, `parsed_opacity`),
+      opacity: getComputedStyle(element).opacity,
+      transitions: element.getAnimations().length,
+    })),
+  ).toEqual({ parsed_opacity: `0`, opacity: `0`, transitions: 0 })
+})
+
 test(`generated Nav and MultiSelect ids survive hydration`, async ({ page }) => {
   const hydration_warnings: string[] = []
   page.on(`console`, (message) => {

@@ -1,5 +1,6 @@
 <!-- Grid of label/value rows under an optional heading, for property sheets and metadata.
-  Labels, string values and the title render as trusted HTML: sanitize untrusted input first.
+  Labels, string values and the title render as trusted HTML: sanitize untrusted input first
+  (see svelte-widgets/sanitize).
   Numbers (and number arrays) go through `format`, a row's own `format` winning. -->
 <script lang="ts">
   import type { HTMLAttributes } from 'svelte/elements'

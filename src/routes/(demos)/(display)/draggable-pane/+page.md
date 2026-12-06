@@ -1,6 +1,6 @@
 ## DraggablePane
 
-A toggle button and the floating panel it opens. Drag it by the grip on its tab, resize it from the gutter along its right and bottom edges, and reset it back under the toggle once you have moved it. It composes three attachments: [`draggable`](attachments/draggable) moves it, [`resizable`](attachments/resizable) sizes it, and [`click_outside`](attachments/click-outside) takes it away.
+A toggle button and the floating panel it opens. Drag it by the grip on its tab, resize it from the gutter along its right and bottom edges, and reset it back under the toggle once you have moved it. The pane is as tall as its content and never taller: dragging the bottom edge only caps a pane whose content scrolls (at `--pane-resized-height`), so one that shows all of it resizes in width alone. It composes three attachments: [`draggable`](attachments/draggable) moves it, [`resizable`](attachments/resizable) sizes it, and [`click_outside`](attachments/click-outside) takes it away.
 
 Use it for export options, plot controls or a settings panel hanging off a widget's corner, where a modal is too heavy and a dropdown too small.
 
@@ -98,6 +98,37 @@ The pane carries `toc-exclude`, so headings in its content stay out of a page's 
       <p style="margin: 0">This pane escapes the clipped box its toggle lives in.</p>
     {/snippet}
   </DraggablePane>
+</div>
+```
+
+An absolute pane stays within reach of the host it scrolls with. Inside a query container (an ancestor with `container-type`) it shifts sideways until it and its control tab sit inside that container, and a pane dragged elsewhere is pulled back in when the container narrows under it. With or without one, it ends above any ancestor that clips it (`overflow: hidden` or `clip`), which caps `--pane-viewport-clamp` the way the viewport does for a fixed pane, and inside a fullscreen element it stays on screen wherever it is dragged.
+
+```svelte example id="draggable-pane-contained"
+<script lang="ts">
+  import DraggablePane from 'svelte-widgets/DraggablePane.svelte'
+
+  let host = $state<HTMLDivElement>()
+</script>
+
+<div
+  bind:this={host}
+  class="contained-pane-demo"
+  style="box-sizing: border-box; border: 1px solid gray; border-radius: 5pt; height: 12em; overflow: hidden; background: var(--page-bg, Canvas)"
+>
+  <div
+    style="box-sizing: border-box; container-type: inline-size; position: relative; height: 100%; padding: 6pt; display: flex; gap: 1em; justify-content: flex-end; align-items: flex-start"
+  >
+    <button type="button" onclick={() => host?.requestFullscreen()}>Fullscreen</button>
+    <DraggablePane max_width="min(300px, 100cqw - 32px)">
+      {#snippet children()}
+        {#each { length: 12 }, idx (idx)}
+          <p style="margin: 0">
+            Row {idx + 1} of a pane taller than the box that clips it.
+          </p>
+        {/each}
+      {/snippet}
+    </DraggablePane>
+  </div>
 </div>
 ```
 

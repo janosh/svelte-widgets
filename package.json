@@ -176,6 +176,14 @@
       "types": "./dist/browser/index.d.ts",
       "default": "./dist/browser/index.js"
     },
+    "./export": {
+      "types": "./dist/export.d.ts",
+      "default": "./dist/export.js"
+    },
+    "./sanitize": {
+      "types": "./dist/sanitize.d.ts",
+      "default": "./dist/sanitize.js"
+    },
     "./figure-export": {
       "types": "./dist/figure-export.d.ts",
       "default": "./dist/figure-export.js"
@@ -326,6 +334,7 @@
     "@typescript/native": "npm:typescript@7.1.0-beta",
     "@vitest/coverage-v8": "5.1.2",
     "@wooorm/starry-night": "^3.11.0",
+    "dompurify": "^3.5.0",
     "happy-dom": "21.0.4",
     "mermaid": "^12.4.1",
     "pagefind": "^1.6.0",
@@ -339,6 +348,7 @@
   },
   "peerDependencies": {
     "@wooorm/starry-night": "^3.0.0",
+    "dompurify": "^3.5.0",
     "mermaid": "^12.0.0",
     "svelte": "^5.48.0",
     "temml": "^0.14.0",
@@ -347,6 +357,9 @@
   },
   "peerDependenciesMeta": {
     "@wooorm/starry-night": {
+      "optional": true
+    },
+    "dompurify": {
       "optional": true
     },
     "mermaid": {

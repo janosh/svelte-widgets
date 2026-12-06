@@ -211,6 +211,71 @@ test(`ExportDestination example downloads by default and asks per file with Save
   await expect(demo.getByRole(`group`, { name: `Save to` })).toBeVisible()
 })
 
+test(`ExportPanel examples narrow formats, hand files to on_export and save custom formats`, async ({
+  page,
+}) => {
+  await goto(page, `/export-panel`, { waitUntil: `networkidle` })
+  const intercept = page.locator(`#export-panel-intercept`)
+  const download_btn = (name: string) =>
+    intercept.getByRole(`button`, { name: `Download ${name}`, exact: true })
+  for (const name of [`SVG`, `PNG`, `CSV`]) await expect(download_btn(name)).toBeVisible()
+  for (const name of [`WebP`, `JPEG`]) await expect(download_btn(name)).toHaveCount(0)
+  let n_downloads = 0
+  page.on(`download`, () => n_downloads++)
+  await download_btn(`SVG`).click()
+  await expect(intercept.locator(`ol > li`)).toHaveText([
+    /^svg: build-128-main\.svg, \d{3,} bytes$/u,
+  ])
+  await download_btn(`CSV`).click()
+  await expect(intercept.locator(`ol > li`).first()).toHaveText(
+    `csv: build-128-main.csv, 20 bytes`,
+  )
+  expect(n_downloads).toBe(0) // on_export took both files
+
+  const custom = page.locator(`#export-panel-custom`)
+  // an unavailable item explains itself in its tooltip, taking no room in the panel
+  const unavailable = custom.locator(`.export-item[title="needs a due date"]`)
+  await expect(unavailable).toBeVisible()
+  const reason = unavailable.getByText(`needs a due date`, { exact: true })
+  expect((await reason.boundingBox())?.width).toBe(1)
+  // a hint is a compact tooltip that wraps its text instead of scrolling sideways
+  await custom.getByText(`Markdown`, { exact: true }).hover()
+  const hint = custom.locator(`.popover.hint`)
+  await expect(hint).toHaveCSS(`white-space`, `normal`)
+  expect(await hint.evaluate((node) => node.scrollWidth - node.clientWidth)).toBe(0)
+  const hint_box = await hint.boundingBox()
+  expect(hint_box?.width).toBeLessThan(370) // 22rem, plus padding and border
+  // and is no wider than its longest line: no blank strip after the wrapped text
+  const text_width = await hint.evaluate((node) => {
+    const range = document.createRange()
+    range.selectNodeContents(node)
+    return range.getBoundingClientRect().width
+  })
+  await expect(hint).toHaveCSS(`width`, `${Math.ceil(text_width)}px`)
+  expect(hint_box?.height).toBeGreaterThan(30) // two lines of text
+  expect(hint_box?.height).toBeLessThan(50) // with little padding around them
+  const [download] = await Promise.all([
+    page.waitForEvent(`download`),
+    custom.getByRole(`button`, { name: `Download Markdown`, exact: true }).click(),
+  ])
+  expect(download.suggestedFilename()).toBe(`tasks.md`)
+
+  // short sections share a row, their rules joined, until the panel is too narrow for both
+  const sections = custom.locator(`.export-sections`)
+  const section_boxes = () =>
+    sections.locator(`> section`).evaluateAll((nodes) =>
+      nodes.map((node) => {
+        const { top, left, right } = node.getBoundingClientRect()
+        return { top, left, right }
+      }),
+    )
+  const [data, checklist] = await section_boxes()
+  expect([checklist.top, checklist.left]).toEqual([data.top, data.right])
+  await sections.evaluate((node: HTMLElement) => (node.style.width = `120px`))
+  const [narrow_data, narrow_checklist] = await section_boxes()
+  expect(narrow_checklist.top).toBeGreaterThan(narrow_data.top + 20)
+})
+
 test(`SplitPane example sizes panes and restores keyboard collapse`, async ({ page }) => {
   await goto(page, `/split-pane`, { waitUntil: `networkidle` })
   const demo = page.locator(`#split-pane-basic`)

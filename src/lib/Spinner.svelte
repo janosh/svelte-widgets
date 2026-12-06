@@ -36,6 +36,7 @@
   aria-hidden={status ? undefined : `true`}
   {...rest}
   class={[`spinner`, rest.class]}
+  data-export-exclude
   style={[style, ...custom_props].filter(Boolean).join(`; `) || undefined}
 >
   <span class="circle"></span>

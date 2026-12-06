@@ -3,7 +3,7 @@ import type { Placement, PositionOptions } from '../position'
 import { clamp } from '../utils'
 import { compute_position } from '../position'
 import { auto_update_position } from './float'
-import { css_px, escape_layer, fallback_name } from './shared'
+import { css_px, escape_layer, fallback_name, shrink_to_text } from './shared'
 
 export type TooltipTrigger = `hover-focus` | `hover` | `focus`
 export type TooltipWrap = `balance` | `normal` | `nowrap`
@@ -309,18 +309,7 @@ const create_tooltip_manager = (doc: Document, on_empty: () => void) => {
   const compact_balanced_tooltip = () => {
     const can_compact =
       surface.style.width === `max-content` && surface.style.textWrap === `balance`
-    if (!can_compact) return
-    const content_range = doc.createRange()
-    content_range.selectNodeContents(content_el)
-    const line_widths = Array.from(content_range.getClientRects(), ({ width }) => width)
-    if (line_widths.length < 2) return
-    const styles = getComputedStyle(surface)
-    const chrome_width =
-      css_px(styles.paddingLeft) +
-      css_px(styles.paddingRight) +
-      css_px(styles.borderLeftWidth) +
-      css_px(styles.borderRightWidth)
-    surface.style.width = `${Math.ceil(Math.max(...line_widths) + chrome_width)}px`
+    if (can_compact) shrink_to_text(surface, content_el)
   }
 
   // `hidden` alone loses to the inline `display` the surface context sets, so both go.

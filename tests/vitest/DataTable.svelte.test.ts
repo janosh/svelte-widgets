@@ -20,7 +20,6 @@ import * as table_index from '#lib/table/index.ts'
 import {
   CellSelection,
   DATA_TABLE_LABELS,
-  TABLE_EXPORT_FORMATS,
   VIRTUAL_ROW_THRESHOLD,
 } from '#lib/table/index.ts'
 import { audit_a11y } from '#lib/a11y.ts'
@@ -31,7 +30,6 @@ import * as animations from 'svelte/animate'
 import { prefersReducedMotion } from 'svelte/motion'
 import {
   afterAll,
-  assert,
   beforeEach,
   describe,
   expect,
@@ -316,11 +314,9 @@ describe(`DataTable`, () => {
     Value: idx * 10,
   }))
 
-  const open_export_menu = () => click(`button[aria-label="Export"]`)
-  const export_item = (label: string) =>
-    [...document.querySelectorAll<HTMLButtonElement>(`menu [role=menuitem]`)].find(
-      (item) => item.textContent?.trim() === label,
-    )
+  const toggle_export_pane = () => click(`button[aria-label="Export"]`)
+  const export_button = (label: string) =>
+    doc_query<HTMLButtonElement>(`[aria-label="Download ${label}"]`)
 
   it.each([false, true])(
     `renders table structure, hidden columns and row numbers=%s`,
@@ -343,9 +339,12 @@ describe(`DataTable`, () => {
       expect(texts(`td.row-num-col`)).toEqual(show_row_numbers ? [`1`, `2`, `3`] : [])
       expect(document.querySelector(`tfoot`)).toBeNull() // no footer snippet -> no tfoot
       expect(document.querySelector(`.empty-row`)).toBeNull() // data present -> no empty row
-      expect(document.querySelector(`.pane-toggle`)).toBeNull()
       expect(document.querySelector(`.sort-hint`)).toBeNull()
-      expect(document.querySelector(`button[aria-label="Export"]`)).toBeNull() // no export_formats
+      // export is the one toolbar pane a table shows unasked
+      expect(
+        document.querySelectorAll(`.pane-toggle:not([aria-label="Export"])`),
+      ).toHaveLength(0)
+      expect(document.querySelector(`button[aria-label="Export"]`)).not.toBeNull()
     },
   )
 
@@ -1442,14 +1441,14 @@ describe(`DataTable`, () => {
     it.each([[`columns`], [`export`]] as const)(
       `opening the %s menu closes the other`,
       async (first) => {
-        mount_sample({ show_column_toggle: true, export_formats: TABLE_EXPORT_FORMATS })
+        mount_sample({ show_column_toggle: true })
         const columns_btn = () => doc_query(`.column-picker > button`)
         const export_btn = () =>
           doc_query<HTMLButtonElement>(`button[aria-label="Export"]`)
         const open_menus = () =>
           [
             document.querySelector(`.column-menu`),
-            document.querySelector(`menu[role=menu]`),
+            document.querySelector(`.export-pane.pane-open`),
           ].filter(Boolean).length
 
         await click(first === `columns` ? columns_btn() : export_btn())
@@ -3012,38 +3011,69 @@ describe(`DataTable`, () => {
   })
 
   describe(`Export`, () => {
-    // no export_formats, no menu: covered by the table structure test
-    it(`export_formats picks the options`, async () => {
-      mount_sample({ export_formats: [`csv`, `tsv`] })
-      await open_export_menu()
-      expect(texts(`menu [role=menuitem]`)).toEqual([`CSV`, `TSV (copy)`])
-      // an open menu keeps the hover toolbar visible
+    // every format by default: the table as an image and its rows as text
+    it.each<[TableProps[`export_formats`], string[]]>([
+      [
+        undefined,
+        [`PNG`, `WebP`, `JPEG`, `SVG`, `CSV`, `TSV`, `JSON`, `Markdown`, `LaTeX`],
+      ],
+      [
+        [`csv`, `tsv`],
+        [`CSV`, `TSV`],
+      ],
+      [[], []],
+    ])(`export_formats=%j offers %j`, async (export_formats, labels) => {
+      mount_sample({ export_formats })
+      if (labels.length === 0) {
+        expect(document.querySelector(`button[aria-label="Export"]`)).toBeNull()
+        return
+      }
+      await toggle_export_pane()
+      expect(texts(`.export-item`)).toEqual(labels)
+      // an open pane keeps the hover toolbar visible
       expect(doc_query(`.control-buttons`).classList.contains(`force-visible`)).toBe(true)
     })
 
-    // Shared helper: mount, optionally interact, trigger an export, return blob text
+    // the pane's content unmounts on close; what the user set in it must not
+    it(`keeps the typed file name and image options across close and reopen`, async () => {
+      mount_sample()
+      await toggle_export_pane()
+      const fields = () => ({
+        name: doc_query<HTMLInputElement>(`.export-destination input[type="text"]`),
+        dpi: doc_query<HTMLInputElement>(`.export-grid input[type="number"]`),
+        opaque: doc_query<HTMLInputElement>(`.export-grid input[type="checkbox"]`),
+      })
+      const { name, dpi, opaque } = fields()
+      await fire_input(name, `my-table`, `input`)
+      await fire_input(dpi, `300`, `input`, `change`)
+      await click(opaque)
+      await toggle_export_pane() // the toggle closes the open pane
+      expect(document.querySelector(`.export-destination`)).toBeNull()
+      await toggle_export_pane()
+      const reopened = fields()
+      expect([reopened.name.value, reopened.dpi.value, reopened.opaque.checked]).toEqual([
+        `my-table`,
+        `300`,
+        true,
+      ])
+    })
+
+    // Shared helper: mount, optionally interact, trigger an export, return its text
     async function export_table_text(
       props: Partial<TableProps>,
       before_export?: () => Promise<void>,
       format = `CSV`,
     ): Promise<string> {
-      const create_url = vi.spyOn(URL, `createObjectURL`).mockReturnValue(`blob:test`)
-      vi.spyOn(URL, `revokeObjectURL`).mockImplementation(() => {})
-      vi.spyOn(HTMLAnchorElement.prototype, `click`).mockImplementation(() => {})
       const on_export = vi.fn()
-      const export_formats = TABLE_EXPORT_FORMATS
-      mount_sample({ show_column_toggle: true, export_formats, on_export, ...props })
+      mount_sample({ show_column_toggle: true, on_export, ...props })
       if (before_export) await before_export()
-      await open_export_menu()
-      await click(export_item(format))
-      const [[blob]] = create_url.mock.calls
-      assert(blob instanceof Blob)
-      const text = await blob.text()
-      expect(on_export).toHaveBeenCalledExactlyOnceWith({
-        format: { CSV: `csv`, Markdown: `md`, LaTeX: `tex`, JSON: `json` }[format],
-        text,
-      })
-      return text
+      await toggle_export_pane()
+      await click(export_button(format))
+      await vi.waitFor(() => expect(on_export).toHaveBeenCalledOnce())
+      const [id, context] = on_export.mock.calls[0]
+      const ext = { CSV: `csv`, Markdown: `md`, LaTeX: `tex`, JSON: `json` }[format]
+      expect([id, context.filename]).toEqual([ext, `table-export.${ext}`])
+      return context.data
     }
 
     // Escaping itself is covered by the exporter unit tests; this checks the download wiring,
@@ -3090,18 +3120,18 @@ describe(`DataTable`, () => {
       },
     )
 
-    it(`TSV goes to the clipboard with a visible confirmation`, async () => {
+    it(`text formats copy to the clipboard, TSV for pasting into spreadsheet columns`, async () => {
       mount_table({
         data: [{ Model: `Model\tA\nB`, Score: 1, Value: 2 }],
         columns: sample_columns,
-        export_formats: TABLE_EXPORT_FORMATS, // which lists tsv like every other format
       })
-      await open_export_menu()
-      await click(export_item(`TSV (copy)`))
-      expect(write_clipboard).toHaveBeenLastCalledWith(
-        `Model\tScore\tValue\nModel A B\t1\t2`,
+      await toggle_export_pane()
+      await click(doc_query(`[aria-label="Copy TSV to clipboard"]`))
+      await vi.waitFor(() =>
+        expect(write_clipboard).toHaveBeenLastCalledWith(
+          `Model\tScore\tValue\nModel A B\t1\t2`,
+        ),
       )
-      await vi.waitFor(() => expect(doc_query(`.copy-toast`).textContent).toBe(`Copied!`))
     })
 
     // sorted, rows C, B (data order would export B, C); unsorted, data order, not click order
@@ -3130,25 +3160,18 @@ describe(`DataTable`, () => {
         expect(models.map((line) => line.split(`,`)[0])).toEqual(expected)
       },
     )
+  })
 
-    // hosts rendering their own export UI read the same text through the controls snippet
-    it(`hands the export sources to the controls snippet`, async () => {
-      let sources: Record<string, () => string> = {}
-      const controls = createRawSnippet((args: () => { sources: typeof sources }) => ({
+  describe(`Controls`, () => {
+    it(`renders the host's controls snippet in the toolbar`, async () => {
+      const controls = createRawSnippet(() => ({
         render: () => `<span class="host-controls"></span>`,
-        setup: () => {
-          sources = args().sources
-        },
       }))
       mount_table({ data: sample_data.slice(0, 1), columns: sample_columns, controls })
       await tick()
       expect(document.querySelector(`.control-buttons .host-controls`)).not.toBeNull()
-      expect(Object.keys(sources).toSorted()).toEqual([`csv`, `json`, `md`, `tex`, `tsv`])
-      expect(sources.csv().split(`\n`)[0]).toBe(`Model,Score,Value`)
     })
-  })
 
-  describe(`Controls`, () => {
     it(`show_controls picks the toolbar mode and controls_props reach the toolbar`, async () => {
       const state = $state<{ show_controls: `hover` | `always` | `never` }>({
         show_controls: `always`,
@@ -3180,10 +3203,10 @@ describe(`DataTable`, () => {
       { Model: `C`, Score: 3 },
     ]
     const paged = { pagination: { page_size: 1, page_sizes: [1, 2] } }
-    const exporting = { export_formats: TABLE_EXPORT_FORMATS }
+    const exporting = {}
     const selectable = { show_row_select: true }
     const better = { allow_better_toggle: true }
-    const open_export = () => open_export_menu()
+    const open_export = () => toggle_export_pane()
     const open_score_menu = () => open_context_menu(doc_query(`th[data-col-id="Score"]`))
     // copies a column, then waits for the toast: it mounts before the write settles
     const copy_toast = async (fail = false) => {
@@ -3208,11 +3231,6 @@ describe(`DataTable`, () => {
       clear_search: [{ search: { expanded: true } }],
       search_placeholder: [{ search: { expanded: true } }],
       export: [exporting],
-      export_csv: [exporting, open_export],
-      export_tsv: [exporting, open_export],
-      export_json: [exporting, open_export],
-      export_md: [exporting, open_export],
-      export_tex: [exporting, open_export],
       clear_selected: [{ ...selectable, selected_ids: [`A`] }],
       select_page: [selectable],
       deselect_all: [{ ...selectable, selected_ids: [`A`, `B`, `C`] }],
@@ -3253,7 +3271,7 @@ describe(`DataTable`, () => {
       pin_column: [{}, open_score_menu],
       pin_left: [{}, open_score_menu],
       pin_right: [{}, open_score_menu],
-      export_menu: [exporting, open_export],
+      export_pane: [exporting, open_export],
       context_menu: [{}, open_score_menu],
       copied: [{}, () => copy_toast()],
       copy_failed: [{}, () => copy_toast(true)],
@@ -3269,11 +3287,13 @@ describe(`DataTable`, () => {
       datetime_mode: [dated, () => click(`.datetime-format-trigger`)],
       column_picker: [{ show_column_toggle: true }],
       column_filter: [{ show_filters: true }],
+      export_panel: [exporting, open_export],
     } satisfies Record<keyof DataTableLabels, LabelCase>
     // the override: a message function where the default is one, a nested record's trigger
     const nested_labels: Partial<DataTableLabels> = {
       column_picker: { trigger: new_label },
       column_filter: { trigger: as_label },
+      export_panel: { data: new_label },
     }
     it.each(Object.entries<LabelCase>(label_cases))(
       `labels.%s replaces its built-in text`,
