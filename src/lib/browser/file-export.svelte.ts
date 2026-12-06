@@ -73,6 +73,9 @@ export class FileExportState {
     this.#typed_filename = name
   }
   destination = $state.raw<ExportTarget>(`downloads`)
+  // The last chosen folder, kept so an export UI can offer it again after another destination
+  // was picked or the UI was closed and reopened
+  folder = $state.raw<FileSystemDirectoryHandle | null>(null)
   busy = $state(false)
   error = $state(``)
   // What makes the name unusable, checked on the trimmed name `run` passes on, so ` .` can't

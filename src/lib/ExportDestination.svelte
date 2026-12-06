@@ -19,8 +19,8 @@
   } = $props()
   const msg = $derived(merge_defaults(EXPORT_DESTINATION_LABELS, labels))
   let choosing = $state(false)
-  // the last chosen folder, kept so its radio can be picked again after another destination
-  let folder = $state.raw<FileSystemDirectoryHandle | null>(null)
+  // kept on the state, so its radio outlives this component (a pane that closes and reopens)
+  const folder = $derived(export_state.folder)
   const pickers = file_pickers()
   const name = $props.id()
   const problem = $derived(export_state.filename_problem)
@@ -34,12 +34,12 @@
     choosing = true
     export_state.error = ``
     try {
-      folder = await pickers.directory({
+      export_state.folder = await pickers.directory({
         id: PICKER_ID,
         mode: `readwrite`,
         startIn: folder ?? `downloads`,
       })
-      export_state.destination = folder
+      export_state.destination = export_state.folder
     } catch (error) {
       if (!(error instanceof DOMException && error.name === `AbortError`)) {
         export_state.error = to_error(error).message

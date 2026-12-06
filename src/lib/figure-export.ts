@@ -1077,11 +1077,11 @@ function overlay_to_svg(
       // round corners cut whatever reaches them
       if (corner) cut()
     }
-    // Children paint in CSS stacking order, not DOM order: negative z-index first, then
-    // in-flow content. Positioned ones (z-index auto or 0, then positive) wait for the
-    // stacking context they belong to, which may be far up: a sticky table header paints
-    // over the rows of a later <tbody>. A numeric z-index starts a context of its own, 0
-    // included, which paints with the auto ones.
+    // Children paint in CSS stacking order, not DOM order: negative z-index first (lowest
+    // first), then in-flow content. Positioned ones (z-index auto or 0, then positive) wait
+    // for the stacking context they belong to, which may be far up: a sticky table header
+    // paints over the rows of a later <tbody>. A numeric z-index starts a context of its own,
+    // 0 and negative ones included; a 0 one paints with the auto ones.
     const layer_of = (node: ChildNode): [layer: number, isolated: boolean] => {
       if (!(node instanceof Element)) return [0, false]
       const { position, zIndex } = getComputedStyle(node)
@@ -1089,14 +1089,14 @@ function overlay_to_svg(
       const z_index = Number(zIndex) // NaN for auto
       return [z_index || 0.5, !Number.isNaN(z_index)]
     }
-    const below: Element[] = []
+    const below: [layer: number, node: Element][] = []
     const in_flow: (Element | Text)[] = []
     for (const node of element.childNodes) {
       const [layer, isolated] = layer_of(node)
       if (node instanceof Text) in_flow.push(node)
       else if (!(node instanceof Element)) continue
       else if (layer === 0) in_flow.push(node)
-      else if (layer < 0) below.push(node)
+      else if (layer < 0) below.push([layer, node])
       else {
         const [into, within] = [target, clips]
         const paint = () => {
@@ -1108,7 +1108,13 @@ function overlay_to_svg(
         context.push({ node, layer, paint })
       }
     }
-    for (const node of [...below, ...in_flow]) {
+    // toSorted is stable: equal layers keep their DOM order
+    for (const [, node] of below.toSorted(([one], [other]) => one - other)) {
+      const own: Layered[] = []
+      walk(node, opacity, own)
+      flush(own)
+    }
+    for (const node of in_flow) {
       if (node instanceof Text) add_text(node, style, opacity)
       else walk(node, opacity, context)
     }

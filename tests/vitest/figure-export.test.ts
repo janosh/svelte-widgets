@@ -508,6 +508,24 @@ test(`HTML figures redraw backgrounds and text in CSS stacking order, skipping e
     (rect) => rect.getAttribute(`fill`),
   )
   expect(fills).toEqual([`rgb(255, 0, 0)`, `rgb(0, 0, 255)`])
+  // negative layers paint lowest first whatever their DOM order, each a context of its own:
+  // the z-index 9 child of a z-index -1 panel stays under the in-flow content that follows
+  document.body.innerHTML = `<div class="stack">
+    <div style="position: absolute; z-index: -1; background-color: rgb(255, 0, 0)"><b style="position: absolute; z-index: 9; background-color: rgb(255, 255, 0)"></b></div>
+    <i style="position: absolute; z-index: -2; background-color: rgb(0, 0, 255)"></i>
+    <p style="background-color: rgb(0, 255, 0)"></p>
+  </div>`
+  const negative = document.querySelector<HTMLElement>(`.stack`)
+  if (!negative) throw new Error(`stack not mounted`)
+  const negative_fills = [
+    ...parse_svg(await svg_markup(negative)).querySelectorAll(`rect`),
+  ].map((rect) => rect.getAttribute(`fill`))
+  expect(negative_fills).toEqual([
+    `rgb(0, 0, 255)`,
+    `rgb(255, 0, 0)`,
+    `rgb(255, 255, 0)`,
+    `rgb(0, 255, 0)`,
+  ])
   // a chart's overlays must not inherit its root's centered text or stroke
   document.body.innerHTML = `<div><svg viewBox="0 0 40 20" text-anchor="middle" stroke="red"></svg><div data-export-overlay><span>legend</span></div></div>`
   const chart = document.querySelector(`svg`)

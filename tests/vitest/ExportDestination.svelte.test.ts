@@ -233,6 +233,20 @@ test.each([
     await tick()
     expect(export_state.destination).toBe(directory)
     await unmount(pane)
+    // and outlives the pane: reopened on the same state, the folder is still the checked
+    // destination, or one radio away after another was picked
+    const reopened = mount_pane(export_state)
+    await tick()
+    expect(checked()).toEqual([`Movies/`])
+    radio(`Downloads`)?.click()
+    await unmount(reopened)
+    const again = mount_pane(export_state)
+    await tick()
+    expect(checked()).toEqual([`Downloads`])
+    radio(`Movies/`)?.click()
+    await tick()
+    expect(export_state.destination).toBe(directory)
+    await unmount(again)
   },
 )
 
