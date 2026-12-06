@@ -177,16 +177,23 @@
 {@render children?.()}
 
 <style>
+  /* each section starts under a rule, set apart from what precedes it */
   h4 {
     display: flex;
     align-items: center;
-    margin: 0;
+    margin: var(--export-panel-section-gap, 8pt) 0 0;
+    padding-top: var(--export-panel-section-gap, 8pt);
+    border-top: var(
+      --export-panel-rule,
+      1px solid var(--border-color, color-mix(in srgb, currentColor 18%, transparent))
+    );
   }
   .export-grid {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 4pt 10pt;
+    gap: var(--export-panel-gap, 8pt 14pt);
+    margin-top: 3pt;
     font-size: 0.95em;
   }
   .export-item {
@@ -196,6 +203,13 @@
     white-space: nowrap;
     &.disabled {
       opacity: 0.6;
+    }
+    /* the download and copy icons, told apart from the format names beside them */
+    button {
+      color: var(
+        --export-panel-icon-color,
+        var(--accent-color, light-dark(#4a7abf, cornflowerblue))
+      );
     }
   }
   .disabled-reason {
