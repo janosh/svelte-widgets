@@ -886,6 +886,24 @@ describe(`step_focus`, () => {
     }
   })
 
+  // the document reports a focusable host as focused beside the item inside its shadow root:
+  // stepping from the host would land back on that item, and on a closed root the host is
+  // all there is to step from
+  test.each([`open`, `closed`] as const)(
+    `steps from the innermost focused item in a %s shadow host`,
+    (mode) => {
+      const host = create_element(`span`)
+      host.tabIndex = 0
+      const inner = document.createElement(`button`)
+      host.attachShadow({ mode }).append(inner)
+      const list = [items[0], host, ...(mode === `open` ? [inner] : []), items[1]]
+      inner.focus()
+      expect(document.activeElement).toBe(host)
+      const event = new KeyboardEvent(`keydown`, { key: `ArrowDown`, cancelable: true })
+      expect(step_focus(event, list)).toBe(items[1])
+    },
+  )
+
   // Left/Right are opt-in so a vertical menu leaves them to the page's own handling, and
   // swap in RTL text; the direction is read only for a horizontal Left/Right
   test.each([

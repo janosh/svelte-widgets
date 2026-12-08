@@ -1,8 +1,14 @@
 import {
   deep_active_element,
   escape_layer,
+  event_origin,
   focus_within,
 } from '#lib/attachments/index.ts'
+import {
+  composed_closest,
+  composed_contains,
+  focused_index,
+} from '#lib/attachments/shared.ts'
 import { expect, it, onTestFinished, vi } from 'vite-plus/test'
 import {
   create_element,
@@ -141,6 +147,50 @@ it.each([`open`, `closed`] as const)(
     slotted.focus()
     expect(root.activeElement).toBeNull()
     expect([focus_within(panel), focus_within(outer)]).toEqual([true, true])
+  },
+)
+
+// Two nested shadow hosts: each tree reports focus retargeted into itself and a closed root
+// only through itself, so what a helper sees depends on the tree it starts from. A detached
+// node sees no focus.
+it.each([`open`, `closed`] as const)(
+  `focus and ancestry helpers across nested %s shadow roots`,
+  (mode) => {
+    const open = mode === `open`
+    const outer = create_element(`section`)
+    outer.className = `zone`
+    const inner_host = document.createElement(`div`)
+    outer.attachShadow({ mode }).append(inner_host)
+    const button = document.createElement(`button`)
+    inner_host.attachShadow({ mode }).append(button)
+    button.focus()
+    const detached = document.createElement(`div`)
+    expect(deep_active_element()).toBe(open ? button : outer)
+    expect(deep_active_element(inner_host)).toBe(open ? button : inner_host)
+    expect(deep_active_element(button)).toBe(button)
+    expect(deep_active_element(detached)).toBeNull()
+    expect([outer, inner_host, button, detached].map(focus_within)).toEqual([
+      true,
+      true,
+      true,
+      false,
+    ])
+    expect(composed_contains(outer, button)).toBe(true)
+    expect(composed_contains(button, outer)).toBe(false)
+    expect(composed_closest(button, `.zone`)).toBe(outer)
+    expect(composed_closest(button, `.missing`)).toBeNull()
+    // the innermost item holding focus, whichever tree is asked
+    expect(focused_index([outer, inner_host, button], button)).toBe(2)
+    expect(focused_index([outer, inner_host], button)).toBe(1)
+    expect(focused_index([outer], detached)).toBe(-1)
+    // a document listener sees where the event started (through an open root; happy-dom's
+    // composedPath leaks closed-tree nodes, where browsers would report the host)
+    let origin: EventTarget | null = null
+    const listen = (event: Event) => (origin = event_origin(event))
+    document.addEventListener(`keydown`, listen)
+    onTestFinished(() => document.removeEventListener(`keydown`, listen))
+    dispatch_key(button, `a`, { composed: true })
+    if (open) expect(origin).toBe(button)
   },
 )
 

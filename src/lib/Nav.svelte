@@ -18,7 +18,11 @@
   import { create_key_selector } from './internal/key-selector.svelte.ts'
   import { merge_defaults, NAV_LABELS, type NavLabels } from './labels'
   import type { NavCloseVia, NavGroup, NavLink, NavOpenVia, NavRoute } from './types'
-  import { focus_within, is_composing } from './attachments/shared'
+  import {
+    composed_closest,
+    deep_active_element,
+    is_composing,
+  } from './attachments/shared'
   import { chain_handlers } from './utils'
   import { step_focus } from './shortcuts'
 
@@ -118,8 +122,7 @@
     if (via === `escape` && focus_inside) {
       if (is_mobile && open) burger?.focus()
       else
-        [...(nav?.querySelectorAll(`[data-submenu]`) ?? [])]
-          .find(focus_within)
+        composed_closest(deep_active_element(nav), `[data-submenu]`)
           ?.parentElement?.querySelector<HTMLElement>(`[data-dropdown-toggle]`)
           ?.focus()
     }

@@ -52,13 +52,16 @@ describe(`focus_trap`, () => {
   // a notebook widget's shadow root: Tab must find the focused item, and a focus move out
   // reaches the document only on the host, so the trap listens in its own tree
   it.each([`open`, `closed`] as const)(
-    `a trap in a %s shadow root cycles Tab and recaptures focus that leaves`,
+    `a trap in a %s shadow root cycles Tab, recaptures focus and restores its opener`,
     async (mode) => {
-      const surface = document.createElement(`div`)
+      const [opener, surface] = [`button`, `div`].map((tag) =>
+        document.createElement(tag),
+      )
       const buttons = Array.from({ length: 3 }, () => document.createElement(`button`))
       surface.append(...buttons)
-      tree_target(mode).append(surface)
-      attach_trap(surface, { recapture: true })
+      tree_target(mode).append(opener, surface)
+      opener.focus()
+      const release = attach_trap(surface, { recapture: true })
       expect(active_in(surface)).toBe(buttons[0])
       press_tab()
       expect(active_in(surface)).toBe(buttons[1])
@@ -70,6 +73,29 @@ describe(`focus_trap`, () => {
       nested.focus()
       await focus_out_to(outside)
       expect(active_in(nested)).toBe(nested)
+      release?.()
+      expect(active_in(opener)).toBe(opener)
+    },
+  )
+
+  // the document reports a tabbable host as focused while its shadow root reports the inner
+  // control: Tab must step from the inner one, not restart at the host's next candidate
+  it.each([false, true])(
+    `Tab steps from a control inside a tabbable shadow host (shift: %s)`,
+    (shiftKey) => {
+      const { surface, buttons } = make_surface(1)
+      const host = document.createElement(`span`)
+      host.tabIndex = 0
+      const inner = [`button`, `button`].map((tag) => document.createElement(tag))
+      host.attachShadow({ mode: `open` }).append(...inner)
+      surface.append(host)
+      attach_trap(surface)
+      inner[shiftKey ? 1 : 0].focus()
+      expect(document.activeElement).toBe(host)
+      press_tab(shiftKey)
+      expect(host.shadowRoot?.activeElement).toBe(inner[shiftKey ? 0 : 1])
+      press_tab(shiftKey)
+      expect(document.activeElement).toBe(shiftKey ? host : buttons[0])
     },
   )
 

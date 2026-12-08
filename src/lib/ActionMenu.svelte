@@ -127,7 +127,7 @@
   // Empty sections are headings over nothing, dropped once anything else has content; a menu
   // of only empty sections stays externally controllable.
   const all_empty = $derived(flat_actions.length === 0)
-  const remember_focus_origin = (target: unknown = deep_active_element()) => {
+  const remember_focus_origin = (target: unknown) => {
     focus_origin ??= focusable(target)
   }
   const restore_focus = (closing_menu: HTMLMenuElement) => {
@@ -190,7 +190,7 @@
     ...parent.querySelectorAll<HTMLButtonElement>(`[role^=menuitem]:not(:disabled)`),
   ]
   const show_menu = (node: HTMLMenuElement) => {
-    remember_focus_origin()
+    remember_focus_origin(deep_active_element(node))
     const hide = show_popover(node, {
       source: trigger_element,
       on_close: close,

@@ -1,4 +1,4 @@
-import { event_origin, is_active_element, is_composing } from './attachments/shared'
+import { event_origin, focused_index, is_composing } from './attachments/shared'
 import type { ShortcutEntry } from './types'
 import { is_object } from './utils'
 
@@ -156,7 +156,7 @@ export function step_focus<T extends HTMLElement>(
   const count = items.length
   if (count === 0) return undefined
   event.preventDefault()
-  const idx = items.findIndex(is_active_element)
+  const idx = focused_index(items, items[0])
   let next = count - 1 // End, and a backward step from outside the list
   if (key === `Home`) next = 0
   else if (forward) next = (idx + 1) % count

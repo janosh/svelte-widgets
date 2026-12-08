@@ -141,6 +141,21 @@ describe(`click_outside`, () => {
     },
   )
 
+  // a document listener sees a press inside a widget's shadow root on its host: only the
+  // composed path shows it started on a trigger, and inside the scope host
+  it(`inside selectors and scope match a press inside a shadow root`, () => {
+    const scope = create_element()
+    const trigger = document.createElement(`button`)
+    trigger.className = `trigger`
+    scope.attachShadow({ mode: `open` }).append(trigger)
+    const { callback } = attach_outside({ inside: [`.trigger`], scope })
+    const page = [document.body, document.documentElement, document, globalThis]
+    dispatch_press(scope, [trigger, scope, ...page])
+    expect(callback).not.toHaveBeenCalled()
+    dispatch_press(scope) // the host itself is no trigger
+    expect(callback).toHaveBeenCalledOnce()
+  })
+
   it(`an element in inside counts as part of the surface`, () => {
     const portalled = create_element() // sibling in body, no longer a descendant
     const nested = document.createElement(`button`)
@@ -213,31 +228,38 @@ describe(`click_outside`, () => {
 
   // the rect is the border box but clientWidth/Height the padding box, so the gutter starts
   // a border in; getting it wrong swallows presses on the last border-width of content
-  it(`locates a scroller's gutter past its border, not at its rect edge`, () => {
-    const { callback } = attach_outside()
-    const scroller = create_element()
-    // border box wide enough for border + scrollport + a 15px gutter on each axis, so
-    // every press below lands inside it as a real hit test would deliver it
-    mock_rect(scroller, { left: 100, top: 50, width: 225, height: 125 })
-    stub_props(scroller, {
-      clientLeft: 10, // a 10px border, then...
-      clientTop: 10,
-      clientWidth: 200, // ...200px of scrollport, so the vertical
-      clientHeight: 100, // gutter opens at x 310 and the horizontal at y 160
-      scrollWidth: 400, // overflowing on both axes puts both there
-      scrollHeight: 400,
-    })
-    const press = (clientX: number, clientY: number) =>
-      dispatch_press(scroller, [], `pointerdown`, { clientX, clientY })
+  // in a shadow root, the document listener's target is the host: the gutter is the scroller's
+  it.each([false, true])(
+    `locates a scroller's gutter past its border, not at its rect edge (in a shadow root: %s)`,
+    (in_shadow) => {
+      const { callback } = attach_outside()
+      const host = create_element()
+      const scroller = in_shadow ? document.createElement(`div`) : host
+      if (in_shadow) host.attachShadow({ mode: `open` }).append(scroller)
+      // border box wide enough for border + scrollport + a 15px gutter on each axis, so
+      // every press below lands inside it as a real hit test would deliver it
+      mock_rect(scroller, { left: 100, top: 50, width: 225, height: 125 })
+      stub_props(scroller, {
+        clientLeft: 10, // a 10px border, then...
+        clientTop: 10,
+        clientWidth: 200, // ...200px of scrollport, so the vertical
+        clientHeight: 100, // gutter opens at x 310 and the horizontal at y 160
+        scrollWidth: 400, // overflowing on both axes puts both there
+        scrollHeight: 400,
+      })
+      const path = in_shadow ? [scroller, host, document.body, document, globalThis] : []
+      const press = (clientX: number, clientY: number) =>
+        dispatch_press(host, path, `pointerdown`, { clientX, clientY })
 
-    press(315, 100) // vertical gutter
-    press(150, 165) // horizontal gutter
-    expect(callback).not.toHaveBeenCalled()
+      press(315, 100) // vertical gutter
+      press(150, 165) // horizontal gutter
+      expect(callback).not.toHaveBeenCalled()
 
-    // inside both gutters but outside the border-box-only reading of them
-    press(305, 155)
-    expect(callback).toHaveBeenCalledTimes(1)
-  })
+      // inside both gutters but outside the border-box-only reading of them
+      press(305, 155)
+      expect(callback).toHaveBeenCalledTimes(1)
+    },
+  )
 
   it(`tolerates an empty inside selector instead of throwing on every press`, () => {
     // a trailing empty entry makes the joined selector invalid, which would throw out of

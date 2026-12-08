@@ -7,7 +7,12 @@
   import { create_key_selector } from './internal/key-selector.svelte.ts'
   import { flash_toc_target, get_heading_visibility } from './toc-utils'
   import { is_editable_event_target, is_modified_click } from './shortcuts'
-  import { deep_active_element, focus_within, override_style } from './attachments/shared'
+  import {
+    composed_closest,
+    deep_active_element,
+    focus_within,
+    override_style,
+  } from './attachments/shared'
   import { fragment_href } from './heading-anchors'
   import { track_open } from './internal/open-state.svelte.ts'
   import { merge_defaults, TOC_LABELS, type TocLabels } from './labels'
@@ -647,14 +652,13 @@
     )
       return
 
+    const focused = deep_active_element(nav)
     // Supplemental links and disclosure controls keep native keyboard behavior.
-    if (event.key !== `Escape` && deep_active_element()?.closest(`[data-toc-footer]`))
-      return
+    if (event.key !== `Escape` && composed_closest(focused, `[data-toc-footer]`)) return
     if (event.key === `Tab`) {
       if (toc_has_focus) change_open(false, `tab`)
       return
     }
-    const focused = deep_active_element()
     const focused_li = focused?.closest(`li`)
     if (
       is_activation_key(event.key) &&

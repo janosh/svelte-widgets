@@ -282,22 +282,25 @@ test.each([
 )
 
 // a notebook widget's shadow root, where document.activeElement is only the host
-test(`disabling an open list in a shadow root moves focus off its rows`, async () => {
-  const props = $state<MultiSelectProps>({
-    options: [`Apple`, `Orange`],
-    select_all_option: true,
-  })
-  const target = tree_target(`open`)
-  mount_multiselect(props, target)
-  tree_query(target, `input[autocomplete]`).focus()
-  await tick()
-  const select_all = tree_query(target, `ul.options > li.select-all`)
-  select_all.focus()
-  expect(active_in(target)).toBe(select_all)
-  props.disabled = true
-  await tick()
-  expect(active_in(target)).not.toBe(select_all)
-})
+test.each([`open`, `closed`] as const)(
+  `disabling an open list in a %s shadow root moves focus off its rows`,
+  async (mode) => {
+    const props = $state<MultiSelectProps>({
+      options: [`Apple`, `Orange`],
+      select_all_option: true,
+    })
+    const target = tree_target(mode)
+    mount_multiselect(props, target)
+    tree_query(target, `input[autocomplete]`).focus()
+    await tick()
+    const select_all = tree_query(target, `ul.options > li.select-all`)
+    select_all.focus()
+    expect(active_in(target)).toBe(select_all)
+    props.disabled = true
+    await tick()
+    expect(active_in(target)).not.toBe(select_all)
+  },
+)
 
 test.each([true, false])(
   `disabling an open list closes it and keeps it closed (portal.active=%s)`,

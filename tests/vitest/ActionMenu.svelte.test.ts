@@ -158,25 +158,28 @@ describe(`ActionMenu`, () => {
 
   // in a widget's shadow root document.activeElement is the host: the menu must remember
   // and hand back the field that had focus inside it
-  test(`a context menu in a shadow root restores focus inside it`, async () => {
-    const target = tree_target(`open`)
-    const field = document.createElement(`input`)
-    target.append(field)
-    render(ActionMenu, { actions: make_actions(), children: region }, target)
-    field.focus()
-    right_click(tree_query(target, `[data-testid="region"]`))
-    await flush_context_open()
-    const item = tree_query<HTMLButtonElement>(target, `[role^=menuitem]`)
-    expect(active_in(target)).toBe(item)
-    await click(item)
-    expect(active_in(target)).toBe(field)
-    // Tab leaves while focus is still on an item, not yet dropped by the unmount
-    right_click(tree_query(target, `[data-testid="region"]`))
-    await flush_context_open()
-    press_key(tree_query(target, `[role^=menuitem]`), `Tab`)
-    await tick()
-    expect(active_in(target)).toBe(field)
-  })
+  test.each([`open`, `closed`] as const)(
+    `a context menu in a %s shadow root restores focus inside it`,
+    async (mode) => {
+      const target = tree_target(mode)
+      const field = document.createElement(`input`)
+      target.append(field)
+      render(ActionMenu, { actions: make_actions(), children: region }, target)
+      field.focus()
+      right_click(tree_query(target, `[data-testid="region"]`))
+      await flush_context_open()
+      const item = tree_query<HTMLButtonElement>(target, `[role^=menuitem]`)
+      expect(active_in(target)).toBe(item)
+      await click(item)
+      expect(active_in(target)).toBe(field)
+      // Tab leaves while focus is still on an item, not yet dropped by the unmount
+      right_click(tree_query(target, `[data-testid="region"]`))
+      await flush_context_open()
+      press_key(tree_query(target, `[role^=menuitem]`), `Tab`)
+      await tick()
+      expect(active_in(target)).toBe(field)
+    },
+  )
 
   test(`a trigger snippet toggles an anchored dropdown and restores focus`, async () => {
     const props = $state({ actions: make_actions(), open: false, match_width: true })

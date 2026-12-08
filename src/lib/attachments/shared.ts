@@ -21,6 +21,16 @@ export const composed_contains = (container: Element, target: Element): boolean 
   return current === container
 }
 
+// Element.closest across shadow roots and slots
+export const composed_closest = (
+  element: Element | null,
+  selector: string,
+): Element | null => {
+  for (let current = element; current; current = composed_parent(current))
+    if (current.matches(selector)) return current
+  return null
+}
+
 // The element an event started on. A document or window listener sees `target` retargeted to
 // the outermost shadow host (a notebook widget's); the composed path keeps the real one.
 export const event_origin = (event: Event): EventTarget | null =>
@@ -162,35 +172,43 @@ const push_escape_layer = key_layer_stack(
   (event) => event.key === `Escape` && !is_composing(event),
 )
 
-// The focused element itself: document.activeElement stops at the outermost shadow host (a
-// notebook widget's), so descend each open shadow root's activeElement.
-export const deep_active_element = (): Element | null => {
-  let active = document.activeElement
-  while (active?.shadowRoot?.activeElement) active = active.shadowRoot.activeElement
-  return active
+// What node's trees report as their focused or fullscreen element, descended through open
+// shadow roots to the element itself. Each tree retargets it into itself (the document's is
+// the outermost shadow host, a notebook widget's) and a closed root shows it only through the
+// root, so ask node's own tree first, then each enclosing one. A detached node sees none.
+export const deep_tree_element = (
+  node: Node,
+  key: `activeElement` | `fullscreenElement`,
+): Element | null => {
+  let root = node.getRootNode()
+  while (root instanceof ShadowRoot && !root[key]) root = root.host.getRootNode()
+  // compare rather than instanceof, which fails for a Document from another realm (an iframe)
+  const doc = node.ownerDocument ?? document
+  let element = root instanceof ShadowRoot ? root[key] : root === doc ? doc[key] : null
+  for (let inner = element; inner; inner = inner.shadowRoot?.[key] ?? null)
+    element = inner
+  return element
 }
 
-// Whether focus is inside node across shadow boundaries and slots, like :focus-within: node may
-// contain a shadow host holding focus, sit in a shadow tree (even a closed one) of the focused
-// element, or hold a slot the focused light-DOM element renders in. Each tree reports focus
-// retargeted into itself, so start at the innermost of node's trees that holds any.
+// The focused element itself, as far as the trees of `context` (default document) see: pass a
+// node in a closed shadow root to see into that root.
+export const deep_active_element = (context?: Node | null): Element | null =>
+  deep_tree_element(context ?? document, `activeElement`)
+
+// Whether focus is inside node across shadow boundaries and slots, like :focus-within
 export const focus_within = (node: Element | null | undefined): boolean => {
   if (!node) return false
-  let root = node.getRootNode()
-  while (root instanceof ShadowRoot && !root.activeElement) root = root.host.getRootNode()
-  // a detached node is its own root; compare rather than instanceof, which fails for a
-  // Document from another realm (an iframe)
-  let active =
-    root instanceof ShadowRoot
-      ? root.activeElement
-      : root === node.ownerDocument
-        ? node.ownerDocument.activeElement
-        : null
-  while (active) {
-    if (composed_contains(node, active)) return true
-    active = active.shadowRoot?.activeElement ?? null
-  }
-  return false
+  const active = deep_active_element(node)
+  return active !== null && composed_contains(node, active)
+}
+
+// Index of the innermost of items holding focus: the focused element or its nearest composed
+// ancestor among them. A tabbable shadow host reports focused beside the control inside it,
+// so the first item matching is_active_element may be the host.
+export const focused_index = (items: readonly Element[], context: Node): number => {
+  let element = deep_active_element(context)
+  while (element && !items.includes(element)) element = composed_parent(element)
+  return element ? items.indexOf(element) : -1
 }
 
 export interface EscapeLayerOptions {

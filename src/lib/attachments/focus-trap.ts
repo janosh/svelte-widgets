@@ -5,7 +5,7 @@ import {
   event_origin,
   focus_within,
   focusable,
-  is_active_element,
+  focused_index,
   is_focus_available,
   register_trap_layer,
 } from './shared'
@@ -116,6 +116,7 @@ export const focus_trap =
     if (disabled || !(node instanceof HTMLElement)) return undefined
 
     const extra_containers = include.filter((el) => el instanceof Element)
+    const containers = [node, ...extra_containers]
     const resolve_root = (): Element =>
       (typeof root === `function`
         ? root()
@@ -126,11 +127,10 @@ export const focus_trap =
     // keystroke: menus grow, filter and disable items while open.
     const tabbables = () => get_tab_candidates([resolve_root(), ...extra_containers])
     const is_inside = (target: unknown): target is Element =>
-      target instanceof Element &&
-      [node, ...extra_containers].some((el) => composed_contains(el, target))
-    const holds_focus = () => [node, ...extra_containers].some(focus_within)
+      target instanceof Element && containers.some((el) => composed_contains(el, target))
+    const holds_focus = () => containers.some(focus_within)
 
-    const focus_origin = deep_active_element()
+    const focus_origin = deep_active_element(node)
     // Recapture can inject tabindex into several roots; teardown restores them all.
     const tabindex_added_to: Element[] = []
     let last_inside: Element | null = null
@@ -157,6 +157,8 @@ export const focus_trap =
       focusable(target)?.focus()
     }
 
+    // the composed origin: focus in a nested shadow root arrives retargeted to its host, which
+    // may not take focus back itself
     const on_focusin = (event: Event) => {
       const active = event_origin(event)
       if (is_inside(active)) last_inside = active
@@ -166,22 +168,19 @@ export const focus_trap =
     // body, so a move landing inside must be recognized by relatedTarget, else the
     // microtask would snap focus back and no click could move it within the trap.
     const on_focusout = (event: Event) => {
-      if (!(event instanceof FocusEvent)) return
-      if (!is_inside(event.target) || is_inside(event.relatedTarget)) return
+      if (event instanceof FocusEvent && is_inside(event.relatedTarget)) return
       queueMicrotask(() => {
         if (trap_active && !holds_focus()) focus_into()
       })
     }
 
-    // Registered before the initial focus so `last_inside` starts out recorded, on the trap's
-    // own trees: a move between two elements of one shadow root never reaches the document,
-    // and one that does arrives retargeted to the host
+    // Registered before the initial focus so `last_inside` starts out recorded, on the
+    // containers themselves: a move within a shadow root never reaches the document
     const listeners = new AbortController()
     const { signal } = listeners
-    const focus_roots = new Set([node, ...extra_containers].map((el) => el.getRootNode()))
-    for (const focus_root of recapture ? focus_roots : []) {
-      focus_root.addEventListener(`focusin`, on_focusin, { signal })
-      focus_root.addEventListener(`focusout`, on_focusout, { signal })
+    for (const container of recapture ? containers : []) {
+      container.addEventListener(`focusin`, on_focusin, { signal })
+      container.addEventListener(`focusout`, on_focusout, { signal })
     }
 
     if (initial !== false) focus_into()
@@ -193,8 +192,7 @@ export const focus_trap =
       event.preventDefault() // even with nothing to focus, Tab must not leave
       if (items.length === 0) return true
       const step = event.shiftKey ? -1 : 1
-      // each item's own tree reports it focused, even inside a closed shadow root
-      const idx = items.findIndex((item) => is_active_element(item))
+      const idx = focused_index(items, node)
       // Focus on the container enters at the edge Tab would reach first.
       const edge = event.shiftKey ? items.at(-1) : items[0]
       const next = idx === -1 ? edge : items[(idx + step + items.length) % items.length]

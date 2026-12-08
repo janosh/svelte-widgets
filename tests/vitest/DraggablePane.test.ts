@@ -488,17 +488,26 @@ describe(`DraggablePane`, () => {
 
     const scroll_to = async (top: number) => {
       toggle_top = top
-      // a nested scroller's scroll doesn't bubble: only a capturing listener hears it
-      create_element().dispatchEvent(new Event(`scroll`))
+      document.dispatchEvent(new Event(`scroll`))
       await new Promise(requestAnimationFrame)
     }
     await scroll_to(40)
     expect(pane.style.top).toBe(`65px`)
     await scroll_to(-60) // toggle above the viewport: the pane goes with it, unclamped
     expect(pane.style.top).toBe(`-35px`)
-    // the pane's own content scrolling moves no toggle, so it re-measures nothing
+    // a nested scroller's scroll doesn't bubble: only a capturing listener hears it, and
+    // one around the toggle moves it. Others (the pane's own content, a streaming log) move
+    // nothing, so they re-measure nothing.
+    toggle_top = 50
+    toggle.parentElement?.dispatchEvent(new Event(`scroll`))
+    await new Promise(requestAnimationFrame)
+    expect(pane.style.top).toBe(`75px`)
     const reanchors = vi.spyOn(toggle, `getBoundingClientRect`)
-    pane.querySelector(`[data-testid="content"]`)?.dispatchEvent(new Event(`scroll`))
+    for (const scroller of [
+      pane.querySelector(`[data-testid="content"]`),
+      create_element(),
+    ])
+      scroller?.dispatchEvent(new Event(`scroll`))
     await new Promise(requestAnimationFrame)
     expect(reanchors).not.toHaveBeenCalled()
 
@@ -512,7 +521,8 @@ describe(`DraggablePane`, () => {
 
   // marimo renders widgets in a shadow root, whose scrollers' events stop at that root
   // scroll doesn't compose, so the pane must listen in every tree between it and the page
-  test.each([`its own`, `an enclosing`])(
+  // `a slotting`: the pane's light DOM renders in a slot under a scroller of another root
+  test.each([`its own`, `an enclosing`, `a slotting`] as const)(
     `a fixed pane in nested shadow roots follows scrolls in %s root`,
     async (which) => {
       mock_viewport()
@@ -520,8 +530,22 @@ describe(`DraggablePane`, () => {
       const host = document.createElement(`div`)
       outer.append(host)
       const inner = host.attachShadow({ mode: `open` })
-      const container = document.createElement(`div`)
-      inner.append(container)
+      const [container, slotting] = [`div`, `div`].map((tag) =>
+        document.createElement(tag),
+      )
+      if (which === `a slotting`) {
+        const slot = document.createElement(`slot`)
+        slotting.append(slot)
+        inner.append(slotting)
+        host.append(container)
+        // happy-dom assigns no slots
+        Object.defineProperty(container, `assignedSlot`, { value: slot })
+      } else inner.append(container)
+      const scroller = {
+        'its own': container,
+        'an enclosing': host,
+        'a slotting': slotting,
+      }[which]
       render(DraggablePane, { children, position: `fixed` }, container)
       await tick()
       const toggle = container.querySelector<HTMLButtonElement>(`button.pane-toggle`)
@@ -532,8 +556,6 @@ describe(`DraggablePane`, () => {
       mock_pane_rect(pane)
       await click(toggle)
       toggle_top = 40
-      const scroller = document.createElement(`div`)
-      ;(which === `its own` ? inner : outer).append(scroller)
       scroller.dispatchEvent(new Event(`scroll`))
       await new Promise(requestAnimationFrame)
       expect(pane.style.top).toBe(`65px`)

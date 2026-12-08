@@ -95,6 +95,7 @@ describe(`Dialog`, () => {
     [`any`, `light_dismiss`, `pointer`, `light`],
     [`closerequest`, `escape`, `escape`, `light`],
     [`any`, `escape`, `escape`, `open`],
+    [`any`, `pointer`, `pointer`, `closed`],
   ] as const)(
     `closedby=%s closes on %s, reported as %s, and restores focus (%s DOM)`,
     async (closedby, dismissal, via, mode) => {

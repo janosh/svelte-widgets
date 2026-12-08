@@ -112,7 +112,7 @@ describe(`SettingsSection`, () => {
   })
 
   // `open`: in a widget's shadow root, whose focus document.activeElement shows as the host
-  test.each([`light`, `open`] as const)(
+  test.each([`light`, `open`, `closed`] as const)(
     `section reset without on_reset restores changed keys, deletes added ones, keeps focus (%s DOM)`,
     async (mode) => {
       const target = tree_target(mode)

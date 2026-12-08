@@ -7,7 +7,12 @@
   } from 'svelte/elements'
   import type { ResizableOptions } from './attachments/index'
   import { click_outside, draggable, resizable, tooltip } from './attachments/index'
-  import { fallback_name, focus_within } from './attachments/shared'
+  import {
+    composed_contains,
+    composed_parent,
+    fallback_name,
+    focus_within,
+  } from './attachments/shared'
   import { fullscreen_container } from './browser/fullscreen.svelte.ts'
   import Icon from './Icon.svelte'
   import { Cross, DragIndicator, Expand, Pin, Reset, type IconData } from './icons'
@@ -254,22 +259,30 @@
       resize_timeout = setTimeout(reanchor, 50)
     }
     let scroll_frame = 0
-    const pane_el = pane
-    const on_scroll = (event: Event) => {
-      if (event.composedPath().includes(pane_el)) return // its own content moves no toggle
+    const toggle_el = toggle_btn
+    const on_scroll = ({ target }: Event) => {
+      // only the page or a scroller around the toggle moves it (not the pane's own content)
+      const moves_toggle =
+        target === toggle_el.ownerDocument ||
+        (target instanceof Element && composed_contains(target, toggle_el))
+      if (!moves_toggle) return
       cancelAnimationFrame(scroll_frame)
       scroll_frame = requestAnimationFrame(reanchor)
     }
     const listeners = new AbortController()
     const { signal } = listeners
     globalThis.addEventListener(`resize`, on_viewport_resize, { signal })
-    // scroll isn't composed: one in a shadow root never leaves it, so listen on every tree from
-    // the toggle's up to the document
-    let tree: Node | null = position === `fixed` ? toggle_btn.getRootNode() : null
-    while (tree) {
+    // scroll isn't composed: one in a shadow root never leaves it, so listen in the tree of
+    // every composed ancestor of the toggle, including the shadow roots of slots it renders in
+    const trees = new Set<Node>()
+    for (
+      let element: Element | null = position === `fixed` ? toggle_btn : null;
+      element;
+      element = composed_parent(element)
+    )
+      trees.add(element.getRootNode())
+    for (const tree of trees)
       tree.addEventListener(`scroll`, on_scroll, { capture: true, passive: true, signal })
-      tree = tree instanceof ShadowRoot ? tree.host.getRootNode() : null
-    }
     return () => {
       observer.disconnect()
       listeners.abort()

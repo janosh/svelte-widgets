@@ -733,3 +733,27 @@ test.each([`open`, `closed`] as const)(
     }
   },
 )
+
+// the document reports only the host of a fullscreen element in its shadow root: light DOM
+// slotted into that element is inside it, light DOM rendered elsewhere is not
+test(`fullscreen_container sees past a host to the fullscreen element in its shadow root`, async () => {
+  const host = create_element()
+  const fullscreen = document.createElement(`section`)
+  const [inner_slot, outer_slot] = [`slot`, `slot`].map((tag) =>
+    document.createElement(tag),
+  )
+  fullscreen.append(inner_slot)
+  host.attachShadow({ mode: `open` }).append(fullscreen, outer_slot)
+  const [slotted, elsewhere] = [inner_slot, outer_slot].map((slot) => {
+    // happy-dom assigns no slots
+    const child = Object.defineProperty(document.createElement(`p`), `assignedSlot`, {
+      value: slot,
+    })
+    host.append(child)
+    return child
+  })
+  await set_fullscreen_element(fullscreen)
+  expect(document.fullscreenElement).toBe(host)
+  expect(fullscreen_container(slotted)).toBe(fullscreen)
+  expect(fullscreen_container(elsewhere)).toBeNull()
+})
