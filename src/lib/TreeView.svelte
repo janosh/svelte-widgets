@@ -5,7 +5,7 @@
   import { tick, type Snippet } from 'svelte'
   import { SvelteMap } from 'svelte/reactivity'
   import type { HTMLAttributes } from 'svelte/elements'
-  import { is_editable_event_target, is_modifier_chord } from './shortcuts'
+  import { is_modifier_chord, is_typing_event } from './shortcuts'
 
   let {
     nodes,
@@ -168,7 +168,7 @@
     if (ids.has(node.id)) on_select?.(node)
   }
   function keydown(event: KeyboardEvent): void {
-    if (is_editable_event_target(event.target) || event.altKey) return
+    if (is_typing_event(event) || event.altKey) return
     if (!multiple && is_modifier_chord(event)) return
     const toggle = event.ctrlKey || event.metaKey
     if (multiple && toggle && event.key.toLowerCase() === `a`) {

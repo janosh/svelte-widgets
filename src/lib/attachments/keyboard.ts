@@ -1,7 +1,7 @@
 import { untrack } from 'svelte'
 import { on } from 'svelte/events'
 import type { Hotkey } from '../shortcuts'
-import { is_editable_event_target, is_modifier_chord, run_hotkeys } from '../shortcuts'
+import { is_modifier_chord, is_typing_event, run_hotkeys } from '../shortcuts'
 import { is_composing } from './shared'
 
 export interface HotkeyOptions {
@@ -108,12 +108,7 @@ export const viewer_keydown =
 // the key to the host.
 export const viewer_keys = (bindings: () => Partial<Record<string, () => unknown>>) => {
   const attach = viewer_keydown((event) => {
-    if (
-      event.repeat ||
-      is_modifier_chord(event) ||
-      is_editable_event_target(event.target)
-    )
-      return false
+    if (event.repeat || is_modifier_chord(event) || is_typing_event(event)) return false
     const { key, shiftKey } = event
     const letter = key.length === 1 && key.toLowerCase() !== key.toUpperCase()
     if (letter && shiftKey) return false

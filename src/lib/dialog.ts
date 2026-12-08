@@ -1,6 +1,6 @@
 import type { Snippet } from 'svelte'
 import type { HTMLDialogAttributes } from 'svelte/elements'
-import { escape_layer } from './attachments/shared'
+import { escape_layer, focus_within } from './attachments/shared'
 
 // What opened or closed a Dialog (or Sheet): `trigger` the trigger snippet's button,
 // `pointer` a backdrop press, `close` the controls' close() or a native close() on the
@@ -75,8 +75,7 @@ export const restore_dialog_focus = (
   surface: HTMLDialogElement | null,
   focus_origin: HTMLElement | SVGElement | null,
 ): void => {
-  const active_element = document.activeElement
-  if (surface?.contains(active_element) || active_element === document.body)
+  if (focus_within(surface) || document.activeElement === document.body)
     focus_origin?.focus()
 }
 

@@ -4,6 +4,7 @@ import { type ComponentProps, flushSync, tick } from 'svelte'
 import { fromStore, writable } from 'svelte/store'
 import { assert, beforeEach, describe, expect, test, vi } from 'vite-plus/test'
 import {
+  active_in,
   click,
   create_element,
   doc_query,
@@ -15,6 +16,7 @@ import {
   raw_snippet,
   render,
   stub_props,
+  tree_target,
 } from './index'
 import NavPopoverHarness from './NavPopoverHarness.svelte'
 import TestSnippetHarness from './TestSnippetHarness.svelte'
@@ -448,27 +450,41 @@ describe(`Nav`, () => {
   )
   // `data-href` is the route href, so two Navs rendering the same route used to match each
   // other's dropdowns through a document-wide query and hand focus to the wrong instance.
-  test(`two Navs on one page keep dropdown focus inside the instance that owns it`, async () => {
-    mount_nav({ routes: two_child_route })
-    mount_nav({ routes: two_child_route })
-    const [first_links, second_links] = [...document.querySelectorAll(`nav`)].map(
-      (nav) => [...nav.querySelectorAll<HTMLAnchorElement>(`.dropdown [data-submenu] a`)],
-    )
-    const second_toggle =
-      document.querySelectorAll<HTMLElement>(`[data-dropdown-toggle]`)[1]
-    press_key(second_toggle, `Enter`)
-    await next_task()
-    // opening focuses the first submenu link of *this* nav, not the first one in the document
-    expect(document.activeElement).toBe(second_links[0])
-    expect(first_links).not.toContain(document.activeElement)
-    // arrows step within this nav's submenu only
-    press_key(second_links[0], `ArrowDown`)
-    expect(document.activeElement).toBe(second_links[1])
-    // and Escape hands focus back to this nav's toggle, not the first nav's
-    press_key(second_links[1], `Escape`)
-    await next_task()
-    expect(document.activeElement).toBe(second_toggle)
-  })
+  // Also inside a widget's shadow root, which document-wide queries can't see into, and a
+  // closed one, whose focus document.activeElement never shows
+  test.each([`light`, `open`, `closed`] as const)(
+    `two Navs on one page keep dropdown focus inside the instance that owns it (%s DOM)`,
+    async (mode) => {
+      const target = tree_target(mode)
+      render(Nav, { routes: two_child_route }, target)
+      render(Nav, { routes: two_child_route }, target)
+      const [first_links, second_links] = [...target.querySelectorAll(`nav`)].map(
+        (nav) => [
+          ...nav.querySelectorAll<HTMLAnchorElement>(`.dropdown [data-submenu] a`),
+        ],
+      )
+      const second_toggle =
+        target.querySelectorAll<HTMLElement>(`[data-dropdown-toggle]`)[1]
+      press_key(second_toggle, `Enter`, { composed: true })
+      await next_task()
+      // opening focuses the first submenu link of *this* nav, not the first one in the document
+      expect(active_in(target)).toBe(second_links[0])
+      expect(first_links).not.toContain(active_in(target))
+      // arrows step within this nav's submenu only
+      press_key(second_links[0], `ArrowDown`, { composed: true })
+      expect(active_in(target)).toBe(second_links[1])
+      // and Escape hands focus back to this nav's toggle, not the first nav's
+      press_key(second_links[1], `Escape`, { composed: true })
+      await next_task()
+      expect(active_in(target)).toBe(second_toggle)
+      // a press outside closes the dropdown, whose focus trap hands focus back to the toggle
+      press_key(second_toggle, `Enter`, { composed: true })
+      await next_task()
+      expect(active_in(target)).toBe(second_links[0])
+      await click_outside()
+      expect(active_in(target)).toBe(second_toggle)
+    },
+  )
   test(`keyboard navigation: Enter/ArrowDown open, arrows navigate, Escape closes`, async () => {
     const link_props = { onkeydown: vi.fn() }
     const { dropdown, submenu, toggle } = mount_dropdown({

@@ -1,7 +1,14 @@
 import type { FocusTrapOptions } from '#lib/attachments/index.ts'
 import { focus_trap } from '#lib/attachments/index.ts'
 import { describe, expect, it, onTestFinished, vi } from 'vite-plus/test'
-import { create_element, press_key as dispatch_key, press_escape } from '../index'
+import {
+  active_in,
+  create_element,
+  nested_shadow_input,
+  press_key as dispatch_key,
+  press_escape,
+  tree_target,
+} from '../index'
 
 describe(`focus_trap`, () => {
   const make_surface = (count = 3) => {
@@ -41,6 +48,30 @@ describe(`focus_trap`, () => {
     press_tab(true)
     expect(document.activeElement).toBe(buttons[2]) // and back past the first
   })
+
+  // a notebook widget's shadow root: Tab must find the focused item, and a focus move out
+  // reaches the document only on the host, so the trap listens in its own tree
+  it.each([`open`, `closed`] as const)(
+    `a trap in a %s shadow root cycles Tab and recaptures focus that leaves`,
+    async (mode) => {
+      const surface = document.createElement(`div`)
+      const buttons = Array.from({ length: 3 }, () => document.createElement(`button`))
+      surface.append(...buttons)
+      tree_target(mode).append(surface)
+      attach_trap(surface, { recapture: true })
+      expect(active_in(surface)).toBe(buttons[0])
+      press_tab()
+      expect(active_in(surface)).toBe(buttons[1])
+      const outside = create_element(`button`)
+      await focus_out_to(outside)
+      expect(active_in(surface)).toBe(buttons[1])
+      // focus in a component's own shadow root inside the trap arrives on its host
+      const nested = nested_shadow_input(surface)
+      nested.focus()
+      await focus_out_to(outside)
+      expect(active_in(nested)).toBe(nested)
+    },
+  )
 
   it(`orders and filters structural Tab candidates`, () => {
     const surface = create_element()

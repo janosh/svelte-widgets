@@ -36,7 +36,7 @@ export type {
   DismissDetail,
   DismissOptions,
 } from './click-outside'
-export { escape_layer } from './shared'
+export { deep_active_element, escape_layer, event_origin, focus_within } from './shared'
 export type { EscapeLayerOptions } from './shared'
 export { auto_update_position, float, portal } from './float'
 export { anchored_popover, close_before_removal } from './anchored-popover'

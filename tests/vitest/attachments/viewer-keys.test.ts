@@ -1,6 +1,6 @@
 import { viewer_keydown, viewer_keys } from '#lib/attachments/index.ts'
 import { describe, expect, onTestFinished, test, vi } from 'vite-plus/test'
-import { create_element, press_key } from '../index'
+import { create_element, nested_shadow_input, press_key } from '../index'
 
 const attach_root = (attachment: (node: HTMLElement) => () => void) => {
   const root = create_element()
@@ -49,6 +49,8 @@ describe(`viewer_keys`, () => {
       viewer_keys(() => ({ x: action, Escape: action })),
     )
     press_key(input, `x`)
+    // also in a widget's shadow root, where the viewer's listener sees only the host
+    press_key(nested_shadow_input(root), `x`, { composed: true })
     expect(action).not.toHaveBeenCalled()
     const escape = press_key(root, `Escape`)
     expect(action).toHaveBeenCalledOnce()

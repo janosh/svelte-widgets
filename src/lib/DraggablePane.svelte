@@ -7,7 +7,8 @@
   } from 'svelte/elements'
   import type { ResizableOptions } from './attachments/index'
   import { click_outside, draggable, resizable, tooltip } from './attachments/index'
-  import { fallback_name } from './attachments/shared'
+  import { fallback_name, focus_within } from './attachments/shared'
+  import { fullscreen_container } from './browser/fullscreen.svelte.ts'
   import Icon from './Icon.svelte'
   import { Cross, DragIndicator, Expand, Pin, Reset, type IconData } from './icons'
   import {
@@ -77,7 +78,8 @@
     // only — click_outside's selector form needs a `scope` guard this doesn't expose
     inside?: (Element | null | undefined)[]
     resize?: `both` | `width` | `height` | `none`
-    // `fixed` escapes overflow-clipping ancestors; height capped to space below top edge
+    // `fixed` escapes overflow-clipping ancestors and follows its toggle as anything scrolls;
+    // height capped to space below top edge
     position?: `absolute` | `fixed`
     on_open?: (detail: { via: DraggablePaneOpenVia }) => void
     on_close?: (detail: { via: DraggablePaneCloseVia }) => void
@@ -150,7 +152,7 @@
   )
   const close_pane = (via: DraggablePaneCloseVia) => {
     // display: none drops focus on the body; hand it back to the toggle instead
-    if (pane?.contains(document.activeElement)) toggle_btn?.focus()
+    if (focus_within(pane)) toggle_btn?.focus()
     change_open(false, via)
   }
   const toggle_pane = () => (open ? close_pane(`trigger`) : change_open(true, `trigger`))
@@ -172,15 +174,20 @@
     const top = toggle_rect.bottom + offset_y
 
     if (position === `fixed`) {
+      // a toggle scrolled out of view takes its pane along instead of pinning it to an edge
+      const toggle_in_view =
+        toggle_rect.bottom > 0 && toggle_rect.top < globalThis.innerHeight
       return {
         left: clamp_to_viewport(
           left,
           globalThis.innerWidth - pane_width - viewport_margin_px,
         ),
-        top: clamp_to_viewport(
-          top,
-          globalThis.innerHeight - min_reachable_height_px - viewport_margin_px,
-        ),
+        top: toggle_in_view
+          ? clamp_to_viewport(
+              top,
+              globalThis.innerHeight - min_reachable_height_px - viewport_margin_px,
+            )
+          : top,
       }
     }
 
@@ -232,8 +239,10 @@
   }
   $effect(reanchor)
   // Async content, fonts and CSS size changes can move the anchored edges without a
-  // viewport resize, which is debounced. Both stop once a drag or manual resize owns the
-  // position, so a closed or dragged pane listens to nothing.
+  // viewport resize, which is debounced. A fixed pane is out of the page's flow, so it also
+  // follows its toggle through any scroll (captured: scroll doesn't bubble). All of it stops
+  // once a drag or manual resize owns the position, so a closed or dragged pane listens to
+  // nothing.
   $effect(() => {
     if (!open || !pane || !toggle_btn || has_been_dragged) return
     const observer = new ResizeObserver(reanchor)
@@ -244,11 +253,28 @@
       clearTimeout(resize_timeout)
       resize_timeout = setTimeout(reanchor, 50)
     }
-    globalThis.addEventListener(`resize`, on_viewport_resize)
+    let scroll_frame = 0
+    const pane_el = pane
+    const on_scroll = (event: Event) => {
+      if (event.composedPath().includes(pane_el)) return // its own content moves no toggle
+      cancelAnimationFrame(scroll_frame)
+      scroll_frame = requestAnimationFrame(reanchor)
+    }
+    const listeners = new AbortController()
+    const { signal } = listeners
+    globalThis.addEventListener(`resize`, on_viewport_resize, { signal })
+    // scroll isn't composed: one in a shadow root never leaves it, so listen on every tree from
+    // the toggle's up to the document
+    let tree: Node | null = position === `fixed` ? toggle_btn.getRootNode() : null
+    while (tree) {
+      tree.addEventListener(`scroll`, on_scroll, { capture: true, passive: true, signal })
+      tree = tree instanceof ShadowRoot ? tree.host.getRootNode() : null
+    }
     return () => {
       observer.disconnect()
-      globalThis.removeEventListener(`resize`, on_viewport_resize)
+      listeners.abort()
       clearTimeout(resize_timeout)
+      cancelAnimationFrame(scroll_frame)
     }
   })
 
@@ -268,7 +294,7 @@
     const pane_element = pane
     let frame_id = 0
     const keep_in_viewport = () => {
-      if (!document.fullscreenElement?.contains(pane_element)) return
+      if (!fullscreen_container(pane_element)) return
       const rect = pane_element.getBoundingClientRect()
       if (!rect.width || !rect.height) return
       const tab = pane_element
@@ -301,7 +327,7 @@
     const handle_fullscreen = () => {
       cancelAnimationFrame(frame_id)
       position_observer.disconnect()
-      if (!document.fullscreenElement?.contains(pane_element)) return
+      if (!fullscreen_container(pane_element)) return
       position_observer.observe(pane_element, {
         attributes: true,
         attributeFilter: [`style`],
@@ -322,8 +348,9 @@
   // The walk ends at the first scroller (the user can reach the rest) or a fullscreen host.
   const clipping_ancestors = (pane_node: HTMLElement): HTMLElement[] => {
     const clippers: HTMLElement[] = []
+    const fullscreen = fullscreen_container(pane_node)
     let element: Element | null = pane_node
-    while (element instanceof HTMLElement && element !== document.fullscreenElement) {
+    while (element instanceof HTMLElement && element !== fullscreen) {
       const { overflowY, position: css_position } = getComputedStyle(element)
       if (overflowY === `auto` || overflowY === `scroll`) break
       if (overflowY === `hidden` || overflowY === `clip`) clippers.push(element)
@@ -379,10 +406,13 @@
       if (!container) return
       // Manual placement is the user's until Reset, unless the container narrows under it (a
       // docking sidebar) and pulls it back inside; leaving fullscreen doesn't count.
-      if (!manual_width) manual_fullscreen = document.fullscreenElement
+      if (!manual_width) manual_fullscreen = fullscreen_container(pane_element)
       manual_width ||= container.clientWidth
       const narrow_observer = new ResizeObserver(() => {
-        const [width, fullscreen] = [container.clientWidth, document.fullscreenElement]
+        const [width, fullscreen] = [
+          container.clientWidth,
+          fullscreen_container(pane_element),
+        ]
         if (width < manual_width && fullscreen === manual_fullscreen)
           shift_into(pane_element, container)
         ;[manual_width, manual_fullscreen] = [width, fullscreen]

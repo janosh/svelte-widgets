@@ -18,7 +18,7 @@
   import { create_key_selector } from './internal/key-selector.svelte.ts'
   import { merge_defaults, NAV_LABELS, type NavLabels } from './labels'
   import type { NavCloseVia, NavGroup, NavLink, NavOpenVia, NavRoute } from './types'
-  import { is_composing } from './attachments/shared'
+  import { focus_within, is_composing } from './attachments/shared'
   import { chain_handlers } from './utils'
   import { step_focus } from './shortcuts'
 
@@ -90,6 +90,7 @@
   })
   let open_dropdown = $state.raw<NavRoute | null>(null)
   let burger = $state<HTMLButtonElement>()
+  let nav = $state<HTMLElement>()
   let hover_open = $state(false)
   // Start from the real client width to avoid flashing desktop navigation on phones.
   let viewport_width = $state(globalThis.innerWidth ?? Infinity)
@@ -117,8 +118,8 @@
     if (via === `escape` && focus_inside) {
       if (is_mobile && open) burger?.focus()
       else
-        document.activeElement
-          ?.closest(`[data-submenu]`)
+        [...(nav?.querySelectorAll(`[data-submenu]`) ?? [])]
+          .find(focus_within)
           ?.parentElement?.querySelector<HTMLElement>(`[data-dropdown-toggle]`)
           ?.focus()
     }
@@ -126,15 +127,16 @@
     open_dropdown = null
   }
 
-  // Instance and position identify a dropdown, even when destinations repeat.
+  // Instance and position identify a dropdown, even when destinations repeat. Queried from
+  // the nav, not the document, which can't see into a shadow root holding it.
   const dropdown_sel = (idx: number) =>
     `[data-nav="${unique_id}"] .dropdown[data-dropdown-index="${idx}"]`
-  const dropdown_links = (idx: number) =>
-    document.querySelectorAll<HTMLElement>(`${dropdown_sel(idx)} [data-submenu] a`)
+  const dropdown_links = (idx: number) => [
+    ...(nav?.querySelectorAll<HTMLElement>(`${dropdown_sel(idx)} [data-submenu] a`) ??
+      []),
+  ]
   const dropdown_toggle = (idx: number) =>
-    document.querySelector<HTMLButtonElement>(
-      `${dropdown_sel(idx)} [data-dropdown-toggle]`,
-    )
+    nav?.querySelector<HTMLButtonElement>(`${dropdown_sel(idx)} [data-dropdown-toggle]`)
 
   function toggle_dropdown(idx: number, focus_first = false) {
     hover_open = false
@@ -175,7 +177,7 @@
     if (open_dropdown !== checked_routes[idx]) return
     if (
       (event.key === `Tab` && !is_composing(event)) ||
-      step_focus(event, [...dropdown_links(idx)])
+      step_focus(event, dropdown_links(idx))
     )
       hover_open = false
   }
@@ -286,6 +288,7 @@
 
 <nav
   {...rest}
+  bind:this={nav}
   data-nav={unique_id}
   class:mobile={is_mobile}
   onclick={chain_handlers((event: MouseEvent) => {

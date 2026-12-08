@@ -1,4 +1,4 @@
-import { escape_layer, is_primary_press } from './shared'
+import { escape_layer, focus_within, is_primary_press } from './shared'
 
 export type DismissDetail = {
   // lets an Escape dismissal hand focus back to the trigger rather than strand it
@@ -104,16 +104,9 @@ export const dismiss_on_outside_press = (options: DismissOptions = {}): (() => v
     return !resolved_scope || resolved_scope.contains(match)
   }
 
-  // document.activeElement reports the outermost shadow host, so descend the focus chain:
-  // the host may be inside the node, or the node may live in that shadow tree itself.
-  const focus_is_inside = (): boolean => {
-    let active = document.activeElement
-    while (active) {
-      if (is_inside(active)) return true
-      active = active.shadowRoot?.activeElement ?? null
-    }
-    return false
-  }
+  // Selectors match where presses do, at the retargeted document.activeElement
+  const focus_is_inside = (): boolean =>
+    inside_nodes.some(focus_within) || is_inside(document.activeElement)
 
   const dismiss = (detail: DismissDetail) => {
     callback?.(detail)

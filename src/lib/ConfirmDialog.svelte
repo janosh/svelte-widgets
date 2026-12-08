@@ -13,7 +13,7 @@
     dismiss_dialog,
     submit_prompt,
   } from './dialogs.svelte.ts'
-  import { focusable } from './attachments/shared'
+  import { deep_active_element, focusable } from './attachments/shared'
   import { restore_dialog_focus, show_modal, track_backdrop_dismiss } from './dialog'
   import { chain_handlers } from './utils'
 
@@ -80,7 +80,7 @@
       return
     }
     if (!dialog.open) {
-      focus_origin = focusable(document.activeElement) ?? focus_origin
+      focus_origin = focusable(deep_active_element()) ?? focus_origin
       show_modal(dialog)
     }
     const selector = request.kind === `prompt` ? `input` : `.actions button`

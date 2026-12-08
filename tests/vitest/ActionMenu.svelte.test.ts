@@ -4,6 +4,7 @@ import type { ComponentProps } from 'svelte'
 import { createRawSnippet, flushSync, tick } from 'svelte'
 import { describe, expect, test, vi } from 'vite-plus/test'
 import {
+  active_in,
   click,
   create_element,
   doc_query,
@@ -15,6 +16,8 @@ import {
   render,
   stub_props,
   raw_snippet,
+  tree_query,
+  tree_target,
 } from './index'
 import TestActionMenu from './TestActionMenu.svelte'
 
@@ -151,6 +154,28 @@ describe(`ActionMenu`, () => {
     expect([...items()[0].querySelectorAll(`kbd`)].map((key) => key.textContent)).toEqual(
       expected,
     )
+  })
+
+  // in a widget's shadow root document.activeElement is the host: the menu must remember
+  // and hand back the field that had focus inside it
+  test(`a context menu in a shadow root restores focus inside it`, async () => {
+    const target = tree_target(`open`)
+    const field = document.createElement(`input`)
+    target.append(field)
+    render(ActionMenu, { actions: make_actions(), children: region }, target)
+    field.focus()
+    right_click(tree_query(target, `[data-testid="region"]`))
+    await flush_context_open()
+    const item = tree_query<HTMLButtonElement>(target, `[role^=menuitem]`)
+    expect(active_in(target)).toBe(item)
+    await click(item)
+    expect(active_in(target)).toBe(field)
+    // Tab leaves while focus is still on an item, not yet dropped by the unmount
+    right_click(tree_query(target, `[data-testid="region"]`))
+    await flush_context_open()
+    press_key(tree_query(target, `[role^=menuitem]`), `Tab`)
+    await tick()
+    expect(active_in(target)).toBe(field)
   })
 
   test(`a trigger snippet toggles an anchored dropdown and restores focus`, async () => {

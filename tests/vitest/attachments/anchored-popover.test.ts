@@ -1,7 +1,7 @@
 import { anchored_popover, close_before_removal } from '#lib/attachments/index.ts'
 import { show_popover } from '#lib/attachments/anchored-popover.ts'
 import { expect, onTestFinished, test, vi } from 'vite-plus/test'
-import { create_element, press_key } from '../index'
+import { create_element, emulate_retargeting, press_key } from '../index'
 
 const toggle_event = (new_state: `open` | `closed`) =>
   Object.assign(new Event(`beforetoggle`), { newState: new_state })
@@ -90,4 +90,27 @@ test(`show_popover registers nothing when showPopover throws`, () => {
   )
   expect(() => show_popover(node, { on_close: vi.fn() })).toThrow(`Not connected`)
   expect(listener_spies.map((spy) => spy.mock.calls.length)).toEqual([0, 0])
+})
+
+// document listeners see a press inside a shadow tree on its host, so inside-ness must
+// come from the composed path or every press in a shadow-root popover reads as outside
+test(`show_popover closes on a secondary press outside a shadow-root node only`, () => {
+  emulate_retargeting()
+  const node = document.createElement(`div`)
+  node.popover = `auto`
+  const inner = document.createElement(`button`)
+  node.append(inner)
+  const host = create_element()
+  host.attachShadow({ mode: `open` }).append(node, document.createElement(`span`))
+  const on_close = vi.fn()
+  show_popover(node, { on_close, close_on_secondary_press: true })
+  const press = (target: Element) =>
+    target.dispatchEvent(
+      new PointerEvent(`pointerdown`, { button: 2, bubbles: true, composed: true }),
+    )
+  press(inner)
+  expect(on_close).not.toHaveBeenCalled()
+  press(host.shadowRoot?.lastElementChild ?? host)
+  expect(on_close).toHaveBeenCalledExactlyOnceWith(`pointer`)
+  host.remove()
 })

@@ -14,6 +14,18 @@ export const composed_parent = (element: Element): Element | null => {
   return root instanceof ShadowRoot ? root.host : null
 }
 
+// Ancestry across shadow roots and slots, which Node.contains stops at
+export const composed_contains = (container: Element, target: Element): boolean => {
+  let current: Element | null = target
+  while (current && current !== container) current = composed_parent(current)
+  return current === container
+}
+
+// The element an event started on. A document or window listener sees `target` retargeted to
+// the outermost shadow host (a notebook widget's); the composed path keeps the real one.
+export const event_origin = (event: Event): EventTarget | null =>
+  event.composedPath()[0] ?? event.target
+
 // only these two element types expose focus(); selector matches can include SVG anchors
 export const focusable = (target: unknown): HTMLElement | SVGElement | null =>
   target instanceof HTMLElement || target instanceof SVGElement ? target : null
@@ -150,12 +162,32 @@ const push_escape_layer = key_layer_stack(
   (event) => event.key === `Escape` && !is_composing(event),
 )
 
-// document.activeElement stops at the outermost shadow host, so walk down the focus chain:
-// the host may sit inside the node, or the node inside that shadow tree.
-const holds_focus = (node: Node): boolean => {
+// The focused element itself: document.activeElement stops at the outermost shadow host (a
+// notebook widget's), so descend each open shadow root's activeElement.
+export const deep_active_element = (): Element | null => {
   let active = document.activeElement
+  while (active?.shadowRoot?.activeElement) active = active.shadowRoot.activeElement
+  return active
+}
+
+// Whether focus is inside node across shadow boundaries and slots, like :focus-within: node may
+// contain a shadow host holding focus, sit in a shadow tree (even a closed one) of the focused
+// element, or hold a slot the focused light-DOM element renders in. Each tree reports focus
+// retargeted into itself, so start at the innermost of node's trees that holds any.
+export const focus_within = (node: Element | null | undefined): boolean => {
+  if (!node) return false
+  let root = node.getRootNode()
+  while (root instanceof ShadowRoot && !root.activeElement) root = root.host.getRootNode()
+  // a detached node is its own root; compare rather than instanceof, which fails for a
+  // Document from another realm (an iframe)
+  let active =
+    root instanceof ShadowRoot
+      ? root.activeElement
+      : root === node.ownerDocument
+        ? node.ownerDocument.activeElement
+        : null
   while (active) {
-    if (node.contains(active)) return true
+    if (composed_contains(node, active)) return true
     active = active.shadowRoot?.activeElement ?? null
   }
   return false
@@ -203,7 +235,7 @@ export const escape_layer = (
     release = push_escape_layer((event) => {
       // Focus can leave without a focusout reaching the node (a focused descendant hidden
       // via display: none or removed), so drop the stale hold and pass the key on.
-      if (holds_focus(node)) return layer(event)
+      if (focus_within(node)) return layer(event)
       stop()
       return false
     })
@@ -218,7 +250,7 @@ export const escape_layer = (
     },
     { signal },
   )
-  if (holds_focus(node)) claim()
+  if (focus_within(node)) claim()
   return () => {
     listeners.abort()
     stop()

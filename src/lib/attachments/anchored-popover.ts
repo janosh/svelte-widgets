@@ -1,6 +1,6 @@
 import type { TransitionConfig } from 'svelte/transition'
 import { float } from './float'
-import { escape_layer, is_primary_press } from './shared'
+import { escape_layer, focus_within, is_active_element, is_primary_press } from './shared'
 
 // Each open anchored popover's silent close (hide without reporting it through on_close)
 const silent_closers = new WeakMap<Element, () => void>()
@@ -33,7 +33,7 @@ export const show_popover = (
   // a manual popover dismisses nothing itself: no cause to track, no Escape to claim
   if (node.popover === `auto`) {
     const on_press = (event: PointerEvent) => {
-      const outside = !(event.target instanceof Node && node.contains(event.target))
+      const outside = !event.composedPath().includes(node) // target is retargeted to a host
       via = outside && is_primary_press(event) ? `pointer` : null
       if (outside && close_on_secondary_press && event.button !== 0) on_close(`pointer`)
     }
@@ -88,7 +88,7 @@ export const anchored_popover =
       if (!node.matches(`:popover-open`)) return false
       event.preventDefault()
       event.stopPropagation()
-      if (node.contains(document.activeElement)) anchor.focus()
+      if (focus_within(node)) anchor.focus()
       node.hidePopover()
       return true
     })
@@ -116,12 +116,12 @@ export const anchored_popover =
     const close_silently = () => {
       node.removeEventListener(`beforetoggle`, handle_toggle)
       if (!node.matches(`:popover-open`)) return
-      const focus_inside = node.contains(document.activeElement)
+      const focus_inside = focus_within(node)
       node.hidePopover()
       // With focus inside, hiding refocuses the trigger. Keep that for keyboard users; after a
       // mouse pick it would open the trigger's tooltip, so drop focus. Blur after hiding:
       // blurring first left the host's :hover stale.
-      const refocused = focus_inside && document.activeElement === anchor
+      const refocused = focus_inside && is_active_element(anchor)
       if (refocused && !anchor.matches(`:focus-visible`)) anchor.blur()
     }
     silent_closers.set(node, close_silently)

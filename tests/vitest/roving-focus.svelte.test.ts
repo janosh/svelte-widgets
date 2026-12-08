@@ -1,7 +1,7 @@
 import { create_roving_focus, ROVING_ATTR } from '#lib/roving-focus.svelte.ts'
 import { flushSync } from 'svelte'
 import { expect, onTestFinished, test, vi } from 'vite-plus/test'
-import { create_element, next_task, press_key } from './index'
+import { create_element, nested_shadow_input, next_task, press_key } from './index'
 
 const prevent_default = (event: Event) => event.preventDefault()
 
@@ -165,15 +165,22 @@ test.each([
   expect(tabstops()).toEqual([`0`, `-1`, `-1`])
 })
 
-test.each([`input`, `textarea`, `select`, `contenteditable`])(
+// `shadow input`: inside a shadow root in the mark, which the container sees as the host
+test.each([`input`, `textarea`, `select`, `contenteditable`, `shadow input`])(
   `ignores navigation from a nested %s`,
   (kind) => {
     const { marks, press, tabstops } = setup()
-    const editable = document.createElement(kind === `contenteditable` ? `div` : kind)
+    const editable =
+      kind === `shadow input`
+        ? nested_shadow_input(marks[0])
+        : document.createElement(kind === `contenteditable` ? `div` : kind)
     if (kind === `contenteditable`) editable.setAttribute(`contenteditable`, `true`)
-    marks[0].append(editable)
+    if (kind !== `shadow input`) marks[0].append(editable)
     editable.focus()
-    expect(press(editable, `ArrowRight`)).toEqual({ handled: false, prevented: false })
+    expect(press(editable, `ArrowRight`, { composed: true })).toEqual({
+      handled: false,
+      prevented: false,
+    })
     expect(tabstops()).toEqual([`0`, `-1`, `-1`])
   },
 )

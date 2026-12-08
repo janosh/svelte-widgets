@@ -18,7 +18,17 @@ import type {
 } from '#lib/toast-queue.svelte.ts'
 import { createRawSnippet, tick } from 'svelte'
 import { describe, expect, onTestFinished, test, vi } from 'vite-plus/test'
-import { click, doc_query, escape_key, press_key, render as mount_body } from './index'
+import {
+  active_in,
+  click,
+  doc_query,
+  escape_key,
+  press_key,
+  render as mount_body,
+  tree_query,
+  tree_target,
+  type TreeMode,
+} from './index'
 import { escape_layer } from '#lib/attachments/shared.ts'
 
 const undo = { label: `Undo` }
@@ -471,9 +481,10 @@ describe(`ToastStore`, () => {
 describe(`<Toast />`, () => {
   const render = <Priority extends string>(
     props: Record<string, unknown> & { store?: ToastStore<Priority> } = {},
+    target: Element = document.body,
   ) => {
     const { store = new ToastStore<Priority>(), ...rest } = props
-    mount_body(Toast, { ...rest, store: track(store) })
+    mount_body(Toast, { ...rest, store: track(store) }, target)
     return store
   }
   const polite = () => doc_query(`[aria-live="polite"]`)
@@ -710,40 +721,87 @@ describe(`<Toast />`, () => {
 
   // every exit unmounts the button holding focus, so each must restore the origin rather
   // than drop focus on <body> — unless the user already moved, when restoring would yank.
-  // Only the action button may run the action.
-  test.each<[string, (store: ToastStore<string>) => void, boolean?]>([
-    [`the action button`, () => doc_query<HTMLButtonElement>(`.toast-action`).click()],
-    [`the dismiss button`, () => doc_query<HTMLButtonElement>(`.toast-dismiss`).click()],
-    [`Escape`, () => doc_query(`.toast-dismiss`).dispatchEvent(escape_key())],
+  // Only the action button may run the action. `open`: inside a notebook widget's shadow
+  // root, where document.activeElement is the host.
+  const in_stack = (target: Element, selector: string) =>
+    tree_query<HTMLButtonElement>(target, selector)
+  const closers = {
+    'the action button': (_store, target) => in_stack(target, `.toast-action`).click(),
+    'the dismiss button': (_store, target) => in_stack(target, `.toast-dismiss`).click(),
+    Escape: (_store, target) =>
+      in_stack(target, `.toast-dismiss`).dispatchEvent(escape_key()),
     // no click to hang the restore off: the queue empties from under the toast
-    [`a store-driven clear`, (store) => store.clear()],
-    [`a clear after the user tabbed away`, (store) => store.clear(), true],
+    'a store-driven clear': (store) => store.clear(),
+  } satisfies Record<string, (store: ToastStore<string>, target: Element) => unknown>
+  test.each<[keyof typeof closers, boolean, TreeMode]>([
+    [`the action button`, false, `light`],
+    [`the dismiss button`, false, `light`],
+    [`Escape`, false, `light`],
+    [`a store-driven clear`, false, `light`],
+    [`a store-driven clear`, true, `light`],
+    [`the dismiss button`, false, `open`],
+    [`a store-driven clear`, true, `open`],
   ])(
-    `%s closes the toast and leaves focus where the user expects it`,
-    async (label, close, moved_on) => {
+    `%s closes the toast and leaves focus where the user expects it (tabbed away: %s, %s DOM)`,
+    async (label, moved_on, mode) => {
+      const target = tree_target(mode)
       const opener = document.createElement(`button`)
       const elsewhere = document.createElement(`button`)
-      document.body.append(opener, elsewhere)
-      const store = render()
+      target.append(opener, elsewhere)
+      const store = render({}, target)
       const on_click = vi.fn()
       store.show(`a`, { action: { label: `Undo`, on_click } })
       await tick()
-      const action_button = doc_query(`.toast-action`)
+      const action_button = in_stack(target, `.toast-action`)
       expect(action_button.textContent?.trim()).toBe(`Undo`)
 
       opener.focus()
       press_focus_hotkey() // moves the keyboard to the toast's first control
-      expect(document.activeElement).toBe(action_button)
+      expect(active_in(target)).toBe(action_button)
       if (moved_on) elsewhere.focus()
 
-      close(store)
+      closers[label](store, target)
       await tick()
       await tick() // restore_focus waits a tick for the toast to leave the DOM
 
       expect(store.active_toast).toBeNull()
-      expect(document.querySelector(`.toast`)).toBeNull()
+      expect(target.querySelector(`.toast`)).toBeNull()
       expect(on_click).toHaveBeenCalledTimes(label === `the action button` ? 1 : 0)
-      expect(document.activeElement).toBe(moved_on ? elsewhere : opener)
+      expect(active_in(target)).toBe(moved_on ? elsewhere : opener)
+    },
+  )
+
+  // Focus on the stack itself (a consumer's tabindex) outlives the dismissed card: with an
+  // origin from the hotkey it goes back there, else it stays and keeps the promoted toast
+  // paused. In a widget's shadow root, document.activeElement is only the host.
+  test.each([
+    [true, `light`],
+    [false, `light`],
+    [true, `open`],
+    [false, `open`],
+  ] as const)(
+    `a dismissal with the stack focused (hotkey origin: %s, %s DOM)`,
+    async (from_hotkey, mode) => {
+      fake_clock()
+      const target = tree_target(mode)
+      const opener = document.createElement(`button`)
+      target.append(opener)
+      const store = render({ tabindex: -1 }, target)
+      store.show(`a`, { duration_ms: 1000 })
+      store.show(`b`, { duration_ms: 1000 })
+      await tick()
+      const stack = in_stack(target, `.toast-stack`)
+      if (from_hotkey) {
+        opener.focus()
+        press_focus_hotkey()
+      }
+      stack.focus()
+      in_stack(target, `.toast-dismiss`).click()
+      await tick()
+      await tick()
+      expect(active_in(target)).toBe(from_hotkey ? opener : stack)
+      vi.advanceTimersByTime(5000)
+      expect(store.active_toast?.message).toBe(from_hotkey ? undefined : `b`)
     },
   )
 

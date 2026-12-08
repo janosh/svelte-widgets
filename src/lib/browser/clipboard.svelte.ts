@@ -1,4 +1,5 @@
 import { SvelteSet } from 'svelte/reactivity'
+import { deep_active_element } from '../attachments/shared'
 import { compute_position } from '../position'
 
 // Headless "recently copied" state for UIs rendering their own copy affordances, where
@@ -95,12 +96,6 @@ const modal_dialog = (node: Element | null): Element | null => {
   }
   return null
 }
-// activeElement is retargeted to the shadow host, so descend through open shadow roots
-const focused_element = () => {
-  let el = document.activeElement
-  while (el?.shadowRoot?.activeElement) el = el.shadowRoot.activeElement
-  return el
-}
 
 // Writes `text` to the clipboard, confirms it in a toast beside `anchor` and announces it to
 // screen readers. Resolves whether the write landed: a failure shows in the toast and goes to
@@ -110,7 +105,7 @@ export async function copy_text(
   options: CopyTextOptions = {},
 ): Promise<boolean> {
   const {
-    anchor = focused_element(),
+    anchor = deep_active_element(),
     labels = {},
     duration_ms = 1000,
     write = (content: string) => navigator.clipboard.writeText(content),
@@ -120,7 +115,8 @@ export async function copy_text(
   const rect = anchor_rect(anchor)
   // a modal dialog makes the rest of the page inert, hiding a toast outside it from screen readers
   const host =
-    modal_dialog(anchor instanceof Element ? anchor : focused_element()) ?? document.body
+    modal_dialog(anchor instanceof Element ? anchor : deep_active_element()) ??
+    document.body
   if (!toast || !live) {
     toast = document.createElement(`div`)
     toast.className = `copy-toast`

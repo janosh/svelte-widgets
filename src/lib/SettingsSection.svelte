@@ -1,6 +1,7 @@
 <script lang="ts">
   import { tick, type Snippet } from 'svelte'
   import type { HTMLAttributes } from 'svelte/elements'
+  import { deep_active_element, is_active_element } from './attachments/shared'
   import Icon from './Icon.svelte'
   import { Reset } from './icons'
   import {
@@ -65,7 +66,7 @@
 
   let section_element = $state<HTMLElement>()
   const handle_reset = swallow_click(async () => {
-    const focused = document.activeElement
+    const focused = deep_active_element()
     if (on_reset) on_reset()
     // snapshot: each reset_key shrinks changed_keys as the caller writes the value back
     else for (const key of changed_keys.slice()) reset_key(key)
@@ -110,7 +111,7 @@
       const button = row.querySelector(RESET_SELECTOR)
       // Resetting removes this button, so a keyboard user who just pressed it would land on
       // <body>. Hand focus to the row's own control instead.
-      const had_focus = button !== null && button === document.activeElement
+      const had_focus = button !== null && is_active_element(button)
       button?.remove()
       if (!had_focus) return
       const [control] = owned_controls(row, `input, select, textarea, button`)

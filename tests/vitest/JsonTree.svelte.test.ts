@@ -3,7 +3,17 @@ import JsonTreeReplacementHarness from './JsonTreeReplacementHarness.svelte'
 import { JsonTree } from '#lib'
 import { set_at_path, to_json } from '#lib/json-tree/utils.ts'
 import type { JsonTreeLabels } from '#lib/labels.ts'
-import { click, doc_query, fire_input, key_reads, press_key, render } from './index'
+import {
+  active_in,
+  click,
+  doc_query,
+  fire_input,
+  key_reads,
+  press_key,
+  render,
+  tree_query,
+  tree_target,
+} from './index'
 import { type ComponentProps, flushSync, tick } from 'svelte'
 import { fromStore, writable } from 'svelte/store'
 import { afterEach, describe, expect, it, test, vi } from 'vite-plus/test'
@@ -829,6 +839,19 @@ describe(`keyboard navigation and selection`, () => {
     fire(collapse_all, mouse(`click`))
     expect(tab_stops()).toEqual([`a`])
     expect(document.activeElement).toBe(collapse_all)
+  })
+
+  // in a widget's shadow root document.activeElement is the host, so a collapse must ask the
+  // tree's own root whether DOM focus was on a node before pulling it along
+  it(`collapsing a focused node's ancestor in a shadow root moves DOM focus to it`, () => {
+    const target = tree_target(`open`)
+    render(JsonTree, { value: { a: { b: 1 } }, default_fold_level: 5 }, target)
+    const node = (path: string) =>
+      tree_query(target, `.json-node[data-path="${CSS.escape(path)}"]`)
+    node(`a.b`).focus()
+    flushSync()
+    fire(node(`a`).querySelector(`.collapse-toggle`), mouse(`click`))
+    expect(active_in(target)).toBe(node(`a`))
   })
 
   it(`click focuses only the clicked node and on_select resolves Map entry paths through their wrapper`, async () => {

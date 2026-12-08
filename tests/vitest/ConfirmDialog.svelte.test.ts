@@ -5,6 +5,7 @@ import { type ComponentProps, tick } from 'svelte'
 import { render } from 'svelte/server'
 import { afterEach, expect, test, vi } from 'vite-plus/test'
 import {
+  active_in,
   create_element,
   doc_query,
   fire_input,
@@ -13,6 +14,7 @@ import {
   pointer_event,
   track,
   raw_snippet,
+  tree_target,
 } from './index'
 
 // happy-dom implements <dialog> (showModal, .open, close, close event) but not Escape
@@ -263,37 +265,42 @@ test.each([
 })
 
 // answering removes the focused button, so without a hand-off the next question comes up
-// with the keyboard on <body>, outside the trap
-test(`focus enters each question and returns to the opener`, async () => {
-  const trigger = create_element(`button`)
-  const dialog = await mount_dialog()
-  trigger.focus()
+// with the keyboard on <body>, outside the trap. An opener in a widget's shadow root shows
+// in document.activeElement only as the host.
+test.each([`light`, `open`] as const)(
+  `focus enters each question and returns to the opener (%s DOM)`,
+  async (mode) => {
+    const trigger = document.createElement(`button`)
+    tree_target(mode).append(trigger)
+    const dialog = await mount_dialog()
+    trigger.focus()
 
-  ask(`First?`, `First`)
-  await flush()
-  expect(document.activeElement).toBe(buttons()[0])
+    ask(`First?`, `First`)
+    await flush()
+    expect(document.activeElement).toBe(buttons()[0])
 
-  buttons()[0].click()
-  await flush()
-  expect(document.activeElement).toBe(trigger)
+    buttons()[0].click()
+    await flush()
+    expect(active_in(trigger)).toBe(trigger)
 
-  ask(`Second?`, `Second`)
-  await flush()
-  const second_question_buttons = buttons()
-  ask(`Third?`, `Third`)
-  await flush()
-  expect(document.activeElement).toBe(second_question_buttons[0])
+    ask(`Second?`, `Second`)
+    await flush()
+    const second_question_buttons = buttons()
+    ask(`Third?`, `Third`)
+    await flush()
+    expect(document.activeElement).toBe(second_question_buttons[0])
 
-  second_question_buttons[0].click()
-  await flush()
-  expect(document.activeElement).toBe(buttons()[0]) // moved on to the third question
+    second_question_buttons[0].click()
+    await flush()
+    expect(document.activeElement).toBe(buttons()[0]) // moved on to the third question
 
-  const elsewhere = create_element(`button`)
-  elsewhere.focus()
-  dialog.close()
-  await flush()
-  expect(document.activeElement).toBe(elsewhere)
-})
+    const elsewhere = create_element(`button`)
+    elsewhere.focus()
+    dialog.close()
+    await flush()
+    expect(document.activeElement).toBe(elsewhere)
+  },
+)
 
 test(`unmount safely dismisses every queued request`, async () => {
   await mount_dialog()

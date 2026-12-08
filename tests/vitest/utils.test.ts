@@ -46,11 +46,12 @@ import {
   matches_shortcut,
   normalize_combo,
   parse_shortcut,
+  run_hotkeys,
   sanitize_shortcut_overrides,
   step_focus,
 } from '#lib/shortcuts.ts'
 import { assert, beforeEach, describe, expect, test, vi } from 'vite-plus/test'
-import { create_element, doc_query, stub_props } from './index'
+import { create_element, doc_query, emulate_retargeting, stub_props } from './index'
 
 // only letters not preceded by a letter/mark/number/underscore get capitalized
 test.each([
@@ -727,6 +728,23 @@ describe(`is_editable_event_target`, () => {
 
   test.each([[null], [new EventTarget()]])(`non-Element target %j is false`, (target) => {
     expect(is_editable_event_target(target)).toBe(false)
+  })
+
+  // a document listener sees typing in a shadow-root field on the field's host
+  test(`run_hotkeys treats a bare key typed into a shadow-root input as typing`, () => {
+    emulate_retargeting()
+    const handler = vi.fn()
+    const on_key = (event: KeyboardEvent) => run_hotkeys(event, [{ keys: `k`, handler }])
+    document.addEventListener(`keydown`, on_key)
+    const [input, button] = [`input`, `button`].map((tag) => document.createElement(tag))
+    create_element().attachShadow({ mode: `open` }).append(input, button)
+    for (const target of [input, button]) {
+      target.dispatchEvent(
+        new KeyboardEvent(`keydown`, { key: `k`, bubbles: true, composed: true }),
+      )
+    }
+    document.removeEventListener(`keydown`, on_key)
+    expect(handler).toHaveBeenCalledOnce() // from the button only
   })
 })
 

@@ -18,6 +18,8 @@ import {
   press_key,
   stub_prop,
   token_renders,
+  tree_query,
+  tree_target,
 } from './index'
 
 const DEMO_TEXT = `const first = 1\nconst second = 2\nconst third = 3`
@@ -102,6 +104,7 @@ type EditorProps = ComponentProps<typeof CodeEditor>
 const mount_editor = async (
   source: string | EditorModel = DEMO_TEXT,
   overrides: Partial<EditorProps> = {},
+  target: HTMLElement = document.body,
 ) => {
   const model =
     typeof source === `string`
@@ -155,10 +158,10 @@ const mount_editor = async (
   )
   const recorder = create_backend()
   const props = $state<EditorProps>({ model, backend: recorder.backend, ...overrides })
-  const instance = mount(CodeEditor, { target: document.body, props })
+  const instance = mount(CodeEditor, { target, props })
   onTestFinished(() => unmount(instance))
   await flush_async()
-  const textarea = doc_query<HTMLTextAreaElement>(`textarea`)
+  const textarea = tree_query<HTMLTextAreaElement>(target, `textarea`)
   return { instance, model, props, recorder, textarea }
 }
 // A 100x60 px viewport over text inset 8px, with pointer capture stubbed
@@ -589,6 +592,23 @@ test.each([
     expect(model.selection).toEqual({ anchor: 6, head })
   },
 )
+// in a widget's shadow root document.activeElement is the host, yet the focused textarea's
+// native selection is the one to seed from, even one no select event reported (a keyboard
+// caret move fires only the document's selectionchange)
+test(`open_search in a shadow root seeds the query from the focused textarea`, async () => {
+  const target = tree_target(`open`)
+  const { model, instance, textarea } = await mount_editor(DEMO_TEXT, {}, target)
+  textarea.focus()
+  const silence = (event: Event) => event.stopImmediatePropagation()
+  textarea.addEventListener(`select`, silence, { capture: true })
+  textarea.setSelectionRange(6, 11)
+  textarea.removeEventListener(`select`, silence, { capture: true })
+  await instance.open_search()
+  expect(tree_query<HTMLInputElement>(target, `input[aria-label="Find"]`).value).toBe(
+    `first`,
+  )
+  expect(model.selection).toEqual({ anchor: 6, head: 11 })
+})
 test(`typing with the find panel open patches matches near the edit`, async () => {
   const model = create_editor_model({
     uri: `memory:find-typing`,

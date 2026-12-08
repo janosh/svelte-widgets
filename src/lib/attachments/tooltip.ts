@@ -344,7 +344,7 @@ const create_tooltip_manager = (doc: Document, on_empty: () => void) => {
     // (and take its clicks); re-entering the trigger brings it back. Only a focus-only
     // tooltip stays, since there the press's focus is the show state.
     if (tooltip_trigger(active.registration.options) === `focus`) return
-    if (event.target instanceof Node && active.trigger.contains(event.target)) {
+    if (event.composedPath().includes(active.trigger)) {
       hide_active(`pointer`, { dismiss: `pointer` })
     }
   }

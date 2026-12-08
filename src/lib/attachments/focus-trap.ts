@@ -1,7 +1,11 @@
 import {
-  composed_parent,
+  composed_contains,
+  deep_active_element,
   escape_layer,
+  event_origin,
+  focus_within,
   focusable,
+  is_active_element,
   is_focus_available,
   register_trap_layer,
 } from './shared'
@@ -96,18 +100,6 @@ const get_tab_candidates = (roots: Element[]): (HTMLElement | SVGElement)[] => {
   return tabbable
 }
 
-const deep_active_element = (): Element | null => {
-  let active = document.activeElement
-  while (active?.shadowRoot?.activeElement) active = active.shadowRoot.activeElement
-  return active
-}
-
-const composed_contains = (container: Element, target: Element): boolean => {
-  let current: Element | null = target
-  while (current && current !== container) current = composed_parent(current)
-  return current === container
-}
-
 // Keep Tab inside a surface and hand focus back when it closes.
 export const focus_trap =
   (options: FocusTrapOptions = {}) =>
@@ -136,7 +128,7 @@ export const focus_trap =
     const is_inside = (target: unknown): target is Element =>
       target instanceof Element &&
       [node, ...extra_containers].some((el) => composed_contains(el, target))
-    const holds_focus = () => is_inside(deep_active_element())
+    const holds_focus = () => [node, ...extra_containers].some(focus_within)
 
     const focus_origin = deep_active_element()
     // Recapture can inject tabindex into several roots; teardown restores them all.
@@ -165,25 +157,31 @@ export const focus_trap =
       focusable(target)?.focus()
     }
 
-    const on_focusin = (event: FocusEvent) => {
-      const active = deep_active_element() ?? event.target
+    const on_focusin = (event: Event) => {
+      const active = event_origin(event)
       if (is_inside(active)) last_inside = active
     }
 
     // A user-initiated move runs microtasks between focusout and focusin while focus sits on
     // body, so a move landing inside must be recognized by relatedTarget, else the
     // microtask would snap focus back and no click could move it within the trap.
-    const on_focusout = (event: FocusEvent) => {
+    const on_focusout = (event: Event) => {
+      if (!(event instanceof FocusEvent)) return
       if (!is_inside(event.target) || is_inside(event.relatedTarget)) return
       queueMicrotask(() => {
         if (trap_active && !holds_focus()) focus_into()
       })
     }
 
-    // Registered before the initial focus so `last_inside` starts out recorded
-    if (recapture) {
-      document.addEventListener(`focusin`, on_focusin)
-      document.addEventListener(`focusout`, on_focusout)
+    // Registered before the initial focus so `last_inside` starts out recorded, on the trap's
+    // own trees: a move between two elements of one shadow root never reaches the document,
+    // and one that does arrives retargeted to the host
+    const listeners = new AbortController()
+    const { signal } = listeners
+    const focus_roots = new Set([node, ...extra_containers].map((el) => el.getRootNode()))
+    for (const focus_root of recapture ? focus_roots : []) {
+      focus_root.addEventListener(`focusin`, on_focusin, { signal })
+      focus_root.addEventListener(`focusout`, on_focusout, { signal })
     }
 
     if (initial !== false) focus_into()
@@ -195,10 +193,8 @@ export const focus_trap =
       event.preventDefault() // even with nothing to focus, Tab must not leave
       if (items.length === 0) return true
       const step = event.shiftKey ? -1 : 1
-      const active = deep_active_element()
-      // findIndex keeps the SVG candidate type compatible: indexOf won't take an Element | null
-      // oxlint-disable-next-line prefer-array-index-of
-      const idx = items.findIndex((item) => item === active)
+      // each item's own tree reports it focused, even inside a closed shadow root
+      const idx = items.findIndex((item) => is_active_element(item))
       // Focus on the container enters at the edge Tab would reach first.
       const edge = event.shiftKey ? items.at(-1) : items[0]
       const next = idx === -1 ? edge : items[(idx + step + items.length) % items.length]
@@ -215,8 +211,7 @@ export const focus_trap =
       trap_active = false
       unregister()
       unregister_escape?.()
-      document.removeEventListener(`focusin`, on_focusin)
-      document.removeEventListener(`focusout`, on_focusout)
+      listeners.abort()
       for (const element of tabindex_added_to) element.removeAttribute(`tabindex`)
       if (restore === false) return
       // Preserve a deliberate focus move outside the trap.

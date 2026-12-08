@@ -1,5 +1,9 @@
 import { on } from 'svelte/events'
-import { composed_parent } from '../attachments/shared'
+import {
+  composed_contains,
+  deep_active_element,
+  event_origin,
+} from '../attachments/shared'
 import { is_editable_event_target } from '../shortcuts'
 import { tsv_cell } from './export'
 import type { CellPos } from './types'
@@ -21,13 +25,6 @@ const rect_bounds = ({ start, end }: CellRect): RectBounds => ({
   col_lo: Math.min(start.col, end.col),
   col_hi: Math.max(start.col, end.col),
 })
-
-// Ancestry across shadow roots and slots, which Node.contains stops at
-const in_flat_tree = (ancestor: Element, element: Element): boolean => {
-  for (let current: Element | null = element; current; current = composed_parent(current))
-    if (current === ancestor) return true
-  return false
-}
 
 // Shared so a reset or clear of an empty selection hands dependents the same array
 const NO_RECTS: CellRect[] = []
@@ -197,8 +194,8 @@ export const cell_range_select =
         (event) => {
           // a drag released outside never got its click, so no later press may inherit it
           suppress_click = false
-          if (!(event.target instanceof Node && node.contains(event.target)))
-            selection.clear()
+          // composed: a document-level target inside a widget is retargeted to its host
+          if (!event.composedPath().includes(node)) selection.clear()
         },
         capture,
       ),
@@ -209,8 +206,7 @@ export const cell_range_select =
       // navigator.clipboard, and needs no permission
       on(document, `copy`, (event) => {
         if (!cell_text || selection.size === 0 || !event.clipboardData) return
-        // document listeners see a shadow host as target: the path keeps the real one
-        const [target = event.target] = event.composedPath()
+        const target = event_origin(event)
         if (is_editable_event_target(target) || getSelection()?.toString()) return
         // Every grid hears every copy, and one keeps its selection while focus moves to
         // another (Tab). The event targets the text selection's start, else the body, so
@@ -220,10 +216,13 @@ export const cell_range_select =
           !(target instanceof Element) ||
           target === document.body ||
           target === document.documentElement
-        let source = page_level ? document.activeElement : target
-        // activeElement stops at the outermost shadow host
-        while (source?.shadowRoot?.activeElement) source = source.shadowRoot.activeElement
-        if (source && !in_flat_tree(node, source) && !in_flat_tree(source, node)) return
+        const source = page_level ? deep_active_element() : target
+        if (
+          source &&
+          !composed_contains(node, source) &&
+          !composed_contains(source, node)
+        )
+          return
         const text = selection.to_tsv(cell_text)
         event.clipboardData.setData(`text/plain`, text)
         event.preventDefault()

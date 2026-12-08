@@ -2,7 +2,7 @@ import { tick } from 'svelte'
 import { afterEach, describe, expect, test, vi } from 'vite-plus/test'
 import { css_px } from '#lib/attachments/shared.ts'
 import type { MultiSelectProps, PortalParams } from '#lib/types.ts'
-import { create_element, doc_query } from './index'
+import { active_in, create_element, doc_query, tree_query, tree_target } from './index'
 import { focus_input, mount_multiselect } from './MultiSelect.test-utils'
 
 const is_open = () => doc_query(`div.multiselect`).classList.contains(`open`)
@@ -280,6 +280,24 @@ test.each([
     expect(is_open()).toBe(false)
   },
 )
+
+// a notebook widget's shadow root, where document.activeElement is only the host
+test(`disabling an open list in a shadow root moves focus off its rows`, async () => {
+  const props = $state<MultiSelectProps>({
+    options: [`Apple`, `Orange`],
+    select_all_option: true,
+  })
+  const target = tree_target(`open`)
+  mount_multiselect(props, target)
+  tree_query(target, `input[autocomplete]`).focus()
+  await tick()
+  const select_all = tree_query(target, `ul.options > li.select-all`)
+  select_all.focus()
+  expect(active_in(target)).toBe(select_all)
+  props.disabled = true
+  await tick()
+  expect(active_in(target)).not.toBe(select_all)
+})
 
 test.each([true, false])(
   `disabling an open list closes it and keeps it closed (portal.active=%s)`,

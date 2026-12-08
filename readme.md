@@ -291,7 +291,7 @@ test(`home page is accessible`, async ({ page }) => {
 // or on a rendered component in vitest: expect(audit_a11y(container)).toEqual([])
 ```
 
-[`create_canvas_surface()`](https://github.com/janosh/svelte-widgets/blob/main/src/lib/canvas.svelte.ts#L11) owns both layers' inline CSS dimensions and restores them on cleanup. Supply `height()` or give the parent a definite height; draw callbacks receive CSS-pixel coordinates and isolated context state. [`create_roving_focus()`](https://github.com/janosh/svelte-widgets/blob/main/src/lib/roving-focus.svelte.ts#L42) keeps nested groups independent and observes DOM eligibility changes, including hidden panels and disabled items.
+[`create_canvas_surface()`](https://github.com/janosh/svelte-widgets/blob/main/src/lib/canvas.svelte.ts#L11) owns both layers' inline CSS dimensions and restores them on cleanup. Supply `height()` or give the parent a definite height; draw callbacks receive CSS-pixel coordinates and isolated context state. [`create_roving_focus()`](https://github.com/janosh/svelte-widgets/blob/main/src/lib/roving-focus.svelte.ts#L38) keeps nested groups independent and observes DOM eligibility changes, including hidden panels and disabled items.
 
 `StatGrid` changes are neutral by default; set an item's `delta_tone` to `positive` or `negative` when the change has that meaning. [`rows_to_csv(rows, columns)`](https://github.com/janosh/svelte-widgets/blob/main/src/lib/format.ts#L427) accepts explicit readonly columns for sparse rows or header-only exports. URL validators accept native Sets or record keys; present empty strings remain valid when allowed.
 

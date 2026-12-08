@@ -11,6 +11,7 @@ import {
   press_escape,
   press_key,
   stub_props,
+  tree_target,
 } from '../index'
 
 describe(`tooltip manager`, () => {
@@ -278,6 +279,18 @@ describe(`tooltip manager`, () => {
       expect(visible_tooltip()).toBe(tooltip_el)
     },
   )
+
+  // the manager's document listener sees a press in a widget's shadow root on its host
+  it(`a press on a trigger inside a shadow root dismisses its tooltip`, () => {
+    const element = document.createElement(`button`)
+    element.title = `Shadowed`
+    tree_target(`open`).append(element)
+    attach_tooltip(element)
+    pointer_over(element)
+    const tooltip_el = visible_tooltip()
+    element.dispatchEvent(pointer_event(`pointerdown`, 110, 110, { composed: true }))
+    expect(tooltip_el.hidden).toBe(true)
+  })
 
   // keyboard focus keeps the interaction going after a press hides the tooltip: leaving and
   // re-entering the trigger still brings it back, while an Escape holds until focus leaves

@@ -5,11 +5,7 @@ import {
   is_focus_available,
 } from './attachments/shared'
 import { create_key_selector } from './internal/key-selector.svelte.ts'
-import {
-  is_editable_event_target,
-  is_modifier_chord,
-  reading_order_key,
-} from './shortcuts'
+import { is_modifier_chord, is_typing_event, reading_order_key } from './shortcuts'
 import { SvelteSet } from 'svelte/reactivity'
 // Roving tabindex over keyed HTML or SVG items in DOM order.
 // Home scans forward from the first item, End backward from the last. ArrowLeft/Right follow
@@ -163,7 +159,7 @@ export function create_roving_focus(opts: {
         event.defaultPrevented ||
         is_composing(event) ||
         is_modifier_chord(event) ||
-        is_editable_event_target(event.target)
+        is_typing_event(event)
       )
         return false
       const marks = marks_in(container)

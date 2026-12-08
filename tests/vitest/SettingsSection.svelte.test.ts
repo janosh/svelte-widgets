@@ -1,7 +1,15 @@
 import { SettingsSection } from '#lib'
 import { tick } from 'svelte'
 import { describe, expect, test } from 'vite-plus/test'
-import { click, doc_query, render, raw_snippet } from './index'
+import {
+  active_in,
+  click,
+  doc_query,
+  render,
+  raw_snippet,
+  tree_query,
+  tree_target,
+} from './index'
 import SettingsSectionRerenderHarness from './SettingsSectionRerenderHarness.svelte'
 
 type SettingValues = Record<string, unknown>
@@ -11,28 +19,33 @@ const mount_tracked_section = (
   initial: SettingValues,
   children: string,
   reset_values?: SettingValues,
+  target: HTMLElement = document.body,
 ) => {
   let current_values = $state<SettingValues>({ ...initial })
   const defaults = reset_values ?? initial
   const reset_calls: string[] = []
-  render(SettingsSection, {
-    title: `Atoms`,
-    get changed_keys() {
-      return Object.keys({ ...defaults, ...current_values }).filter(
-        (key) =>
-          Object.hasOwn(defaults, key) !== Object.hasOwn(current_values, key) ||
-          defaults[key] !== current_values[key],
-      )
+  render(
+    SettingsSection,
+    {
+      title: `Atoms`,
+      get changed_keys() {
+        return Object.keys({ ...defaults, ...current_values }).filter(
+          (key) =>
+            Object.hasOwn(defaults, key) !== Object.hasOwn(current_values, key) ||
+            defaults[key] !== current_values[key],
+        )
+      },
+      children: raw_snippet(children),
+      on_reset_key: (key: string) => {
+        reset_calls.push(key)
+        const next_values = { ...current_values }
+        if (Object.hasOwn(defaults, key)) next_values[key] = defaults[key]
+        else Reflect.deleteProperty(next_values, key)
+        current_values = next_values
+      },
     },
-    children: raw_snippet(children),
-    on_reset_key: (key: string) => {
-      reset_calls.push(key)
-      const next_values = { ...current_values }
-      if (Object.hasOwn(defaults, key)) next_values[key] = defaults[key]
-      else Reflect.deleteProperty(next_values, key)
-      current_values = next_values
-    },
-  })
+    target,
+  )
   return {
     reset_calls,
     get values() {
@@ -98,26 +111,33 @@ describe(`SettingsSection`, () => {
     expect(document.querySelector(`.reset-button`)).toBeNull()
   })
 
-  test(`section reset without on_reset restores changed keys, deletes added ones, keeps focus`, async () => {
-    const tracked = mount_tracked_section(
-      { radius: 3, temporary: true },
-      `<div>
-        <label data-key="radius"><span>Radius</span><input></label>
-        <label data-key="temporary"><span>Temporary</span><input></label>
-      </div>`,
-      { radius: 1 },
-    )
+  // `open`: in a widget's shadow root, whose focus document.activeElement shows as the host
+  test.each([`light`, `open`] as const)(
+    `section reset without on_reset restores changed keys, deletes added ones, keeps focus (%s DOM)`,
+    async (mode) => {
+      const target = tree_target(mode)
+      const tracked = mount_tracked_section(
+        { radius: 3, temporary: true },
+        `<div>
+          <label data-key="radius"><span>Radius</span><input></label>
+          <label data-key="temporary"><span>Temporary</span><input></label>
+        </div>`,
+        { radius: 1 },
+        target,
+      )
 
-    expect(document.querySelectorAll(`.setting-reset-button`)).toHaveLength(2)
-    doc_query<HTMLButtonElement>(`.settings-section-heading .reset-button`).focus()
-    await click(`.settings-section-heading .reset-button`)
+      expect(target.querySelectorAll(`.setting-reset-button`)).toHaveLength(2)
+      const reset = tree_query(target, `.settings-section-heading .reset-button`)
+      reset.focus()
+      await click(reset)
 
-    expect(tracked.values).toStrictEqual({ radius: 1 })
-    expect(tracked.reset_calls).toEqual([`radius`, `temporary`])
-    expect(document.querySelector(`.reset-button`)).toBeNull()
-    // the focused section button unmounted, so focus lands on the first control
-    expect(document.activeElement).toBe(doc_query(`[data-key="radius"] input`))
-  })
+      expect(tracked.values).toStrictEqual({ radius: 1 })
+      expect(tracked.reset_calls).toEqual([`radius`, `temporary`])
+      expect(target.querySelector(`.reset-button`)).toBeNull()
+      // the focused section button unmounted, so focus lands on the first control
+      expect(active_in(target)).toBe(tree_query(target, `[data-key="radius"] input`))
+    },
+  )
 
   test.each<[string, string, SettingValues, SettingValues]>([
     [`existing key`, `Radius`, { radius: 1, palette: `warm` }, { radius: 2 }],
@@ -313,20 +333,25 @@ describe(`SettingsSection`, () => {
   })
 
   // Pressing the reset button removes it, which used to drop focus to <body>.
-  test(`keyboard reset moves focus to the row's control instead of losing it`, async () => {
-    const tracked = mount_tracked_section(
-      { radius: 2 },
-      `<label data-key="radius"><span>Radius</span><input value="2"></label>`,
-      { radius: 1 },
-    )
-    const button = doc_query(`.setting-reset-button`)
-    button.focus()
-    await click(button)
+  test.each([`light`, `open`] as const)(
+    `keyboard reset moves focus to the row's control instead of losing it (%s DOM)`,
+    async (mode) => {
+      const target = tree_target(mode)
+      const tracked = mount_tracked_section(
+        { radius: 2 },
+        `<label data-key="radius"><span>Radius</span><input value="2"></label>`,
+        { radius: 1 },
+        target,
+      )
+      const button = tree_query(target, `.setting-reset-button`)
+      button.focus()
+      await click(button)
 
-    expect(tracked.values.radius).toBe(1)
-    expect(document.querySelector(`.setting-reset-button`)).toBeNull()
-    expect(document.activeElement).toBe(doc_query(`[data-key="radius"] input`))
-  })
+      expect(tracked.values.radius).toBe(1)
+      expect(target.querySelector(`.setting-reset-button`)).toBeNull()
+      expect(active_in(target)).toBe(tree_query(target, `[data-key="radius"] input`))
+    },
+  )
 
   test(`reserves reset gutters for every keyed row, before and after edits`, async () => {
     const tracked = mount_tracked_section(

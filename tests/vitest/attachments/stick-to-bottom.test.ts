@@ -2,6 +2,7 @@ import { create_stick_to_bottom } from '#lib/attachments/index.ts'
 import type { StickToBottomOptions } from '#lib/attachments/index.ts'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vite-plus/test'
 import {
+  nested_shadow_input,
   pointer_event,
   press_key,
   resize_observers,
@@ -74,6 +75,11 @@ describe(`stick_to_bottom`, () => {
       `a scroll key typed into an editable child`,
       `input`,
       (child) => press_key(child, `PageUp`),
+    ],
+    [
+      `a scroll key typed into a field in a nested shadow root`,
+      `p`,
+      (child) => press_key(nested_shadow_input(child), `PageUp`, { composed: true }),
     ],
     [`a non-scrolling key`, `p`, (child) => press_key(child, `a`)],
     [

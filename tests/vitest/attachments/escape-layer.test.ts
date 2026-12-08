@@ -1,4 +1,8 @@
-import { escape_layer } from '#lib/attachments/index.ts'
+import {
+  deep_active_element,
+  escape_layer,
+  focus_within,
+} from '#lib/attachments/index.ts'
 import { expect, it, onTestFinished, vi } from 'vite-plus/test'
 import {
   create_element,
@@ -100,3 +104,56 @@ it.each([true, false])(
     expect(outer).toHaveBeenCalledOnce()
   },
 )
+
+// Every way focus can sit inside a node across a shadow boundary: node inside a widget's
+// shadow root, a light-DOM node around a web component whose shadow tree holds focus (where
+// node.contains of the deepest focused element is false), and a light-DOM control slotted
+// into node (its tree's activeElement is null, while node matches :focus-within)
+it.each([`open`, `closed`] as const)(
+  `focus_within sees focus across %s shadow boundaries and slots`,
+  (mode) => {
+    const outer = create_element(`section`)
+    const host = document.createElement(`div`)
+    outer.append(host)
+    const other = create_element(`button`)
+    const root = host.attachShadow({ mode })
+    const panel = document.createElement(`div`)
+    const inner = document.createElement(`button`)
+    const slot = document.createElement(`slot`)
+    panel.append(inner, slot)
+    root.append(panel)
+    inner.focus()
+    expect([focus_within(panel), focus_within(outer), focus_within(other)]).toEqual([
+      true,
+      true,
+      false,
+    ])
+    // what focus_within fixes; a closed root hides its focus, leaving the host
+    expect(outer.contains(deep_active_element())).toBe(mode === `closed`)
+    expect([focus_within(null), focus_within(undefined)]).toEqual([false, false])
+    other.focus()
+    expect([focus_within(panel), focus_within(outer)]).toEqual([false, false])
+
+    const slotted = document.createElement(`button`)
+    host.append(slotted)
+    // happy-dom assigns no slots
+    Object.defineProperty(slotted, `assignedSlot`, { value: slot })
+    slotted.focus()
+    expect(root.activeElement).toBeNull()
+    expect([focus_within(panel), focus_within(outer)]).toEqual([true, true])
+  },
+)
+
+// a closed root's focus never shows through document.activeElement, so a layer registered
+// while focus is already inside must ask the node's own tree
+it(`a while_focused layer in a closed shadow root claims focus held at registration`, () => {
+  const container = document.createElement(`div`)
+  const child = document.createElement(`button`)
+  container.append(child)
+  create_element().attachShadow({ mode: `closed` }).append(container)
+  child.focus()
+  const layer = vi.fn(() => true)
+  onTestFinished(escape_layer(layer, { while_focused: container }))
+  expect(press_escape().defaultPrevented).toBe(false) // without consume, only stops older ones
+  expect(layer).toHaveBeenCalledOnce()
+})

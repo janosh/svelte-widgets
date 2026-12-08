@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onDestroy } from 'svelte'
-  import { focusable } from './attachments/shared'
+  import { deep_active_element, focusable } from './attachments/shared'
   import {
     restore_dialog_focus,
     show_modal,
@@ -70,7 +70,7 @@
   })
   $effect(() => {
     if (!open || !surface || surface.open) return
-    focus_origin = focusable(document.activeElement)
+    focus_origin = focusable(deep_active_element())
     // Native modal stacking makes only the innermost nested dialog interactive and gives
     // Escape to that dialog before its ancestors.
     show_modal(surface)
