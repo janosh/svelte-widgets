@@ -375,22 +375,38 @@ describe(`focus_trap`, () => {
     expect(panels.map((panel) => panel.hasAttribute(`tabindex`))).toEqual([false, false])
   })
 
-  // Browsers run microtasks between a user move's focusout and focusin, with focus on body
-  it(`recapture lets a user-initiated focus move land inside the trap`, async () => {
-    const { surface, buttons } = make_surface()
-    attach_trap(surface, { recapture: true })
-    expect(document.activeElement).toBe(buttons[0])
-    const refocus = vi.spyOn(buttons[0], `focus`)
-    const active = vi
-      .spyOn(document, `activeElement`, `get`)
-      .mockReturnValue(document.body)
-    buttons[0].dispatchEvent(
-      new FocusEvent(`focusout`, { bubbles: true, relatedTarget: buttons[1] }),
-    )
-    await Promise.resolve()
-    active.mockRestore()
-    expect(refocus).not.toHaveBeenCalled()
-  })
+  // Browsers run microtasks between a user move's focusout and focusin, with focus on body.
+  // A destination in another shadow root reaches the focusout as that root's host.
+  it.each([`a control in the trap`, `an included control in another shadow root`])(
+    `recapture lets a user-initiated focus move land on %s`,
+    async (destination) => {
+      const { surface, buttons } = make_surface()
+      const host = create_element()
+      const included = document.createElement(`button`)
+      host.attachShadow({ mode: `open` }).append(included)
+      attach_trap(surface, { recapture: true, include: [included] })
+      expect(document.activeElement).toBe(buttons[0])
+      const [target, related] =
+        destination === `a control in the trap`
+          ? [buttons[1], buttons[1]]
+          : [included, host]
+      const refocus = vi.spyOn(buttons[0], `focus`)
+      const active = vi
+        .spyOn(document, `activeElement`, `get`)
+        .mockReturnValue(document.body)
+      buttons[0].dispatchEvent(
+        new FocusEvent(`focusout`, { bubbles: true, relatedTarget: related }),
+      )
+      await Promise.resolve()
+      active.mockRestore()
+      target.focus()
+      await new Promise((resolve) => {
+        setTimeout(resolve, 0)
+      })
+      expect(refocus).not.toHaveBeenCalled()
+      expect(active_in(target)).toBe(target)
+    },
+  )
 
   // counterpart of the Tab holds_focus guard: a trap never given focus must not summon it
   it(`recapture stays out of focus moves that never touched the trap`, async () => {

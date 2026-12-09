@@ -165,12 +165,19 @@ export const focus_trap =
 
     // A user-initiated move runs microtasks between focusout and focusin while focus sits on
     // body, so a move landing inside must be recognized by relatedTarget, else the
-    // microtask would snap focus back and no click could move it within the trap.
+    // microtask would snap focus back and no click could move it within the trap. A move
+    // into a container in another shadow root reports only that root's host, so recheck
+    // once focus has landed.
+    const recheck = () => {
+      if (trap_active && !holds_focus()) focus_into()
+    }
     const on_focusout = (event: Event) => {
-      if (event instanceof FocusEvent && is_inside(event.relatedTarget)) return
-      queueMicrotask(() => {
-        if (trap_active && !holds_focus()) focus_into()
-      })
+      const next = event instanceof FocusEvent ? event.relatedTarget : null
+      if (is_inside(next)) return
+      const hides_container =
+        next instanceof Element && containers.some((el) => composed_contains(next, el))
+      if (hides_container) setTimeout(recheck, 0)
+      else queueMicrotask(recheck)
     }
 
     // Registered before the initial focus so `last_inside` starts out recorded, on the
