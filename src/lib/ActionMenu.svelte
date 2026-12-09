@@ -190,7 +190,7 @@
     ...parent.querySelectorAll<HTMLButtonElement>(`[role^=menuitem]:not(:disabled)`),
   ]
   const show_menu = (node: HTMLMenuElement) => {
-    remember_focus_origin(deep_active_element(node))
+    remember_focus_origin(deep_active_element())
     const hide = show_popover(node, {
       source: trigger_element,
       on_close: close,

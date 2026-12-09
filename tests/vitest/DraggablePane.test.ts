@@ -323,7 +323,7 @@ describe(`DraggablePane`, () => {
     expect(pinned()).toEqual([`false`, false])
   })
 
-  test.each([`light`, `open`, `closed`] as const)(
+  test.each([`light`, `open`] as const)(
     `closing hands focus inside the pane back to the toggle (%s DOM)`,
     async (mode) => {
       const { pane, toggle } = await open_pane({}, mode)
@@ -521,8 +521,7 @@ describe(`DraggablePane`, () => {
 
   // marimo renders widgets in a shadow root, whose scrollers' events stop at that root
   // scroll doesn't compose, so the pane must listen in every tree between it and the page
-  // `a slotting`: the pane's light DOM renders in a slot under a scroller of another root
-  test.each([`its own`, `an enclosing`, `a slotting`] as const)(
+  test.each([`its own`, `an enclosing`] as const)(
     `a fixed pane in nested shadow roots follows scrolls in %s root`,
     async (which) => {
       mock_viewport()
@@ -530,22 +529,9 @@ describe(`DraggablePane`, () => {
       const host = document.createElement(`div`)
       outer.append(host)
       const inner = host.attachShadow({ mode: `open` })
-      const [container, slotting] = [`div`, `div`].map((tag) =>
-        document.createElement(tag),
-      )
-      if (which === `a slotting`) {
-        const slot = document.createElement(`slot`)
-        slotting.append(slot)
-        inner.append(slotting)
-        host.append(container)
-        // happy-dom assigns no slots
-        Object.defineProperty(container, `assignedSlot`, { value: slot })
-      } else inner.append(container)
-      const scroller = {
-        'its own': container,
-        'an enclosing': host,
-        'a slotting': slotting,
-      }[which]
+      const container = document.createElement(`div`)
+      inner.append(container)
+      const scroller = which === `its own` ? container : host
       render(DraggablePane, { children, position: `fixed` }, container)
       await tick()
       const toggle = container.querySelector<HTMLButtonElement>(`button.pane-toggle`)

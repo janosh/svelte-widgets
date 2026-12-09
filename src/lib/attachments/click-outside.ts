@@ -1,12 +1,20 @@
 import {
-  composed_closest,
   composed_contains,
+  composed_parent,
   deep_active_element,
   escape_layer,
   event_origin,
   focus_within,
   is_primary_press,
 } from './shared'
+
+// Element.closest across shadow roots and slots: an inside selector may match a page-level
+// trigger outside the widget's shadow root
+const composed_closest = (element: Element | null, selector: string): Element | null => {
+  for (let current = element; current; current = composed_parent(current))
+    if (current.matches(selector)) return current
+  return null
+}
 
 export type DismissDetail = {
   // lets an Escape dismissal hand focus back to the trigger rather than strand it

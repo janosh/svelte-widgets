@@ -5,7 +5,7 @@ import { watch_theme_changes } from '../theme-core'
 // The fullscreen element node is in (node itself or a composed ancestor), else null.
 // document.fullscreenElement is only the outermost shadow host (a notebook widget's).
 export const fullscreen_container = (node: Element): Element | null => {
-  const fullscreen = deep_tree_element(node, `fullscreenElement`)
+  const fullscreen = deep_tree_element(`fullscreenElement`)
   return fullscreen && composed_contains(fullscreen, node) ? fullscreen : null
 }
 

@@ -66,7 +66,7 @@
 
   let section_element = $state<HTMLElement>()
   const handle_reset = swallow_click(async () => {
-    const focused = deep_active_element(section_element)
+    const focused = deep_active_element()
     if (on_reset) on_reset()
     // snapshot: each reset_key shrinks changed_keys as the caller writes the value back
     else for (const key of changed_keys.slice()) reset_key(key)

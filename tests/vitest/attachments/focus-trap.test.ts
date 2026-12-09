@@ -51,32 +51,27 @@ describe(`focus_trap`, () => {
 
   // a notebook widget's shadow root: Tab must find the focused item, and a focus move out
   // reaches the document only on the host, so the trap listens in its own tree
-  it.each([`open`, `closed`] as const)(
-    `a trap in a %s shadow root cycles Tab, recaptures focus and restores its opener`,
-    async (mode) => {
-      const [opener, surface] = [`button`, `div`].map((tag) =>
-        document.createElement(tag),
-      )
-      const buttons = Array.from({ length: 3 }, () => document.createElement(`button`))
-      surface.append(...buttons)
-      tree_target(mode).append(opener, surface)
-      opener.focus()
-      const release = attach_trap(surface, { recapture: true })
-      expect(active_in(surface)).toBe(buttons[0])
-      press_tab()
-      expect(active_in(surface)).toBe(buttons[1])
-      const outside = create_element(`button`)
-      await focus_out_to(outside)
-      expect(active_in(surface)).toBe(buttons[1])
-      // focus in a component's own shadow root inside the trap arrives on its host
-      const nested = nested_shadow_input(surface)
-      nested.focus()
-      await focus_out_to(outside)
-      expect(active_in(nested)).toBe(nested)
-      release?.()
-      expect(active_in(opener)).toBe(opener)
-    },
-  )
+  it(`a trap in a shadow root cycles Tab, recaptures focus and restores its opener`, async () => {
+    const [opener, surface] = [`button`, `div`].map((tag) => document.createElement(tag))
+    const buttons = Array.from({ length: 3 }, () => document.createElement(`button`))
+    surface.append(...buttons)
+    tree_target(`open`).append(opener, surface)
+    opener.focus()
+    const release = attach_trap(surface, { recapture: true })
+    expect(active_in(surface)).toBe(buttons[0])
+    press_tab()
+    expect(active_in(surface)).toBe(buttons[1])
+    const outside = create_element(`button`)
+    await focus_out_to(outside)
+    expect(active_in(surface)).toBe(buttons[1])
+    // focus in a component's own shadow root inside the trap arrives on its host
+    const nested = nested_shadow_input(surface)
+    nested.focus()
+    await focus_out_to(outside)
+    expect(active_in(nested)).toBe(nested)
+    release?.()
+    expect(active_in(opener)).toBe(opener)
+  })
 
   // the document reports a tabbable host as focused while its shadow root reports the inner
   // control: Tab must step from the inner one, not restart at the host's next candidate

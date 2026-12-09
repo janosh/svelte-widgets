@@ -703,57 +703,30 @@ describe(`button rendering`, () => {
   )
 })
 
-// each root sees only its own tree's retargeted fullscreen element, so the walk must climb
-// past roots that report null or a host and stop at the first one reporting an ancestor
-test.each([`open`, `closed`] as const)(
-  `fullscreen_container finds fullscreen ancestors across %s shadow roots`,
-  async (mode) => {
-    const page_wrapper = create_element()
-    const outer_host = document.createElement(`div`)
-    page_wrapper.append(outer_host)
-    const outer_root = outer_host.attachShadow({ mode })
-    const inner_wrapper = document.createElement(`section`)
-    const inner_host = document.createElement(`div`)
-    const sibling = document.createElement(`p`)
-    inner_wrapper.append(inner_host)
-    outer_root.append(inner_wrapper, sibling)
-    const node = document.createElement(`span`)
-    inner_host.attachShadow({ mode }).append(node)
-    const cases: [Element | null, Element | null][] = [
-      [null, null],
-      [page_wrapper, page_wrapper],
-      [inner_wrapper, inner_wrapper],
-      [node, node],
-      [sibling, null],
-      [create_element(), null],
-    ]
-    for (const [fullscreen, expected] of cases) {
-      await set_fullscreen_element(fullscreen)
-      expect(fullscreen_container(node)).toBe(expected)
-    }
-  },
-)
-
-// the document reports only the host of a fullscreen element in its shadow root: light DOM
-// slotted into that element is inside it, light DOM rendered elsewhere is not
-test(`fullscreen_container sees past a host to the fullscreen element in its shadow root`, async () => {
-  const host = create_element()
-  const fullscreen = document.createElement(`section`)
-  const [inner_slot, outer_slot] = [`slot`, `slot`].map((tag) =>
-    document.createElement(tag),
-  )
-  fullscreen.append(inner_slot)
-  host.attachShadow({ mode: `open` }).append(fullscreen, outer_slot)
-  const [slotted, elsewhere] = [inner_slot, outer_slot].map((slot) => {
-    // happy-dom assigns no slots
-    const child = Object.defineProperty(document.createElement(`p`), `assignedSlot`, {
-      value: slot,
-    })
-    host.append(child)
-    return child
-  })
-  await set_fullscreen_element(fullscreen)
-  expect(document.fullscreenElement).toBe(host)
-  expect(fullscreen_container(slotted)).toBe(fullscreen)
-  expect(fullscreen_container(elsewhere)).toBeNull()
+// the document reports only the outermost host of a fullscreen element in a shadow root, so
+// the lookup descends the open roots to the element itself before checking ancestry
+test(`fullscreen_container finds fullscreen ancestors across shadow roots`, async () => {
+  const page_wrapper = create_element()
+  const outer_host = document.createElement(`div`)
+  page_wrapper.append(outer_host)
+  const outer_root = outer_host.attachShadow({ mode: `open` })
+  const inner_wrapper = document.createElement(`section`)
+  const inner_host = document.createElement(`div`)
+  const sibling = document.createElement(`p`)
+  inner_wrapper.append(inner_host)
+  outer_root.append(inner_wrapper, sibling)
+  const node = document.createElement(`span`)
+  inner_host.attachShadow({ mode: `open` }).append(node)
+  const cases: [Element | null, Element | null][] = [
+    [null, null],
+    [page_wrapper, page_wrapper],
+    [inner_wrapper, inner_wrapper],
+    [node, node],
+    [sibling, null],
+    [create_element(), null],
+  ]
+  for (const [fullscreen, expected] of cases) {
+    await set_fullscreen_element(fullscreen)
+    expect(fullscreen_container(node)).toBe(expected)
+  }
 })

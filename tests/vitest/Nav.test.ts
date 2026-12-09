@@ -450,9 +450,8 @@ describe(`Nav`, () => {
   )
   // `data-href` is the route href, so two Navs rendering the same route used to match each
   // other's dropdowns through a document-wide query and hand focus to the wrong instance.
-  // Also inside a widget's shadow root, which document-wide queries can't see into, and a
-  // closed one, whose focus document.activeElement never shows
-  test.each([`light`, `open`, `closed`] as const)(
+  // Also inside a widget's shadow root, which document-wide queries can't see into
+  test.each([`light`, `open`] as const)(
     `two Navs on one page keep dropdown focus inside the instance that owns it (%s DOM)`,
     async (mode) => {
       const target = tree_target(mode)

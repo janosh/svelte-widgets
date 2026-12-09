@@ -935,8 +935,7 @@
   $effect(() => {
     if (!disabled) return
     untrack(() => {
-      if (focus_within(options_list_el))
-        focusable(deep_active_element(options_list_el))?.blur()
+      if (focus_within(options_list_el)) focusable(deep_active_element())?.blur()
       close_dropdown(`disabled`)
     })
   })

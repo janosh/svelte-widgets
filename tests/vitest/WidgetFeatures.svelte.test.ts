@@ -14,15 +14,7 @@ import { virtual_window } from '#lib/virtual.ts'
 import { createRawSnippet, flushSync, mount, tick, unmount } from 'svelte'
 import { SvelteSet } from 'svelte/reactivity'
 import { expect, test, vi, onTestFinished } from 'vite-plus/test'
-import {
-  click,
-  create_element,
-  doc_query,
-  key_reads,
-  nested_shadow_input,
-  press_key,
-  render,
-} from './index'
+import { click, create_element, doc_query, key_reads, press_key, render } from './index'
 
 // a fresh target, so queries stay scoped to this test's widget
 const target_for = () => {
@@ -597,8 +589,5 @@ test(`tree keyboard ranges shrink, Space toggles, and focus alone preserves sele
   doc_query(`[data-tree-id="Alpha"]`).append(input)
   const calls = on_change.mock.calls.length
   expect(press_key(input, `a`, { ctrlKey: true }).defaultPrevented).toBe(false)
-  // also in a shadow root inside a row, which the tree sees as that root's host
-  const shadow_input = nested_shadow_input(doc_query(`[data-tree-id="Beta"]`))
-  expect(press_key(shadow_input, `Home`, { composed: true }).defaultPrevented).toBe(false)
   expect(on_change).toHaveBeenCalledTimes(calls)
 })

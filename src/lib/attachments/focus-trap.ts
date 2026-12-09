@@ -5,7 +5,6 @@ import {
   event_origin,
   focus_within,
   focusable,
-  focused_index,
   is_focus_available,
   register_trap_layer,
 } from './shared'
@@ -130,7 +129,7 @@ export const focus_trap =
       target instanceof Element && containers.some((el) => composed_contains(el, target))
     const holds_focus = () => containers.some(focus_within)
 
-    const focus_origin = deep_active_element(node)
+    const focus_origin = deep_active_element()
     // Recapture can inject tabindex into several roots; teardown restores them all.
     const tabindex_added_to: Element[] = []
     let last_inside: Element | null = null
@@ -192,7 +191,10 @@ export const focus_trap =
       event.preventDefault() // even with nothing to focus, Tab must not leave
       if (items.length === 0) return true
       const step = event.shiftKey ? -1 : 1
-      const idx = focused_index(items, node)
+      const active = deep_active_element()
+      // findIndex keeps the SVG candidate type compatible: indexOf won't take an Element | null
+      // oxlint-disable-next-line prefer-array-index-of
+      const idx = items.findIndex((item) => item === active)
       // Focus on the container enters at the edge Tab would reach first.
       const edge = event.shiftKey ? items.at(-1) : items[0]
       const next = idx === -1 ? edge : items[(idx + step + items.length) % items.length]

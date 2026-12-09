@@ -725,25 +725,28 @@ describe(`<Toast />`, () => {
   // root, where document.activeElement is the host.
   const in_stack = (target: Element, selector: string) =>
     tree_query<HTMLButtonElement>(target, selector)
-  const closers = {
-    'the action button': (_store, target) => in_stack(target, `.toast-action`).click(),
-    'the dismiss button': (_store, target) => in_stack(target, `.toast-dismiss`).click(),
-    Escape: (_store, target) =>
-      in_stack(target, `.toast-dismiss`).dispatchEvent(escape_key()),
+  const click_in = (selector: string) => (_store: ToastStore<string>, target: Element) =>
+    in_stack(target, selector).click()
+  const clear = (store: ToastStore<string>) => store.clear()
+  test.each<
+    [string, (store: ToastStore<string>, target: Element) => void, boolean, TreeMode]
+  >([
+    [`the action button`, click_in(`.toast-action`), false, `light`],
+    [`the dismiss button`, click_in(`.toast-dismiss`), false, `light`],
+    [
+      `Escape`,
+      (_store, target) => in_stack(target, `.toast-dismiss`).dispatchEvent(escape_key()),
+      false,
+      `light`,
+    ],
     // no click to hang the restore off: the queue empties from under the toast
-    'a store-driven clear': (store) => store.clear(),
-  } satisfies Record<string, (store: ToastStore<string>, target: Element) => unknown>
-  test.each<[keyof typeof closers, boolean, TreeMode]>([
-    [`the action button`, false, `light`],
-    [`the dismiss button`, false, `light`],
-    [`Escape`, false, `light`],
-    [`a store-driven clear`, false, `light`],
-    [`a store-driven clear`, true, `light`],
-    [`the dismiss button`, false, `open`],
-    [`a store-driven clear`, true, `open`],
+    [`a store-driven clear`, clear, false, `light`],
+    [`a store-driven clear`, clear, true, `light`],
+    [`the dismiss button`, click_in(`.toast-dismiss`), false, `open`],
+    [`a store-driven clear`, clear, true, `open`],
   ])(
     `%s closes the toast and leaves focus where the user expects it (tabbed away: %s, %s DOM)`,
-    async (label, moved_on, mode) => {
+    async (label, close, moved_on, mode) => {
       const target = tree_target(mode)
       const opener = document.createElement(`button`)
       const elsewhere = document.createElement(`button`)
@@ -760,7 +763,7 @@ describe(`<Toast />`, () => {
       expect(active_in(target)).toBe(action_button)
       if (moved_on) elsewhere.focus()
 
-      closers[label](store, target)
+      close(store, target)
       await tick()
       await tick() // restore_focus waits a tick for the toast to leave the DOM
 
@@ -776,8 +779,6 @@ describe(`<Toast />`, () => {
   // paused. In a widget's shadow root, document.activeElement is only the host.
   test.each([
     [true, `light`],
-    [false, `light`],
-    [true, `open`],
     [false, `open`],
   ] as const)(
     `a dismissal with the stack focused (hotkey origin: %s, %s DOM)`,

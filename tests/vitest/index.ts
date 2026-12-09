@@ -348,9 +348,9 @@ export const emulate_retargeting = () => {
   })
 }
 
-// A mount target inside a fresh shadow root (a notebook widget's, as marimo and Jupyter
-// render them) with retargeting emulated, or the body for `light`
-export type TreeMode = `light` | ShadowRootMode
+// A mount target inside a fresh open shadow root (a notebook widget's, as marimo renders
+// them) with retargeting emulated, or the body for `light`
+export type TreeMode = `light` | `open`
 export const tree_target = (mode: TreeMode): HTMLElement => {
   if (mode === `light`) return document.body
   emulate_retargeting()
@@ -360,7 +360,7 @@ export const tree_target = (mode: TreeMode): HTMLElement => {
 }
 
 // The focused element as node's own tree reports it: document.activeElement stops at the
-// outermost shadow host, and a closed root's focus is visible only through the root itself
+// outermost shadow host
 export const active_in = (node: Node): Element | null => {
   const root = node.getRootNode()
   return (root instanceof ShadowRoot ? root : document).activeElement
