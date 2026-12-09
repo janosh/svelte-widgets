@@ -228,7 +228,6 @@
     align-items: center;
     gap: var(--export-panel-gap, 8pt 14pt);
     margin-top: 3pt;
-    font-size: 0.95em;
   }
   .export-item {
     display: flex;
@@ -275,8 +274,11 @@
       white-space: nowrap;
     }
   }
+  /* the file name field's font, so the two boxes read alike */
   .export-grid input[type='number'] {
     width: 3.5em;
+    font-family: inherit;
+    font-size: var(--pane-field-size, 1em);
   }
   .export-grid label {
     display: inline-flex;

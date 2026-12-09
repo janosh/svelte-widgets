@@ -230,9 +230,10 @@
   label > span:empty {
     display: none;
   }
+  /* in a pane, the size every pane field shares, so this one matches a select beside it */
   input {
-    font-size: inherit;
     font-family: inherit;
+    font-size: var(--pane-field-size, 1em);
   }
   input.logarithmic {
     appearance: textfield;

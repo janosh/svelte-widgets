@@ -10,7 +10,7 @@
   )
   let [generation, input_generation] = $state([0, 0])
   let row_key = $state<`radius` | `diameter`>(`radius`)
-  let [radius_visible, descriptions_open] = $state([true, true])
+  let radius_visible = $state(true)
 
   const reset_key = (key: string): void => {
     Reflect.set(current_values, key, Reflect.get(defaults, key))
@@ -48,20 +48,10 @@
   Toggle radius row
 </button>
 
-<SettingsSection
-  title="Atoms"
-  {changed_keys}
-  on_reset_key={reset_key}
-  bind:descriptions_open
-  layout="grid"
->
+<SettingsSection title="Atoms" {changed_keys} on_reset_key={reset_key} layout="grid">
   {#if radius_visible}
     {#key generation}
-      <label
-        data-key={row_key}
-        data-description={`${row_key === `radius` ? `Radius` : `Diameter`} of rendered atoms`}
-        data-generation={generation}
-      >
+      <label data-key={row_key} data-generation={generation}>
         <span>Radius</span>
         {#key input_generation}
           <input type="range" bind:value={current_values.radius} />
@@ -69,7 +59,7 @@
       </label>
     {/key}
   {/if}
-  <label data-key="palette" data-description="Palette used for rendered atoms">
+  <label data-key="palette">
     <span>Palette</span>
     <select bind:value={current_values.palette}>
       <option value="warm">Warm</option>

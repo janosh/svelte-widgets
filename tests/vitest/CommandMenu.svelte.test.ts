@@ -332,18 +332,21 @@ test(`keeps command groups but excludes selection state, chips and bulk controls
   })
   mount_menu(props)
   expect(doc_query(`dialog li.group-header`).textContent).toContain(`Commands`)
-  expect(doc_query(`dialog li.group-header button`).getAttribute(`aria-label`)).toBe(
+  const group_toggle = () => doc_query<HTMLButtonElement>(`dialog li.group-header button`)
+  expect([group_toggle().getAttribute(`aria-label`), group_toggle().title]).toEqual([
     `Gruppe: Commands`,
-  )
+    `Collapse group`,
+  ])
   expect(doc_query(`dialog .option-list`).getAttribute(`title`)).toBe(`Command list`)
   expect(document.querySelector(`.group-select-all, .select-all`)).toBeNull()
   expect(document.querySelector(`ul.selected > li, input[type='checkbox']`)).toBeNull()
   expect(option_labels()).toEqual([`Existing`, `Other`])
   // a collapsed group still holds matches, so it must not show the no-match row
   for (const expanded of [false, true]) {
-    doc_query(`dialog li.group-header button`).click()
+    group_toggle().click()
     await tick()
     expect(option_labels()).toEqual(expanded ? [`Existing`, `Other`] : [])
+    expect(group_toggle().title).toBe(expanded ? `Collapse group` : `Expand group`)
     expect(document.querySelector(`dialog li.user-msg`)).toBeNull()
   }
   await type_search(`custom command`)

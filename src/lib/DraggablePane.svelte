@@ -7,9 +7,15 @@
   } from 'svelte/elements'
   import type { ResizableOptions } from './attachments/index'
   import { click_outside, draggable, resizable, tooltip } from './attachments/index'
-  import { fallback_name } from './attachments/shared'
+  import {
+    composed_contains,
+    composed_parent,
+    fallback_name,
+    focus_within,
+  } from './attachments/shared'
+  import { fullscreen_container } from './browser/fullscreen.svelte.ts'
   import Icon from './Icon.svelte'
-  import { Cross, DragIndicator, Expand, Pin, Reset, type IconData } from './icons'
+  import { Close, DragIndicator, Expand, Pin, Reset, type IconData } from './icons'
   import {
     merge_defaults,
     DRAGGABLE_PANE_LABELS,
@@ -32,7 +38,7 @@
     children,
     toggle,
     toggle_props = {},
-    open_icon = Cross,
+    open_icon = Close,
     closed_icon = Expand,
     icon_props = {},
     offset = { x: 5, y: 5 },
@@ -77,7 +83,8 @@
     // only — click_outside's selector form needs a `scope` guard this doesn't expose
     inside?: (Element | null | undefined)[]
     resize?: `both` | `width` | `height` | `none`
-    // `fixed` escapes overflow-clipping ancestors; height capped to space below top edge
+    // `fixed` escapes overflow-clipping ancestors and follows its toggle as anything scrolls;
+    // height capped to space below top edge
     position?: `absolute` | `fixed`
     on_open?: (detail: { via: DraggablePaneOpenVia }) => void
     on_close?: (detail: { via: DraggablePaneCloseVia }) => void
@@ -150,7 +157,7 @@
   )
   const close_pane = (via: DraggablePaneCloseVia) => {
     // display: none drops focus on the body; hand it back to the toggle instead
-    if (pane?.contains(document.activeElement)) toggle_btn?.focus()
+    if (focus_within(pane)) toggle_btn?.focus()
     change_open(false, via)
   }
   const toggle_pane = () => (open ? close_pane(`trigger`) : change_open(true, `trigger`))
@@ -172,15 +179,20 @@
     const top = toggle_rect.bottom + offset_y
 
     if (position === `fixed`) {
+      // a toggle scrolled out of view takes its pane along instead of pinning it to an edge
+      const toggle_in_view =
+        toggle_rect.bottom > 0 && toggle_rect.top < globalThis.innerHeight
       return {
         left: clamp_to_viewport(
           left,
           globalThis.innerWidth - pane_width - viewport_margin_px,
         ),
-        top: clamp_to_viewport(
-          top,
-          globalThis.innerHeight - min_reachable_height_px - viewport_margin_px,
-        ),
+        top: toggle_in_view
+          ? clamp_to_viewport(
+              top,
+              globalThis.innerHeight - min_reachable_height_px - viewport_margin_px,
+            )
+          : top,
       }
     }
 
@@ -232,8 +244,10 @@
   }
   $effect(reanchor)
   // Async content, fonts and CSS size changes can move the anchored edges without a
-  // viewport resize, which is debounced. Both stop once a drag or manual resize owns the
-  // position, so a closed or dragged pane listens to nothing.
+  // viewport resize, which is debounced. A fixed pane is out of the page's flow, so it also
+  // follows its toggle through any scroll (captured: scroll doesn't bubble). All of it stops
+  // once a drag or manual resize owns the position, so a closed or dragged pane listens to
+  // nothing.
   $effect(() => {
     if (!open || !pane || !toggle_btn || has_been_dragged) return
     const observer = new ResizeObserver(reanchor)
@@ -244,11 +258,36 @@
       clearTimeout(resize_timeout)
       resize_timeout = setTimeout(reanchor, 50)
     }
-    globalThis.addEventListener(`resize`, on_viewport_resize)
+    let scroll_frame = 0
+    const toggle_el = toggle_btn
+    const on_scroll = ({ target }: Event) => {
+      // only the page or a scroller around the toggle moves it (not the pane's own content)
+      const moves_toggle =
+        target === toggle_el.ownerDocument ||
+        (target instanceof Element && composed_contains(target, toggle_el))
+      if (!moves_toggle) return
+      cancelAnimationFrame(scroll_frame)
+      scroll_frame = requestAnimationFrame(reanchor)
+    }
+    const listeners = new AbortController()
+    const { signal } = listeners
+    globalThis.addEventListener(`resize`, on_viewport_resize, { signal })
+    // scroll isn't composed: one in a shadow root never leaves it, so listen in the tree of
+    // every composed ancestor of the toggle, including the shadow roots of slots it renders in
+    const trees = new Set<Node>()
+    for (
+      let element: Element | null = position === `fixed` ? toggle_btn : null;
+      element;
+      element = composed_parent(element)
+    )
+      trees.add(element.getRootNode())
+    for (const tree of trees)
+      tree.addEventListener(`scroll`, on_scroll, { capture: true, passive: true, signal })
     return () => {
       observer.disconnect()
-      globalThis.removeEventListener(`resize`, on_viewport_resize)
+      listeners.abort()
       clearTimeout(resize_timeout)
+      cancelAnimationFrame(scroll_frame)
     }
   })
 
@@ -268,7 +307,7 @@
     const pane_element = pane
     let frame_id = 0
     const keep_in_viewport = () => {
-      if (!document.fullscreenElement?.contains(pane_element)) return
+      if (!fullscreen_container(pane_element)) return
       const rect = pane_element.getBoundingClientRect()
       if (!rect.width || !rect.height) return
       const tab = pane_element
@@ -301,7 +340,7 @@
     const handle_fullscreen = () => {
       cancelAnimationFrame(frame_id)
       position_observer.disconnect()
-      if (!document.fullscreenElement?.contains(pane_element)) return
+      if (!fullscreen_container(pane_element)) return
       position_observer.observe(pane_element, {
         attributes: true,
         attributeFilter: [`style`],
@@ -322,8 +361,9 @@
   // The walk ends at the first scroller (the user can reach the rest) or a fullscreen host.
   const clipping_ancestors = (pane_node: HTMLElement): HTMLElement[] => {
     const clippers: HTMLElement[] = []
+    const fullscreen = fullscreen_container(pane_node)
     let element: Element | null = pane_node
-    while (element instanceof HTMLElement && element !== document.fullscreenElement) {
+    while (element instanceof HTMLElement && element !== fullscreen) {
       const { overflowY, position: css_position } = getComputedStyle(element)
       if (overflowY === `auto` || overflowY === `scroll`) break
       if (overflowY === `hidden` || overflowY === `clip`) clippers.push(element)
@@ -379,10 +419,13 @@
       if (!container) return
       // Manual placement is the user's until Reset, unless the container narrows under it (a
       // docking sidebar) and pulls it back inside; leaving fullscreen doesn't count.
-      if (!manual_width) manual_fullscreen = document.fullscreenElement
+      if (!manual_width) manual_fullscreen = fullscreen_container(pane_element)
       manual_width ||= container.clientWidth
       const narrow_observer = new ResizeObserver(() => {
-        const [width, fullscreen] = [container.clientWidth, document.fullscreenElement]
+        const [width, fullscreen] = [
+          container.clientWidth,
+          fullscreen_container(pane_element),
+        ]
         if (width < manual_width && fullscreen === manual_fullscreen)
           shift_into(pane_element, container)
         ;[manual_width, manual_fullscreen] = [width, fullscreen]
@@ -568,7 +611,7 @@ several panes can be renamed via pane_props -->
     )}
     {#if has_been_dragged}
       {@render control(`reset`, msg.reset_position, Reset, reset_position)}
-      {@render control(`close`, msg.close_pane, Cross, () => close_pane(`close`))}
+      {@render control(`close`, msg.close_pane, Close, () => close_pane(`close`))}
     {/if}
   </div>
   <div class="pane-content">
@@ -732,6 +775,11 @@ several panes can be renamed via pane_props -->
         align-items: center;
         gap: 2pt;
       }
+      /* a field gets more room from its label text than a checkbox does (columns only: a
+         column-direction label keeps its 2pt between text and field) */
+      :where(:is(label, .setting):has(> :is(input[type='text'], select))) {
+        column-gap: 5pt;
+      }
       :where(button) {
         background-color: var(
           --btn-bg,
@@ -755,19 +803,34 @@ several panes can be renamed via pane_props -->
     /* fields at (0,0,0): a caller's own field sizing (say, for settings grid rows) wins at
        any specificity, not only when its stylesheet happens to load after this one */
     :where(.draggable-pane) {
-      /* native row inputs fill the row; composite widgets manage their own fields */
+      /* the field size NumberRangeInput and the export fields read: standalone they keep 1em */
+      --pane-field-size: var(--pane-input-font-size, 0.85em);
+      /* fields in the pane's font, all one size; line-height normal, not the pane's 1.5: a
+         box no taller than its text. MultiSelect sizes its own search input. */
+      :where(
+        select,
+        textarea,
+        input:is(:not([type]), [type='text'], [type='search'], [type='number']):not(
+            .multiselect *
+          )
+      ) {
+        font: inherit;
+        font-size: var(--pane-field-size);
+        line-height: normal;
+      }
+      /* native row fields fill the rest of the row, spaced by the label's gap; composite
+         widgets manage their own. flex-grow alone: the shorthand's zero basis would squash a
+         field in a column-direction label */
+      :where(label > input[type='text'], label > select, .setting > input[type='text']) {
+        flex-grow: 1;
+        min-width: 0;
+      }
       :where(label > input[type='text'], .setting > input[type='text']) {
-        flex: 1;
-        line-height: normal; /* not the pane's 1.5: a text box no taller than its text */
         padding: 2px 6px;
-        margin: 0 0 0 5pt;
       }
       :where(select) {
-        margin: 0 0 0 5pt;
-        flex: 1;
         border-radius: 3px;
         padding: 2px 4px;
-        font-size: 0.8em;
       }
     }
   }

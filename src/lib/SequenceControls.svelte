@@ -144,10 +144,20 @@
       {#if step_label_positions.length}
         <div class="step-labels">
           {#each step_label_positions as step_idx (step_idx)}
-            {@const adjusted_position =
-              count > 1 ? 1.5 + (step_idx / (count - 1)) * 98 : 1.5}
+            {@const fraction = count > 1 ? step_idx / (count - 1) : 0}
+            {@const adjusted_position = 1.5 + fraction * 98}
             <div class="step-tick" style:left="{adjusted_position}%"></div>
-            <div class="step-label" style:left="{adjusted_position}%">
+            <!-- centered on its tick, but the end labels anchor at their outer edge so they
+              stay inside the clipping box -->
+            <div
+              class="step-label"
+              style:left="{adjusted_position}%"
+              style:transform="translateX({fraction === 0
+                ? 0
+                : fraction === 1
+                  ? -100
+                  : -50}%)"
+            >
               {format_num(display_idx(step_idx), `.3~s`)}
             </div>
           {/each}
@@ -281,7 +291,6 @@
     top: calc(
       var(--sequence-step-tick-offset, 3px) + var(--sequence-step-tick-height, 3px) + 2px
     );
-    transform: translateX(-50%);
     color: var(--text-color-muted);
     font-size: clamp(0.5em, 1.2cqw, 0.65em);
     line-height: 1;

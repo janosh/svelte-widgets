@@ -2,7 +2,7 @@
   import { type Snippet, tick, untrack } from 'svelte'
   import type { HTMLAttributes } from 'svelte/elements'
   import { hotkey } from './attachments/index'
-  import { escape_layer } from './attachments/shared'
+  import { deep_active_element, escape_layer, focus_within } from './attachments/shared'
   import { merge_defaults, TOAST_LABELS, type ToastLabels } from './labels'
   import { toast as default_store } from './toast-queue.svelte.ts'
   import type { ToastItem, ToastPosition, ToastStore } from './toast-queue.svelte.ts'
@@ -79,9 +79,9 @@
   const focus_toast = () => {
     const first_button = stack?.querySelector(`button`)
     if (!first_button) return
-    const previous = document.activeElement
     // a second press while already inside the toast must not overwrite the real origin
-    if (!stack?.contains(previous)) {
+    if (!focus_within(stack)) {
+      const previous = deep_active_element()
       focus_origin = previous instanceof HTMLElement ? previous : null
     }
     first_button.focus()
@@ -93,11 +93,11 @@
     await tick() // the toast that had focus is gone only after the DOM catches up
     // Only reclaim focus the toast still holds or dropped on <body>: once the user tabbed
     // elsewhere, yanking them back is worse than not restoring.
-    const holder = document.activeElement ?? document.body
-    if (origin && (holder === document.body || stack?.contains(holder))) origin.focus()
+    const on_body = (document.activeElement ?? document.body) === document.body
+    if (origin && (on_body || focus_within(stack))) origin.focus()
     // Removing the focused button fires no focusout, so re-derive the focus pause or the
     // promoted toast sits paused until the keyboard or pointer comes back.
-    set_focused(Boolean(stack?.contains(document.activeElement)))
+    set_focused(focus_within(stack))
   }
 
   // The buttons restore focus themselves (dismissing can promote the next toast, leaving
@@ -156,6 +156,7 @@
         class="toast-dismiss"
         type="button"
         aria-label={msg.dismiss}
+        title={msg.dismiss}
         onclick={() => dismiss(item.id)}>&times;</button
       >
     {/if}

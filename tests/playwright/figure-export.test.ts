@@ -510,3 +510,47 @@ for (const [name, shape, viewbox] of [
     expect(exported).toBe(viewbox)
   })
 }
+
+test(`an exported SVG keeps its natural size in an <img> and fills the window on its own`, async ({
+  page,
+}) => {
+  await load_figure_export(
+    page,
+    `<svg viewBox="0 0 400 100"><rect width="400" height="100" fill="teal"/></svg>`,
+  )
+  const markup = await page.evaluate(async () => {
+    const { figure_export } = globalThis as unknown as Module
+    const svg = document.querySelector(`svg`)
+    if (!svg) throw new Error(`no svg`)
+    return (await figure_export.export_figure(svg, { format: `svg` })).text()
+  })
+  // an <img> in a shrink-to-fit box sizes to the width/height attributes (a 100% width
+  // alone collapsed it to 0)
+  const img_widths = await page.evaluate(async (text) => {
+    const src = URL.createObjectURL(new Blob([text], { type: `image/svg+xml` }))
+    document.body.innerHTML = `<span style="display: inline-block"><img src="${src}"></span>`
+    const img = document.querySelector(`img`)
+    await img?.decode()
+    return [img?.naturalWidth, img?.getBoundingClientRect().width]
+  }, markup)
+  expect(img_widths).toEqual([400, 400])
+  // inlined, it scales to its container
+  const inline_size = await page.evaluate((text) => {
+    document.body.innerHTML = `<div style="width: 200px">${text}</div>`
+    const rect = document.querySelector(`svg`)?.getBoundingClientRect()
+    return [rect?.width, rect?.height]
+  }, markup)
+  expect(inline_size).toEqual([200, 50])
+  await page.route(`https://figure.test/figure.svg`, (route) =>
+    route.fulfill({ contentType: `image/svg+xml`, body: markup }),
+  )
+  for (const width of [300, 1200]) {
+    await page.setViewportSize({ width, height: 800 })
+    await page.goto(`https://figure.test/figure.svg`)
+    const size = await page.evaluate(() => {
+      const rect = document.documentElement.getBoundingClientRect()
+      return [rect.width, rect.height]
+    })
+    expect(size).toEqual([width, width / 4])
+  }
+})

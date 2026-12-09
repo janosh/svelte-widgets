@@ -1,12 +1,16 @@
 import { createRawSnippet, tick, type ComponentProps } from 'svelte'
 import { describe, expect, onTestFinished, test, vi } from 'vite-plus/test'
 import {
+  active_in,
   click,
   create_element,
   doc_query,
   escape_key,
   render,
   pointer_event,
+  tree_query,
+  tree_target,
+  type TreeMode,
 } from './index'
 import TestDialog from './TestDialog.svelte'
 import { escape_layer, focusable } from '#lib/attachments/shared.ts'
@@ -16,16 +20,18 @@ import * as dialog_helpers from '#lib/dialog.ts'
 describe(`Dialog`, () => {
   type DialogProps = ComponentProps<typeof TestDialog>
   let unmount_dialog: () => Promise<void>
-  const mount_dialog = (extra: Partial<DialogProps> = {}) => {
+  let target: HTMLElement = document.body
+  const mount_dialog = (extra: Partial<DialogProps> = {}, mode: TreeMode = `light`) => {
     const props = $state({ ...extra })
-    unmount_dialog = render(TestDialog, props)
+    target = tree_target(mode)
+    unmount_dialog = render(TestDialog, props, target)
     return props
   }
   const item = (test_id: string) =>
-    doc_query<HTMLButtonElement>(`[data-testid="${test_id}"]`)
+    tree_query<HTMLButtonElement>(target, `[data-testid="${test_id}"]`)
   const trigger = () => item(`dialog-trigger`)
-  const surface = () => document.querySelector<HTMLDialogElement>(`dialog.dialog`)
-  const open_surface = () => doc_query<HTMLDialogElement>(`dialog.dialog`)
+  const surface = () => target.querySelector<HTMLDialogElement>(`dialog.dialog`)
+  const open_surface = () => tree_query<HTMLDialogElement>(target, `dialog.dialog`)
   const press_backdrop_at = (
     dialog: HTMLDialogElement,
     client_x: number,
@@ -82,16 +88,19 @@ describe(`Dialog`, () => {
     expect(item(`bound-surface`).textContent).toBe(dialog.id)
   })
 
+  // `open`: inside a notebook widget's shadow root, where document.activeElement is the host
   test.each([
-    [`any`, `escape`, `escape`],
-    [`any`, `pointer`, `pointer`],
-    [`any`, `light_dismiss`, `pointer`],
-    [`closerequest`, `escape`, `escape`],
+    [`any`, `escape`, `escape`, `light`],
+    [`any`, `pointer`, `pointer`, `light`],
+    [`any`, `light_dismiss`, `pointer`, `light`],
+    [`closerequest`, `escape`, `escape`, `light`],
+    [`any`, `escape`, `escape`, `open`],
+    [`any`, `pointer`, `pointer`, `open`],
   ] as const)(
-    `closedby=%s closes on %s with its reason and restores focus`,
-    async (closedby, dismissal, via) => {
+    `closedby=%s closes on %s, reported as %s, and restores focus (%s DOM)`,
+    async (closedby, dismissal, via, mode) => {
       const [on_open, on_close] = [vi.fn(), vi.fn()]
-      mount_dialog({ closedby, on_open, on_close })
+      mount_dialog({ closedby, on_open, on_close }, mode)
       trigger().focus()
       await click(trigger())
       expect(on_open).toHaveBeenCalledExactlyOnceWith({ via: `trigger` })
@@ -100,12 +109,13 @@ describe(`Dialog`, () => {
       press_dialog_at(dialog, 50, 50) // a press inside the box never dismisses
       await tick()
       expect(surface()).toBe(dialog)
+      item(`dialog-action`).focus() // happy-dom's showModal leaves focus on the trigger
       dismiss[dismissal](dialog)
       await tick()
 
       expect(surface()).toBeNull()
       expect(on_close).toHaveBeenCalledExactlyOnceWith({ via })
-      expect(document.activeElement).toBe(trigger())
+      expect(active_in(trigger())).toBe(trigger())
       expect(trigger().getAttribute(`aria-controls`)).toBeNull()
 
       const next_target = create_element(`button`)

@@ -129,6 +129,10 @@ describe(`option grouping feature`, () => {
 
     const genre_header = find_group_header(`Genre`)
     expect(genre_header.classList.contains(`collapsible`)).toBe(true)
+    // the icon-only toggle's hover tooltip names the action a press takes
+    const toggle_title = () =>
+      genre_header.querySelector<HTMLButtonElement>(`button.group-collapse-toggle`)?.title
+    expect(toggle_title()).toBe(`Collapse group`)
 
     const count_options = () => option_rows().length
     const initial_count = count_options()
@@ -136,6 +140,7 @@ describe(`option grouping feature`, () => {
     await toggle(genre_header)
     expect(count_options()).toBeLessThan(initial_count)
     expect(group_expanded(genre_header)).toBe(`false`)
+    expect(toggle_title()).toBe(`Expand group`)
     expect(on_group_toggle).toHaveBeenNthCalledWith(1, {
       group: `Genre`,
       collapsed: true,
@@ -144,6 +149,7 @@ describe(`option grouping feature`, () => {
     await toggle(genre_header)
     expect(count_options()).toBe(initial_count)
     expect(group_expanded(genre_header)).toBe(`true`)
+    expect(toggle_title()).toBe(`Collapse group`)
     expect(on_group_toggle).toHaveBeenNthCalledWith(2, {
       group: `Genre`,
       collapsed: false,

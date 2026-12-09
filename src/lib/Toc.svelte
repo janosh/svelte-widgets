@@ -7,7 +7,7 @@
   import { create_key_selector } from './internal/key-selector.svelte.ts'
   import { flash_toc_target, get_heading_visibility } from './toc-utils'
   import { is_editable_event_target, is_modified_click } from './shortcuts'
-  import { override_style } from './attachments/shared'
+  import { deep_active_element, focus_within, override_style } from './attachments/shared'
   import { fragment_href } from './heading-anchors'
   import { track_open } from './internal/open-state.svelte.ts'
   import { merge_defaults, TOC_LABELS, type TocLabels } from './labels'
@@ -258,7 +258,7 @@
   })
 
   const close = (event: MouseEvent) => {
-    if (!(event.target instanceof Node) || !aside?.contains(event.target)) {
+    if (!aside || !event.composedPath().includes(aside)) {
       change_open(false, `pointer`)
     }
   }
@@ -635,7 +635,7 @@
     if (event.defaultPrevented) return
     if (!react_to_keys || !react_to_keys.includes(event.key)) return
 
-    const toc_has_focus = nav?.contains(document.activeElement)
+    const toc_has_focus = focus_within(nav)
     const is_open = open
 
     if (
@@ -647,14 +647,13 @@
     )
       return
 
+    const focused = deep_active_element()
     // Supplemental links and disclosure controls keep native keyboard behavior.
-    if (event.key !== `Escape` && document.activeElement?.closest(`[data-toc-footer]`))
-      return
+    if (event.key !== `Escape` && focused?.closest(`[data-toc-footer]`)) return
     if (event.key === `Tab`) {
       if (toc_has_focus) change_open(false, `tab`)
       return
     }
-    const focused = document.activeElement
     const focused_li = focused?.closest(`li`)
     if (
       is_activation_key(event.key) &&
@@ -673,8 +672,7 @@
     const focus_is_idle =
       !focused || focused === document.body || focused === document.documentElement
     // a text field owns its arrows even when a custom toc_item renders it inside nav
-    const key_belongs_elsewhere =
-      !nav?.contains(focused) || is_editable_event_target(focused)
+    const key_belongs_elsewhere = !toc_has_focus || is_editable_event_target(focused)
     if (!focus_is_idle && key_belongs_elsewhere) return
     if (event.key === `Enter` && focused?.matches(`a[href]`)) return
 

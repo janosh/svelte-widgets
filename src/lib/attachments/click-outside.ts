@@ -1,4 +1,20 @@
-import { escape_layer, is_primary_press } from './shared'
+import {
+  composed_contains,
+  composed_parent,
+  deep_active_element,
+  escape_layer,
+  event_origin,
+  focus_within,
+  is_primary_press,
+} from './shared'
+
+// Element.closest across shadow roots and slots: an inside selector may match a page-level
+// trigger outside the widget's shadow root
+const composed_closest = (element: Element | null, selector: string): Element | null => {
+  for (let current = element; current; current = composed_parent(current))
+    if (current.matches(selector)) return current
+  return null
+}
 
 export type DismissDetail = {
   // lets an Escape dismissal hand focus back to the trigger rather than strand it
@@ -40,7 +56,7 @@ export type DismissOptions = DismissConfig & {
 // A scrollbar press targets the scrolling element, usually outside the surface, so without
 // this, reaching for the page scrollbar dismisses the dropdown being scrolled toward.
 const is_scrollbar_press = (event: Event): boolean => {
-  const target = event.target
+  const target = event_origin(event) // a document listener's target is a widget's host
   if (!(event instanceof MouseEvent) || !(target instanceof Element)) return false
   const root = document.documentElement
   // page scrollbars: the root's client box excludes them, so coordinates past it are in
@@ -90,30 +106,23 @@ export const dismiss_on_outside_press = (options: DismissOptions = {}): (() => v
   const inside_selector = inside
     .filter((item): item is string => typeof item === `string` && item !== ``)
     .join(`,`)
-  // `path` is empty for the focus check, which has no event to walk
-  const is_inside = (target: EventTarget | null, path: EventTarget[] = []): boolean => {
-    const node_target = target instanceof Node ? target : null
-    if (inside_nodes.some((el) => path.includes(el) || el.contains(node_target))) {
-      return true
-    }
+  // `origin` is where the press started (a document listener's target is only the
+  // outermost shadow host) or the focused element; `path` is empty for the focus check
+  const is_inside = (origin: EventTarget | null, path: EventTarget[] = []): boolean => {
+    const element = origin instanceof Element ? origin : null
+    const holds = (inside_node: Element) =>
+      path.includes(inside_node) ||
+      (element !== null && composed_contains(inside_node, element))
+    if (inside_nodes.some(holds)) return true
     // Element (not HTMLElement) so a press on an SVG child still matches a selector
-    if (!inside_selector || !(target instanceof Element)) return false
-    const match = target.closest(inside_selector)
+    const match = inside_selector ? composed_closest(element, inside_selector) : null
     if (!match) return false
     const resolved_scope = typeof scope === `function` ? scope() : scope
-    return !resolved_scope || resolved_scope.contains(match)
+    return !resolved_scope || composed_contains(resolved_scope, match)
   }
 
-  // document.activeElement reports the outermost shadow host, so descend the focus chain:
-  // the host may be inside the node, or the node may live in that shadow tree itself.
-  const focus_is_inside = (): boolean => {
-    let active = document.activeElement
-    while (active) {
-      if (is_inside(active)) return true
-      active = active.shadowRoot?.activeElement ?? null
-    }
-    return false
-  }
+  const focus_is_inside = (): boolean =>
+    inside_nodes.some(focus_within) || is_inside(deep_active_element())
 
   const dismiss = (detail: DismissDetail) => {
     callback?.(detail)
@@ -126,7 +135,7 @@ export const dismiss_on_outside_press = (options: DismissOptions = {}): (() => v
   let press_started_inside = false
   const remember_press = (event: PointerEvent) => {
     press_started_inside =
-      is_primary_press(event) && is_inside(event.target, event.composedPath())
+      is_primary_press(event) && is_inside(event_origin(event), event.composedPath())
   }
   const forget_press = () => (press_started_inside = false)
 
@@ -139,7 +148,7 @@ export const dismiss_on_outside_press = (options: DismissOptions = {}): (() => v
     if (started_inside) return
     const path = event.composedPath()
     // containment first: the scrollbar test forces layout, so skip it for inside presses
-    if (is_inside(event.target, path) || is_scrollbar_press(event)) return
+    if (is_inside(event_origin(event), path) || is_scrollbar_press(event)) return
     // a press never restores focus — the user already picked where it lands
     dismiss({ focus_inside: false, via: `pointer`, event })
   }

@@ -1,4 +1,5 @@
 import { untrack } from 'svelte'
+import { event_origin } from './attachments/shared'
 import { create_shortcut_flash } from './browser/flash.svelte.ts'
 import { is_editable_event_target } from './shortcuts'
 import { clamp } from './utils'
@@ -12,7 +13,8 @@ import { clamp } from './utils'
 // whose keys play the sequence; Enter/Escape in its step input commit by leaving the field.
 // Space presses a focused button or toggles a <summary>, so playback must not swallow it there.
 export function is_sequence_key_target(event: KeyboardEvent): boolean {
-  const { target } = event
+  // a window listener sees a shadow-root field's host as target
+  const target = event_origin(event)
   if (!(target instanceof HTMLElement)) return true
   if (!target.matches(`.step-slider`) && is_editable_event_target(target)) {
     if (target.matches(`.step-input`) && [`Escape`, `Enter`].includes(event.key))

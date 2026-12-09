@@ -1,6 +1,7 @@
 <script lang="ts">
   import { tick, type Snippet } from 'svelte'
   import type { HTMLAttributes } from 'svelte/elements'
+  import { deep_active_element, is_active_element } from './attachments/shared'
   import Icon from './Icon.svelte'
   import { Reset } from './icons'
   import {
@@ -18,11 +19,10 @@
     layout = `flow`,
     on_reset,
     on_reset_key,
-    descriptions_open = $bindable(false),
     ...rest
   }: HTMLAttributes<HTMLElementTagNameMap[`section`]> & {
     title: string
-    // the Explain/Reset strings; the interpolating ones receive `title` verbatim
+    // the Reset strings; the interpolating ones receive `title` verbatim
     labels?: Partial<SettingsSectionLabels>
     // The caller owns values, defaults, and equality; only changed keys belong here.
     changed_keys?: readonly string[]
@@ -36,7 +36,6 @@
     on_reset?: () => void
     // Rows opt in with `data-key`; the caller restores or deletes the requested key.
     on_reset_key?: (key: string) => void
-    descriptions_open?: boolean
   } = $props()
 
   const msg = $derived(merge_defaults(SETTINGS_SECTION_LABELS, labels))
@@ -44,10 +43,6 @@
   // per-instance id so aria-labelledby stays valid with multiple sections on a page
   const section_id = $props.id()
   const title_id = `settings-section-title-${section_id}`
-  // the Explain toggle's aria-controls target; a consumer id wins
-  const body_id = $derived(rest.id ?? `settings-section-${section_id}`)
-
-  let has_descriptions = $state(false)
   const show_reset = $derived(
     changed_keys.length > 0 && Boolean(on_reset || on_reset_key),
   )
@@ -65,7 +60,7 @@
 
   let section_element = $state<HTMLElement>()
   const handle_reset = swallow_click(async () => {
-    const focused = document.activeElement
+    const focused = deep_active_element()
     if (on_reset) on_reset()
     // snapshot: each reset_key shrinks changed_keys as the caller writes the value back
     else for (const key of changed_keys.slice()) reset_key(key)
@@ -80,9 +75,10 @@
     }
   })
 
-  const DESCRIPTION_SELECTOR = `:scope > .settings-row-description`
   const RESET_SELECTOR = `:scope > .setting-reset-button`
-  const NON_LABEL_SELECTOR = `input, select, textarea, button, .settings-row-description`
+  // A fieldset inside a row is a group of controls with a name of its own (and, in a
+  // ColorInput, validation text), unlike a fieldset that is the row, whose legend labels it
+  const NON_LABEL_SELECTOR = `input, select, textarea, button, fieldset`
 
   // A <label> only names its first control, so a slider paired with a number input goes
   // unnamed. Recording the generated label lets a later pass rename or revoke it registry-free,
@@ -96,7 +92,6 @@
     control.removeAttribute(AUTO_LABEL_ATTR)
   }
 
-  // Keyed rows own their descriptions through data-description.
   const enhance_rows = (section: HTMLElement): (() => void) => {
     const enhanced_rows = new Set<HTMLElement>()
     const owned_controls = (row: HTMLElement, selector: string): HTMLElement[] =>
@@ -110,7 +105,7 @@
       const button = row.querySelector(RESET_SELECTOR)
       // Resetting removes this button, so a keyboard user who just pressed it would land on
       // <body>. Hand focus to the row's own control instead.
-      const had_focus = button !== null && button === document.activeElement
+      const had_focus = button !== null && is_active_element(button)
       button?.remove()
       if (!had_focus) return
       const [control] = owned_controls(row, `input, select, textarea, button`)
@@ -119,7 +114,6 @@
     }
 
     const cleanup_enhancement = (row: HTMLElement): void => {
-      row.querySelector(DESCRIPTION_SELECTOR)?.remove()
       remove_reset_button(row)
       row.classList.remove(`setting-resettable`)
       for (const control of owned_controls(row, `[${AUTO_LABEL_ATTR}]`)) {
@@ -127,8 +121,8 @@
       }
     }
 
-    // The row's text minus controls and the appended description, unless `data-label` names
-    // it. Walking text nodes and rejecting those subtrees avoids cloning every row per refresh.
+    // The row's text minus its controls, unless `data-label` names it. Walking text nodes and
+    // rejecting those subtrees avoids cloning every row per refresh.
     const label_text = (row: HTMLElement): string => {
       let text = row.dataset.label
       if (text === undefined) {
@@ -165,27 +159,12 @@
       }
     }
 
-    const enhance_row = (row: HTMLElement): boolean => {
+    const enhance_row = (row: HTMLElement): void => {
       const key = row.dataset.key
-      if (!key) return false
-      const description = row.dataset.description
+      if (!key) return
       enhanced_rows.add(row)
       const label = label_text(row)
       sync_labeled_controls(row, row instanceof HTMLLabelElement ? label : ``)
-
-      let description_element = row.querySelector(DESCRIPTION_SELECTOR)
-      if (!descriptions_open || !description) description_element?.remove()
-      else {
-        if (!description_element) {
-          description_element = document.createElement(`small`)
-          description_element.className = `settings-row-description`
-          row.append(description_element)
-        }
-        // assigning textContent replaces the node even when unchanged, which would notify
-        // the component's subtree observer forever
-        if (description_element.textContent !== description)
-          description_element.textContent = description
-      }
 
       // Reserve the gutter before the value changes, including during keyboard edits.
       const resettable = Boolean(on_reset_key)
@@ -210,16 +189,12 @@
         reset_button.title = msg.reset_key(label || key.replaceAll(/[_-]+/gu, ` `))
         reset_button.setAttribute(`aria-label`, reset_button.title)
       }
-      return Boolean(description)
     }
 
     const refresh = (): void => {
-      let descriptions_found = false
       for (const row of section.querySelectorAll<HTMLElement>(`[data-key]`)) {
-        if (row.closest(`.settings-section`) === section && enhance_row(row))
-          descriptions_found = true
+        if (row.closest(`.settings-section`) === section) enhance_row(row)
       }
-      has_descriptions = descriptions_found
       for (const row of enhanced_rows) {
         if (
           !row.isConnected ||
@@ -234,57 +209,39 @@
 
     const stop_observing = observe_subtree(
       section,
-      [`data-key`, `data-label`, `data-description`],
+      [`data-key`, `data-label`],
       refresh,
       true,
     )
-    // `refresh` reads `changed_keys` and `descriptions_open`, so this
-    // re-enhances on change; from the attachment body it would tear everything off first.
+    // `refresh` reads `changed_keys`, so this re-enhances on change; from the attachment body
+    // it would tear everything off first.
     $effect(refresh)
 
     return () => {
       stop_observing()
       for (const row of enhanced_rows) cleanup_enhancement(row)
-      has_descriptions = false
     }
   }
 </script>
 
 <div class="settings-section-heading">
   <h4 id={title_id} data-heading-anchor="false">{title}</h4>
-  {#if has_descriptions || show_reset}
-    <span class="heading-actions">
-      {#if has_descriptions}
-        <button
-          type="button"
-          class="description-toggle"
-          onclick={swallow_click(() => (descriptions_open = !descriptions_open))}
-          aria-expanded={descriptions_open}
-          aria-controls={body_id}
-          aria-label={msg.explain_toggle(descriptions_open, title)}
-        >
-          {msg.explain}
-        </button>
-      {/if}
-      {#if show_reset}
-        <button
-          type="button"
-          class="reset-button"
-          onclick={handle_reset}
-          title={msg.reset_section(title)}
-          aria-label={msg.reset_section(title)}
-        >
-          <Icon icon={Reset} style="width: 0.9em; height: 0.9em" />
-          {msg.reset}
-        </button>
-      {/if}
-    </span>
+  {#if show_reset}
+    <button
+      type="button"
+      class="reset-button"
+      onclick={handle_reset}
+      title={msg.reset_section(title)}
+      aria-label={msg.reset_section(title)}
+    >
+      <Icon icon={Reset} style="width: 0.9em; height: 0.9em" />
+      {msg.reset}
+    </button>
   {/if}
 </div>
 <section
   bind:this={section_element}
   {...rest}
-  id={body_id}
   class={[`settings-section`, rest.class, layout]}
   aria-labelledby={title_id}
   {@attach enhance_rows}
@@ -305,7 +262,7 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  :is(.reset-button, .description-toggle) {
+  .reset-button {
     padding: var(--reset-btn-padding, 1pt 4pt);
     font-size: 0.65em;
     border-radius: var(--reset-btn-radius, var(--border-radius, 3pt));
@@ -315,29 +272,18 @@
     cursor: pointer;
     box-shadow: none;
     opacity: 0.7;
-    /* only the toggle carries aria-expanded, so it reads as pressed while descriptions show */
-    &:hover,
-    &[aria-expanded='true'] {
-      background: var(--btn-bg-hover, rgba(0, 0, 0, 0.2));
-      color: var(--text-color, #374151);
-      opacity: 1;
-    }
-  }
-  .reset-button {
-    display: flex;
-    align-items: center;
-    gap: 2pt;
-    transition: all 0.15s ease;
-    &:hover {
-      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.1);
-    }
-  }
-  .heading-actions {
     display: flex;
     flex: none;
     align-items: center;
-    gap: 3pt;
+    gap: 2pt;
     margin-inline-start: auto;
+    transition: all 0.15s ease;
+    &:hover {
+      background: var(--btn-bg-hover, rgba(0, 0, 0, 0.2));
+      color: var(--text-color, #374151);
+      opacity: 1;
+      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.1);
+    }
   }
   section :global([data-key].setting-resettable) {
     position: relative;
@@ -368,15 +314,6 @@
       color: var(--text-color, #374151);
       opacity: 1;
     }
-  }
-  section :global(.settings-row-description) {
-    grid-column: 1 / -1;
-    display: block;
-    margin: 1pt 0 2pt;
-    color: var(--text-color-muted, #6b7280);
-    font-size: 0.78em;
-    font-weight: 400;
-    line-height: 1.3;
   }
   /* every row spans the section; only lone-checkbox rows (below) fall into these columns */
   section.grid {
@@ -411,13 +348,7 @@
       white-space: nowrap;
     }
     /* a row holding a single control lets it span the last two tracks */
-    > :global(
-      :nth-child(2):is(
-        :last-child,
-        :has(+ .settings-row-description),
-        :has(+ .setting-reset-button)
-      )
-    ) {
+    > :global(:nth-child(2):is(:last-child, :has(+ .setting-reset-button))) {
       grid-column: 2 / -1;
     }
     /* fixed-size controls keep their size instead of stretching across their track */
@@ -439,8 +370,8 @@
   }
   /* A label and a lone checkbox (bare or alone in a wrapper element) need no full row: runs of
      them pack into columns, box first. A reset button keeps a row packed so toggling doesn't
-     move it; a shown description needs the width, so that row spans again. :where() keeps this
-     at the row rule's specificity, so callers can unpack a row as easily as restyle it. */
+     move it. :where() keeps this at the row rule's specificity, so callers can unpack a row as
+     easily as restyle it. */
   section.grid
     > :global(
       :is(label, .setting):where(
@@ -465,7 +396,7 @@
       padding: 0;
     }
     /* everything else (controls, error, presets) shares the value tracks */
-    > :global(:not(legend, .settings-row-description)) {
+    > :global(:not(legend)) {
       grid-column: 2 / -1;
     }
   }

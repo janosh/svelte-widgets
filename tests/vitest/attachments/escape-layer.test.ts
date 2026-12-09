@@ -1,4 +1,10 @@
-import { escape_layer } from '#lib/attachments/index.ts'
+import {
+  deep_active_element,
+  escape_layer,
+  event_origin,
+  focus_within,
+} from '#lib/attachments/index.ts'
+import { composed_contains } from '#lib/attachments/shared.ts'
 import { expect, it, onTestFinished, vi } from 'vite-plus/test'
 import {
   create_element,
@@ -100,3 +106,52 @@ it.each([true, false])(
     expect(outer).toHaveBeenCalledOnce()
   },
 )
+
+// Focus inside a node across shadow boundaries: the node inside a widget's shadow root, or a
+// light-DOM node around a web component whose shadow tree holds focus, where node.contains of
+// document.activeElement (only the outermost host) says nothing about the inner trees
+it(`focus and origin helpers see through nested open shadow roots`, () => {
+  const outer = create_element(`section`)
+  const inner_host = document.createElement(`div`)
+  outer.attachShadow({ mode: `open` }).append(inner_host)
+  const button = document.createElement(`button`)
+  inner_host.attachShadow({ mode: `open` }).append(button)
+  const other = create_element(`button`)
+  button.focus()
+  expect(deep_active_element()).toBe(button)
+  expect([outer, inner_host, button, other, null, undefined].map(focus_within)).toEqual([
+    true,
+    true,
+    true,
+    false,
+    false,
+    false,
+  ])
+  expect([composed_contains(outer, button), composed_contains(button, outer)]).toEqual([
+    true,
+    false,
+  ])
+  // a document listener sees where the event started, not the retargeted host
+  let origin: EventTarget | null = null
+  const listen = (event: Event) => (origin = event_origin(event))
+  document.addEventListener(`keydown`, listen)
+  onTestFinished(() => document.removeEventListener(`keydown`, listen))
+  dispatch_key(button, `a`, { composed: true })
+  expect(origin).toBe(button)
+  other.focus()
+  expect([focus_within(outer), focus_within(button)]).toEqual([false, false])
+})
+
+// document.activeElement shows only a widget's shadow host, so a layer registered while focus
+// is already inside must look through it
+it(`a while_focused layer in a shadow root claims focus held at registration`, () => {
+  const container = document.createElement(`div`)
+  const child = document.createElement(`button`)
+  container.append(child)
+  create_element().attachShadow({ mode: `open` }).append(container)
+  child.focus()
+  const layer = vi.fn(() => true)
+  onTestFinished(escape_layer(layer, { while_focused: container }))
+  expect(press_escape().defaultPrevented).toBe(false) // without consume, only stops older ones
+  expect(layer).toHaveBeenCalledOnce()
+})

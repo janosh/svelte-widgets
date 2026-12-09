@@ -1,7 +1,15 @@
 import { SettingsSection } from '#lib'
 import { tick } from 'svelte'
-import { describe, expect, test } from 'vite-plus/test'
-import { click, doc_query, render, raw_snippet } from './index'
+import { assert, describe, expect, test } from 'vite-plus/test'
+import {
+  active_in,
+  click,
+  doc_query,
+  render,
+  raw_snippet,
+  tree_query,
+  tree_target,
+} from './index'
 import SettingsSectionRerenderHarness from './SettingsSectionRerenderHarness.svelte'
 
 type SettingValues = Record<string, unknown>
@@ -11,28 +19,33 @@ const mount_tracked_section = (
   initial: SettingValues,
   children: string,
   reset_values?: SettingValues,
+  target: HTMLElement = document.body,
 ) => {
   let current_values = $state<SettingValues>({ ...initial })
   const defaults = reset_values ?? initial
   const reset_calls: string[] = []
-  render(SettingsSection, {
-    title: `Atoms`,
-    get changed_keys() {
-      return Object.keys({ ...defaults, ...current_values }).filter(
-        (key) =>
-          Object.hasOwn(defaults, key) !== Object.hasOwn(current_values, key) ||
-          defaults[key] !== current_values[key],
-      )
+  render(
+    SettingsSection,
+    {
+      title: `Atoms`,
+      get changed_keys() {
+        return Object.keys({ ...defaults, ...current_values }).filter(
+          (key) =>
+            Object.hasOwn(defaults, key) !== Object.hasOwn(current_values, key) ||
+            defaults[key] !== current_values[key],
+        )
+      },
+      children: raw_snippet(children),
+      on_reset_key: (key: string) => {
+        reset_calls.push(key)
+        const next_values = { ...current_values }
+        if (Object.hasOwn(defaults, key)) next_values[key] = defaults[key]
+        else Reflect.deleteProperty(next_values, key)
+        current_values = next_values
+      },
     },
-    children: raw_snippet(children),
-    on_reset_key: (key: string) => {
-      reset_calls.push(key)
-      const next_values = { ...current_values }
-      if (Object.hasOwn(defaults, key)) next_values[key] = defaults[key]
-      else Reflect.deleteProperty(next_values, key)
-      current_values = next_values
-    },
-  })
+    target,
+  )
   return {
     reset_calls,
     get values() {
@@ -66,9 +79,7 @@ describe(`SettingsSection`, () => {
     render(SettingsSection, {
       title: `A`,
       changed_keys: [`radius`],
-      children: raw_snippet(
-        `<label data-key="radius" data-description="Size"><input></label>`,
-      ),
+      children: raw_snippet(`<label data-key="radius"><input></label>`),
     })
     expect(document.querySelector(`.setting-reset-button`)).toBeNull()
     expect(doc_query(`[data-key="radius"]`).classList).not.toContain(`setting-resettable`)
@@ -98,26 +109,33 @@ describe(`SettingsSection`, () => {
     expect(document.querySelector(`.reset-button`)).toBeNull()
   })
 
-  test(`section reset without on_reset restores changed keys, deletes added ones, keeps focus`, async () => {
-    const tracked = mount_tracked_section(
-      { radius: 3, temporary: true },
-      `<div>
-        <label data-key="radius"><span>Radius</span><input></label>
-        <label data-key="temporary"><span>Temporary</span><input></label>
-      </div>`,
-      { radius: 1 },
-    )
+  // `open`: in a widget's shadow root, whose focus document.activeElement shows as the host
+  test.each([`light`, `open`] as const)(
+    `section reset without on_reset restores changed keys, deletes added ones, keeps focus (%s DOM)`,
+    async (mode) => {
+      const target = tree_target(mode)
+      const tracked = mount_tracked_section(
+        { radius: 3, temporary: true },
+        `<div>
+          <label data-key="radius"><span>Radius</span><input></label>
+          <label data-key="temporary"><span>Temporary</span><input></label>
+        </div>`,
+        { radius: 1 },
+        target,
+      )
 
-    expect(document.querySelectorAll(`.setting-reset-button`)).toHaveLength(2)
-    doc_query<HTMLButtonElement>(`.settings-section-heading .reset-button`).focus()
-    await click(`.settings-section-heading .reset-button`)
+      expect(target.querySelectorAll(`.setting-reset-button`)).toHaveLength(2)
+      const reset = tree_query(target, `.settings-section-heading .reset-button`)
+      reset.focus()
+      await click(reset)
 
-    expect(tracked.values).toStrictEqual({ radius: 1 })
-    expect(tracked.reset_calls).toEqual([`radius`, `temporary`])
-    expect(document.querySelector(`.reset-button`)).toBeNull()
-    // the focused section button unmounted, so focus lands on the first control
-    expect(document.activeElement).toBe(doc_query(`[data-key="radius"] input`))
-  })
+      expect(tracked.values).toStrictEqual({ radius: 1 })
+      expect(tracked.reset_calls).toEqual([`radius`, `temporary`])
+      expect(target.querySelector(`.reset-button`)).toBeNull()
+      // the focused section button unmounted, so focus lands on the first control
+      expect(active_in(target)).toBe(tree_query(target, `[data-key="radius"] input`))
+    },
+  )
 
   test.each<[string, string, SettingValues, SettingValues]>([
     [`existing key`, `Radius`, { radius: 1, palette: `warm` }, { radius: 2 }],
@@ -147,7 +165,7 @@ describe(`SettingsSection`, () => {
     expect([
       button.getAttribute(`aria-label`),
       button.querySelector(`svg`)?.getAttribute(`viewBox`),
-    ]).toEqual([`Reset ${label} to default`, `0 0 32 32`])
+    ]).toEqual([`Reset ${label} to default`, `0 0 24 24`])
     await click(button)
 
     expect(tracked.reset_calls).toEqual([key])
@@ -157,7 +175,8 @@ describe(`SettingsSection`, () => {
     expect(document.querySelector(`.reset-button`)).toBeNull()
   })
 
-  // Row text skips controls (incl. option/textarea text) and descriptions; data-label wins.
+  // Row text skips controls (incl. option/textarea text and nested fieldsets), but keeps the
+  // legend of a fieldset that is the row; data-label wins.
   test.each([
     [
       `Atom radius scale`,
@@ -177,6 +196,14 @@ describe(`SettingsSection`, () => {
       `<label data-key="k">Info <span class="tooltip">tip</span><!-- x --><input></label>`,
     ],
     [
+      `Color`,
+      `<div data-key="k"><span>Color</span><select></select><fieldset><legend>Bond color</legend><input><small>Invalid</small></fieldset></div>`,
+    ],
+    [
+      `Edge color`,
+      `<fieldset data-key="k"><legend>Edge color</legend><input></fieldset>`,
+    ],
+    [
       `Custom name`,
       `<label data-key="k" data-label=" Custom\n name "><span>Ignored</span><input></label>`,
     ],
@@ -185,12 +212,8 @@ describe(`SettingsSection`, () => {
       title: `Atoms`,
       changed_keys: [`k`],
       on_reset_key: () => undefined,
-      descriptions_open: true,
-      children: raw_snippet(
-        html.replace(`data-key="k"`, `data-key="k" data-description="Desc"`),
-      ),
+      children: raw_snippet(html),
     })
-    expect(doc_query(`.settings-row-description`).textContent).toBe(`Desc`)
     expect(doc_query(`.setting-reset-button`).getAttribute(`aria-label`)).toBe(
       `Reset ${label} to default`,
     )
@@ -198,40 +221,24 @@ describe(`SettingsSection`, () => {
     if (input) expect(input.getAttribute(`aria-label`)).toBe(label)
   })
 
-  test(`reveals row descriptions with an accessible section toggle`, async () => {
+  // descriptions are searchable text and tooltips, never inline: no toggle, nothing appended
+  test(`renders no description text or toggle, and keeps nested rows' generated labels`, async () => {
     render(SettingsSection, {
       title: `Pointer sensitivity`,
       children: raw_snippet(`
           <div data-key="wrapper">
             <label data-key="rotate_speed" data-description="Pointer rotation speed"><span>Rotate speed</span><input></label>
-            <label data-key="rotation_damping" data-description="Motion inertia after releasing the pointer"><span>Damping</span><input></label>
             <section class="settings-section"><label data-key="nested" data-description="Nested description"><input aria-label="Nested label" data-auto-label="Nested label"><input aria-label="Nested label" data-auto-label="Nested label"></label></section>
           </div>
         `),
     })
-
-    const toggle = doc_query(`.description-toggle`)
-    expect(toggle.getAttribute(`aria-expanded`)).toBe(`false`)
-    // the toggle names the section whose descriptions it reveals
-    const { id } = doc_query(`section.settings-section`)
-    expect([id === ``, toggle.getAttribute(`aria-controls`)]).toEqual([false, id])
-    expect(document.querySelectorAll(`.settings-row-description`)).toHaveLength(0)
+    expect(document.querySelectorAll(`.settings-section-heading button`)).toHaveLength(0)
+    expect(document.body.textContent).not.toContain(`Pointer rotation speed`)
     const nested_controls = [...document.querySelectorAll(`[data-key="nested"] input`)]
     expect(nested_controls.map((control) => control.getAttribute(`aria-label`))).toEqual([
       `Nested label`,
       `Nested label`,
     ])
-
-    await click(toggle)
-    expect(toggle.getAttribute(`aria-expanded`)).toBe(`true`)
-    expect(
-      [...document.querySelectorAll(`.settings-row-description`)].map(
-        (description) => description.textContent,
-      ),
-    ).toEqual([`Pointer rotation speed`, `Motion inertia after releasing the pointer`])
-
-    await click(toggle)
-    expect(document.querySelectorAll(`.settings-row-description`)).toHaveLength(0)
 
     // Cleaning up a keyed wrapper must leave nested rows' generated labels intact too.
     doc_query(`[data-key="wrapper"]`).removeAttribute(`data-key`)
@@ -244,30 +251,20 @@ describe(`SettingsSection`, () => {
     )
   })
 
-  // two keys overridden, two omitted, so both halves of the merge run; the interpolating
-  // default lowercases the title
-  test(`labels reword the heading actions, key by key`, async () => {
+  // two keys overridden, one omitted, so both halves of the merge run
+  test(`labels reword the section and row reset buttons`, async () => {
     render(SettingsSection, {
       title: `Atoms`,
       changed_keys: [`radius`],
       on_reset_key: () => undefined,
       labels: {
-        explain: `Erklären`,
         reset_section: (section_title: string) => `${section_title} zurücksetzen`,
         reset_key: (setting_key: string) => `${setting_key} zurücksetzen`,
       },
       children: raw_snippet(
-        `<label data-key="radius" data-description="Rendered atom radius"><span>Radius</span><input value="2"></label>`,
+        `<label data-key="radius"><span>Radius</span><input value="2"></label>`,
       ),
     })
-
-    const explain = doc_query(`.description-toggle`)
-    expect([explain.textContent?.trim(), explain.getAttribute(`aria-label`)]).toEqual([
-      `Erklären`,
-      `Show descriptions for atoms`,
-    ])
-    await click(explain)
-    expect(explain.getAttribute(`aria-label`)).toBe(`Hide descriptions for atoms`)
 
     const names = (node: Element) =>
       [`title`, `aria-label`].map((attribute) => node.getAttribute(attribute))
@@ -290,43 +287,26 @@ describe(`SettingsSection`, () => {
     ]).toEqual([`Atom radius zurücksetzen`, `Atom radius zurücksetzen`, `Atom radius`])
   })
 
-  // the description used to be snapshotted at mount and written back on every refresh, so a
-  // caller's later `data-description` was reverted (or deleted, if added after mount)
-  test.each([
-    [`a mount-time description`, ` data-description="Old text"`],
-    [`no description at mount`, ``],
-  ])(`follows a caller's later data-description after %s`, async (_, attribute) => {
-    render(SettingsSection, {
-      title: `Atoms`,
-      descriptions_open: true,
-      on_reset_key: () => undefined,
-      children: raw_snippet(
-        `<label data-key="radius"${attribute}><span>Radius</span><input></label>`,
-      ),
-    })
-    doc_query(`[data-key="radius"]`).setAttribute(`data-description`, `New text`)
-    await tick()
-    expect(doc_query(`[data-key="radius"]`).getAttribute(`data-description`)).toBe(
-      `New text`,
-    )
-    expect(doc_query(`.settings-row-description`).textContent).toBe(`New text`)
-  })
-
   // Pressing the reset button removes it, which used to drop focus to <body>.
-  test(`keyboard reset moves focus to the row's control instead of losing it`, async () => {
-    const tracked = mount_tracked_section(
-      { radius: 2 },
-      `<label data-key="radius"><span>Radius</span><input value="2"></label>`,
-      { radius: 1 },
-    )
-    const button = doc_query(`.setting-reset-button`)
-    button.focus()
-    await click(button)
+  test.each([`light`, `open`] as const)(
+    `keyboard reset moves focus to the row's control instead of losing it (%s DOM)`,
+    async (mode) => {
+      const target = tree_target(mode)
+      const tracked = mount_tracked_section(
+        { radius: 2 },
+        `<label data-key="radius"><span>Radius</span><input value="2"></label>`,
+        { radius: 1 },
+        target,
+      )
+      const button = tree_query(target, `.setting-reset-button`)
+      button.focus()
+      await click(button)
 
-    expect(tracked.values.radius).toBe(1)
-    expect(document.querySelector(`.setting-reset-button`)).toBeNull()
-    expect(document.activeElement).toBe(doc_query(`[data-key="radius"] input`))
-  })
+      expect(tracked.values.radius).toBe(1)
+      expect(target.querySelector(`.setting-reset-button`)).toBeNull()
+      expect(active_in(target)).toBe(tree_query(target, `[data-key="radius"] input`))
+    },
+  )
 
   test(`reserves reset gutters for every keyed row, before and after edits`, async () => {
     const tracked = mount_tracked_section(
@@ -346,17 +326,6 @@ describe(`SettingsSection`, () => {
     expect(row.classList).toContain(`setting-resettable`)
   })
 
-  test(`ignores missing and explicitly empty descriptions`, () => {
-    render(SettingsSection, {
-      title: `Atoms`,
-      children: raw_snippet(
-        `<div><div data-key="radius" data-description=""></div><div data-key="unrelated"></div></div>`,
-      ),
-    })
-    expect(document.querySelector(`.description-toggle`)).toBeNull()
-    expect(doc_query(`[data-key="radius"]`).dataset.description).toBe(``)
-  })
-
   test(`refreshes replaced controls, changed keys, and remounted rows`, async () => {
     render(SettingsSectionRerenderHarness, {})
 
@@ -364,23 +333,26 @@ describe(`SettingsSection`, () => {
       document.querySelector<HTMLElement>(`[data-generation]`)
     const row_query = (selector: string) => settings_row()?.querySelector(selector)
     const expect_single_enhancement = (): void => {
-      for (const selector of [`.settings-row-description`, `.setting-reset-button`]) {
-        expect(settings_row()?.querySelectorAll(selector)).toHaveLength(1)
-      }
+      expect(settings_row()?.querySelectorAll(`.setting-reset-button`)).toHaveLength(1)
     }
 
-    // same nodes, not replacements: a value edit re-enhances in place instead of tearing
-    // every description and reset button off and back on
-    const palette_selector = `[data-key="palette"] .settings-row-description`
-    const palette_description = doc_query(palette_selector)
     await click(`[data-testid="change-radius"]`)
-    expect(doc_query(palette_selector)).toBe(palette_description)
     expect_single_enhancement()
     expect(row_query(`input`)?.getAttribute(`aria-label`)).toBe(`Radius`)
 
+    // same reset button, not a replacement: new changed_keys and a new input re-enhance the
+    // row in place instead of tearing its reset button off and back on
+    const radius_reset = row_query(`.setting-reset-button`)
+    const slider = row_query(`input`)
+    assert(slider instanceof HTMLInputElement)
+    slider.value = `3`
+    slider.dispatchEvent(new Event(`input`, { bubbles: true }))
+    await tick()
+    expect(row_query(`.setting-reset-button`)).toBe(radius_reset)
     const previous_input = row_query(`input`)
     await click(`[data-testid="replace-input"]`)
     expect(row_query(`input`)).not.toBe(previous_input)
+    expect(row_query(`.setting-reset-button`)).toBe(radius_reset)
     expect(row_query(`input`)?.getAttribute(`aria-label`)).toBe(`Radius`)
     expect_single_enhancement()
 
@@ -408,7 +380,6 @@ describe(`SettingsSection`, () => {
 
     await click(row_query(`.setting-reset-button`))
     expect(row_query(`.setting-reset-button`)).toBeNull()
-    expect(settings_row()?.querySelectorAll(`.settings-row-description`)).toHaveLength(1)
     expect(document.querySelector(`.reset-button`)).toBeNull()
   })
 })

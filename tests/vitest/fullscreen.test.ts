@@ -1,5 +1,5 @@
 import FullscreenButton from '#lib/FullscreenButton.svelte'
-import { sync_fullscreen } from '#lib/browser/index.ts'
+import { fullscreen_container, sync_fullscreen } from '#lib/browser/index.ts'
 import * as icons from '#lib/icons.ts'
 import type { ComponentProps } from 'svelte'
 import { createRawSnippet, tick } from 'svelte'
@@ -13,17 +13,17 @@ import {
   test,
   vi,
 } from 'vite-plus/test'
-import { click, create_element, press_key, render } from './index'
+import { click, create_element, emulate_fullscreen, press_key, render } from './index'
 
 // happy-dom implements no part of the Fullscreen API, so requestFullscreen,
 // exitFullscreen and the fullscreenElement getter are stubbed. The stubs keep one
 // document-wide element like a browser does, so the per-wrapper keying lives in the source.
-let fullscreen_element: Element | null = null
+let set_element: ReturnType<typeof emulate_fullscreen>
 let request_calls: Element[] = []
 
 // browsers fire fullscreenchange once the request settles, so dispatch off a microtask
 const set_fullscreen_element = (element: Element | null): Promise<void> => {
-  fullscreen_element = element
+  set_element(element)
   return Promise.resolve().then(() => {
     document.dispatchEvent(new Event(`fullscreenchange`))
   })
@@ -36,21 +36,16 @@ const settle = async (): Promise<void> => {
 }
 
 beforeEach(() => {
-  fullscreen_element = null
+  set_element = emulate_fullscreen()
   request_calls = []
   document.body.style.backgroundColor = ``
   document.documentElement.style.backgroundColor = ``
-  Object.defineProperty(document, `fullscreenElement`, {
-    configurable: true,
-    get: () => fullscreen_element,
-  })
   Element.prototype.requestFullscreen = vi.fn(function (this: Element) {
     request_calls.push(this)
     return set_fullscreen_element(this)
   })
   document.exitFullscreen = vi.fn(() => set_fullscreen_element(null))
   onTestFinished(() => {
-    Reflect.deleteProperty(document, `fullscreenElement`)
     Reflect.deleteProperty(Element.prototype, `requestFullscreen`)
     Reflect.deleteProperty(document, `exitFullscreen`)
   })
@@ -60,8 +55,9 @@ type ButtonProps = Partial<ComponentProps<typeof FullscreenButton>>
 
 // this file isn't compiled by the Svelte plugin so $state is unavailable - a
 // getter/setter pair backed by fromStore mimics a parent's bind:fullscreen
-const mount_button = (props: ButtonProps = {}) => {
-  const wrapper = create_element()
+const mount_button = (props: ButtonProps = {}, in_shadow = false) => {
+  const wrapper = in_shadow ? document.createElement(`div`) : create_element()
+  if (in_shadow) create_element().attachShadow({ mode: `open` }).append(wrapper)
   const flag = writable(false)
   const flag_proxy = fromStore(flag)
   const unmount_button = render(
@@ -268,8 +264,7 @@ describe(`flag <-> browser sync`, () => {
   test(`canceling a pending entry does not re-enter when the request settles`, async () => {
     const entry_request = Promise.withResolvers<undefined>()
     const exit_request = Promise.withResolvers<undefined>()
-    const set_fullscreen_without_event = (element: Element) =>
-      void (fullscreen_element = element)
+    const set_fullscreen_without_event = (element: Element) => set_element(element)
     Element.prototype.requestFullscreen = vi.fn(function (this: Element) {
       request_calls.push(this)
       return entry_request.promise.then(() => set_fullscreen_without_event(this))
@@ -349,7 +344,7 @@ describe(`flag <-> browser sync`, () => {
   test(`an entry overtaken by an exit before its event leaves the button working`, async () => {
     const on_change = vi.fn()
     const { button, flag, wrapper } = mount_button({ on_change })
-    const enter_without_event = (element: Element) => void (fullscreen_element = element)
+    const enter_without_event = (element: Element) => set_element(element)
     Element.prototype.requestFullscreen = vi.fn(function (this: Element) {
       request_calls.push(this)
       enter_without_event(this) // entered, but the fullscreenchange is still to come
@@ -357,7 +352,7 @@ describe(`flag <-> browser sync`, () => {
     })
     await click(button)
     await settle()
-    fullscreen_element = null // exited before either event was delivered
+    set_element(null) // exited before either event was delivered
     document.dispatchEvent(new Event(`fullscreenchange`)) // the entry's, now reading "out"
     document.dispatchEvent(new Event(`fullscreenchange`)) // the exit's
     await settle()
@@ -566,6 +561,54 @@ describe(`fullscreen background`, () => {
       expect(wrapper.style.getPropertyValue(css_var)).toBe(``)
     },
   )
+  // a theme toggle while fullscreen repaints the page: background and scheme both follow
+  test.each([
+    [`rgb(7, 8, 9)`, `dark`, `rgb(250, 250, 250)`, `light`],
+    [`rgb(250, 250, 250)`, `light`, `rgb(7, 8, 9)`, `dark`],
+  ])(
+    `on a %s page the wrapper's color-scheme is %s, then follows a toggle, restored on exit`,
+    async (bg, scheme, toggled_bg, toggled_scheme) => {
+      document.body.style.backgroundColor = bg
+      const { button, wrapper } = mount_button()
+      wrapper.style.colorScheme = `normal`
+      button.click()
+      await settle()
+      expect(wrapper.style.colorScheme).toBe(scheme)
+      document.body.style.backgroundColor = toggled_bg
+      await settle() // the theme watcher's MutationObserver delivers off a microtask
+      expect(wrapper.style.colorScheme).toBe(toggled_scheme)
+      expect(wrapper.style.getPropertyValue(`--fullscreen-bg`)).toBe(toggled_bg)
+      button.click()
+      await settle()
+      expect(wrapper.style.colorScheme).toBe(`normal`)
+      // a scheme someone else set while fullscreen (a theme watcher) survives the exit
+      button.click()
+      await settle()
+      wrapper.style.colorScheme = `only light`
+      button.click()
+      await settle()
+      expect(wrapper.style.colorScheme).toBe(`only light`)
+    },
+  )
+
+  test(`a wrapper inside a shadow root goes and stays fullscreen with its background`, async () => {
+    document.body.style.backgroundColor = `rgb(7, 8, 9)`
+    const change = vi.fn()
+    const { button, wrapper, flag } = mount_button({ on_change: change }, true)
+    button.click()
+    await settle()
+    // document.fullscreenElement is the shadow host, not the wrapper
+    expect(document.fullscreenElement).not.toBe(wrapper)
+    expect(get(flag)).toBe(true)
+    expect(change.mock.calls).toEqual([[true]])
+    expect(wrapper.style.getPropertyValue(`--fullscreen-bg`)).toBe(`rgb(7, 8, 9)`)
+
+    button.click()
+    await settle()
+    expect(get(flag)).toBe(false)
+    expect(change.mock.calls).toEqual([[true], [false]])
+    expect(wrapper.style.getPropertyValue(`--fullscreen-bg`)).toBe(``)
+  })
 })
 
 test(`renaming bg_css_var or unmounting mid-fullscreen leaves no stale var`, async () => {
@@ -658,4 +701,32 @@ describe(`button rendering`, () => {
       expect(button.textContent?.trim()).toBe(expected)
     },
   )
+})
+
+// the document reports only the outermost host of a fullscreen element in a shadow root, so
+// the lookup descends the open roots to the element itself before checking ancestry
+test(`fullscreen_container finds fullscreen ancestors across shadow roots`, async () => {
+  const page_wrapper = create_element()
+  const outer_host = document.createElement(`div`)
+  page_wrapper.append(outer_host)
+  const outer_root = outer_host.attachShadow({ mode: `open` })
+  const inner_wrapper = document.createElement(`section`)
+  const inner_host = document.createElement(`div`)
+  const sibling = document.createElement(`p`)
+  inner_wrapper.append(inner_host)
+  outer_root.append(inner_wrapper, sibling)
+  const node = document.createElement(`span`)
+  inner_host.attachShadow({ mode: `open` }).append(node)
+  const cases: [Element | null, Element | null][] = [
+    [null, null],
+    [page_wrapper, page_wrapper],
+    [inner_wrapper, inner_wrapper],
+    [node, node],
+    [sibling, null],
+    [create_element(), null],
+  ]
+  for (const [fullscreen, expected] of cases) {
+    await set_fullscreen_element(fullscreen)
+    expect(fullscreen_container(node)).toBe(expected)
+  }
 })

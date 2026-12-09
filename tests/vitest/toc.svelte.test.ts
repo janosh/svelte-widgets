@@ -12,7 +12,16 @@ import {
   test,
   vi,
 } from 'vite-plus/test'
-import { click, doc_query, next_task, press_key, render, raw_snippet } from './index'
+import {
+  active_in,
+  click,
+  doc_query,
+  next_task,
+  press_key,
+  render,
+  raw_snippet,
+  tree_target,
+} from './index'
 
 type TocProps = ComponentProps<typeof Toc>
 
@@ -716,6 +725,31 @@ describe(`Toc`, () => {
       expect(silent).not.toHaveBeenCalled()
     },
   )
+
+  // the window click listener sees a press inside a widget's shadow root on its host, so
+  // only the composed path tells a press inside the open ToC from one outside it
+  test(`an open ToC in a shadow root stays open on presses inside it and keeps its arrows`, async () => {
+    set_headings(2)
+    set_window_width(600)
+    const props = $state<TocProps>({ dynamic: true, open: true })
+    const target = tree_target(`open`)
+    render(Toc, props, target)
+    await tick()
+    target
+      .querySelector(`aside.toc nav`)
+      ?.dispatchEvent(new MouseEvent(`click`, { bubbles: true, composed: true }))
+    await tick()
+    expect(props.open).toBe(true)
+    // the ToC's own arrows still work with focus on one of its links
+    const links = [...target.querySelectorAll<HTMLElement>(`aside.toc nav a`)]
+    links[1].focus()
+    expect(press_key(links[1], `ArrowUp`, { composed: true }).defaultPrevented).toBe(true)
+    expect(active_in(target)).toBe(links[0])
+    // and leaves Enter on a focused link to the link itself
+    expect(press_key(links[0], `Enter`, { composed: true }).defaultPrevented).toBe(false)
+    await click(document.body)
+    expect(props.open).toBe(false)
+  })
 
   test(`an on_open that closes the ToC again still reports the close`, async () => {
     set_headings(2)

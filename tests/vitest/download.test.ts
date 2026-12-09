@@ -1,5 +1,10 @@
-import { blob_to_data_url, download, type DownloadData } from '#lib/browser/index.ts'
-import { expect, test, vi } from 'vite-plus/test'
+import {
+  blob_to_data_url,
+  download,
+  set_download_handler,
+  type DownloadData,
+} from '#lib/browser/index.ts'
+import { expect, onTestFinished, test, vi } from 'vite-plus/test'
 
 // fake timers hold the deferred revoke until the test advances them; the click may throw
 const stub = (click = () => {}) => {
@@ -39,14 +44,23 @@ test(`download still revokes the URL when the click throws`, async () => {
   expect(revoke).toHaveBeenCalledExactlyOnceWith(`blob:file`)
 })
 
-test(`download defers to a global download override`, () => {
-  const host_download = vi.fn()
-  vi.stubGlobal(`download`, host_download)
+test(`download goes through the host's download handler until it is disposed`, () => {
+  const [first, second] = [vi.fn(), vi.fn()]
+  const dispose_first = set_download_handler(first)
+  onTestFinished(dispose_first) // a failed assertion must not leak the handler into other files
   const { create } = stub()
   download(`{}`, `data.json`, `application/json`)
-  expect(host_download).toHaveBeenCalledWith(`{}`, `data.json`, `application/json`)
+  expect(first).toHaveBeenCalledExactlyOnceWith(`{}`, `data.json`, `application/json`)
   expect(create).not.toHaveBeenCalled()
-  vi.unstubAllGlobals()
+  // a stale disposer leaves the handler that replaced it
+  const dispose_second = set_download_handler(second)
+  onTestFinished(dispose_second)
+  dispose_first()
+  download(`{}`, `data.json`, `application/json`)
+  expect(second).toHaveBeenCalledOnce()
+  dispose_second()
+  download(`{}`, `data.json`, `application/json`)
+  expect([first, second, create].map((fn) => fn.mock.calls.length)).toEqual([1, 1, 1])
 })
 
 test(`blob_to_data_url encodes the blob as base64 with its type`, async () => {

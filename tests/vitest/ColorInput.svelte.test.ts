@@ -213,6 +213,14 @@ describe(`ColorInput`, () => {
       },
     })
     expect(target.querySelector(`legend`)?.textContent).toBe(`Surface`)
+    // unset, the legend takes the default label; null drops it, leaving the caller's
+    // aria-label to name the fieldset
+    expect(mount_color().target.querySelector(`legend`)?.textContent).toBe(`Color`)
+    const unlabelled = mount_color({ label: null, 'aria-label': `Surface` }).target
+    expect(unlabelled.querySelector(`legend`)).toBeNull()
+    expect(unlabelled.querySelector(`fieldset`)?.getAttribute(`aria-label`)).toBe(
+      `Surface`,
+    )
     expect(input(`color`).getAttribute(`aria-label`)).toBe(`Farbe wählen`)
     expect(input(`text`).getAttribute(`aria-label`)).toBe(`Hex-Farbe`)
     expect(input(`number`).closest(`label`)?.textContent).toContain(`Deckkraft`)

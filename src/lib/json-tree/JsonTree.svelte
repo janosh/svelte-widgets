@@ -8,18 +8,18 @@
     ChevronCollapse,
     ChevronExpand,
     Copy,
-    Cross,
+    Close,
     Download,
     Search,
   } from '../icons'
   import { copy_text, download } from '../browser/index'
   import { create_key_selector } from '../internal/key-selector.svelte.ts'
   import { JSON_TREE_LABELS, merge_defaults } from '../labels'
-  import { is_editable_event_target, is_modifier_chord } from '../shortcuts'
+  import { is_modifier_chord, is_typing_event } from '../shortcuts'
   import { clamp } from '../utils'
   import { tick, untrack } from 'svelte'
   import { highlight_matches, tooltip } from '../attachments/index'
-  import { escape_layer } from '../attachments/shared'
+  import { escape_layer, focus_within } from '../attachments/shared'
   import type { HTMLAttributes } from 'svelte/elements'
   import type { CmdAction } from '../types'
   import { SvelteSet } from 'svelte/reactivity'
@@ -269,7 +269,7 @@
       ),
     )
     if (hidden_by === undefined) return
-    skip_dom_focus = !content_element?.contains(document.activeElement)
+    skip_dom_focus = !focus_within(content_element)
     set_focused(hidden_by)
   }
 
@@ -446,7 +446,7 @@
       return
     }
     // Everything below moves tree focus or hijacks Ctrl/Cmd+C; F3 above stays global
-    if (is_editable_event_target(event.target)) return
+    if (is_typing_event(event)) return
     if (event.key === `Escape`) {
       selected_paths.clear()
       return
@@ -522,10 +522,9 @@
   class={[`json-tree`, rest.class]}
   onkeydown={handle_tree_keydown}
   {@attach (node) =>
-    escape_layer(
-      (event) => !is_editable_event_target(event.target) && selected_paths.size > 0,
-      { while_focused: node },
-    )}
+    escape_layer((event) => !is_typing_event(event) && selected_paths.size > 0, {
+      while_focused: node,
+    })}
 >
   {#if ui.header !== false}
     <header class="json-tree-header">
@@ -550,7 +549,7 @@
             title={msg.clear_search}
             {@attach tooltip()}
           >
-            <Icon icon={Cross} style="width: 12px; height: 12px" />
+            <Icon icon={Close} style="width: 12px; height: 12px" />
           </button>
         {/if}
       </div>
@@ -662,7 +661,7 @@
             title={msg.unpin}
             aria-label={msg.unpin_path(pinned_path)}
           >
-            <Icon icon={Cross} />
+            <Icon icon={Close} />
           </button>
         </div>
       {/each}

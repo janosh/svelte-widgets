@@ -239,11 +239,35 @@ describe(`export_figure as SVG`, () => {
       if (viewbox) {
         expect(result).toContain(`viewBox="${viewbox}"`)
         const [, , width, height] = viewbox.split(` `)
+        // natural size for <img> and vector tools, scaled to the window opened on its own
         expect(result).toContain(`width="${width}" height="${height}"`)
-      } else expect(result).not.toContain(`viewBox=`)
+        const root = parse_svg(result)
+        expect(root.lastElementChild?.textContent).toBe(
+          `@media all{#${root.id}{width:100%;height:auto}}`,
+        )
+      } else {
+        expect(result).not.toContain(`viewBox=`)
+        expect(result).not.toContain(`<style`) // no size to scale from
+      }
       expect(svg.attributes).toHaveLength(original_attrs)
     },
   )
+
+  // CairoSVG renders a root with an inline height: auto blank, so the sizing stays out of it
+  test(`scales the root by an @media rule on its own id, never its inline style`, async () => {
+    const named = `<svg id="fig" viewBox="0 0 10 10" style="overflow: visible"><rect id="box" width="5" height="5"/></svg>`
+    const [first, second] = [await export_svg(named), await export_svg(named)]
+    expect(first.outerHTML).toBe(second.outerHTML) // stable across exports
+    expect((first as SVGSVGElement).style.cssText).toBe(`overflow: visible;`)
+    expect(first.id).toMatch(/^f[\da-z]+-0$/) // the renamed id the rule targets
+    expect(first.querySelector(`rect`)?.id).not.toBe(first.id)
+    expect(first.lastElementChild?.textContent).toBe(
+      `@media all{#${first.id}{width:100%;height:auto}}`,
+    )
+    const unnamed = await export_svg(`<svg viewBox="0 0 10 10"><rect id="box"/></svg>`)
+    expect(unnamed.id).toMatch(/^f[\da-z]+$/)
+    expect(unnamed.querySelector(`rect`)?.id).toBe(`${unnamed.id}-0`)
+  })
 
   test.each([
     { attribute_width: `4`, style_width: ``, expected: `-2 -2 104 54` },
@@ -712,7 +736,11 @@ describe(`export_figure of a figure holding canvases`, () => {
     ).toEqual([`0 0 40 20`, `40`, `20`])
     // the backdrop, then the viewer in paint order: its own background, controls and live
     // regions left out
-    expect([...exported.children].map((node) => node.localName)).toEqual([`rect`, `g`])
+    expect([...exported.children].map((node) => node.localName)).toEqual([
+      `rect`,
+      `g`,
+      `style`,
+    ])
     expect(exported.firstElementChild?.getAttribute(`fill`)).toBe(`white`)
     const drawn = [...(exported.querySelector(`g`)?.children ?? [])].map(
       (node) =>

@@ -32,10 +32,14 @@ export const discover_columns = <Row extends object>(rows: Row[]): Column<Row>[]
 // Head and tail of a long cell string for a middle ellipsis, split on graphemes so combining
 // marks and emoji aren't torn apart. Strings at or below MIDDLE_ELLIPSIS_MIN_LENGTH render whole.
 export const MIDDLE_ELLIPSIS_MIN_LENGTH = 16
+// A space at the split becomes a no-break space: the halves render as flex-item pseudo-elements,
+// which trim edge spaces ("diatomic nonmetal" showed as "diatomicnonmetal"). Same lengths, so
+// offsets into the text still line up.
 export const middle_ellipsis_parts = (text: string): [string, string] => {
   const chars = Array.from(grapheme_segmenter.segment(text), ({ segment }) => segment)
   const split_at = chars.length - Math.min(8, Math.floor(chars.length / 2))
-  return [chars.slice(0, split_at).join(``), chars.slice(split_at).join(``)]
+  const [start, end] = [chars.slice(0, split_at).join(``), chars.slice(split_at).join(``)]
+  return [start.replace(/ $/, `\u00A0`), end.replace(/^ /, `\u00A0`)]
 }
 
 // Missing values, NaN and invalid dates render as n/a, sort to the bottom and never match a

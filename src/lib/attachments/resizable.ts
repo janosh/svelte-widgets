@@ -1,3 +1,4 @@
+import { untrack } from 'svelte'
 import type { Attachment } from 'svelte/attachments'
 import { merge_defaults, RESIZABLE_LABELS, type ResizableLabels } from '../labels'
 import { clamp } from '../utils'
@@ -346,7 +347,9 @@ export const resizable =
     // Handles stay detached until all setup reads (borders above, size and limits here) are
     // done, as each read after a DOM write forces a synchronous style and layout pass.
     // Absolute handles and `position: relative` don't change the size measured here.
-    sync_separator_values()
+    // Untracked: a limit function is resolved per gesture, and state it reads (a caller's cap)
+    // would otherwise rebuild the handles, dropping a gesture when it changes mid-resize.
+    untrack(() => sync_separator_values())
     if (previous_position !== undefined) node.style.position = `relative`
     node.append(...handles)
 

@@ -344,7 +344,7 @@ const create_tooltip_manager = (doc: Document, on_empty: () => void) => {
     // (and take its clicks); re-entering the trigger brings it back. Only a focus-only
     // tooltip stays, since there the press's focus is the show state.
     if (tooltip_trigger(active.registration.options) === `focus`) return
-    if (event.target instanceof Node && active.trigger.contains(event.target)) {
+    if (event.composedPath().includes(active.trigger)) {
       hide_active(`pointer`, { dismiss: `pointer` })
     }
   }
@@ -535,8 +535,15 @@ const create_tooltip_manager = (doc: Document, on_empty: () => void) => {
     if (surface.hasAttribute(`popover`) && surface.matches(`:popover-open`))
       surface.hidePopover()
     hide_surface()
-    if (dismiss) closing.pointer_surface = false
-    else {
+    if (dismiss) {
+      closing.pointer_surface = false
+      // The pointer may stay on the trigger, and the press that dismissed it can flip its
+      // title (collapse ⇄ expand): keep stripping it, else the native tooltip shows meanwhile
+      active_observer.observe(closing.trigger, {
+        attributes: true,
+        attributeFilter: [`title`],
+      })
+    } else {
       release_delegated_title(closing.registration, closing.trigger)
       active = null
     }
@@ -581,6 +588,8 @@ const create_tooltip_manager = (doc: Document, on_empty: () => void) => {
       }
       changed_attributes.push(...also_changed)
     }
+    // a dismissed tooltip only keeps its trigger's title stripped until the pointer leaves
+    if (!observed.open) return
     const content_changed = changed_attributes.some((attribute) =>
       TOOLTIP_CONTENT_ATTRIBUTES.includes(attribute),
     )

@@ -46,6 +46,9 @@ describe(`NumberRangeInput`, () => {
     ).toBeGreaterThan(0)
     expect(number.valueAsNumber).toBe(0.5)
     expect(range.valueAsNumber).toBe(0.5)
+    // the number field takes the size every pane field shares, so it matches a select beside it
+    number.parentElement?.style.setProperty(`--pane-field-size`, `21px`)
+    expect(getComputedStyle(number).fontSize).toBe(`21px`)
 
     await fire_input(number, `0.8`, `input`)
     expect(props.value).toBe(0.8)

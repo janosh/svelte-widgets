@@ -27,12 +27,20 @@
     highlight_matches as attach_highlight_matches,
     portal,
   } from './attachments/index'
-  import { escape_layer, fallback_name, is_composing } from './attachments/shared'
+  import {
+    deep_active_element,
+    escape_layer,
+    fallback_name,
+    focus_within,
+    focusable,
+    is_active_element,
+    is_composing,
+  } from './attachments/shared'
   import { create_wiggle } from './attachments/wiggle'
   import Spinner from './Spinner.svelte'
   import Icon from './Icon.svelte'
   import LiveMessage from './LiveMessage.svelte'
-  import { ChevronDown, ChevronExpand, ChevronRight, Cross, Ban } from './icons'
+  import { ChevronDown, ChevronExpand, ChevronRight, Close, Ban } from './icons'
   import { merge_defaults, MULTI_SELECT_LABELS } from './labels'
   import type {
     MultiSelectCloseVia,
@@ -887,17 +895,14 @@
     handler(event)
     void tick().then(() => {
       if (button instanceof HTMLElement && button.isConnected) return
-      const active = document.activeElement
+      const active = deep_active_element()
       if (!active || active === document.body) focus_input_without_open()
     })
   }
 
   function focus_input_without_open(only_if_internal = false) {
-    const active_element = document.activeElement
-    const focus_is_internal =
-      active_element instanceof Node &&
-      (outer_div?.contains(active_element) || options_list_el?.contains(active_element))
-    if (!input || active_element === input || (only_if_internal && !focus_is_internal))
+    const focus_is_internal = focus_within(outer_div) || focus_within(options_list_el)
+    if (!input || is_active_element(input) || (only_if_internal && !focus_is_internal))
       return
     suppress_next_focus_open = true
     try {
@@ -909,7 +914,7 @@
 
   function close_dropdown(via: MultiSelectCloseVia, retain_focus = false) {
     if (!open) return
-    const focus_before_onclose = document.activeElement
+    const focus_before_onclose = deep_active_element()
     open = false
     show_all_input_options = false
     if (!retain_focus) input?.blur()
@@ -917,7 +922,7 @@
     is_user_message_active = false
     on_close?.({ via })
     // skip when on_close moved focus itself
-    if (retain_focus && document.activeElement === focus_before_onclose) {
+    if (retain_focus && deep_active_element() === focus_before_onclose) {
       focus_input_without_open()
       tick().then(() => focus_input_without_open(true))
     }
@@ -930,12 +935,7 @@
   $effect(() => {
     if (!disabled) return
     untrack(() => {
-      const { activeElement } = document
-      if (
-        activeElement instanceof HTMLElement &&
-        options_list_el?.contains(activeElement)
-      )
-        activeElement.blur()
+      if (focus_within(options_list_el)) focusable(deep_active_element())?.blur()
       close_dropdown(`disabled`)
     })
   })
@@ -1611,7 +1611,7 @@
     {#if remove_icon}
       {@render remove_icon(icon_props)}
     {:else}
-      <Icon icon={Cross} style="width: {icon_props.is_remove_all ? 17 : 15}px" />
+      <Icon icon={Close} style="width: {icon_props.is_remove_all ? 17 : 15}px" />
     {/if}
   </button>
 {/snippet}
@@ -1993,6 +1993,7 @@
                 class="group-collapse-toggle"
                 aria-expanded={!collapsed}
                 aria-label={msg.group(group_name)}
+                title={collapsed ? msg.expand_group : msg.collapse_group}
                 onclick={handle_toggle}
               >
                 <Icon icon={collapsed ? ChevronRight : ChevronDown} style="width: 12px" />

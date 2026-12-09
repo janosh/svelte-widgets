@@ -5,7 +5,7 @@
   import { tick, type Snippet } from 'svelte'
   import { SvelteMap } from 'svelte/reactivity'
   import type { HTMLAttributes } from 'svelte/elements'
-  import { is_editable_event_target, is_modifier_chord } from './shortcuts'
+  import { is_modifier_chord, is_typing_event } from './shortcuts'
 
   let {
     nodes,
@@ -168,7 +168,7 @@
     if (ids.has(node.id)) on_select?.(node)
   }
   function keydown(event: KeyboardEvent): void {
-    if (is_editable_event_target(event.target) || event.altKey) return
+    if (is_typing_event(event) || event.altKey) return
     if (!multiple && is_modifier_chord(event)) return
     const toggle = event.ctrlKey || event.metaKey
     if (multiple && toggle && event.key.toLowerCase() === `a`) {
@@ -250,11 +250,12 @@
         }}
         onkeydown={() => {}}
       >
-        {#if expandable}<button
+        {#if expandable}{@const toggle_name = `${open ? `Collapse` : `Expand`} ${node.label}`}<button
             type="button"
             tabindex="-1"
             disabled={node.disabled}
-            aria-label={`${open ? `Collapse` : `Expand`} ${node.label}`}
+            aria-label={toggle_name}
+            title={toggle_name}
             onclick={(event) => {
               event.stopPropagation()
               void focus_node(node.id)

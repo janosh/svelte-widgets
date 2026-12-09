@@ -606,10 +606,12 @@ function rename_ids(root: Element, name: (idx: number) => string): void {
 
 // Stable ids that still differ between figures, so two exports inlined in one page don't
 // resolve each other's clip paths: a hash of the figure with its ids numbered prefixes them.
-function renumber_ids(root: Element): void {
+// Returns the prefix, itself an id no renamed one takes.
+function renumber_ids(root: Element): string {
   rename_ids(root, (idx) => `id${idx}`)
   const prefix = `f${hash_string(root.outerHTML).toString(36)}`
   rename_ids(root, (idx) => `${prefix}-${idx}`)
+  return prefix
 }
 
 function svg_viewbox(svg: SVGElement): SvgViewbox | null {
@@ -659,7 +661,12 @@ async function chart_figure(
 // Standalone markup of a figure, whose tree it finishes in place: coordinates rounded (see
 // fraction_digits), ids renumbered, the viewBox padded by as much as strokes reach past it so
 // edge strokes aren't clipped. A `scale` (raster exports) sizes the root to its viewBox times
-// that in pixels. A `background` paints the whole viewBox behind the figure.
+// that in pixels. Without one (SVG files) the root keeps its viewBox size as width/height, the
+// natural size <img> and vector tools read, plus a rule sizing it width: 100%; height: auto,
+// which only applies opened on its own or inlined: there it scales to the window or container
+// width. The rule sits in @media: CairoSVG skips that, but reads an inline height: auto as 0 and
+// renders a blank figure.
+// A `background` paints the whole viewBox behind the figure.
 function serialize_svg(
   { svg, box, pad }: Figure,
   scale: number | null,
@@ -669,7 +676,7 @@ function serialize_svg(
   // the figure's accessible name, as a <title> since minify_clone drops aria attributes
   const name = svg.getAttribute(`aria-label`)
   minify_clone(svg, digits)
-  renumber_ids(svg)
+  const id_prefix = renumber_ids(svg)
   const viewbox = box && [box[0] - pad, box[1] - pad, box[2] + 2 * pad, box[3] + 2 * pad]
   if (background !== undefined) {
     const [x, y] = (viewbox ?? [0, 0]).map((coord) =>
@@ -698,6 +705,13 @@ function serialize_svg(
     : null
   if (viewbox) svg.setAttribute(`viewBox`, round_decimals(viewbox.join(` `), digits))
   if (size) set_attrs(svg, { width: size[0], height: size[1] })
+  if (size && scale === null) {
+    svg.id ||= id_prefix
+    const rule = `@media all{#${svg.id}{width:100%;height:auto}}`
+    svg.append(
+      Object.assign(document.createElementNS(SVG_NS, `style`), { textContent: rule }),
+    )
+  }
   // Whole pixels rarely keep the viewBox's aspect ratio exactly. Fitting it would letterbox
   // the figure by a fraction of a pixel, resampling every canvas frame in it and leaving a
   // see-through seam beside the background, so the raster stretches that fraction instead.

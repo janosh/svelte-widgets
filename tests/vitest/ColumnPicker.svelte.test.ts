@@ -68,6 +68,11 @@ describe(`ColumnPicker`, () => {
           })),
         })
         const trigger = get_trigger()
+        // the default trigger shows its text, so no aria-label or title repeats it
+        expect([
+          trigger.hasAttribute(`aria-label`),
+          trigger.hasAttribute(`title`),
+        ]).toEqual([false, false])
         expect(document.querySelector(`[role="group"]`)).toBeNull()
         await click(trigger)
         expect(trigger.getAttribute(`aria-expanded`)).toBe(`true`)
@@ -86,7 +91,7 @@ describe(`ColumnPicker`, () => {
       },
     )
 
-    test(`renders a custom trigger with a translated aria-label`, async () => {
+    test(`renders a custom trigger with a translated aria-label and title`, async () => {
       mount_menu(make_columns(), {
         open: false,
         labels: { trigger: `Spalten` },
@@ -96,7 +101,10 @@ describe(`ColumnPicker`, () => {
         })),
       })
       const trigger = get_trigger()
-      expect(trigger.getAttribute(`aria-label`)).toBe(`Spalten`)
+      expect([trigger.getAttribute(`aria-label`), trigger.title]).toEqual([
+        `Spalten`,
+        `Spalten`,
+      ])
       expect(trigger.textContent?.trim()).toBe(`closed`)
       await click(trigger)
       expect(trigger.getAttribute(`aria-expanded`)).toBe(`true`)

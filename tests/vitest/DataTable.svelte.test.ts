@@ -3480,6 +3480,8 @@ describe(`DataTable`, () => {
       // all rows, not just the 2 on the current page
       expect(written_text()).toBe(`Model A\nModel B\nModel C x`)
       expect(document.querySelector(`.action-menu`)).toBeNull()
+      // glyph buttons (› ») get their tooltip from the title
+      expect(doc_query(`button[aria-label="Next page"]`).title).toBe(`Next page`)
       await click(doc_query(`button[aria-label="Next page"]`))
       drag_cells([2, 0], [2, 1])
       expect(copy_cells()).toBe(`Model C x\t0.75`)

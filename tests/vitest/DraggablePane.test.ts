@@ -2,11 +2,14 @@ import DraggablePane from '#lib/DraggablePane.svelte'
 import pane_source from '#lib/DraggablePane.svelte?raw'
 import demo_page from '#root/src/routes/(demos)/(display)/draggable-pane/+page.md?raw'
 import { createRawSnippet, tick, type ComponentProps } from 'svelte'
+import { fromStore, writable } from 'svelte/store'
 import { describe, expect, onTestFinished, test, vi } from 'vite-plus/test'
 import {
+  active_in,
   click,
   create_element,
   doc_query,
+  emulate_fullscreen,
   fire_input,
   hover,
   mock_rect,
@@ -15,9 +18,11 @@ import {
   press_key,
   render,
   resize_observers,
-  stub_prop,
   stub_props,
   stub_resize_observer,
+  tree_query,
+  tree_target,
+  type TreeMode,
 } from './index'
 import TestPaneEscape from './TestPaneEscape.svelte'
 import TestPaneExternalToggles from './TestPaneExternalToggles.svelte'
@@ -42,15 +47,16 @@ describe(`DraggablePane`, () => {
   }))
 
   type PaneProps = Record<string, unknown>
-  const setup = async (props: PaneProps = {}) => {
-    render(DraggablePane, { children, ...props })
+  const setup = async (props: PaneProps = {}, mode: TreeMode = `light`) => {
+    const target = tree_target(mode)
+    render(DraggablePane, { children, ...props }, target)
     await tick()
-    const pane = doc_query<HTMLDivElement>(`.draggable-pane`)
+    const pane = tree_query<HTMLDivElement>(target, `.draggable-pane`)
     // happy-dom skips the component stylesheet; mirror border-box so resizable's
     // box-model conversion matches the browser
     pane.style.boxSizing = `border-box`
     return {
-      toggle: doc_query<HTMLButtonElement>(`button.pane-toggle`),
+      toggle: tree_query<HTMLButtonElement>(target, `button.pane-toggle`),
       // by class, not [role="dialog"]: the role is itself under test
       pane,
     }
@@ -66,8 +72,8 @@ describe(`DraggablePane`, () => {
     stub_props(globalThis, { innerWidth: inner_width, innerHeight: inner_height })
 
   // for the tests that need no geometry mocked before the pane opens
-  const open_pane = async (props: PaneProps = {}) => {
-    const refs = await setup(props)
+  const open_pane = async (props: PaneProps = {}, mode: TreeMode = `light`) => {
+    const refs = await setup(props, mode)
     await click(refs.toggle)
     return refs
   }
@@ -123,7 +129,7 @@ describe(`DraggablePane`, () => {
     await click(toggle)
     expect(is_open(pane)).toBe(true)
     expect(toggle.getAttribute(`aria-expanded`)).toBe(`true`)
-    // closed_icon is Expand, open_icon is Cross — different paths, so the swap shows
+    // closed_icon is Expand, open_icon is Close — different paths, so the swap shows
     const open_path = doc_query(`button.pane-toggle path`).getAttribute(`d`)
 
     await click(toggle)
@@ -318,17 +324,20 @@ describe(`DraggablePane`, () => {
     expect(pinned()).toEqual([`false`, false])
   })
 
-  test(`closing hands focus inside the pane back to the toggle`, async () => {
-    const { pane, toggle } = await open_pane()
-    const field = document.createElement(`input`)
-    pane.querySelector(`.pane-content`)?.append(field)
-    field.focus()
-    expect(document.activeElement).toBe(field)
+  test.each([`light`, `open`] as const)(
+    `closing hands focus inside the pane back to the toggle (%s DOM)`,
+    async (mode) => {
+      const { pane, toggle } = await open_pane({}, mode)
+      const field = document.createElement(`input`)
+      pane.querySelector(`.pane-content`)?.append(field)
+      field.focus()
+      expect(active_in(pane)).toBe(field)
 
-    press_escape()
-    await tick()
-    expect(document.activeElement).toBe(toggle)
-  })
+      press_escape()
+      await tick()
+      expect(active_in(pane)).toBe(toggle)
+    },
+  )
 
   // The pane's Escape layer listens in capture phase, so without their own layer these
   // widgets never saw the key: it closed the whole pane instead of the dropdown or draft.
@@ -466,6 +475,79 @@ describe(`DraggablePane`, () => {
     // the room left below the pane's top edge, which CSS min()s into its max-height
     expect(pane.style.getPropertyValue(`--pane-viewport-clamp`)).toBe(clamp)
   })
+
+  // Out of the page's flow, a fixed pane must track its toggle through a scroll in any
+  // scroller (a notebook's cell list), and leave with it rather than pin to the viewport edge.
+  test(`a fixed pane follows its toggle through scrolls until dragged`, async () => {
+    mock_viewport()
+    const { toggle, pane } = await setup({ position: `fixed` })
+    let toggle_top = 100
+    toggle.getBoundingClientRect = () => new DOMRect(600, toggle_top, 20, 20)
+    mock_pane_rect(pane)
+    await click(toggle)
+    expect(pane.style.top).toBe(`125px`)
+
+    const scroll_to = async (top: number) => {
+      toggle_top = top
+      document.dispatchEvent(new Event(`scroll`))
+      await new Promise(requestAnimationFrame)
+    }
+    await scroll_to(40)
+    expect(pane.style.top).toBe(`65px`)
+    await scroll_to(-60) // toggle above the viewport: the pane goes with it, unclamped
+    expect(pane.style.top).toBe(`-35px`)
+    // a nested scroller's scroll doesn't bubble: only a capturing listener hears it, and
+    // one around the toggle moves it. Others (the pane's own content, a streaming log) move
+    // nothing, so they re-measure nothing.
+    toggle_top = 50
+    toggle.parentElement?.dispatchEvent(new Event(`scroll`))
+    await new Promise(requestAnimationFrame)
+    expect(pane.style.top).toBe(`75px`)
+    const reanchors = vi.spyOn(toggle, `getBoundingClientRect`)
+    for (const scroller of [
+      pane.querySelector(`[data-testid="content"]`),
+      create_element(),
+    ])
+      scroller?.dispatchEvent(new Event(`scroll`))
+    await new Promise(requestAnimationFrame)
+    expect(reanchors).not.toHaveBeenCalled()
+
+    await scroll_to(100)
+    drag_by(30, 30)
+    await tick()
+    const dragged_top = pane.style.top
+    await scroll_to(300)
+    expect(pane.style.top).toBe(dragged_top) // a dragged pane stays where the user put it
+  })
+
+  // marimo renders widgets in a shadow root, whose scrollers' events stop at that root
+  // scroll doesn't compose, so the pane must listen in every tree between it and the page
+  test.each([`its own`, `an enclosing`] as const)(
+    `a fixed pane in nested shadow roots follows scrolls in %s root`,
+    async (which) => {
+      mock_viewport()
+      const outer = create_element().attachShadow({ mode: `open` })
+      const host = document.createElement(`div`)
+      outer.append(host)
+      const inner = host.attachShadow({ mode: `open` })
+      const container = document.createElement(`div`)
+      inner.append(container)
+      const scroller = which === `its own` ? container : host
+      render(DraggablePane, { children, position: `fixed` }, container)
+      await tick()
+      const toggle = container.querySelector<HTMLButtonElement>(`button.pane-toggle`)
+      const pane = container.querySelector<HTMLDivElement>(`.draggable-pane`)
+      if (!toggle || !pane) throw new Error(`pane not rendered`)
+      let toggle_top = 100
+      toggle.getBoundingClientRect = () => new DOMRect(600, toggle_top, 20, 20)
+      mock_pane_rect(pane)
+      await click(toggle)
+      toggle_top = 40
+      scroller.dispatchEvent(new Event(`scroll`))
+      await new Promise(requestAnimationFrame)
+      expect(pane.style.top).toBe(`65px`)
+    },
+  )
 
   // stubbed on the pane, not the toggle: left/top resolve against the pane's own
   // containing block, and the two only coincide while nothing repositions the toggle
@@ -696,6 +778,35 @@ describe(`DraggablePane`, () => {
     release_pointer()
   })
 
+  // A caller's cap may follow state a resize changes: that must not rebuild the handles under
+  // the pressed pointer
+  test(`a max_width change mid-resize keeps the gesture going`, async () => {
+    mock_viewport(1000, 500)
+    const cap = writable<string | undefined>(`min(450px, 100cqw)`)
+    const cap_state = fromStore(cap)
+    // a getter, not setup()'s spread, so the pane reads the cap's changes
+    render(DraggablePane, {
+      children,
+      resize: `width`,
+      get max_width() {
+        return cap_state.current
+      },
+    })
+    await click(doc_query(`button.pane-toggle`))
+    const pane = doc_query(`.draggable-pane`)
+    pane.style.boxSizing = `border-box`
+    mock_pane_rect(pane)
+    const strip = strip_of(pane, `right`)
+
+    strip.dispatchEvent(pointer_event(`pointerdown`, 445, 150))
+    cap.set(undefined)
+    await tick()
+    expect(strip_of(pane, `right`)).toBe(strip)
+    globalThis.dispatchEvent(pointer_event(`pointermove`, 545, 150))
+    expect(pane.style.width).toBe(`550px`)
+    release_pointer()
+  })
+
   // also pins that a resize reveals the reset control, as a drag does
   test(`the default max width caps natural size but not a manual viewport-safe resize`, async () => {
     mock_viewport(700, 500)
@@ -827,14 +938,10 @@ describe(`DraggablePane`, () => {
   )
 
   // === Absolute panes: staying within reach ===
-  // happy-dom has no Fullscreen API: stub the element and its change event
   const mock_fullscreen = () => {
-    onTestFinished(stub_prop(document, `fullscreenElement`, null))
+    const set_element = emulate_fullscreen()
     return (element: Element | null) => {
-      Object.defineProperty(document, `fullscreenElement`, {
-        configurable: true,
-        value: element,
-      })
+      set_element(element)
       document.dispatchEvent(new Event(`fullscreenchange`))
     }
   }
@@ -847,20 +954,24 @@ describe(`DraggablePane`, () => {
     )
   const px = (value: string) => Number(value.slice(0, -2))
 
+  // `open`: in a widget's shadow root, which document.fullscreenElement shows only as the host
   test.each([
-    [-600, -300, 4, 4],
-    [700, 600, 676, 496],
-    [4, 8, 580, 143],
-  ])(
+    [-600, -300, 4, 4, `light`],
+    [700, 600, 676, 496, `light`],
+    [4, 8, 580, 143, `light`],
+    [4, 8, 580, 143, `open`],
+  ] as const)(
     `an absolute pane stays in its container, keeps a manual place and stays on screen in fullscreen (drag by %s,%s)`,
-    async (delta_x, delta_y, fullscreen_left, fullscreen_top) => {
+    async (delta_x, delta_y, fullscreen_left, fullscreen_top, mode) => {
       const set_fullscreen = mock_fullscreen()
       stub_initial_resize_delivery()
       mock_viewport(1000, 700)
-      const container = create_element(`div`, {
+      const container = document.createElement(`div`)
+      Object.assign(container.style, {
         position: `relative`,
         containerType: `inline-size`,
       })
+      tree_target(mode).append(container)
       onTestFinished(() => container.remove())
       let container_width = 800
       container.getBoundingClientRect = () => new DOMRect(100, 100, container_width, 500)
@@ -871,9 +982,9 @@ describe(`DraggablePane`, () => {
       })
       render(DraggablePane, { children }, container)
       await tick()
-      const pane = doc_query<HTMLDivElement>(`.draggable-pane`)
-      const toggle = doc_query<HTMLButtonElement>(`button.pane-toggle`)
-      const control_tab = doc_query(`.draggable-pane > .control-tab`)
+      const pane = tree_query<HTMLDivElement>(container, `.draggable-pane`)
+      const toggle = tree_query<HTMLButtonElement>(container, `button.pane-toggle`)
+      const control_tab = tree_query(container, `.draggable-pane > .control-tab`)
       Object.defineProperties(pane, {
         offsetParent: { get: () => container },
         offsetLeft: { get: () => Math.round(px(pane.style.left)) },
@@ -902,7 +1013,11 @@ describe(`DraggablePane`, () => {
       globalThis.dispatchEvent(new Event(`resize`))
       await vi.waitFor(() => expect(control_tab.getBoundingClientRect().right).toBe(896))
 
-      drag(doc_query(`.drag-handle`), [890, 150], [890 + delta_x, 150 + delta_y])
+      drag(
+        tree_query(container, `.drag-handle`),
+        [890, 150],
+        [890 + delta_x, 150 + delta_y],
+      )
       await tick()
       const manual_left = `${anchored_left + delta_x}px`
       expect(pane.style.left).toBe(manual_left)
@@ -930,7 +1045,8 @@ describe(`DraggablePane`, () => {
       other_host.remove()
 
       // Fullscreen may belong to an outer host of the container.
-      set_fullscreen(document.body)
+      const root = container.getRootNode()
+      set_fullscreen(root instanceof ShadowRoot ? root.host : document.body)
       resize_observers.resize(container)
       await vi.waitFor(() => {
         const { left, top, bottom } = pane.getBoundingClientRect()
@@ -969,10 +1085,10 @@ describe(`DraggablePane`, () => {
       await tick()
       expect(pane.style.left).toBe(`2000px`)
 
-      await click(`.reset-button`)
+      await click(tree_query(container, `.reset-button`))
       resize_observers.resize(container)
       expect(pane.style.left).toBe(`${anchored_left}px`)
-      expect(document.querySelector(`.reset-button`)).toBeNull()
+      expect(container.querySelector(`.reset-button`)).toBeNull()
     },
   )
 
@@ -982,15 +1098,18 @@ describe(`DraggablePane`, () => {
   // at the viewport. A clipping edge stays a hard limit however little room it leaves.
   // Fullscreen on the outer host drops its cap and all above it. Fixed panes escape clipping
   // and keep their own viewport cap.
+  // The last row repeats the third in a widget's shadow root, where document.fullscreenElement
+  // is the host, so only the outer host's own tree can tell it went fullscreen.
   test.each([
-    [`visible`, `hidden`, `relative`, `426px`, `376px`, `26px`, `426px`],
-    [`visible`, `clip`, `relative`, `426px`, `376px`, `26px`, `426px`],
-    [`hidden`, `hidden`, `relative`, `326px`, `276px`, `0px`, `426px`],
-    [`hidden`, `auto`, `relative`, ``, ``, ``, ``],
-    [`visible`, `visible`, `relative`, `526px`, `526px`, `526px`, ``],
-    [`visible`, `hidden`, `absolute`, `526px`, `526px`, `526px`, ``],
-    [`hidden`, `hidden`, `fixed`, ``, ``, ``, ``],
-  ])(
+    [`visible`, `hidden`, `relative`, `426px`, `376px`, `26px`, `426px`, `light`],
+    [`visible`, `clip`, `relative`, `426px`, `376px`, `26px`, `426px`, `light`],
+    [`hidden`, `hidden`, `relative`, `326px`, `276px`, `0px`, `426px`, `light`],
+    [`hidden`, `auto`, `relative`, ``, ``, ``, ``, `light`],
+    [`visible`, `visible`, `relative`, `526px`, `526px`, `526px`, ``, `light`],
+    [`visible`, `hidden`, `absolute`, `526px`, `526px`, `526px`, ``, `light`],
+    [`hidden`, `hidden`, `fixed`, ``, ``, ``, ``, `light`],
+    [`hidden`, `hidden`, `relative`, `326px`, `276px`, `0px`, `426px`, `open`],
+  ] as const)(
     `absolute pane cap with outer overflow-y: %s, card overflow-y: %s, container %s`,
     async (
       outer_y,
@@ -1000,6 +1119,7 @@ describe(`DraggablePane`, () => {
       shrunk_clamp,
       tight_clamp,
       fullscreen_clamp,
+      mode,
     ) => {
       const set_fullscreen = mock_fullscreen()
       stub_initial_resize_delivery()
@@ -1012,7 +1132,7 @@ describe(`DraggablePane`, () => {
         return host
       })
       const container = document.createElement(`div`)
-      document.body.append(outer)
+      tree_target(mode).append(outer)
       outer.append(card)
       card.append(container)
       document.body.style.overflowY = `hidden`
@@ -1026,11 +1146,11 @@ describe(`DraggablePane`, () => {
       container.getBoundingClientRect = () => new DOMRect(0, 50, 800, 400)
       render(DraggablePane, { children }, container)
       await tick()
-      const pane = doc_query<HTMLDivElement>(`.draggable-pane`)
+      const pane = tree_query<HTMLDivElement>(container, `.draggable-pane`)
       const pane_clamp = () => pane.style.getPropertyValue(`--pane-viewport-clamp`)
       Object.defineProperty(pane, `offsetParent`, { get: () => container })
       pane.getBoundingClientRect = () => new DOMRect(400, 170, 300, 900)
-      await click(`button.pane-toggle`)
+      await click(tree_query(container, `button.pane-toggle`))
       expect(pane_clamp()).toBe(clamp)
 
       // the card is observed whenever it clips, so shrinking it re-caps the pane; one that
@@ -1128,6 +1248,32 @@ describe(`DraggablePane`, () => {
     await click(toggle)
     expect(onclick).toHaveBeenCalledOnce()
     expect(pane.style.display).toBe(`grid`) // The component's handler still opened it.
+  })
+
+  // fields default to the pane font at one size, grow along a row label without a zero flex
+  // basis (which squashed them in column labels) and take their spacing from the label gap,
+  // not a margin on top of it. happy-dom ignores nested CSS, so this reads the rules.
+  test(`default field styles: pane font, label gap, no margin or squashing flex basis`, () => {
+    // the body of the rule whose selector starts with `selector`
+    const rule_body = (selector: string) => {
+      const start = pane_source.indexOf(`{`, pane_source.indexOf(selector))
+      return pane_source.slice(start + 1, pane_source.indexOf(`}`, start))
+    }
+    expect(pane_source).toContain(
+      `--pane-field-size: var(--pane-input-font-size, 0.85em);`,
+    )
+    const font_rule = rule_body(`--pane-field-size: var(`)
+    expect(font_rule).toMatch(/font: inherit;\s*font-size: var\(--pane-field-size\);/)
+    expect(pane_source).toMatch(/:not\(\s*\.multiselect \*\s*\)/) // MultiSelect sizes its own input
+    const row_rule = rule_body(`:where(label > input[type='text'], label > select`)
+    expect(row_rule).toContain(`flex-grow: 1;`)
+    for (const selector of [
+      `:where(label > input[type='text'], .setting`,
+      `:where(select) {`,
+    ]) {
+      expect(rule_body(selector)).not.toMatch(/flex: 1|margin|font-size/)
+    }
+    expect(rule_body(`:where(:is(label, .setting):has(`)).toContain(`column-gap: 5pt;`)
   })
 
   // the demo page's Styling section is the only list of these, so an unmentioned var is

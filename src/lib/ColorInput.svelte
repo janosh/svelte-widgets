@@ -20,7 +20,9 @@
     value?: string
     alpha?: boolean
     presets?: readonly string[]
-    label?: string
+    // The legend. null renders none, for a color input beside a label of its own: name the
+    // fieldset with aria-label or aria-labelledby then.
+    label?: string | null
     name?: string
     disabled?: boolean
     readonly?: boolean
@@ -124,7 +126,7 @@
 </script>
 
 <fieldset {...rest} {disabled}>
-  <legend>{label ?? msg.color}</legend>
+  {#if label !== null}<legend>{label ?? msg.color}</legend>{/if}
   <div class="controls">
     <span class="swatch" style:--color={preview}>
       <input

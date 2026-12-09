@@ -1,13 +1,17 @@
-import { BROWSER_DOWNLOADS, FileExportState } from '#lib/browser/index.ts'
+import {
+  BROWSER_DOWNLOADS,
+  FileExportState,
+  set_download_handler,
+} from '#lib/browser/index.ts'
 import ExportDestination from '#lib/ExportDestination.svelte'
+import destination_source from '#lib/ExportDestination.svelte?raw'
 import { mount, tick, unmount } from 'svelte'
 import { afterEach, beforeEach, expect, test, vi } from 'vite-plus/test'
 import { fire_input } from './index'
 
-// `download` hands saves to a global `download` hook when one is installed (as VS Code
-// webviews do), so stubbing that hook observes browser-download saves without a module mock
+// a download handler observes downloads-destination saves without a module mock
 const download = vi.fn()
-beforeEach(() => vi.stubGlobal(`download`, download))
+beforeEach(() => set_download_handler(download))
 afterEach(() => {
   vi.clearAllMocks()
   vi.unstubAllGlobals()
@@ -32,6 +36,15 @@ const checked = (): (string | undefined)[] =>
   [...document.querySelectorAll(`input[type="radio"]:checked`)].map((node) =>
     node.parentElement?.textContent?.trim(),
   )
+
+// happy-dom ignores nested CSS, so this reads the rules: the file name takes the pane field
+// size (as ExportPanel's DPI box does) and "Save to" starts where "File name" does
+test(`file name field shares the pane field size; the legend is not indented`, () => {
+  expect(destination_source).toMatch(
+    /input \{[^}]*font: inherit;\s*font-size: var\(--pane-field-size, 1em\);/,
+  )
+  expect(destination_source).toMatch(/legend \{\s*float: left;\s*padding: 0;/)
+})
 
 // exports run outside a pane write as a pane's downloads destination does, abort included
 test.each([
@@ -79,7 +92,7 @@ test(`filename follows the source until edited, then keeps the typed name; rejec
   expect(export_state.disabled).toBe(false)
   expect(download).toHaveBeenCalledExactlyOnceWith(`contents`, `My movie.csv`, `text/csv`)
   // No folder picker, no destination row: its button could never work and its label could name
-  // the wrong place under a host's download hook.
+  // the wrong place under a host's download handler.
   expect(button(`Choose folder…`)).toBeUndefined()
   expect(document.body.textContent).not.toContain(`Browser downloads`)
   // A frame cross-origin to the top page (a VS Code webview) has the picker but may not use it

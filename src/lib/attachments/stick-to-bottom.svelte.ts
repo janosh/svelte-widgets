@@ -1,5 +1,5 @@
 import { untrack } from 'svelte'
-import { is_editable_event_target } from '../shortcuts'
+import { is_typing_event } from '../shortcuts'
 
 // Keeps a scroll container pinned to the bottom of growing content (a streaming chat thread, a
 // log tail) until the reader scrolls away, and re-pins once they scroll back. Layout alone
@@ -142,8 +142,7 @@ export const create_stick_to_bottom = (
     note_user_scroll()
   }
   const handle_keydown = (event: KeyboardEvent): void => {
-    if (SCROLL_KEYS.has(event.key) && !is_editable_event_target(event.target))
-      note_user_scroll()
+    if (SCROLL_KEYS.has(event.key) && !is_typing_event(event)) note_user_scroll()
   }
   const end_selection = (): void => {
     end_selection_listeners?.()

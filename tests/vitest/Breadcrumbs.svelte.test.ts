@@ -144,7 +144,10 @@ describe(`Breadcrumbs`, () => {
       expect(texts()).toEqual(visible)
       expect(separators()).toHaveLength(visible.length - 1)
       const ellipsis = doc_query(`button.ellipsis`)
-      expect(ellipsis.getAttribute(`aria-label`)).toBe(aria_label)
+      expect([ellipsis.getAttribute(`aria-label`), ellipsis.title]).toEqual([
+        aria_label,
+        aria_label,
+      ])
       ellipsis.click()
       await tick()
       await tick()

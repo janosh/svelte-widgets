@@ -313,3 +313,108 @@ export const count_key_reads = <
     }
   },
 })
+
+// happy-dom leaves event.target unretargeted: like browsers, report a target inside a
+// shadow tree as the outermost host the listener's tree can see. composedPath() reads
+// happy-dom's internal target, so it stays the unretargeted inner path.
+export const emulate_retargeting = () => {
+  const descriptor = Object.getOwnPropertyDescriptor(Event.prototype, `target`)
+  const original_get = descriptor?.get
+  if (!original_get) throw new Error(`Event.prototype.target has no getter`)
+  const sees = (listener_root: Node, root: Node) => {
+    let tree: Node | null = listener_root
+    while (tree && tree !== root)
+      tree = tree instanceof ShadowRoot ? tree.host.getRootNode() : null
+    return tree === root
+  }
+  Object.defineProperty(Event.prototype, `target`, {
+    configurable: true,
+    get(this: Event) {
+      const target = original_get.call(this) as EventTarget | null
+      const current = this.currentTarget
+      if (!(target instanceof Node) || !current) return target
+      const listener_root = current instanceof Node ? current.getRootNode() : document
+      let root = target.getRootNode()
+      let retargeted: Node = target
+      while (root instanceof ShadowRoot && !sees(listener_root, root)) {
+        retargeted = root.host
+        root = retargeted.getRootNode()
+      }
+      return retargeted
+    },
+  })
+  onTestFinished(() => {
+    Object.defineProperty(Event.prototype, `target`, descriptor)
+  })
+}
+
+// A mount target inside a fresh open shadow root (a notebook widget's, as marimo renders
+// them) with retargeting emulated, or the body for `light`
+export type TreeMode = `light` | `open`
+export const tree_target = (mode: TreeMode): HTMLElement => {
+  if (mode === `light`) return document.body
+  emulate_retargeting()
+  const container = document.createElement(`div`)
+  create_element().attachShadow({ mode }).append(container)
+  return container
+}
+
+// The focused element as node's own tree reports it: document.activeElement stops at the
+// outermost shadow host
+export const active_in = (node: Node): Element | null => {
+  const root = node.getRootNode()
+  return (root instanceof ShadowRoot ? root : document).activeElement
+}
+
+// querySelector in node's own tree (document or shadow root), asserting a match
+// eslint-disable-next-line @typescript-eslint/no-unnecessary-type-parameters
+export const tree_query = <T extends Element = HTMLElement>(
+  node: Node,
+  selector: string,
+): T => {
+  const root = node.getRootNode()
+  const match = (root instanceof ShadowRoot ? root : document).querySelector<T>(selector)
+  assert(match !== null, `No element found for selector: ${selector}`)
+  return match
+}
+
+// happy-dom has no Fullscreen API. Like browsers, each tree reports the fullscreen element
+// retargeted to the host in that tree, or null when it sits outside. Returns the setter;
+// callers fire fullscreenchange themselves.
+export const emulate_fullscreen = () => {
+  let fullscreen_element: Element | null = null
+  const fullscreen_in = (root: Node) => {
+    let element = fullscreen_element
+    while (element && element.getRootNode() !== root) {
+      const element_root = element.getRootNode()
+      element = element_root instanceof ShadowRoot ? element_root.host : null
+    }
+    return element
+  }
+  Object.defineProperty(document, `fullscreenElement`, {
+    configurable: true,
+    get: () => fullscreen_in(document),
+  })
+  Object.defineProperty(ShadowRoot.prototype, `fullscreenElement`, {
+    configurable: true,
+    get(this: ShadowRoot) {
+      return fullscreen_in(this)
+    },
+  })
+  onTestFinished(() => {
+    Reflect.deleteProperty(document, `fullscreenElement`)
+    Reflect.deleteProperty(ShadowRoot.prototype, `fullscreenElement`)
+  })
+  return (element: Element | null) => void (fullscreen_element = element)
+}
+
+// An input inside a shadow root nested in parent, retargeting emulated: listeners outside
+// that root see its keystrokes on the host, so only the composed path shows they're typing
+export const nested_shadow_input = (parent: Element): HTMLInputElement => {
+  emulate_retargeting()
+  const host = document.createElement(`span`)
+  parent.append(host)
+  const input = document.createElement(`input`)
+  host.attachShadow({ mode: `open` }).append(input)
+  return input
+}

@@ -7,7 +7,7 @@
   import { get_bg_color, pick_contrast_color } from './attachments/contrast-color'
   import Icon from './Icon.svelte'
   import type { IconData } from './icons'
-  import { Cross } from './icons'
+  import { Close } from './icons'
   import { merge_defaults, TAG_LABELS, type TagLabels } from './labels'
   import { watch_theme_changes } from './theme-core'
 
@@ -102,10 +102,11 @@
       id="{uid}-remove"
       aria-label={msg.remove}
       aria-labelledby="{uid}-remove {content_id}"
+      title={label ? `${msg.remove} ${label}` : msg.remove}
       {disabled}
       onclick={on_remove}
     >
-      <Icon icon={Cross} />
+      <Icon icon={Close} />
     </button>
   {/if}
 </span>

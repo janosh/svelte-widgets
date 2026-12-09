@@ -1,4 +1,8 @@
-import { FileExportState, type ExportTarget } from '#lib/browser/index.ts'
+import {
+  FileExportState,
+  set_download_handler,
+  type ExportTarget,
+} from '#lib/browser/index.ts'
 import {
   export_sections,
   figure_sources,
@@ -21,9 +25,9 @@ import { click, doc_query, stub_prop } from './index'
 
 const write_clipboard = vi.fn().mockResolvedValue(undefined)
 afterAll(stub_prop(navigator, `clipboard`, { writeText: write_clipboard }))
-// `download` hands saves to a global `download` hook when one is installed
+// a download handler observes downloads-destination saves without a module mock
 const download = vi.fn()
-beforeEach(() => vi.stubGlobal(`download`, download))
+beforeEach(() => set_download_handler(download))
 afterEach(() => {
   vi.clearAllMocks()
   vi.unstubAllGlobals()
@@ -82,6 +86,11 @@ describe(`ExportPanel`, () => {
     mount(ExportPanel, { target: document.body, props: { sections, png_dpi: 150 } })
     const dpi_input = doc_query<HTMLInputElement>(`label[title*="dots per inch"] input`)
     expect([dpi_input.value, dpi_input.min, dpi_input.max]).toEqual([`150`, `50`, `600`])
+    // the DPI box takes the pane field size, as the file name box does (ExportDestination
+    // test), not the UA's or the grid's former 0.95em
+    document.body.style.setProperty(`--pane-field-size`, `21px`)
+    expect(getComputedStyle(dpi_input).fontSize).toBe(`21px`)
+    document.body.style.removeProperty(`--pane-field-size`)
     for (const [typed, clamped] of [
       [`9000`, `600`],
       [`1`, `50`],

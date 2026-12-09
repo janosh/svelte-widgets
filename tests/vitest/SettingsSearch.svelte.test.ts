@@ -264,7 +264,13 @@ describe(`SettingsSearch`, () => {
     const status = doc_query(`[role="status"]`)
     expect(status.textContent).toContain(`No settings match “unobtainium”.`)
 
-    await click(`.clear-search`)
+    // the glyph-only clear button's title (hover tooltip) mirrors its aria-label
+    const clear_btn = doc_query<HTMLButtonElement>(`.clear-search`)
+    expect([clear_btn.getAttribute(`aria-label`), clear_btn.title]).toEqual([
+      `Clear settings search`,
+      `Clear settings search`,
+    ])
+    await click(clear_btn)
     expect(input.value).toBe(``)
     // the button unmounts on clear, so focus has to land back in the field
     expect(document.activeElement).toBe(input)

@@ -1855,7 +1855,7 @@ export const iconify_icons = {
   Puzzle: `mdi:puzzle-outline`,
   Recycle: `mdi:recycle`,
   Refresh: `mdi:refresh`,
-  Reset: `carbon:reset`,
+  Reset: `mdi:restore`,
   Road: `mdi:road-variant`,
   Route: `mdi:routes`,
   RulerSquare: `mdi:ruler-square`,

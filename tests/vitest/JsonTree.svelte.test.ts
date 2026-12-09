@@ -1,12 +1,23 @@
 import JsonTreeReplacementHarness from './JsonTreeReplacementHarness.svelte'
 // Component tests for JsonTree, JsonNode, and JsonValue
 import { JsonTree } from '#lib'
+import { set_download_handler } from '#lib/browser/index.ts'
 import { set_at_path, to_json } from '#lib/json-tree/utils.ts'
 import type { JsonTreeLabels } from '#lib/labels.ts'
-import { click, doc_query, fire_input, key_reads, press_key, render } from './index'
+import {
+  active_in,
+  click,
+  doc_query,
+  fire_input,
+  key_reads,
+  press_key,
+  render,
+  tree_query,
+  tree_target,
+} from './index'
 import { type ComponentProps, flushSync, tick } from 'svelte'
 import { fromStore, writable } from 'svelte/store'
-import { afterEach, describe, expect, it, test, vi } from 'vite-plus/test'
+import { describe, expect, it, onTestFinished, test, vi } from 'vite-plus/test'
 
 const mouse = (type: string, init: MouseEventInit = {}) =>
   new MouseEvent(type, { bubbles: true, ...init })
@@ -69,8 +80,6 @@ async function type_search(query: string, expected?: string): Promise<void> {
   await tick()
   if (expected !== undefined) expect(match_count()).toBe(expected)
 }
-
-afterEach(() => vi.unstubAllGlobals())
 
 describe(`rendering`, () => {
   it(`renders header, content and ARIA roles; spreads attributes`, () => {
@@ -536,7 +545,7 @@ describe(`copy and download`, () => {
   ])(`downloads %j as %s`, async (value, download_filename, filename_re, override) => {
     vi.useFakeTimers()
     const mock_download = vi.fn()
-    if (override) vi.stubGlobal(`download`, mock_download)
+    if (override) onTestFinished(set_download_handler(mock_download))
     const create_url = vi.spyOn(URL, `createObjectURL`).mockReturnValue(`blob:download`)
     const revoke_url = vi.spyOn(URL, `revokeObjectURL`).mockImplementation(() => {})
     const anchor_click = vi
@@ -829,6 +838,19 @@ describe(`keyboard navigation and selection`, () => {
     fire(collapse_all, mouse(`click`))
     expect(tab_stops()).toEqual([`a`])
     expect(document.activeElement).toBe(collapse_all)
+  })
+
+  // in a widget's shadow root document.activeElement is the host, so a collapse must ask the
+  // tree's own root whether DOM focus was on a node before pulling it along
+  it(`collapsing a focused node's ancestor in a shadow root moves DOM focus to it`, () => {
+    const target = tree_target(`open`)
+    render(JsonTree, { value: { a: { b: 1 } }, default_fold_level: 5 }, target)
+    const node = (path: string) =>
+      tree_query(target, `.json-node[data-path="${CSS.escape(path)}"]`)
+    node(`a.b`).focus()
+    flushSync()
+    fire(node(`a`).querySelector(`.collapse-toggle`), mouse(`click`))
+    expect(active_in(target)).toBe(node(`a`))
   })
 
   it(`click focuses only the clicked node and on_select resolves Map entry paths through their wrapper`, async () => {
@@ -1361,15 +1383,24 @@ describe(`labels`, () => {
     const toggle = () => node_at(`obj`)?.querySelector(`.collapse-toggle`)
     const fn_text = () =>
       node_at(`fns[0]`)?.querySelector(`.json-value`)?.textContent?.trim()
-    expect([toggle()?.getAttribute(`aria-label`), fn_text()]).toEqual([
+    // the toggle's title (hover tooltip) mirrors its aria-label
+    const toggle_names = () =>
+      [`aria-label`, `title`].map((key) => toggle()?.getAttribute(key))
+    expect([...toggle_names(), fn_text()]).toEqual([
+      `Collapse`,
       `Collapse`,
       `ƒ anonymous()`,
     ])
     labels = { collapse_node: `Zuklappen`, anonymous_function: `anonym` }
     await tick()
-    expect([toggle()?.getAttribute(`aria-label`), fn_text()]).toEqual([
+    expect([...toggle_names(), fn_text()]).toEqual([
+      `Zuklappen`,
       `Zuklappen`,
       `ƒ anonym()`,
     ])
+    // collapsed, both flip to the expand label
+    toggle()?.dispatchEvent(new MouseEvent(`click`, { bubbles: true }))
+    await tick()
+    expect(toggle_names()).toEqual([`Expand`, `Expand`])
   })
 })

@@ -140,6 +140,10 @@ it.each([
   [`abcdefghijklmnopqrstuvwxyz`, [`abcdefghijklmnopqr`, `stuvwxyz`]], // tail capped at 8
   [`abcdefghij`, [`abcde`, `fghij`]], // short strings split in half
   [`a👨‍👩‍👧b👨‍👩‍👧`, [`a👨‍👩‍👧`, `b👨‍👩‍👧`]], // graphemes, not code units
+  // a space at the split survives the flex-item pseudo-elements as a no-break space
+  [`diatomic nonmetal`, [`diatomic\u00A0`, `nonmetal`]],
+  [`ab cd`, [`ab\u00A0`, `cd`]],
+  [`abcdefghij klmnopq`, [`abcdefghij`, `\u00A0klmnopq`]],
 ])(`middle_ellipsis_parts(%j) = %j`, (text, expected) => {
   expect(middle_ellipsis_parts(text)).toEqual(expected)
 })

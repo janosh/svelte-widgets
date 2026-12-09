@@ -186,6 +186,7 @@
         tabindex="-1"
         onclick={toggle_collapse}
         aria-label={is_collapsed ? ctx.msg.expand_node : ctx.msg.collapse_node}
+        title={is_collapsed ? ctx.msg.expand_node : ctx.msg.collapse_node}
       >
         <span class="arrow" class:collapsed={is_collapsed}>▼</span>
       </button>

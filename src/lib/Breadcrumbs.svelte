@@ -91,6 +91,7 @@
               type="button"
               class="ellipsis"
               aria-label={msg.expand(hidden.end - hidden.start)}
+              title={msg.expand(hidden.end - hidden.start)}
               onclick={(event) => expand(event.currentTarget.closest(`ol`), hidden.start)}
               >…</button
             >

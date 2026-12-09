@@ -2,13 +2,21 @@
 
 export type DownloadData = string | Blob | ArrayBuffer | ArrayBufferView<ArrayBuffer>
 
-// Download data to a file, unless a global `download` override (installed by VS Code webviews
-// to route saves through the extension host) takes it
-export const download = (data: DownloadData, filename: string, type: string): void => {
-  const global_download = (globalThis as Record<string, unknown>).download
-  if (typeof global_download === `function` && global_download !== download) {
-    return (global_download as typeof download)(data, filename, type)
+export type DownloadHandler = (data: DownloadData, filename: string, type: string) => void
+
+let download_handler: DownloadHandler | undefined
+// Route download() and every downloads export to a host that saves files itself (e.g. a VS Code
+// webview). The disposer restores browser downloads unless another handler replaced this one.
+export const set_download_handler = (handler: DownloadHandler): (() => void) => {
+  download_handler = handler
+  return () => {
+    if (download_handler === handler) download_handler = undefined
   }
+}
+
+// Download data to a file through the host's handler if one is set, else a browser download
+export const download = (data: DownloadData, filename: string, type: string): void => {
+  if (download_handler) return download_handler(data, filename, type)
   const link = document.createElement(`a`)
   const url = URL.createObjectURL(new Blob([data], { type }))
   link.href = url

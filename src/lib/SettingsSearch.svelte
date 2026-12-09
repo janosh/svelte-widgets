@@ -69,8 +69,8 @@
       revealed_for.clear()
     }
 
-    // Read the heading's title element, not the heading itself, or a section's own action
-    // buttons ("Explain", "Reset") would count as searchable text on every row it holds.
+    // Read the heading's title element, not the heading itself, or a section's own Reset
+    // button would count as searchable text on every row it holds.
     const title_of = (container: HTMLElement): string =>
       (container.matches(`.settings-group`)
         ? container.querySelector(`:scope > :is(summary, legend) .group-title`)
@@ -231,6 +231,7 @@
           type="button"
           class="clear-search"
           aria-label={msg.clear_search}
+          title={msg.clear_search}
           onclick={() => {
             // This button unmounts once the query empties, so hand focus back to the field
             // instead of the body — pinned open first, since a caller-supplied query leaves

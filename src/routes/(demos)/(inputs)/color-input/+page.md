@@ -67,4 +67,4 @@ The hex field accepts three or six digits (four or eight with `alpha`), with an 
 <p>Committed: <code>{color}</code> · updates: {commits}</p>
 ```
 
-`name` includes the hex field in native form submissions. `disabled` disables every control; `readonly` prevents edits but keeps the hex field selectable. `label` is the visible fieldset legend, and `labels` translates the picker, hex field, opacity, preset buttons and validation message. Style the fieldset with `class` and `style`; `--color-input-focus` and `--color-input-error` set its focus and validation colors.
+`name` includes the hex field in native form submissions. `disabled` disables every control; `readonly` prevents edits but keeps the hex field selectable. `label` is the visible fieldset legend (`label={null}` renders none, for an input beside a label of its own, which `aria-label` should then name), and `labels` translates the picker, hex field, opacity, preset buttons and validation message. Style the fieldset with `class` and `style`; `--color-input-focus` and `--color-input-error` set its focus and validation colors.

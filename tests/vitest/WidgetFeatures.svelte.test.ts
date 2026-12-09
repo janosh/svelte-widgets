@@ -483,7 +483,11 @@ test.each([`ctrlKey`, `metaKey`] as const)(
 
     // Collapsing keeps hidden selections; ranges only include rows still visible.
     delta_label_reads = 0
-    await click(`button[aria-label="Collapse Folder"]`)
+    // the glyph-only toggle's title (hover tooltip) mirrors its state-aware name
+    await click(`button[aria-label="Collapse Folder"][title="Collapse Folder"]`)
+    expect(doc_query<HTMLButtonElement>(`button[aria-label="Expand Folder"]`).title).toBe(
+      `Expand Folder`,
+    )
     expect(selected()).toEqual([])
     // the sibling row's own fields are unchanged, so collapsing doesn't re-render it
     expect(delta_label_reads).toBe(0)

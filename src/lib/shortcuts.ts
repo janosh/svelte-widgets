@@ -1,4 +1,4 @@
-import { is_active_element, is_composing } from './attachments/shared'
+import { event_origin, is_active_element, is_composing } from './attachments/shared'
 import type { ShortcutEntry } from './types'
 import { is_object } from './utils'
 
@@ -91,7 +91,7 @@ export type Hotkey = {
 export function run_hotkeys(event: KeyboardEvent, bindings: Hotkey[]): boolean {
   if (is_composing(event)) return false // mid-IME the keystroke belongs to the editor
   // outside a chord, a bare key in a text field is typing, not a shortcut
-  const typing = !is_modifier_chord(event) && is_editable_event_target(event.target)
+  const typing = !is_modifier_chord(event) && is_typing_event(event)
   for (const binding of bindings) {
     if (binding.disabled) continue
     const keys = Array.isArray(binding.keys) ? binding.keys : [binding.keys]
@@ -114,6 +114,11 @@ export const is_editable_event_target = (target: EventTarget | null): boolean =>
   )
   return editable ? !editable.matches(`[contenteditable="false" i]`) : false
 }
+
+// The event started in a text-entry control. Reads the composed origin: a window or document
+// listener sees `target` retargeted to the outermost shadow host (a notebook widget's).
+export const is_typing_event = (event: Event): boolean =>
+  is_editable_event_target(event_origin(event))
 
 // Alt/Ctrl/Meta make a keystroke a chord. Shift is excluded: it types capitals.
 export const is_modifier_chord = (event: KeyboardEvent): boolean =>

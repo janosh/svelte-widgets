@@ -11,6 +11,7 @@ import {
   press_escape,
   press_key,
   stub_props,
+  tree_target,
 } from '../index'
 
 describe(`tooltip manager`, () => {
@@ -265,19 +266,37 @@ describe(`tooltip manager`, () => {
   // to stay over the pane it opened and take its clicks
   it.each<TooltipOptions>([{ trigger: `hover` }, {}])(
     `%j stays dismissed after a press until re-entered`,
-    (options) => {
+    async (options) => {
       const { element } = register_tooltip(`Hover only`, options)
       pointer_over(element)
       const tooltip_el = visible_tooltip()
       element.dispatchEvent(pointer_event(`pointerdown`, 110, 110))
       focus_in(element)
       expect(tooltip_el.hidden).toBe(true)
+      // the click flips a toggle's title while the pointer stays: it must stay stripped, or
+      // the browser's native tooltip shows under the dismissed one
+      element.title = `Flipped`
+      await Promise.resolve()
+      expect(element.hasAttribute(`title`)).toBe(false)
 
       pointer_out(element)
       pointer_over(element)
       expect(visible_tooltip()).toBe(tooltip_el)
+      expect(tooltip_el.textContent).toContain(`Flipped`)
     },
   )
+
+  // the manager's document listener sees a press in a widget's shadow root on its host
+  it(`a press on a trigger inside a shadow root dismisses its tooltip`, () => {
+    const element = document.createElement(`button`)
+    element.title = `Shadowed`
+    tree_target(`open`).append(element)
+    attach_tooltip(element)
+    pointer_over(element)
+    const tooltip_el = visible_tooltip()
+    element.dispatchEvent(pointer_event(`pointerdown`, 110, 110, { composed: true }))
+    expect(tooltip_el.hidden).toBe(true)
+  })
 
   // keyboard focus keeps the interaction going after a press hides the tooltip: leaving and
   // re-entering the trigger still brings it back, while an Escape holds until focus leaves

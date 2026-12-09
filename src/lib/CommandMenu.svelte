@@ -2,6 +2,7 @@
   import { untrack } from 'svelte'
   import type { HTMLDialogAttributes } from 'svelte/elements'
   import { fade } from 'svelte/transition'
+  import { is_active_element } from './attachments/shared'
   import { show_modal, track_backdrop_dismiss } from './dialog'
   import OptionList from './internal/OptionList.svelte'
   import { create_recent_list } from './browser/index'
@@ -168,7 +169,7 @@
   $effect(() => {
     if (!open) return
     if (dialog && !dialog.open) show_modal(dialog)
-    if (input && document.activeElement !== input) input.focus()
+    if (input && !is_active_element(input)) input.focus()
   })
 
   const change_open = track_open<CommandMenuOpenVia, CommandMenuCloseVia>(

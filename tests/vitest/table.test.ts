@@ -18,7 +18,7 @@ import ColumnFilter from '#lib/table/ColumnFilter.svelte'
 import ColumnPicker from '#lib/table/ColumnPicker.svelte'
 import { tick } from 'svelte'
 import { describe, expect, test, vi } from 'vite-plus/test'
-import { create_element, press_key } from './index'
+import { create_element, emulate_retargeting, press_key } from './index'
 
 // rectangle from (start_row, start_col) to (end_row, end_col)
 const rect = (
@@ -206,6 +206,25 @@ describe(`cell_range_select`, () => {
     pointer(inner_btn, `pointerup`) // a release that stops propagation still ends the drag
     expect(selection.dragging).toBe(false)
     pointer(outer_btn, `pointerdown`)
+    expect(selection.size).toBe(0)
+  })
+
+  // window listeners see presses in a shadow tree on its host
+  test(`a grid in a shadow root keeps its selection on presses inside it`, async () => {
+    emulate_retargeting()
+    const { grid, cell } = make_grid()
+    const sibling = document.createElement(`span`)
+    create_element().attachShadow({ mode: `open` }).append(grid, sibling)
+    const selection = new CellSelection()
+    cell_range_select(selection)(grid)
+    await tick()
+    const composed = { composed: true }
+    pointer(cell(0, 0), `pointerdown`, composed)
+    pointer(cell(0, 1), `pointermove`, { buttons: 1, ...composed })
+    pointer(cell(0, 1), `pointerup`, composed)
+    pointer(grid, `pointerdown`, composed)
+    expect(selection.size).toBe(2)
+    pointer(sibling, `pointerdown`, composed)
     expect(selection.size).toBe(0)
   })
 

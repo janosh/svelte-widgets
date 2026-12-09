@@ -324,6 +324,9 @@ export const MULTI_SELECT_LABELS = {
   max_select_reached: (max_select: number) => `Maximum of ${max_select} options selected`,
   all_options_selected: `All options already selected`,
   group: (group_name: string) => `Group: ${group_name}`,
+  // titles of the collapsible group header's chevron toggle
+  collapse_group: `Collapse group`,
+  expand_group: `Expand group`,
   group_count: (selected_count: number, total_count: number) =>
     selected_count > 0 ? `(${selected_count}/${total_count})` : `(${total_count})`,
   // select-all row text when select_all_option is `true` rather than a string
@@ -424,10 +427,6 @@ export const SETTINGS_SEARCH_LABELS = {
 export type SettingsSearchLabels = typeof SETTINGS_SEARCH_LABELS
 
 export const SETTINGS_SECTION_LABELS = {
-  explain: `Explain`,
-  // aria-label on the Explain toggle; `open` is the state the button is currently in
-  explain_toggle: (open: boolean, section_title: string) =>
-    `${open ? `Hide` : `Show`} descriptions for ${section_title.toLowerCase()}`,
   reset: `Reset`,
   reset_section: (section_title: string) =>
     `Reset ${section_title.toLowerCase()} to defaults`,

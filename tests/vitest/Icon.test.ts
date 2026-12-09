@@ -55,6 +55,22 @@ describe(`icons-manifest`, () => {
     expect(names.filter((name) => lower_cased.test(name))).toEqual([])
   })
 
+  // pane toolbar glyphs side by side need one line weight: 2/24 units (mdi, lucide)
+  test.each([
+    `Close`,
+    `DragIndicator`,
+    `Expand`,
+    `ExportVariant`,
+    `Fullscreen`,
+    `FullscreenExit`,
+    `InformationOutline`,
+    `Pin`,
+    `Reset`,
+    `Settings`,
+  ] as const)(`toolbar glyph %s comes from an equal-weight set`, (name) => {
+    expect(iconify_icons[name]).toMatch(/^(?:mdi|lucide|material-symbols):/)
+  })
+
   test(`emits each glyph's aliases into its generated comment`, () => {
     const generated = readFileSync(
       `${import.meta.dirname}/../../src/lib/icons/generated.ts`,

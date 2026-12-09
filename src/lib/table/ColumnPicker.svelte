@@ -195,6 +195,7 @@ overflow and stacking contexts, and the browser owns light dismiss and Escape --
     class={[`trigger`, { custom: Boolean(trigger) }]}
     aria-expanded={open}
     aria-label={trigger ? msg.trigger : undefined}
+    title={trigger ? msg.trigger : undefined}
     onclick={() => change_open(!open, `trigger`)}
   >
     {#if trigger}

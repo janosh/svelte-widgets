@@ -8,7 +8,12 @@
   import type { HTMLAttributes } from 'svelte/elements'
   import Icon from '../Icon.svelte'
   import { Hash, TextSearch } from '../icons'
-  import { css_px, escape_layer, is_composing } from '../attachments/shared'
+  import {
+    css_px,
+    escape_layer,
+    is_active_element,
+    is_composing,
+  } from '../attachments/shared'
   import { merge_defaults, CODE_EDITOR_LABELS, type CodeEditorLabels } from '../labels'
   import { clamp, clamp_integer, lower_bound, to_error } from '../utils'
   import {
@@ -1020,7 +1025,7 @@
     panel_input?.select()
   }
   export const open_search = async (replace = false): Promise<void> => {
-    if (document.activeElement === textarea) sync_selection()
+    if (textarea && is_active_element(textarea)) sync_selection()
     const [from, to] = ordered(model.selection)
     // only a single-line selection seeds the query (the field strips line breaks); a
     // multi-line one clears it, else an old query's nearest match replaces the selection

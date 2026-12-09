@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { HTMLAttributes } from 'svelte/elements'
   import Icon from './Icon.svelte'
-  import { Cross } from './icons'
+  import { Close } from './icons'
   import {
     merge_defaults,
     STATUS_MESSAGE_LABELS,
@@ -32,8 +32,9 @@
         type="button"
         onclick={() => (message = undefined)}
         aria-label={msg.dismiss}
+        title={msg.dismiss}
       >
-        <Icon icon={Cross} />
+        <Icon icon={Close} />
       </button>
     {/if}
   </div>

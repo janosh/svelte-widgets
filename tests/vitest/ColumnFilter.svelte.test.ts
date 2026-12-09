@@ -44,7 +44,11 @@ describe(`ColumnFilter`, () => {
 
   test(`numeric columns get a range whose bounds collapse to no filter when cleared`, async () => {
     const state = mount_filter([3, 1.5, 12.345], { format_bound: String })
-    expect(trigger().getAttribute(`aria-label`)).toBe(`Filter Score`)
+    // icon-only, so its title (hover tooltip) mirrors the aria-label
+    expect([trigger().getAttribute(`aria-label`), trigger().title]).toEqual([
+      `Filter Score`,
+      `Filter Score`,
+    ])
     const [min, max] = document.querySelectorAll<HTMLInputElement>(`input[type="number"]`)
     expect([min.placeholder, max.placeholder]).toEqual([`1.5`, `12.345`]) // column extent
 

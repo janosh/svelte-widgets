@@ -17,7 +17,7 @@
   import { DEFAULT_PNG_DPI } from '../figure-export'
   import { merge_defaults } from '../labels'
   import { format_locale, format_num } from '../format'
-  import { Columns, Cross, ExportVariant, Search as SearchIcon } from '../icons'
+  import { Columns, Close, ExportVariant, Search as SearchIcon } from '../icons'
   import type { IconData } from '../icons'
   import type { CmdAction, CmdSection } from '../types'
   import {
@@ -1620,7 +1620,7 @@ to the delegated tooltip (otherwise plain text, no extra node) -->
               if (!search_query) search_expanded = false
             }}
           />
-          {@render icon_btn(Cross, msg.clear_search, () => {
+          {@render icon_btn(Close, msg.clear_search, () => {
             search_query = ``
             search_expanded = false
           })}
@@ -1704,7 +1704,7 @@ to the delegated tooltip (otherwise plain text, no extra node) -->
           title={msg.clear_selected(selected_ids.length)}
         >
           <span class="badge">{selected_ids.length}</span>
-          <Icon icon={Cross} />
+          <Icon icon={Close} />
         </button>
       {/if}
 
@@ -2034,13 +2034,15 @@ to the delegated tooltip (otherwise plain text, no extra node) -->
     </div>
   {/if}
 
-  <!-- named by aria-label (also its tooltip): the arrow glyph alone would be its name -->
+  <!-- named by aria-label, as the arrow glyph alone would be its name; the title is its
+       tooltip (the aria-label delegate skips buttons with text, glyphs included) -->
   {#snippet page_btn(label: string, name: string, to_page: number, disabled: boolean)}
     <button
       class="page-btn"
       {disabled}
       onclick={() => (current_page = to_page)}
       aria-label={name}
+      title={name}
     >
       {label}
     </button>

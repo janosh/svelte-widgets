@@ -96,9 +96,9 @@ Try `camera` to match a group by its title, or `inertia` to match a row by its d
 
 A titled region with reset controls for caller-supplied `changed_keys`; the caller owns values, defaults and equality. Keyed rows reserve a reset gutter from the start and show a reset arrow once changed. `on_reset_key(key)` restores one setting. The heading Reset button calls `on_reset`, or `on_reset_key` for each changed key when `on_reset` is omitted.
 
-A keyed row's `data-description` feeds both the Explain toggle (`bind:descriptions_open`) and SettingsSearch.
+A keyed row's `data-description` is extra searchable text for SettingsSearch; SettingsSection doesn't render it.
 
-`layout="grid"` (default `flow`) puts every row on one `[label] [value] [wide control]` rhythm so controls line up down the section instead of starting wherever each label ends. Rows holding just a label and a checkbox (bare, or alone in a wrapper) pack into columns at least `--settings-pack-min` (default `8.5em`) wide, box first, and span the full line again while their description shows. Fieldset rows such as `ColorInput` put their legend in the label track.
+`layout="grid"` (default `flow`) puts every row on one `[label] [value] [wide control]` rhythm so controls line up down the section instead of starting wherever each label ends. Rows holding just a label and a checkbox (bare, or alone in a wrapper) pack into columns at least `--settings-pack-min` (default `8.5em`) wide, box first. Fieldset rows such as `ColorInput` put their legend in the label track.
 
 ```svelte example id="settings-section"
 <script lang="ts">

@@ -1,7 +1,14 @@
 import type { FocusTrapOptions } from '#lib/attachments/index.ts'
 import { focus_trap } from '#lib/attachments/index.ts'
 import { describe, expect, it, onTestFinished, vi } from 'vite-plus/test'
-import { create_element, press_key as dispatch_key, press_escape } from '../index'
+import {
+  active_in,
+  create_element,
+  nested_shadow_input,
+  press_key as dispatch_key,
+  press_escape,
+  tree_target,
+} from '../index'
 
 describe(`focus_trap`, () => {
   const make_surface = (count = 3) => {
@@ -41,6 +48,51 @@ describe(`focus_trap`, () => {
     press_tab(true)
     expect(document.activeElement).toBe(buttons[2]) // and back past the first
   })
+
+  // a notebook widget's shadow root: Tab must find the focused item, and a focus move out
+  // reaches the document only on the host, so the trap listens in its own tree
+  it(`a trap in a shadow root cycles Tab, recaptures focus and restores its opener`, async () => {
+    const [opener, surface] = [`button`, `div`].map((tag) => document.createElement(tag))
+    const buttons = Array.from({ length: 3 }, () => document.createElement(`button`))
+    surface.append(...buttons)
+    tree_target(`open`).append(opener, surface)
+    opener.focus()
+    const release = attach_trap(surface, { recapture: true })
+    expect(active_in(surface)).toBe(buttons[0])
+    press_tab()
+    expect(active_in(surface)).toBe(buttons[1])
+    const outside = create_element(`button`)
+    await focus_out_to(outside)
+    expect(active_in(surface)).toBe(buttons[1])
+    // focus in a component's own shadow root inside the trap arrives on its host
+    const nested = nested_shadow_input(surface)
+    nested.focus()
+    await focus_out_to(outside)
+    expect(active_in(nested)).toBe(nested)
+    release?.()
+    expect(active_in(opener)).toBe(opener)
+  })
+
+  // the document reports a tabbable host as focused while its shadow root reports the inner
+  // control: Tab must step from the inner one, not restart at the host's next candidate
+  it.each([false, true])(
+    `Tab steps from a control inside a tabbable shadow host (shift: %s)`,
+    (shiftKey) => {
+      const { surface, buttons } = make_surface(1)
+      const host = document.createElement(`span`)
+      host.tabIndex = 0
+      const inner = [`button`, `button`].map((tag) => document.createElement(tag))
+      host.attachShadow({ mode: `open` }).append(...inner)
+      surface.append(host)
+      attach_trap(surface)
+      inner[shiftKey ? 1 : 0].focus()
+      expect(document.activeElement).toBe(host)
+      press_tab(shiftKey)
+      expect(host.shadowRoot?.activeElement).toBe(inner[shiftKey ? 0 : 1])
+      press_tab(shiftKey)
+      expect(document.activeElement).toBe(shiftKey ? host : buttons[0])
+    },
+  )
 
   it(`orders and filters structural Tab candidates`, () => {
     const surface = create_element()
@@ -323,22 +375,38 @@ describe(`focus_trap`, () => {
     expect(panels.map((panel) => panel.hasAttribute(`tabindex`))).toEqual([false, false])
   })
 
-  // Browsers run microtasks between a user move's focusout and focusin, with focus on body
-  it(`recapture lets a user-initiated focus move land inside the trap`, async () => {
-    const { surface, buttons } = make_surface()
-    attach_trap(surface, { recapture: true })
-    expect(document.activeElement).toBe(buttons[0])
-    const refocus = vi.spyOn(buttons[0], `focus`)
-    const active = vi
-      .spyOn(document, `activeElement`, `get`)
-      .mockReturnValue(document.body)
-    buttons[0].dispatchEvent(
-      new FocusEvent(`focusout`, { bubbles: true, relatedTarget: buttons[1] }),
-    )
-    await Promise.resolve()
-    active.mockRestore()
-    expect(refocus).not.toHaveBeenCalled()
-  })
+  // Browsers run microtasks between a user move's focusout and focusin, with focus on body.
+  // A destination in another shadow root reaches the focusout as that root's host.
+  it.each([`a control in the trap`, `an included control in another shadow root`])(
+    `recapture lets a user-initiated focus move land on %s`,
+    async (destination) => {
+      const { surface, buttons } = make_surface()
+      const host = create_element()
+      const included = document.createElement(`button`)
+      host.attachShadow({ mode: `open` }).append(included)
+      attach_trap(surface, { recapture: true, include: [included] })
+      expect(document.activeElement).toBe(buttons[0])
+      const [target, related] =
+        destination === `a control in the trap`
+          ? [buttons[1], buttons[1]]
+          : [included, host]
+      const refocus = vi.spyOn(buttons[0], `focus`)
+      const active = vi
+        .spyOn(document, `activeElement`, `get`)
+        .mockReturnValue(document.body)
+      buttons[0].dispatchEvent(
+        new FocusEvent(`focusout`, { bubbles: true, relatedTarget: related }),
+      )
+      await Promise.resolve()
+      active.mockRestore()
+      target.focus()
+      await new Promise((resolve) => {
+        setTimeout(resolve, 0)
+      })
+      expect(refocus).not.toHaveBeenCalled()
+      expect(active_in(target)).toBe(target)
+    },
+  )
 
   // counterpart of the Tab holds_focus guard: a trap never given focus must not summon it
   it(`recapture stays out of focus moves that never touched the trap`, async () => {

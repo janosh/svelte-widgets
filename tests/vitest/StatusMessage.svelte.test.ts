@@ -1,5 +1,5 @@
 import { StatusMessage } from '#lib'
-import { Cross } from '#lib/icons.ts'
+import { Close } from '#lib/icons.ts'
 import { flushSync, type ComponentProps } from 'svelte'
 import { expect, test } from 'vite-plus/test'
 import { doc_query, render } from './index'
@@ -40,12 +40,16 @@ test(`follows message and label updates, and dismissing clears the bound message
   expect([
     button.querySelector(`svg path`)?.getAttribute(`d`),
     button.getAttribute(`type`),
-  ]).toEqual([Cross.d, `button`])
+    button.title,
+  ]).toEqual([Close.d, `button`, `Dismiss message`])
   props.message = `Saved`
   props.labels = { dismiss: `Close status` }
   flushSync()
   expect(doc_query(`.status-message`).textContent).toContain(`Saved`)
-  expect(button.getAttribute(`aria-label`)).toBe(`Close status`)
+  expect([button.getAttribute(`aria-label`), button.title]).toEqual([
+    `Close status`,
+    `Close status`,
+  ])
   button.click()
   flushSync()
   expect(props.message).toBeUndefined()

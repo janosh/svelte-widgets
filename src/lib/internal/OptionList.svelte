@@ -292,7 +292,9 @@
                 type="button"
                 aria-expanded={!row.collapsed}
                 onclick={() => toggle_group(row.group)}
-                aria-label={msg.group(row.group)}>{row.collapsed ? `▸` : `▾`}</button
+                aria-label={msg.group(row.group)}
+                title={row.collapsed ? msg.expand_group : msg.collapse_group}
+                >{row.collapsed ? `▸` : `▾`}</button
               >{/if}
           </li>
         {:else}

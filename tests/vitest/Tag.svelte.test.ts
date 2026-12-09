@@ -65,25 +65,33 @@ describe(`Tag`, () => {
       .join(` `)
   }
 
-  test.each<[string, TagProps, string]>([
-    [`labelled`, { label: `svelte` }, `Remove svelte`],
+  // the title (hover tooltip) can only name a string label, children get the bare text
+  test.each<[string, TagProps, string, string]>([
+    [`labelled`, { label: `svelte` }, `Remove svelte`, `Remove svelte`],
     [
       `children-only`,
       { children: createRawSnippet(() => ({ render: () => `<em>svelte</em>` })) },
       `Remove svelte`,
+      `Remove`,
     ],
-    [`custom id`, { label: `svelte`, id: `svelte-tag` }, `Remove svelte`],
+    [
+      `custom id`,
+      { label: `svelte`, id: `svelte-tag` },
+      `Remove svelte`,
+      `Remove svelte`,
+    ],
     [
       `translated`,
       { label: `svelte`, labels: { remove: `Entfernen` } },
       `Entfernen svelte`,
+      `Entfernen svelte`,
     ],
   ])(
-    `%s remove button is named after the content and calls on_remove`,
-    async (_desc, props, name) => {
+    `%s remove button is named and titled after the content and calls on_remove`,
+    async (_desc, props, name, title) => {
       const on_remove = vi.fn()
       render(Tag, { ...props, on_remove })
-      expect(remove_name()).toBe(name)
+      expect([remove_name(), remove_button().title]).toEqual([name, title])
       await click(remove_button())
       expect(on_remove).toHaveBeenCalledOnce()
     },

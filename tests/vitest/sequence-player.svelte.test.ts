@@ -6,7 +6,15 @@ import {
 import { SkipNext, Pause, Play, SkipPrevious } from '#lib/icons.ts'
 import { flushSync, type ComponentProps } from 'svelte'
 import { describe, expect, onTestFinished, test, vi } from 'vite-plus/test'
-import { doc_query, fire_input, hover, press_key, render } from './index'
+import {
+  active_in,
+  doc_query,
+  fire_input,
+  hover,
+  press_key,
+  render,
+  tree_target,
+} from './index'
 
 const flashed_controls = (player: Player) =>
   ([`play`, `previous`, `next`, `step`, `fps`] as const).filter((control) =>
@@ -346,28 +354,32 @@ describe(`create_sequence_player`, () => {
 })
 
 // keys belong to the player unless typed into a form field (the step slider excepted), or a
-// Space would press a focused button; Enter/Escape leave the step input
+// Space would press a focused button; Enter/Escape leave the step input. Judged in a window
+// listener, which sees a field in a widget's shadow root as its host.
 test.each([
-  [`button`, ``, `ArrowRight`, true],
-  [`button`, ``, ` `, false],
-  [`input`, `step-input`, `ArrowRight`, false],
-  [`input`, `step-slider`, `ArrowRight`, true],
-  [`input`, `step-input`, `Enter`, false],
-  [`div`, ``, ` `, true],
-  [`svg`, ``, ` `, true], // not an HTMLElement: nothing to keep the key from the player
+  [`button`, ``, `ArrowRight`, true, false],
+  [`button`, ``, ` `, false, false],
+  [`input`, `step-input`, `ArrowRight`, false, false],
+  [`input`, `step-slider`, `ArrowRight`, true, false],
+  [`input`, `step-input`, `Enter`, false, false],
+  [`div`, ``, ` `, true, false],
+  [`svg`, ``, ` `, true, false], // not an HTMLElement: nothing to keep the key from the player
+  [`input`, ``, ` `, false, true],
+  [`input`, `step-input`, `Enter`, false, true],
 ])(
-  `is_sequence_key_target on <%s class=%j> for %j: %s`,
-  (tag, class_name, key, owned) => {
+  `is_sequence_key_target on <%s class=%j> for %j: %s (in a shadow root: %s)`,
+  (tag, class_name, key, owned, in_shadow) => {
     const target = document.createElement(tag)
     target.className = class_name
-    document.body.append(target)
+    tree_target(in_shadow ? `open` : `light`).append(target)
     target.focus()
     // judged in a listener: only a dispatched event has a target
     const is_owned = vi.fn(is_sequence_key_target)
-    target.addEventListener(`keydown`, is_owned)
-    press_key(target, key)
+    globalThis.addEventListener(`keydown`, is_owned)
+    onTestFinished(() => globalThis.removeEventListener(`keydown`, is_owned))
+    press_key(target, key, { composed: true })
     expect(is_owned.mock.results).toEqual([{ type: `return`, value: owned }])
-    if (key === `Enter`) expect(document.activeElement).not.toBe(target)
+    if (key === `Enter`) expect(active_in(target)).not.toBe(target)
   },
 )
 
@@ -430,11 +442,19 @@ describe(`SequenceControls`, () => {
     const { host, player } = make_player({ index: 1 })
     mount_controls(player, {
       visible: (section: string) => section !== `nav`,
-      step_label_positions: [0, 4],
+      step_label_positions: [0, 1, 2, 4],
     })
     expect(document.querySelector(`.nav-section`)).toBeNull()
-    const labels = [...document.querySelectorAll(`.step-label`)]
-    expect(labels.map((el) => el.textContent?.trim())).toEqual([`1`, `5`])
+    const labels = [...document.querySelectorAll<HTMLElement>(`.step-label`)]
+    expect(labels.map((el) => el.textContent?.trim())).toEqual([`1`, `2`, `3`, `5`])
+    // interior labels center on their ticks; the end labels anchor at their outer edge:
+    // centered on the last tick, half of it was clipped by .step-labels' overflow
+    expect(labels.map((el) => [el.style.left, el.style.transform])).toEqual([
+      [`1.5%`, `translateX(0%)`],
+      [`26%`, `translateX(-50%)`],
+      [`50.5%`, `translateX(-50%)`],
+      [`99.5%`, `translateX(-100%)`],
+    ])
     const step_input = doc_query<HTMLInputElement>(`.step-input`)
     expect(step_input.value).toBe(`2`)
     await fire_input(step_input, `4`, `input`)

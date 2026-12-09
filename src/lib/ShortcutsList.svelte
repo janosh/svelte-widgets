@@ -24,9 +24,9 @@
   <summary style="cursor: pointer; opacity: 0.8">{summary}</summary>
   <dl>
     {#each shortcuts as { keys, label, keys_label }, idx (idx)}
-      <dt style="text-align: right; white-space: nowrap">
+      <dt style="text-align: right">
         {#if keys_label}
-          <kbd>{keys_label}</kbd>
+          <kbd class="keys-label">{keys_label}</kbd>
         {:else}
           {#each chords(keys) as chord, chord_idx (chord_idx)}
             {#if chord_idx > 0}{` / `}{/if}
@@ -45,7 +45,9 @@
     margin: var(--shortcuts-list-margin, 6pt 0 0);
     dl {
       display: grid;
-      grid-template-columns: auto 1fr;
+      /* long keys ("Arrows / Home / End / Enter") wrap rather than squeeze the descriptions
+         to a word per line */
+      grid-template-columns: fit-content(40%) 1fr;
       gap: var(--shortcuts-list-gap, 3pt 1em);
       margin: 4pt 0 0;
     }
@@ -58,6 +60,11 @@
       border: 1px solid currentColor;
       border-radius: 3pt;
       opacity: 0.85;
+      white-space: nowrap; /* a chord wraps only between alternatives */
+      &.keys-label {
+        display: inline-block; /* its border wraps as one box, not per line */
+        white-space: normal;
+      }
     }
   }
 </style>

@@ -116,6 +116,7 @@
     type="button"
     class={[`column-filter-trigger`, { active: Boolean(filter) }]}
     aria-label={msg.trigger(column)}
+    title={msg.trigger(column)}
     aria-expanded={open}
     onclick={() => change_open(!open, `trigger`)}
   >

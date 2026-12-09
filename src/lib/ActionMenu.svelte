@@ -10,7 +10,7 @@
     CmdSection,
   } from './types'
   import { show_popover } from './attachments/anchored-popover'
-  import { focusable } from './attachments/shared'
+  import { deep_active_element, focus_within, focusable } from './attachments/shared'
   import { ACTION_MENU_LABELS, merge_defaults, type ActionMenuLabels } from './labels'
   import { validate_cmd_actions } from './internal/command'
   import { track_open } from './internal/open-state.svelte.ts'
@@ -127,12 +127,12 @@
   // Empty sections are headings over nothing, dropped once anything else has content; a menu
   // of only empty sections stays externally controllable.
   const all_empty = $derived(flat_actions.length === 0)
-  const remember_focus_origin = (target: unknown = document.activeElement) => {
+  const remember_focus_origin = (target: unknown) => {
     focus_origin ??= focusable(target)
   }
   const restore_focus = (closing_menu: HTMLMenuElement) => {
-    const active = document.activeElement
-    if (active === document.body || closing_menu.contains(active)) focus_origin?.focus()
+    if (document.activeElement === document.body || focus_within(closing_menu))
+      focus_origin?.focus()
     focus_origin = null
   }
   // where a context-mode open places the menu, read by the setter below
@@ -190,7 +190,7 @@
     ...parent.querySelectorAll<HTMLButtonElement>(`[role^=menuitem]:not(:disabled)`),
   ]
   const show_menu = (node: HTMLMenuElement) => {
-    remember_focus_origin()
+    remember_focus_origin(deep_active_element())
     const hide = show_popover(node, {
       source: trigger_element,
       on_close: close,

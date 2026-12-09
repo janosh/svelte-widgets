@@ -62,7 +62,7 @@
     />
   </label>
   <!-- Only a browser with a file picker has a destination to choose; elsewhere exports go
-    where the browser or the host app's download hook sends them, which this group cannot name -->
+    where the browser or the host app's download handler sends them, which this group cannot name -->
   {#if pickers.directory || pickers.save}
     <fieldset class="destination">
       <legend>{msg.save_to}</legend>
@@ -108,12 +108,14 @@
       margin: 0;
       legend {
         float: left;
+        padding: 0; /* the UA's 2px would indent "Save to" past "File name" */
       }
     }
     input {
       flex: 1;
       min-width: 0;
       font: inherit;
+      font-size: var(--pane-field-size, 1em);
       line-height: normal; /* the shorthand above resets it to the pane's taller 1.5 */
     }
   }

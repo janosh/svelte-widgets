@@ -14,6 +14,18 @@ export const composed_parent = (element: Element): Element | null => {
   return root instanceof ShadowRoot ? root.host : null
 }
 
+// Ancestry across shadow roots and slots, which Node.contains stops at
+export const composed_contains = (container: Element, target: Element): boolean => {
+  let current: Element | null = target
+  while (current && current !== container) current = composed_parent(current)
+  return current === container
+}
+
+// The element an event started on. A document or window listener sees `target` retargeted to
+// the outermost shadow host (a notebook widget's); the composed path keeps the real one.
+export const event_origin = (event: Event): EventTarget | null =>
+  event.composedPath()[0] ?? event.target
+
 // only these two element types expose focus(); selector matches can include SVG anchors
 export const focusable = (target: unknown): HTMLElement | SVGElement | null =>
   target instanceof HTMLElement || target instanceof SVGElement ? target : null
@@ -150,15 +162,25 @@ const push_escape_layer = key_layer_stack(
   (event) => event.key === `Escape` && !is_composing(event),
 )
 
-// document.activeElement stops at the outermost shadow host, so walk down the focus chain:
-// the host may sit inside the node, or the node inside that shadow tree.
-const holds_focus = (node: Node): boolean => {
-  let active = document.activeElement
-  while (active) {
-    if (node.contains(active)) return true
-    active = active.shadowRoot?.activeElement ?? null
-  }
-  return false
+// The focused or fullscreen element itself, descended through open shadow roots: the
+// document reports only the outermost shadow host (a notebook widget's)
+export const deep_tree_element = (
+  key: `activeElement` | `fullscreenElement`,
+): Element | null => {
+  let element = document[key]
+  for (let inner = element; inner; inner = inner.shadowRoot?.[key] ?? null)
+    element = inner
+  return element
+}
+
+export const deep_active_element = (): Element | null =>
+  deep_tree_element(`activeElement`)
+
+// Whether focus is inside node across shadow boundaries and slots, like :focus-within
+export const focus_within = (node: Element | null | undefined): boolean => {
+  if (!node) return false
+  const active = deep_active_element()
+  return active !== null && composed_contains(node, active)
 }
 
 export interface EscapeLayerOptions {
@@ -203,7 +225,7 @@ export const escape_layer = (
     release = push_escape_layer((event) => {
       // Focus can leave without a focusout reaching the node (a focused descendant hidden
       // via display: none or removed), so drop the stale hold and pass the key on.
-      if (holds_focus(node)) return layer(event)
+      if (focus_within(node)) return layer(event)
       stop()
       return false
     })
@@ -218,7 +240,7 @@ export const escape_layer = (
     },
     { signal },
   )
-  if (holds_focus(node)) claim()
+  if (focus_within(node)) claim()
   return () => {
     listeners.abort()
     stop()

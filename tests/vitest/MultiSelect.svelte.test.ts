@@ -3161,6 +3161,25 @@ describe(`labels`, () => {
       `0 von 2`,
     ],
     [
+      `group collapse toggle title`,
+      { collapse_group: `Gruppe einklappen` },
+      { options: [{ label: `a`, group: `G` }], open: true, collapsible_groups: true },
+      () => doc_query<HTMLButtonElement>(`button.group-collapse-toggle`).title,
+      `Gruppe einklappen`,
+    ],
+    [
+      `collapsed group toggle title`,
+      { expand_group: `Gruppe ausklappen` },
+      {
+        options: [{ label: `a`, group: `G` }],
+        open: true,
+        collapsible_groups: true,
+        collapsed_groups: new Set([`G`]),
+      },
+      () => doc_query<HTMLButtonElement>(`button.group-collapse-toggle`).title,
+      `Gruppe ausklappen`,
+    ],
+    [
       `group select-all button`,
       { group_select_all: `Alle` },
       { options: [{ label: `a`, group: `G` }], open: true, group_select_all: true },

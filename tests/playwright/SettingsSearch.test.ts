@@ -156,10 +156,4 @@ test(`grid sections pack lone-checkbox rows into columns and put legends in the 
   const changed = await boxes()
   expect(changed.labels.width).toBe(packed.labels.width)
   expect(changed.bonds.top).toBe(changed.labels.top)
-
-  // a shown description needs the width, so checkbox rows span again, changed ones included
-  await demo.locator(`.description-toggle`).click()
-  const spread = await boxes()
-  expect(spread.labels.width).toBe(spread.section.width)
-  expect(spread.bonds.top).toBeGreaterThan(spread.labels.top)
 })
