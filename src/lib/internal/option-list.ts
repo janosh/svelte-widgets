@@ -107,7 +107,7 @@ type OptionRow<T extends Option> = OptionItemRow<T> | OptionGroupRow<T>
 // whose option or position changed.
 export function create_option_rows<T extends Option>() {
   const header_keys = new Map<string, symbol>()
-  let previous = new Map<unknown, OptionItemRow<T>>()
+  let previous: OptionItemRow<T>[] = []
   return (
     groups: GroupedOptions<T>[],
     key: (option: T) => unknown,
@@ -116,10 +116,9 @@ export function create_option_rows<T extends Option>() {
   ): OptionRow<T>[] => {
     const limit = max_options ?? Infinity
     const rows: OptionRow<T>[] = []
-    const built = new Map<unknown, OptionItemRow<T>>()
-    let flat_idx = 0
+    const built: OptionItemRow<T>[] = []
     for (const { group, options, collapsed } of groups) {
-      if (flat_idx >= limit) break
+      if (built.length >= limit) break
       const hidden = collapsed && collapsible
       const selectable: T[] = []
       if (group !== null) {
@@ -128,22 +127,23 @@ export function create_option_rows<T extends Option>() {
         rows.push({ kind: `header`, group, options, collapsed, selectable, render_key })
       }
       for (const option of options) {
-        if (flat_idx >= limit) break
+        if (built.length >= limit) break
         // Count hidden occurrences too, so collapsing a group cannot rekey later duplicates.
         const render_key = key(option)
         if (group !== null && !option_disabled(option)) selectable.push(option)
         if (hidden) continue
-        let row = previous.get(render_key)
+        // A reusable row must have the same flat index, so no key lookup is needed.
+        const flat_idx = built.length
+        let row = previous[flat_idx]
         if (
           !row ||
           row.option !== option ||
-          row.flat_idx !== flat_idx ||
+          !Object.is(row.render_key, render_key) ||
           row.group !== group
         )
           row = { kind: `option`, option, flat_idx, render_key, group }
-        built.set(render_key, row)
+        built.push(row)
         rows.push(row)
-        flat_idx++
       }
     }
     previous = built
@@ -159,7 +159,7 @@ export function option_window(
   client_height: number,
   count: number,
 ) {
-  if (!config) return null
+  if (!config || !count) return null
   const { item_height = 30, overscan = 10 } = typeof config === `object` ? config : {}
   const viewport = client_height || 400
   return {

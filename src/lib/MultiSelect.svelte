@@ -450,34 +450,27 @@
   )
   // flat and grouped lists both virtualize (headers are rows of the same item_height), but
   // validation rejects sticky grouped headers: one scrolled out of the window can't stay pinned
-  let options_scroll_top = $state(0)
-  let options_client_height = $state(0)
+  let scroll_top = $state(0)
+  let client_height = $state(0)
   const build_rows = create_option_rows<Option>()
-  const render_rows = $derived.by(() =>
+  const rows = $derived(
     build_rows(grouped_options, render_key_assigner(), collapsible_groups, max_options),
   )
   // Window of row indices [start, end) to render as DOM nodes
-  const virtual_window = $derived(
-    render_rows.length
-      ? option_window(
-          virtual_list,
-          options_scroll_top,
-          options_client_height,
-          render_rows.length,
-        )
-      : null,
+  const viewport = $derived(
+    option_window(virtual_list, scroll_top, client_height, rows.length),
   )
-  const virtual_row_height = $derived(virtual_window?.row_height)
+  const row_height = $derived(viewport?.row_height)
   // Mount the active row before scrollIntoView accounts for leading content like select-all.
   function reveal_active_row() {
-    if (!virtual_list || is_user_message_active) return
-    options_scroll_top = reveal_option_row(
-      options_list_el,
-      render_rows,
-      active_index,
-      virtual_window,
-      options_scroll_top,
-    )
+    if (virtual_list && !is_user_message_active)
+      scroll_top = reveal_option_row(
+        options_list_el,
+        rows,
+        active_index,
+        viewport,
+        scroll_top,
+      )
   }
   // keys for the dropdown's keyed {#each}: key(opt) for unique options, so filtering keeps
   // DOM nodes stable, but repeats (options=['a', 'a']) would crash Svelte with
@@ -485,7 +478,7 @@
   // string suffix could collide with a real 'a-dup-1') and stable across re-derivations.
   const dup_key_cache = new Map<unknown, symbol[]>()
   // One counter per pass, so a key repeated across groups is still disambiguated
-  const render_key_assigner = () => {
+  function render_key_assigner() {
     const occurrence_counts = new Map<unknown, number>()
     return (option_item: Option): unknown => {
       const base_key = key(option_item)
@@ -500,10 +493,7 @@
   }
   // chips need the same: two selected entries can share a key (`value={['a', 'a']}`).
   // Symbols beat keying by index, which would defeat move detection on reorder.
-  let chip_render_keys = $derived.by(() => {
-    const next_render_key = render_key_assigner()
-    return visible_chips.map(next_render_key)
-  })
+  const chip_render_keys = $derived(visible_chips.map(render_key_assigner()))
 
   // === Grouping ===
   // fires on_group_toggle once per group, unlike the bulk collapse_all/expand_all events
@@ -1825,9 +1815,9 @@
       aria-multiselectable={multi_select}
       aria-disabled={disabled ? `true` : null}
       bind:this={options_list_el}
-      bind:clientHeight={options_client_height}
+      bind:clientHeight={client_height}
       onscroll={(event) => {
-        options_scroll_top = event.currentTarget.scrollTop
+        scroll_top = event.currentTarget.scrollTop
         loader.on_scroll(event)
       }}
       onmousedown={prevent_retain_focus_blur}
@@ -1885,8 +1875,8 @@
           aria-posinset={flat_idx + 1}
           aria-setsize={rendered_options.length}
           style={view.style}
-          style:height={virtual_row_height}
-          style:box-sizing={virtual_row_height && `border-box`}
+          style:height={row_height}
+          style:box-sizing={row_height && `border-box`}
           onkeydown={if_enter_or_space((event) =>
             handle_option_interact(option_item, event, flat_idx),
           )}
@@ -1931,18 +1921,16 @@
           if (collapsible_groups)
             set_groups_collapsed([group_name], !collapsed_groups.has(group_name))
         }}
-        <!-- a listbox may only own `option`/`group` children, so this row is presentational
-            and its options describe the group even when the header scrolls out of the DOM. `role="presentation"`
-            is dropped if the element is focusable or has a global ARIA attribute, so this
-            <li> must have neither — hence the nested <button> and no `aria-label`. -->
+        <!-- Keep the header presentational. Focus and ARIA belong on the nested button,
+             and options cite only the group name, without the count or controls. -->
         <li
           {...li_group_header_props}
           class={[`group-header`, li_group_header_props.class]}
           class:collapsible={collapsible_groups}
           class:sticky={sticky_group_headers}
           role="presentation"
-          style:height={virtual_row_height}
-          style:box-sizing={virtual_row_height && `border-box`}
+          style:height={row_height}
+          style:box-sizing={row_height && `border-box`}
           onclick={handle_toggle}
         >
           <span hidden id={group_id(base_id, group_name)}>{msg.group(group_name)}</span>
@@ -1985,12 +1973,7 @@
           {/if}
         </li>
       {/snippet}
-      <OptionRows
-        {base_id}
-        describe={msg.group}
-        rows={render_rows}
-        window={virtual_window}
-      >
+      <OptionRows {base_id} describe={msg.group} {rows} window={viewport}>
         {#snippet children(row)}
           {#if row.kind === `option`}
             {@render option_li(row.option, row.flat_idx, row.group)}

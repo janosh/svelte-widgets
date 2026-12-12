@@ -1041,9 +1041,9 @@ describe(`context menu and pinning`, () => {
       auto_fold_objects: 3,
     })
     mount_tree(props)
-    const replace = async (patch: object) => {
+    const replace = (patch: object) => {
       props.value = { ...(props.value as object), ...patch }
-      await tick()
+      return tick()
     }
     for (const path of [`a.u`, `list[1]`]) {
       fire(node_at(path), mouse(`click`))

@@ -58,7 +58,7 @@ export function create_option_loader<T extends Option>(get: {
   let last_search: string | null | undefined
   let load_request_id = 0 // monotonic counter to invalidate stale in-flight fetches
   let load_abort_controller: AbortController | null = null
-  let previous_load_options_fetch: LoadOptionsConfig<T>[`fetch`] | null = null
+  let previous_fetch: LoadOptionsConfig<T>[`fetch`] | undefined
   let auto_fill_count = 0
   const MAX_AUTO_FILL_ROUNDS = 20
 
@@ -123,14 +123,12 @@ export function create_option_loader<T extends Option>(get: {
       }
       console.error(`OptionList: load_options error:`, error)
       // a superseded request must not clobber the live request's state
-      if (request_id === load_request_id) {
-        loader.error = to_error(error)
-      }
+      if (request_id === load_request_id) loader.error = to_error(error)
     } finally {
       // only the active request may clear loading; a newer reset may have started meanwhile
       if (request_id === load_request_id) {
         loader.loading = false
-        if (load_abort_controller === abort_controller) load_abort_controller = null
+        load_abort_controller = null
       }
     }
     // auto-fill: a batch that doesn't overflow the dropdown yields no scrollbar, so onscroll
@@ -157,18 +155,11 @@ export function create_option_loader<T extends Option>(get: {
   // Single effect handles initial load + search changes.
   $effect(() => {
     const config = load_options_config
-    if (!config) {
-      reset_loaded_batch()
-      previous_load_options_fetch = null
-      return undefined
-    }
-    const fetch_changed = config.fetch !== previous_load_options_fetch
-    previous_load_options_fetch = config.fetch
-    // Reset when closed or when the loader changes under the current query.
-    const open = get.open()
-    if (!open || fetch_changed) {
+    const open = config && get.open()
+    if (!open || config.fetch !== previous_fetch) {
       reset_loaded_batch()
       last_search = undefined
+      previous_fetch = config?.fetch
     }
     if (!open) return undefined
 

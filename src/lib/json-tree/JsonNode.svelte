@@ -79,9 +79,7 @@
   const keys = $derived(child_keys(value, sort_keys))
   const child_count = $derived(keys?.length ?? get_child_count(value))
   let shown_count = $state(CHILD_PAGE_SIZE)
-  // The current search match (or the ancestor holding it) may sit past the bound: extend it
-  // to that child so JsonTree can scroll the match into view
-  // (unpaged nodes return before reading the match, so a search step re-runs only paged ones)
+  // Only paged containers track the search match. Reveal up to its direct ancestor.
   const revealed_count = $derived.by(() => {
     if (child_count <= shown_count) return shown_count
     const match = ctx.current_match_path
@@ -91,8 +89,8 @@
     )
       return shown_count
     const [key] = relative_path_segments(match, path)
-    if (typeof key === `number`) return Math.max(shown_count, key + 1)
-    return Math.max(shown_count, (keys?.indexOf(key) ?? -1) + 1)
+    const idx = typeof key === `number` ? key : (keys?.indexOf(key) ?? -1)
+    return Math.max(shown_count, idx + 1)
   })
   const visible_children = $derived.by(() => {
     if (!keys) return get_children(value, false, revealed_count)

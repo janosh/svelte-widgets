@@ -111,8 +111,18 @@ export function get_children(
   return children
 }
 
-const valid_index = (key: string | number, length: number): key is number =>
-  typeof key === `number` && Number.isInteger(key) && key >= 0 && key < length
+// Indexed collections include sparse holes, but never arbitrary properties like length.
+const valid_index = (value: unknown, key: string | number): key is number => {
+  if (typeof key !== `number` || !Number.isInteger(key) || key < 0) return false
+  if (Array.isArray(value)) return key < value.length
+  return (value instanceof Map || value instanceof Set) && key < value.size
+}
+
+const own_field = (
+  value: unknown,
+  key: string | number,
+): value is Record<string, unknown> =>
+  get_value_type(value) === `object` && Object.hasOwn(value as object, key)
 
 // Strip the verbatim root label before parsing: labels such as `data.json` can contain dots.
 // Require a segment boundary so `data.json` does not strip a prefix from `data.jsonl`.
@@ -137,16 +147,10 @@ function resolve_path(
 ): { value: unknown } | null {
   let current = root
   for (const segment of relative_path_segments(path, root_label)) {
-    const type = get_value_type(current)
-    if (type === `object`) {
-      if (!Object.hasOwn(current as object, segment)) return null
-      current = (current as Record<string, unknown>)[segment]
-      continue
-    }
-    if (type !== `array` && type !== `map` && type !== `set`) return null
-    // by rendered child index: a sparse array's holes are children too
-    if (!valid_index(segment, get_child_count(current))) return null
-    current = indexed_values(current, segment + 1)[segment]
+    if (valid_index(current, segment))
+      current = indexed_values(current, segment + 1)[segment]
+    else if (own_field(current, segment)) current = current[segment]
+    else return null
   }
   return { value: current }
 }
@@ -255,13 +259,8 @@ function walk_tree(
 ): void {
   const seen = new Set<object>()
   const recurse = (val: unknown, path: string, key: NodeKey, depth: number) => {
-    if (
-      !visit(val, path, key, depth) ||
-      val === null ||
-      typeof val !== `object` ||
-      seen.has(val)
-    )
-      return
+    if (!visit(val, path, key, depth) || !val || typeof val !== `object`) return
+    if (seen.has(val)) return
     seen.add(val)
     for_each_child(val, child_keys(val, sort_keys), (child_key, child) =>
       recurse(child, build_path(path, child_key), child_key, depth + 1),
@@ -353,26 +352,19 @@ export function set_at_path(
   const segments = relative_path_segments(path_str, root_label)
   const replace = (current: unknown, depth: number): unknown => {
     if (depth === segments.length) return new_value
-    const container =
-      current instanceof Map || current instanceof Set ? indexed_values(current) : current
     const key = segments[depth]
-    const exists = Array.isArray(container)
-      ? valid_index(key, container.length)
-      : get_value_type(container) === `object` && Object.hasOwn(container as object, key)
-    if (!exists)
-      throw new Error(`Cannot edit missing path ${path_str} at segment ${String(key)}`)
-    const record = container as Record<string | number, unknown>
-    const copy = Array.isArray(container) ? container.slice() : { ...record }
-    // Define an own property so literal __proto__ keys remain data.
-    Object.defineProperty(copy, key, {
-      value: replace(record[key], depth + 1),
-      enumerable: true,
-      configurable: true,
-      writable: true,
-    })
+    // A computed property keeps literal __proto__ keys as data.
+    if (own_field(current, key))
+      return { ...current, [key]: replace(current[key], depth + 1) }
+    if (!valid_index(current, key))
+      throw new Error(`Cannot edit missing path ${path_str} at segment ${key}`)
+    const copy: unknown[] = Array.isArray(current)
+      ? current.slice()
+      : indexed_values(current)
+    copy[key] = replace(copy[key], depth + 1)
     if (current instanceof Map)
       return new Map(
-        (copy as unknown[]).map((entry) => {
+        copy.map((entry) => {
           if (
             !entry ||
             typeof entry !== `object` ||
@@ -382,8 +374,7 @@ export function set_at_path(
           return [entry.key, entry.value]
         }),
       )
-    if (current instanceof Set) return new Set(copy as unknown[])
-    return copy
+    return current instanceof Set ? new Set(copy) : copy
   }
   return replace(root, 0)
 }
@@ -463,6 +454,7 @@ export function build_ghost_map(
 
 // A sparse array slot holds undefined. A key absent on one side of the diff is distinct.
 const absent = Symbol(`absent`)
+const slot = (items: unknown[], idx: number) => (idx < items.length ? items[idx] : absent)
 
 // path -> DiffEntry for every path that differs between old_val and new_val
 export function compute_diff(
@@ -511,11 +503,7 @@ export function compute_diff(
     const after = indexed_values(new_val)
     const length = Math.max(before.length, after.length)
     for (let idx = 0; idx < length; idx++)
-      compare(
-        idx,
-        idx < before.length ? before[idx] : absent,
-        idx < after.length ? after[idx] : absent,
-      )
+      compare(idx, slot(before, idx), slot(after, idx))
   }
   compared.delete(new_val as object)
   return result

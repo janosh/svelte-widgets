@@ -331,7 +331,6 @@
     "@sveltejs/package": "^3.0.3",
     "@sveltejs/vite-plugin-svelte": "^7.3.2",
     "@types/node": "^26.6.11",
-    "@typescript/native": "npm:typescript@7.1.0-beta",
     "@vitest/coverage-v8": "5.1.2",
     "@wooorm/starry-night": "^3.11.0",
     "dompurify": "^3.5.0",

@@ -17,7 +17,11 @@ import {
   press_key,
   render,
 } from './index'
-import { option_description, type_search_text } from './MultiSelect.test-utils'
+import {
+  option_description,
+  scroll_options,
+  type_search_text,
+} from './MultiSelect.test-utils'
 
 const make_actions = (...labels: string[]) =>
   labels.map((label) => ({ id: label, label, action: vi.fn() }))
@@ -594,10 +598,7 @@ test.each([
 test(`virtual search keeps the active command mounted after scrolling`, async () => {
   const actions = make_actions(...Array.from({ length: 500 }, (_, idx) => `item ${idx}`))
   mount_menu({ open: true, actions, virtual_list: true })
-  const list = doc_query<HTMLUListElement>(`dialog ul.options`)
-  list.scrollTop = 1200
-  list.dispatchEvent(new Event(`scroll`))
-  await tick()
+  const list = await scroll_options(1200)
   await type_search(`item 1`)
   expect(doc_query(`li.active`).textContent?.trim()).toBe(`item 1`)
   expect(list.scrollTop).toBe(0)

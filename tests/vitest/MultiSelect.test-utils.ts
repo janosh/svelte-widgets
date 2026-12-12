@@ -73,6 +73,14 @@ export const option_rows = (): HTMLLIElement[] => [
     `ul.options > li[role="option"]:not(.select-all, .user-msg)`,
   ),
 ]
+export async function scroll_options(top: number) {
+  const list = doc_query<HTMLUListElement>(`ul.options`)
+  list.scrollTop = top
+  list.dispatchEvent(new Event(`scroll`))
+  await tick()
+  return list
+}
+
 export const option_description = (row: Element): string | null => {
   const id = row.getAttribute(`aria-describedby`)
   return id === null ? null : doc_query(`#${CSS.escape(id)}`).textContent.trim()

@@ -20,33 +20,24 @@ export type FullscreenSyncOptions = {
   on_request_error?: (error: unknown) => void
 }
 
-// ::backdrop takes no inline style, so one shared sheet paints it with the page color the
-// wrapper carries in --fullscreen-bg: a fullscreened element keeps its own (possibly
-// translucent) background over the page color instead of over the browser's black. Matching
-// only wrappers that carry the var leaves other fullscreen elements (a <video>) alone.
-const BACKDROP_CSS = `:where(:fullscreen[style*='--fullscreen-bg'])::backdrop { background: var(--fullscreen-bg) }`
-// one per document: a constructed sheet can only be adopted within its own document
+// A document and its shadow roots can share a constructed sheet. A different document
+// (e.g. an iframe) needs its own. Only wrappers carrying our variable get the backdrop.
 const backdrop_sheets = new WeakMap<Document, CSSStyleSheet>()
 
-// adopted into the root the wrapper renders in: the document, or a notebook widget's shadow
-// root, which document-level CSS doesn't reach. Kept on exit: it matches nothing then.
-function adopt_backdrop_sheet(
-  root: Node & { adoptedStyleSheets?: CSSStyleSheet[] },
-): void {
-  // duck-typed, since instanceof fails across realms (an iframe's document, happy-dom's)
-  if (!root.adoptedStyleSheets) return
-  const doc = root.ownerDocument ?? (root as Document) // null only on a Document itself
+function adopt_backdrop_sheet(wrapper: HTMLElement): void {
+  const doc = wrapper.ownerDocument
+  const root: Node & { adoptedStyleSheets?: CSSStyleSheet[] } = wrapper.getRootNode()
+  const sheets = root.adoptedStyleSheets
+  if (!sheets || !doc.defaultView) return
   let sheet = backdrop_sheets.get(doc)
   if (!sheet) {
-    const view = doc.defaultView
-    if (!view) return
-    sheet = new view.CSSStyleSheet()
-    sheet.replaceSync(BACKDROP_CSS)
+    sheet = new doc.defaultView.CSSStyleSheet()
+    sheet.replaceSync(
+      `:where(:fullscreen[style*='--fullscreen-bg'])::backdrop { background: var(--fullscreen-bg) }`,
+    )
     backdrop_sheets.set(doc, sheet)
   }
-  if (!root.adoptedStyleSheets.includes(sheet)) {
-    root.adoptedStyleSheets = [...root.adoptedStyleSheets, sheet]
-  }
+  if (!sheets.includes(sheet)) sheets.push(sheet)
 }
 
 // Two-way sync between a bindable `fullscreen` flag and the browser's fullscreen state,
@@ -129,10 +120,8 @@ export function sync_fullscreen(options: FullscreenSyncOptions): void {
     const fullscreen = options.get_fullscreen()
     reconcile(wrapper)
 
-    // a fullscreened element inherits nothing and would render on black; dropped on the way
-    // out (and on a wrapper swap or unmount) so nothing reads a stale value
     if (!fullscreen) return undefined
-    adopt_backdrop_sheet(wrapper.getRootNode())
+    adopt_backdrop_sheet(wrapper)
     // Restore each inline value and priority on exit unless the host took it over.
     const { style } = wrapper
     const follow_style = (property: string) => {
@@ -156,9 +145,7 @@ export function sync_fullscreen(options: FullscreenSyncOptions): void {
     const paint = () => {
       const bg_color = get_bg_color(document.body)
       background(bg_color)
-      // text, Canvas and light-dark() colors follow color-scheme: match it to the painted
-      // background (a page may paint dark without declaring it), else a light-scheme widget
-      // on a dark page draws dark text on it. Left alone once something else restyled it.
+      // Match text, Canvas and light-dark() to the actual page color.
       scheme(pick_contrast_color({ bg_color }) === `white` ? `dark` : `light`)
     }
     paint()

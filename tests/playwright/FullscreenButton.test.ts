@@ -9,16 +9,10 @@ for (const color_scheme of [`light`, `dark`] as const) {
   }) => {
     await page.emulateMedia({ colorScheme: color_scheme })
     await goto(page, `/fullscreen`)
-    await expect
-      .poll(() =>
-        page.evaluate(() => getComputedStyle(document.documentElement).colorScheme),
-      )
-      .toBe(color_scheme)
+    await expect(page.locator(`html`)).toHaveCSS(`color-scheme`, color_scheme)
     const panel = page.locator(`section.panel`).first()
     await panel.getByRole(`button`, { name: /^Enter fullscreen/ }).click()
-    await expect
-      .poll(() => page.evaluate(() => document.fullscreenElement?.tagName ?? null))
-      .toBe(`SECTION`)
+    await expect(panel.and(page.locator(`:fullscreen`))).toBeVisible()
     const { backdrop, page_bg } = await panel.evaluate((node) => ({
       backdrop: getComputedStyle(node, `::backdrop`).backgroundColor,
       page_bg: node.style.getPropertyValue(`--fullscreen-bg`),

@@ -385,15 +385,12 @@ test.each([false, true])(
   `tree replacement ignores stale loads (reject=%s)`,
   async (reject_old) => {
     const target = target_for()
-    const requests: {
-      signal: AbortSignal
-      resolve: (nodes: TreeNode[]) => void
-      reject: (error: Error) => void
-    }[] = []
-    const load = (signal: AbortSignal) =>
-      new Promise<TreeNode[]>((resolve, reject) => {
-        requests.push({ signal, resolve, reject })
-      })
+    const requests: (PromiseWithResolvers<TreeNode[]> & { signal: AbortSignal })[] = []
+    const load = (signal: AbortSignal) => {
+      const request = Promise.withResolvers<TreeNode[]>()
+      requests.push({ ...request, signal })
+      return request.promise
+    }
     const props = $state({
       nodes: [{ id: `root`, label: `Old`, load }],
       expanded: new Set([`root`]),
