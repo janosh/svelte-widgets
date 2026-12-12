@@ -6,6 +6,7 @@
   import { SvelteMap } from 'svelte/reactivity'
   import type { HTMLAttributes } from 'svelte/elements'
   import { is_modifier_chord, is_typing_event } from './shortcuts'
+  import { merge_defaults, TREE_VIEW_LABELS, type TreeViewLabels } from './labels'
 
   let {
     nodes,
@@ -16,6 +17,7 @@
     on_change,
     children,
     label = `Tree`,
+    labels,
     ...rest
   }: HTMLAttributes<HTMLDivElement> & {
     nodes: readonly TreeNode[]
@@ -23,7 +25,9 @@
     on_select?: (node: TreeNode) => void
     children?: Snippet<[TreeNode]>
     label?: string
+    labels?: Partial<TreeViewLabels>
   } & SelectionProps<string> = $props()
+  const msg = $derived(merge_defaults(TREE_VIEW_LABELS, labels))
   const multiple = $derived(mode === `multiple`)
   const selected_ids = $derived(new Set(selection_values(mode, value)))
   let focused = $state<string>()
@@ -37,6 +41,8 @@
   $effect(() => {
     // A replacement tree owns fresh requests, even when it reuses node IDs.
     void nodes
+    error = ``
+    selection_anchor = undefined
     return () => {
       for (const branch of branches.values())
         if (branch instanceof AbortController) branch.abort()
@@ -60,6 +66,7 @@
   let previous_rows = new Map<string, Row>()
   const tree = $derived.by(() => {
     const result: Row[] = []
+    const pending: TreeNode[] = []
     const indices = new Map<string, number>()
     const reused = new Map<string, Row>()
     const visit = (siblings: readonly TreeNode[], depth: number, parent?: string) => {
@@ -84,16 +91,17 @@
         reused.set(node.id, row)
         result.push(row)
         if (open && descendants) visit(descendants, depth + 1, node.id)
+        else if (open && !busy && node.load && !node.disabled) pending.push(node)
       })
     }
     visit(nodes, 1)
     previous_rows = reused
-    return { rows: result, indices }
+    return { rows: result, indices, pending }
   })
   const rows = $derived(tree.rows)
   // Bindable initial expansion can request children before the first interaction.
   $effect(() => {
-    for (const { node } of rows) if (expanded.has(node.id)) void expand(node)
+    for (const node of tree.pending) void load_branch(node)
   })
   const active_id = $derived(
     focused !== undefined && tree.indices.has(focused)
@@ -104,10 +112,8 @@
   // per-key, so moving focus or toggling a selection re-runs only the rows it changes
   const is_active = create_key_selector(() => active_id)
   const has_selected = create_key_selector(() => selected_ids)
-  async function expand(node: TreeNode): Promise<void> {
-    if (node.disabled) return
-    if (!expanded.has(node.id)) expanded = new Set(expanded).add(node.id)
-    if (!node.load || node.children || branches.has(node)) return
+  async function load_branch(node: TreeNode): Promise<void> {
+    if (!node.load) return
     const controller = new AbortController()
     branches.set(node, controller)
     error = ``
@@ -123,12 +129,14 @@
     }
   }
   const collapse = (id: string) => {
-    expanded = new Set([...expanded].filter((entry) => entry !== id))
+    const next = new Set(expanded)
+    next.delete(id)
+    expanded = next
   }
   const toggle_expanded = (node: TreeNode): void => {
     if (node.disabled) return
     if (expanded.has(node.id)) collapse(node.id)
-    else void expand(node)
+    else expanded = new Set(expanded).add(node.id)
   }
   async function focus_node(id: string | undefined): Promise<void> {
     if (id === undefined) return
@@ -157,8 +165,10 @@
       if (start === undefined || end === undefined) return
       selection_anchor = rows[start].node.id
       const [from, to] = start < end ? [start, end] : [end, start]
-      for (const { node: entry } of rows.slice(from, to + 1))
+      for (let idx = from; idx <= to; idx++) {
+        const { node: entry } = rows[idx]
         if (!entry.disabled) ids.add(entry.id)
+      }
     } else {
       selection_anchor = node.id
       if (toggle && ids.has(node.id)) ids.delete(node.id)
@@ -189,7 +199,7 @@
     else if (event.key === `Home`) next = rows[0]?.node
     else if (event.key === `End`) next = rows.at(-1)?.node
     else if (event.key === `ArrowRight` && expandable) {
-      if (!expanded.has(node.id)) void expand(node)
+      if (!row.open) toggle_expanded(node)
       else if (rows[idx + 1]?.parent === node.id) next = rows[idx + 1].node
     } else if (event.key === `ArrowLeft`) {
       if (expanded.has(node.id)) collapse(node.id)
@@ -250,7 +260,9 @@
         }}
         onkeydown={() => {}}
       >
-        {#if expandable}{@const toggle_name = `${open ? `Collapse` : `Expand`} ${node.label}`}<button
+        {#if expandable}{@const toggle_name = (open ? msg.collapse : msg.expand)(
+            node.label,
+          )}<button
             type="button"
             tabindex="-1"
             disabled={node.disabled}

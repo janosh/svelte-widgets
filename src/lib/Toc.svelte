@@ -190,18 +190,22 @@
     return interactive !== null && interactive !== li && li.contains(interactive)
   }
 
-  const heading_index = (heading: HTMLHeadingElement) =>
-    heading_data.findIndex(({ id }) => id === heading.id)
-  // toc_items is indexed like heading_data, so look the active row up from active_heading
-  // on demand: a copy saved before the list re-rendered at shifted indices goes stale
-  const toc_li_for = (heading: HTMLHeadingElement | null) =>
-    (heading && toc_items[heading_index(heading)]) || null
+  const heading_indices = $derived(new Map(heading_data.map(({ id }, idx) => [id, idx])))
+  const active_idx = $derived(
+    active_heading ? (heading_indices.get(active_heading.id) ?? -1) : null,
+  )
+  // Re-read the row after insertions or removals shift its index.
+  const current_toc_li = $derived(
+    active_idx === null ? null : (toc_items[active_idx] ?? null),
+  )
   $effect(() => {
-    active_toc_li = toc_li_for(active_heading)
+    active_toc_li = current_toc_li
   })
 
-  let levels: number[] = $derived(heading_data.map(({ level }) => level))
-  let min_level: number = $derived(levels.length ? Math.min(...levels) : 0)
+  const levels = $derived(heading_data.map(({ level }) => level))
+  const min_level = $derived(
+    levels.reduce((min, level) => Math.min(min, level), Infinity),
+  )
 
   function get_collapse_threshold(mode: CollapseMode): number {
     if (mode === false) return Infinity
@@ -214,22 +218,17 @@
   let collapse_threshold = $derived(get_collapse_threshold(collapse_subheadings))
   let collapse_enabled = $derived(collapse_threshold !== Infinity)
 
-  let heading_visibility: boolean[] = $derived.by(() => {
-    const active_idx =
-      collapse_enabled && active_heading ? heading_index(active_heading) : null
-    return get_heading_visibility(levels, active_idx, collapse_threshold)
-  })
-  // per-key, so a scroll that moves the active heading (or the subheadings it unfolds)
-  // re-runs only the rows it changes, not every row reading the active id or visibility array
+  // Per-key so a scroll re-renders only rows whose highlight or visibility changes.
   const is_active_id = create_key_selector(() => active_heading?.id)
-  // a derived: the selector reads its source on every row lookup
-  const collapsed_ids = $derived(
-    new Set(
-      collapse_enabled
-        ? heading_data.filter((_, idx) => !heading_visibility[idx]).map(({ id }) => id)
-        : [],
-    ),
-  )
+  const collapsed_ids = $derived.by(() => {
+    const hidden = new Set<string>()
+    if (collapse_enabled && active_idx !== null) {
+      const visible = get_heading_visibility(levels, active_idx, collapse_threshold)
+      for (const [idx, heading] of heading_data.entries())
+        if (!visible[idx]) hidden.add(heading.id)
+    }
+    return hidden
+  })
   const is_collapsed_id = create_key_selector(() => collapsed_ids)
 
   $effect(() => {
@@ -315,7 +314,7 @@
 
   function query_toc_headings() {
     if (items) {
-      return first_per_id(items).flatMap(({ id }) => {
+      return heading_data.flatMap(({ id }) => {
         const heading = heading_by_id(id)
         return heading instanceof HTMLHeadingElement ? [heading] : []
       })
@@ -332,9 +331,14 @@
     )
   }
 
+  const all_headings = `h1, h2, h3, h4, h5, h6`
+  // Explicit items resolve by ID at any heading level, independent of heading_selector.
+  const watched_selector = $derived(items ? all_headings : heading_selector)
   const in_heading = (element: Element | null) =>
-    Boolean(element?.closest(heading_selector))
-  const holds_heading = (node: Node) => headings.some((heading) => node.contains(heading))
+    Boolean(element?.closest(watched_selector))
+  // Index ancestors while attached. Removing a virtualized row then costs one lookup
+  // even when a page has thousands of headings, including with contextual selectors.
+  const heading_ancestors = new Set<Node>()
 
   // only nodes that are or contain a heading can change the result: short-circuiting every
   // childList record to `true` re-queried all headings on any DOM insertion (toast, tooltip,
@@ -357,10 +361,10 @@
           some_element(
             addedNodes,
             (node) =>
-              node.matches(heading_selector) ||
-              node.querySelector(heading_selector) !== null,
+              node.matches(watched_selector) ||
+              node.querySelector(watched_selector) !== null,
           ) ||
-          some_element(removedNodes, holds_heading)
+          some_element(removedNodes, (node) => heading_ancestors.has(node))
         )
       }
       // An attribute on a heading or any ancestor, <html> and <body> included, can flip
@@ -370,8 +374,8 @@
       return (
         attributeName !== `style` &&
         (in_heading(target) ||
-          holds_heading(target) ||
-          target.querySelector(`${heading_selector}, h1, h2, h3, h4, h5, h6`) !== null)
+          heading_ancestors.has(target) ||
+          target.querySelector(`${heading_selector}, ${all_headings}`) !== null)
       )
     })
 
@@ -380,7 +384,15 @@
     // guards the async MutationObserver callback firing after document teardown
     if (typeof document === `undefined`) return
 
+    // Even when the heading list stays unchanged, moving a section changes its ancestors.
+    heading_ancestors.clear()
     const heading_entries = query_toc_headings().flatMap((heading) => {
+      for (
+        let node: Node | null = heading;
+        node && !heading_ancestors.has(node);
+        node = node.parentNode
+      )
+        heading_ancestors.add(node)
       const heading_meta = get_heading_data(heading)
       return heading_meta === null
         ? []
@@ -612,11 +624,10 @@
   }
 
   function scroll_to_active_toc_item(behavior: `auto` | `smooth` | `instant` = `smooth`) {
-    const active_li = toc_li_for(active_heading)
-    if (keep_active_toc_item_in_view && active_li && nav) {
+    if (keep_active_toc_item_in_view && current_toc_li && nav) {
       // centre the active item: offsetTop and scrollTop both count from the padding box,
       // so halve clientHeight (the scrollport), not the border box
-      const top = active_li.offsetTop - nav.clientHeight / 2
+      const top = current_toc_li.offsetTop - nav.clientHeight / 2
       nav.scrollTo?.({ top, behavior })
     }
   }
@@ -677,7 +688,6 @@
     if (event.key === `Enter` && focused?.matches(`a[href]`)) return
 
     event.preventDefault()
-    const current_toc_li = toc_li_for(active_heading)
     if (!current_toc_li) return
     if (event.key === `ArrowDown` || event.key === `ArrowUp`) {
       const sibling_prop =

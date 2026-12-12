@@ -319,7 +319,11 @@ describe(`folding`, () => {
   const more_labels = () => texts(`.more-children button`)
 
   it(`mounts long containers in pages of 100 that grow by a page or to the whole list`, async () => {
-    mount_expanded({ value: wide(`v`, 350), auto_fold_objects: Infinity })
+    const value = wide(`v`, 350)
+    const read_last = vi.fn(() => `v349`)
+    Object.defineProperty(value, `key349`, { get: read_last })
+    mount_expanded({ value, auto_fold_objects: Infinity })
+    expect(read_last).not.toHaveBeenCalled()
     expect(rendered_children()).toBe(100)
     expect(more_labels()).toEqual([`Show 100 more`, `Show all 350`])
     // the last rendered child is not the container's last, so it keeps its comma
@@ -331,6 +335,7 @@ describe(`folding`, () => {
 
     await click(document.querySelectorAll(`.more-children button`)[1])
     expect(rendered_children()).toBe(350)
+    expect(read_last).toHaveBeenCalledOnce()
     expect(more_labels()).toEqual([])
     expect(node_at(`key349`)?.querySelector(`.comma`)).toBeNull()
   })
@@ -1004,14 +1009,12 @@ describe(`context menu and pinning`, () => {
 
   // the documented edit flow (value = set_at_path(value, ...)) passes a new root per edit
   it(`keeps expansion, focus, selection and pins whose paths survive a new value`, async () => {
-    let value = $state<unknown>({ a: { b: { c: 1 }, d: 2 } })
-    mount_tree({
-      get value() {
-        return value
-      },
+    const props = $state<ComponentProps<typeof JsonTree>>({
+      value: { a: { b: { c: 1 }, d: 2 } },
       ui: { header: false },
       default_fold_level: 1,
     })
+    mount_tree(props)
     await click(node_at(`a`)?.querySelector(`.collapse-toggle`))
     await click(node_at(`a.b`)?.querySelector(`.collapse-toggle`))
     fire(node_at(`a.b.c`), mouse(`click`))
@@ -1020,7 +1023,7 @@ describe(`context menu and pinning`, () => {
       await open_menu(node_at(path))
       await click(menu_button(`Pin this path`))
     }
-    value = set_at_path(value, `a`, { b: { c: 5 } })
+    props.value = set_at_path(props.value, `a`, { b: { c: 5 } })
     await tick()
     expect(paths_of(`.json-node:not(.collapsed)`)).toEqual([``, `a`, `a.b`, `a.b.c`])
     expect(paths_of(`.json-node.focused`)).toEqual([`a.b.c`])
@@ -1030,34 +1033,32 @@ describe(`context menu and pinning`, () => {
 
   // paths are kept by existence, not value, and the unlabeled root (path ``) is a path too
   it(`keeps undefined-valued and root paths across a new value, hoisting focus an auto-fold hides`, async () => {
-    // oxlint-disable-next-line no-sparse-arrays -- a hole renders as an undefined child
-    let value = $state<unknown>({ a: { u: undefined, n: 1 }, list: [1, , 3] })
-    mount_tree({
-      get value() {
-        return value
-      },
+    const props = $state<ComponentProps<typeof JsonTree>>({
+      // oxlint-disable-next-line no-sparse-arrays -- a hole renders as an undefined child
+      value: { a: { u: undefined, n: 1 }, list: [1, , 3] },
       ui: { header: false },
       default_fold_level: 5,
       auto_fold_objects: 3,
     })
-    const replace = async (next: unknown) => {
-      value = next
+    mount_tree(props)
+    const replace = async (patch: object) => {
+      props.value = { ...(props.value as object), ...patch }
       await tick()
     }
     for (const path of [`a.u`, `list[1]`]) {
       fire(node_at(path), mouse(`click`))
-      await replace({ ...(value as object) })
+      await replace({})
       expect(paths_of(`.json-node.focused`)).toEqual([path])
     }
     // `a` grows past auto_fold_objects: its focused child unmounts, so focus moves up to `a`
     fire(node_at(`a.n`), mouse(`click`))
-    await replace({ ...(value as object), a: { u: undefined, n: 1, p: 2, q: 3 } })
+    await replace({ a: { u: undefined, n: 1, p: 2, q: 3 } })
     expect(node_at(`a`)?.getAttribute(`aria-expanded`)).toBe(`false`)
     expect(paths_of(`.json-node.focused`)).toEqual([`a`])
     expect(paths_of(`.json-node[tabindex="0"]`)).toEqual([`a`])
     // an explicitly collapsed unlabeled root stays collapsed
     await click(node_at(``)?.querySelector(`.collapse-toggle`))
-    await replace({ ...(value as object), b: 1 })
+    await replace({ b: 1 })
     expect(node_at(``)?.getAttribute(`aria-expanded`)).toBe(`false`)
   })
 

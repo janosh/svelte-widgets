@@ -94,6 +94,16 @@ describe(`column stats and domains`, () => {
     expect([stats.q_lo, stats.median, stats.q_hi]).toEqual([5, 50, 95])
   })
 
+  const largest = Number.MAX_VALUE
+  it.each([
+    [[largest, largest, -largest], largest / 3],
+    [[largest, largest, -largest, -largest], 0],
+    [[largest, largest, 1, -largest, -largest], 0.2],
+    [[largest, largest, -largest, -largest, 1e-30], 1e-30 / 5],
+  ] as const)(`recovers the mean after overflow in %j`, (input, expected) => {
+    expect(compute_column_stats(input)?.mean).toBe(expected)
+  })
+
   // summing before dividing would overflow MAX_VALUE/2 x 4 to an Infinity mean
   const huge = Number.MAX_VALUE / 2
   it.each([
@@ -139,6 +149,7 @@ it(`discovers columns from the first 50 rows' keys, skipping style/class`, () =>
 it.each([
   [`abcdefghijklmnopqrstuvwxyz`, [`abcdefghijklmnopqr`, `stuvwxyz`]], // tail capped at 8
   [`abcdefghij`, [`abcde`, `fghij`]], // short strings split in half
+  [`a\r\nb`, [`a\r\n`, `b`]], // CRLF is one grapheme, even in ASCII
   [`a👨‍👩‍👧b👨‍👩‍👧`, [`a👨‍👩‍👧`, `b👨‍👩‍👧`]], // graphemes, not code units
   // a space at the split survives the flex-item pseudo-elements as a no-break space
   [`diatomic nonmetal`, [`diatomic\u00A0`, `nonmetal`]],
@@ -466,6 +477,7 @@ it.each<[Partial<Parameters<typeof virtual_window>[0]>, [number, number]]>([
   [{ scroll: 900, min_window: 30 }, [90, 100]], // but never past count
   [{ scroll: -40 }, [0, 1]], // negative scroll (leading label track): first row peeks in
   [{ scroll: 0, viewport: 0, min_window: 60 }, [0, 60]], // unmeasured viewport
+  [{ scroll: 5000, viewport: 0, min_window: 60 }, [40, 100]], // shrunk while hidden
   [{ scroll: 0, count: 0 }, [0, 0]], // empty data
 ])(`virtual_window(%o) = %j`, (opts, [start, end]) => {
   expect(virtual_window({ ...window_base, scroll: 0, ...opts })).toEqual({ start, end })

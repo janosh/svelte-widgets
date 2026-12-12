@@ -9,6 +9,7 @@ import {
   create_element,
   doc_query,
   drag_event,
+  mount_test,
   press_key,
   render,
   stub_css_highlights,
@@ -25,11 +26,11 @@ import {
   get_input,
   live_region,
   make_form,
-  mount_component as mount,
   mount_multiselect,
   mouseup,
   normalized_text,
   option_by_label,
+  option_description,
   option_rows,
   option_texts,
   press_sequence,
@@ -42,8 +43,7 @@ import {
 const mount_snippets = (props: ComponentProps<typeof TestMultiSelectSnippets>) =>
   render(TestMultiSelectSnippets, props)
 // Test2WayBind's exports (value, search_text) are read back, so it needs the instance
-const mount_2way = (props: Test2WayBindProps) =>
-  mount(Test2WayBind, { target: document.body, props })
+const mount_2way = (props: Test2WayBindProps) => mount_test(Test2WayBind, props).instance
 const click_expand_icon = () => mouseup(`.expand-icon`)
 
 test(`2-way binding preserves a valid initial auto-active index`, async () => {
@@ -308,7 +308,7 @@ describe(`selected_display=input`, () => {
   const mount_input_display = (
     props: Partial<Extract<Test2WayBindProps, { mode: `single` }>> = {},
     target: HTMLElement = document.body,
-  ) => mount(Test2WayBind, { target, props: { ...input_display_props, ...props } })
+  ) => mount_test(Test2WayBind, { ...input_display_props, ...props }, target).instance
 
   test.each([
     { options: [`Red`, `Green`], expected: `Red`, expected_value: `Red` },
@@ -3144,7 +3144,7 @@ describe(`labels`, () => {
       `group name described to each option`,
       { group: (name: string) => `Gruppe: ${name}` },
       { options: [{ label: `a`, group: `G` }], open: true },
-      () => doc_query(`li.group-header span.sr-only`).textContent?.trim(),
+      () => option_description(option_rows()[0]),
       `Gruppe: G`,
     ],
     [

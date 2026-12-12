@@ -29,17 +29,14 @@ export const format_duration = (seconds: number): string => {
   if (!Number.isFinite(seconds) || seconds < 0)
     throw new RangeError(`format_duration: expected finite seconds >= 0, got ${seconds}`)
   let rest = Math.round(seconds)
-  const counts = DURATION_UNITS.map(([unit, size]) => {
+  const parts: string[] = []
+  for (const [unit, size] of DURATION_UNITS) {
     const count = Math.floor(rest / size)
     rest %= size
-    return [count, unit] as const
-  })
-  const first = counts.findIndex(([count]) => count > 0)
-  if (first === -1) return `0s`
-  return counts
-    .slice(first, first + 3)
-    .map(([count, unit]) => `${count}${unit}`)
-    .join(` `)
+    if (count || parts.length) parts.push(`${count}${unit}`)
+    if (parts.length === 3) break
+  }
+  return parts.join(` `) || `0s`
 }
 
 // Standalone e-notation numbers in text as HTML powers of ten: `1.23e-4` ->
@@ -70,11 +67,21 @@ export interface FormatLocaleOptions {
 const formatters = new Map<string, Intl.NumberFormat>()
 const cached_format = (
   locale: string | undefined,
-  options: Intl.NumberFormatOptions,
+  grouping: boolean | 'min2' | 'scientific',
+  digits: number | 'integer',
 ): Intl.NumberFormat => {
-  const key = JSON.stringify([locale, options])
+  const key = `${grouping}:${digits}${locale === undefined ? `` : `:${locale}`}`
   let format = formatters.get(key)
-  if (!format) formatters.set(key, (format = new Intl.NumberFormat(locale, options)))
+  if (!format) {
+    format = new Intl.NumberFormat(locale, {
+      ...(grouping === `scientific` ? { notation: grouping } : { useGrouping: grouping }),
+      ...(digits === `integer`
+        ? { maximumFractionDigits: 0 }
+        : { maximumSignificantDigits: digits }),
+    })
+    evict_oldest(formatters)
+    formatters.set(key, format)
+  }
   return format
 }
 
@@ -117,42 +124,32 @@ const exponent_parts = (x: number, precision?: number): [string, number] => {
   ]
 }
 
-// Set by format_si for the formatter that called it: the power of 1000 its SI prefix names,
-// undefined when there is none (zero, ±Infinity)
-let si_exponent: number | undefined
-const format_si = (x: number, precision: number): string => {
-  if (!Number.isFinite(x) || x === 0) {
-    si_exponent = undefined
-    return x.toPrecision(precision)
+// Significant digits in plain notation. SI moves the point by multiples of three
+// and appends the corresponding prefix to this same rounded coefficient.
+const format_rounded = (value: number, precision: number, si = false): string => {
+  if (!Number.isFinite(value) || value === 0)
+    return si ? value.toPrecision(precision) : String(value)
+  const [coefficient, exponent] = exponent_parts(value, precision)
+  const power = si ? Math.max(-8, Math.min(8, Math.floor(exponent / 3))) : 0
+  const prefix = si ? SI_PREFIXES[power + 8] : ``
+  const point = exponent - power * 3 + 1
+  if (point <= 0) {
+    // Below 1 yocto, re-round to the digits left after the leading zeros.
+    const tail = si
+      ? exponent_parts(value, Math.max(0, precision + point - 1))[0]
+      : coefficient
+    return `0.${`0`.repeat(-point)}${tail}${prefix}`
   }
-  const [coefficient, exponent] = exponent_parts(x, precision)
-  si_exponent = Math.max(-8, Math.min(8, Math.floor(exponent / 3))) * 3
-  const int_len = exponent - si_exponent + 1
-  const n_digits = coefficient.length
-  if (int_len === n_digits) return coefficient
-  if (int_len > n_digits) return coefficient + `0`.repeat(int_len - n_digits)
-  if (int_len > 0) return `${coefficient.slice(0, int_len)}.${coefficient.slice(int_len)}`
-  // below 1 yocto: re-round to the digits left after the leading zeros
-  const [tail] = exponent_parts(x, Math.max(0, precision + int_len - 1))
-  return `0.${`0`.repeat(-int_len)}${tail}`
-}
-
-// `precision` significant digits in plain notation, never exponential
-const format_rounded = (x: number, precision: number): string => {
-  if (!Number.isFinite(x) || x === 0) return `${x}`
-  const [coefficient, exponent] = exponent_parts(x, precision)
-  if (exponent < 0) return `0.${`0`.repeat(-exponent - 1)}${coefficient}`
-  if (coefficient.length > exponent + 1) {
-    return `${coefficient.slice(0, exponent + 1)}.${coefficient.slice(exponent + 1)}`
-  }
-  return coefficient + `0`.repeat(exponent - coefficient.length + 1)
+  if (point < coefficient.length)
+    return `${coefficient.slice(0, point)}.${coefficient.slice(point)}${prefix}`
+  return coefficient.padEnd(point, `0`) + prefix
 }
 
 // Integer in full; toString would go exponential from 1e21
-const format_integer = (x: number): string => {
-  const rounded = Math.round(x)
+const format_integer = (value: number): string => {
+  const rounded = Math.round(value)
   return Math.abs(rounded) >= 1e21
-    ? rounded.toLocaleString(`en`).replaceAll(`,`, ``)
+    ? cached_format(`en`, false, `integer`).format(rounded)
     : rounded.toString(10)
 }
 
@@ -168,7 +165,7 @@ const FORMAT_TYPES: Record<string, (x: number, precision: number) => string> = {
   o: (x) => Math.round(x).toString(8),
   p: (x, precision) => format_rounded(x * 100, precision),
   r: format_rounded,
-  s: format_si,
+  s: (value, precision) => format_rounded(value, precision, true),
   X: (x) => Math.round(x).toString(16).toUpperCase(),
   x: (x) => Math.round(x).toString(16),
 }
@@ -190,18 +187,16 @@ const trim_zeros = (text: string): string => {
 
 // Comma-group integer digits in threes, capped at `width` characters for zero padding
 const group_thousands = (digits: string, width: number): string => {
-  const chunks: string[] = []
-  let [end, length, size] = [digits.length, 0, 3]
-  while (end > 0 && size > 0) {
-    if (length + size + 1 > width) size = Math.max(1, width - length)
-    const start = end - size
-    chunks.push(digits.slice(Math.max(0, start), end))
+  let grouped = ``
+  let end = digits.length
+  while (end > 0) {
+    const start = Math.max(0, end - Math.max(1, Math.min(3, width)))
+    grouped = digits.slice(start, end) + (grouped ? `,${grouped}` : ``)
+    if (width <= 3) break
+    width -= 4 // three digits and the next comma
     end = start
-    length += size + 1
-    if (length > width) break
-    size = 3
   }
-  return chunks.toReversed().join(`,`)
+  return grouped
 }
 
 // Compile a d3-format spec into a formatter, mirroring d3-format's default (en-US) locale
@@ -244,7 +239,7 @@ const compile_spec = (spec: string): ((value: number) => string) => {
   const suffix = symbol !== `$` && /[%p]/.test(type) ? `%` : ``
   const format_type = FORMAT_TYPES[type]
   // types whose output can carry a fraction, exponent or SI prefix past the integer digits
-  const maybe_suffix = /[defgprs%]/.test(type)
+  const maybe_suffix = comma && /[defgprs%]/.test(type)
   // significant digits in [1, 21], fixed digits in [0, 20]
   const digits =
     precision === undefined
@@ -259,12 +254,12 @@ const compile_spec = (spec: string): ((value: number) => string) => {
     else {
       // -0 is not below 0, but 1 / -0 is
       let negative = value < 0 || 1 / value < 0
-      const is_nan = Number.isNaN(value)
-      body = is_nan ? `NaN` : format_type(Math.abs(value), digits)
+      body = Number.isNaN(value) ? `NaN` : format_type(Math.abs(value), digits)
       if (trim) body = trim_zeros(body)
       // positive exponents drop d3's `+`, which only widens cells and ticks: 1.06e+29 -> 1.06e29,
       // and scientific zero (0e+0, 0.00e+0) is a plain 0
-      body = type === `e` && value === 0 ? `0` : body.replace(`e+`, `e`)
+      if (type === `e` && value === 0) body = `0`
+      else if (body.includes(`e+`)) body = body.replace(`e+`, `e`)
       // a negative value that rounds to zero shows no sign, unless `+` asks for one
       if (negative && Number(body) === 0 && sign !== `+`) negative = false
       value_prefix =
@@ -275,11 +270,7 @@ const compile_spec = (spec: string): ((value: number) => string) => {
           : sign === `-` || sign === `(`
             ? ``
             : sign) + value_prefix
-      const si_prefix =
-        type === `s` && !is_nan && si_exponent !== undefined
-          ? SI_PREFIXES[8 + si_exponent / 3]
-          : ``
-      value_suffix = si_prefix + value_suffix + (negative && sign === `(` ? `)` : ``)
+      if (negative && sign === `(`) value_suffix += `)`
       // split the groupable integer digits from the fraction, exponent or suffix after them
       if (maybe_suffix) {
         for (let idx = 0; idx < body.length; idx++) {
@@ -292,7 +283,7 @@ const compile_spec = (spec: string): ((value: number) => string) => {
         }
       }
     }
-    if (comma && !zero) body = group_thousands(body, Infinity)
+    if (comma && !zero && body.length > 3) body = group_thousands(body, Infinity)
     const length = value_prefix.length + body.length + value_suffix.length
     let padding = width !== undefined && length < width ? fill.repeat(width - length) : ``
     // zero padding is grouped along with the digits
@@ -331,10 +322,11 @@ const spec_formatter = (spec: string): ((value: number) => string) => {
 // Adaptive spec pair format_num falls back on: [SI spec for 1 <= |x| < 1e27, spec otherwise].
 // d3's largest SI prefix is yotta (1e24), so past it `s` would write 1e27 as 1,000Y.
 export const DEFAULT_FMT = [`,.3~s`, `.3~g`] as const
-// picked on the 3-digit rounding, so 9.9999e26 (shown as 1e27) is past yotta too
+// The three-digit rounding cutoffs. The nearest doubles to 0.9995 and 9.995e26
+// lie just above and just below the respective ties, so both endpoints use SI.
 export const default_spec = (value: number): string => {
-  const magnitude = Math.abs(Number(value.toPrecision(3)))
-  return DEFAULT_FMT[magnitude >= 1 && magnitude < 1e27 ? 0 : 1]
+  const magnitude = Math.abs(value)
+  return DEFAULT_FMT[magnitude >= 0.9995 && magnitude <= 9.995e26 ? 0 : 1]
 }
 
 // Typographic number formatting from a d3-format spec string; no spec (or ``) picks one from
@@ -362,12 +354,7 @@ export const format_locale = (
   // so it matches the digits shown: 9.995 at 3 digits shows 10, not toPrecision's 9.99
   const rounded =
     sci_range && !keep_integer
-      ? Number(
-          cached_format(`en-US`, {
-            useGrouping: false,
-            maximumSignificantDigits: digits,
-          }).format(value),
-        )
+      ? Number(cached_format(`en-US`, false, digits).format(value))
       : value
   const magnitude = Math.abs(rounded)
   // NaN, and ±Infinity (Intl's `∞` parses to NaN), fail both comparisons, so stay plain
@@ -375,18 +362,11 @@ export const format_locale = (
     sci_range !== undefined &&
     magnitude > 0 &&
     (magnitude >= sci_range[1] || magnitude < sci_range[0])
-  if (!sci) {
-    return cached_format(
-      locale,
-      keep_integer
-        ? { useGrouping: grouping, maximumFractionDigits: 0 }
-        : { useGrouping: grouping, maximumSignificantDigits: digits },
-    ).format(value)
-  }
-  const parts = cached_format(locale, {
-    notation: `scientific`,
-    maximumSignificantDigits: digits,
-  }).formatToParts(value)
+  if (!sci)
+    return cached_format(locale, grouping, keep_integer ? `integer` : digits).format(
+      value,
+    )
+  const parts = cached_format(locale, `scientific`, digits).formatToParts(value)
   let [mantissa, exponent, in_exponent] = [``, ``, false]
   for (const { type, value: text } of parts) {
     if (type === `exponentSeparator`) in_exponent = true
@@ -411,7 +391,7 @@ export const escape_csv_field = (value: CsvCell): string => {
     typeof value === `number` && !Number.isFinite(value)
       ? ``
       : typeof value === `string` &&
-          /^[=+\-@\t\r]/u.test(value) &&
+          /^[=+\-@\t\r\n]/u.test(value) &&
           Number.isNaN(Number(value))
         ? `'${value}`
         : String(value ?? ``)

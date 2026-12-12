@@ -4,6 +4,7 @@
   import {
     create_option_rows,
     type OptionGroupRow,
+    group_id,
     group_names,
     group_options as group_list_options,
     is_integer_at_least,
@@ -12,8 +13,8 @@
     next_option_index,
     option_disabled as is_disabled,
     option_matches,
-    option_row_scroll,
     option_window,
+    reveal_option_row,
     validate_option_list_config,
   } from './internal/option-list'
   import { create_key_selector } from './internal/key-selector.svelte.ts'
@@ -429,11 +430,9 @@
       ungrouped: ungrouped_position,
     })
   let grouped_options = $derived(group_options(matching_options))
-  let navigable_options = $derived(list_navigable(grouped_options, collapsible_groups))
-
-  // keyboard nav must stop at max_options: past it aria-activedescendant would point at a
-  // non-existent DOM id and Enter could select an option the user can't see
-  const rendered_options = $derived(navigable_options.slice(0, max_options ?? undefined))
+  const rendered_options = $derived(
+    list_navigable(grouped_options, collapsible_groups, max_options),
+  )
   // `matching` scope needs the full local option set, which remote loading can't provide
   const matching_scope_unavailable = $derived(
     select_all_scope === `matching` && Boolean(load_options),
@@ -469,6 +468,17 @@
       : null,
   )
   const virtual_row_height = $derived(virtual_window?.row_height)
+  // Mount the active row before scrollIntoView accounts for leading content like select-all.
+  function reveal_active_row() {
+    if (!virtual_list || is_user_message_active) return
+    options_scroll_top = reveal_option_row(
+      options_list_el,
+      render_rows,
+      active_index,
+      virtual_window,
+      options_scroll_top,
+    )
+  }
   // keys for the dropdown's keyed {#each}: key(opt) for unique options, so filtering keeps
   // DOM nodes stable, but repeats (options=['a', 'a']) would crash Svelte with
   // each_key_duplicate. Repeats get cached symbols — outside the user key namespace (a
@@ -641,6 +651,7 @@
     active_option = is_user_message_active
       ? null
       : (rendered_options[active_index ?? -1] ?? null)
+    if (filter_changed && auto_scroll) untrack(reveal_active_row)
     previous_active_index = active_index
     previous_active_option = active_option
     previous_filter_text = effective_filter_text
@@ -648,9 +659,6 @@
 
   // Selected chips are plain list items, so left/right chip highlighting stays visual.
   const user_message_id = $derived(`${base_id}-user-msg`)
-  // the header is presentational, so its options cite this id as their description
-  const group_header_id = (group_name: string) =>
-    `${base_id}-group-${encodeURIComponent(group_name)}`
   // per-key, so an arrow key re-runs only the two option rows it moves between
   const is_active_idx = create_key_selector(() => active_index)
   const active_option_id = $derived(
@@ -990,7 +998,7 @@
       }
       // an empty list gets the message even without a query (e.g. a faceted filter whose
       // loader returns nothing), once external `loading` settles too. matching_options, not
-      // navigable_options: matches hidden in collapsed groups still exist.
+      // rendered_options: matches hidden in collapsed groups still exist.
       return !load_error && !loading && matching_options.length === 0 && msg.no_matches
         ? { type: `no-match`, msg: msg.no_matches }
         : null
@@ -1003,7 +1011,6 @@
   )
 
   // === Keyboard and pointer handlers ===
-  // navigable_options skips collapsed groups
   async function handle_arrow_navigation(direction: 1 | -1, event?: KeyboardEvent) {
     if (range_select) {
       // anchors on the pre-move position, so an unmodified navigation drops the anchor and
@@ -1024,11 +1031,11 @@
     }
 
     // toggle user message when no options match but user can create
-    if (user_message?.type === `create` && navigable_options.length === 0) {
+    if (user_message?.type === `create` && rendered_options.length === 0) {
       is_user_message_active = !is_user_message_active
       return
     }
-    if (active_index === null && navigable_options.length === 0) return
+    if (active_index === null && rendered_options.length === 0) return
 
     active_index = next_option_index(
       rendered_options,
@@ -1050,27 +1057,7 @@
       handle_option_interact(active_option, event, active_index)
 
     if (auto_scroll) {
-      if (
-        virtual_window &&
-        options_list_el &&
-        active_index !== null &&
-        !is_user_message_active
-      ) {
-        // the active li may not be rendered in virtual mode, so first scroll by row offset
-        // to mount it. Leading rows like select-all sit outside that math, so
-        // scrollIntoView below corrects the offset.
-        const next_scroll_top = option_row_scroll(
-          render_rows,
-          active_index,
-          virtual_window,
-          options_scroll_top,
-        )
-        if (next_scroll_top !== options_scroll_top) {
-          options_list_el.scrollTop = next_scroll_top
-          // scrollTop assignment doesn't fire scroll events in happy-dom, sync state directly
-          options_scroll_top = next_scroll_top
-        }
-      }
+      reveal_active_row()
       await tick()
       options_list_el?.querySelector(`li.active`)?.scrollIntoView({ block: `nearest` })
     }
@@ -1092,9 +1079,9 @@
             keys: effective_shortcuts.select_all ?? [],
             disabled:
               !select_all_option ||
-              navigable_options.length === 0 ||
               !multi_select ||
-              matching_scope_unavailable,
+              matching_scope_unavailable ||
+              select_all_candidates.length === 0,
             handler: select_all,
           },
           {
@@ -1175,7 +1162,7 @@
             selected.length === 0 ? null : Math.min(prev_highlighted, selected.length - 1)
         }
       }
-    } else if (open && navigable_options.length > 0 && active_index === null) {
+    } else if (open && rendered_options.length > 0 && active_index === null) {
       // any other keypress while open activates the first matching option
       // no stopPropagation/preventDefault here, normal character input must go through
       active_index = next_option_index(rendered_options, null, 1)
@@ -1894,7 +1881,7 @@
           role="option"
           aria-selected={is_selected ? `true` : `false`}
           aria-disabled={view.disabled ? `true` : undefined}
-          aria-describedby={group === null ? undefined : group_header_id(group)}
+          aria-describedby={group_id(base_id, group)}
           aria-posinset={flat_idx + 1}
           aria-setsize={rendered_options.length}
           style={view.style}
@@ -1945,7 +1932,7 @@
             set_groups_collapsed([group_name], !collapsed_groups.has(group_name))
         }}
         <!-- a listbox may only own `option`/`group` children, so this row is presentational
-            and its options carry the group name via `aria-describedby`. `role="presentation"`
+            and its options describe the group even when the header scrolls out of the DOM. `role="presentation"`
             is dropped if the element is focusable or has a global ARIA attribute, so this
             <li> must have neither — hence the nested <button> and no `aria-label`. -->
         <li
@@ -1958,11 +1945,7 @@
           style:box-sizing={virtual_row_height && `border-box`}
           onclick={handle_toggle}
         >
-          <!-- a hidden span rather than the <li> itself, so screen readers get the group
-              name alone, not the count, select-all button and chevron with it -->
-          <span id={group_header_id(group_name)} class="sr-only">
-            {msg.group(group_name)}
-          </span>
+          <span hidden id={group_id(base_id, group_name)}>{msg.group(group_name)}</span>
           {#if group_header}
             {@render group_header({
               group: group_name,
@@ -2002,7 +1985,12 @@
           {/if}
         </li>
       {/snippet}
-      <OptionRows rows={render_rows} window={virtual_window}>
+      <OptionRows
+        {base_id}
+        describe={msg.group}
+        rows={render_rows}
+        window={virtual_window}
+      >
         {#snippet children(row)}
           {#if row.kind === `option`}
             {@render option_li(row.option, row.flat_idx, row.group)}
@@ -2076,17 +2064,6 @@
 </div>
 
 <style>
-  .sr-only {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    padding: 0;
-    margin: -1px;
-    overflow: hidden;
-    clip: rect(0, 0, 0, 0);
-    white-space: nowrap;
-    border: 0;
-  }
   /* :where() so user classes (class, ul_selected_props.class, li_selected_props.class) win
      https://github.com/janosh/svelte-widgets/issues/380 */
   :where(div.multiselect) {

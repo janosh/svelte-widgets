@@ -1,31 +1,13 @@
-import { mount, tick, unmount, type Component, type MountOptions } from 'svelte'
-import { afterEach, onTestFinished } from 'vite-plus/test'
-
+import { tick } from 'svelte'
+import { onTestFinished } from 'vite-plus/test'
 import { MultiSelect } from '#lib'
 import type { MultiSelectProps } from '#lib/types.ts'
-import { doc_query } from './index'
-
-type MountedComponent = Parameters<typeof unmount>[0]
-const mounted_components = new Set<MountedComponent>()
-
-export const mount_component = <Props extends object, Exports extends MountedComponent>(
-  component: Component<Props, Exports>,
-  options: MountOptions<NoInfer<Props>>,
-): Exports => {
-  const mounted = mount(component, options)
-  mounted_components.add(mounted)
-  return mounted
-}
-
-export const unmount_component = async (component: MountedComponent): Promise<void> => {
-  mounted_components.delete(component)
-  await unmount(component)
-}
+import { doc_query, mount_test } from './index'
 
 export const mount_multiselect = (
   props: MultiSelectProps,
   target: HTMLElement = document.body,
-) => mount_component(MultiSelect, { target, props })
+) => mount_test(MultiSelect, props, target).cleanup
 
 // fresh event per dispatch: happy-dom never resets the stop-propagation flag,
 // so shared event instances go inert once a handler calls stopPropagation()
@@ -44,15 +26,8 @@ export async function press_sequence(
   }
 }
 
-const console_methods = { error: console.error, warn: console.warn }
-
 export const normalized_text = (element: Element) =>
   element.textContent?.replaceAll(/\s+/gu, ` `).trim()
-
-afterEach(async () => {
-  await Promise.all([...mounted_components].map(unmount_component))
-  Object.assign(console, console_methods)
-})
 
 // the visible search input; the hidden form-control input carries no autocomplete attr
 export const get_input = () => doc_query<HTMLInputElement>(`input[autocomplete]`)
@@ -98,6 +73,11 @@ export const option_rows = (): HTMLLIElement[] => [
     `ul.options > li[role="option"]:not(.select-all, .user-msg)`,
   ),
 ]
+export const option_description = (row: Element): string | null => {
+  const id = row.getAttribute(`aria-describedby`)
+  return id === null ? null : doc_query(`#${CSS.escape(id)}`).textContent.trim()
+}
+
 export const option_texts = () => option_rows().map((row) => row.textContent?.trim())
 
 export const option_by_label = (label: string): HTMLLIElement => {

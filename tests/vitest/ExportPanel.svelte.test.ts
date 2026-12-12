@@ -11,7 +11,7 @@ import {
 } from '#lib/export.ts'
 import ExportPanel from '#lib/ExportPanel.svelte'
 import { EXPORT_PANEL_LABELS, type ExportPanelLabels } from '#lib/labels.ts'
-import { type ComponentProps, mount, tick } from 'svelte'
+import { type ComponentProps, tick } from 'svelte'
 import {
   afterAll,
   afterEach,
@@ -21,7 +21,7 @@ import {
   test,
   vi,
 } from 'vite-plus/test'
-import { click, doc_query, stub_prop } from './index'
+import { click, doc_query, render, stub_prop } from './index'
 
 const write_clipboard = vi.fn().mockResolvedValue(undefined)
 afterAll(stub_prop(navigator, `clipboard`, { writeText: write_clipboard }))
@@ -46,7 +46,7 @@ const mount_panel = ({
   const sources = { ...figure_sources(() => wrapper?.querySelector(`svg`)), json }
   const sections = export_sections(sources, { export_formats })
   const props = { filename: `figure`, sections, on_export, ...rest }
-  return mount(ExportPanel, { target: document.body, props })
+  render(ExportPanel, props)
 }
 const texts = (selector: string) =>
   Array.from(document.querySelectorAll(selector), (node) => node.textContent?.trim())
@@ -83,7 +83,7 @@ describe(`ExportPanel`, () => {
     const sections = [
       { items: [{ label: `PNG`, image: `raster` as const, on_download }] },
     ]
-    mount(ExportPanel, { target: document.body, props: { sections, png_dpi: 150 } })
+    render(ExportPanel, { sections, png_dpi: 150 })
     const dpi_input = doc_query<HTMLInputElement>(`label[title*="dots per inch"] input`)
     expect([dpi_input.value, dpi_input.min, dpi_input.max]).toEqual([`150`, `50`, `600`])
     // the DPI box takes the pane field size, as the file name box does (ExportDestination
@@ -141,10 +141,7 @@ describe(`ExportPanel`, () => {
           )(ext)
       }
       const sections = [{ items: [{ label: `OBJ`, format, on_download }] }]
-      mount(ExportPanel, {
-        target: document.body,
-        props: { sections, filename: `part`, on_export },
-      })
+      render(ExportPanel, { sections, filename: `part`, on_export })
       await click(download_button(`OBJ`))
       await vi.waitFor(() =>
         expect(on_export.mock.calls.length + download.mock.calls.length).toBe(2),
@@ -178,7 +175,7 @@ describe(`ExportPanel`, () => {
       const { promise, resolve } = Promise.withResolvers<string>()
       const slow = { label: `Slow`, on_download: () => promise, copy_text: () => promise }
       const sections = [{ items: [slow, { label: `JSON`, copy_text: json }] }]
-      mount(ExportPanel, { target: document.body, props: { sections } })
+      render(ExportPanel, { sections })
       const buttons = [
         ...document.querySelectorAll<HTMLButtonElement>(`.export-item button`),
       ]
@@ -201,7 +198,7 @@ describe(`ExportPanel`, () => {
     const sections = [
       { items: [{ label: `JSON`, on_download: vi.fn(), copy_text: json }] },
     ]
-    mount(ExportPanel, { target: document.body, props: { sections, ...props } })
+    render(ExportPanel, { sections, ...props })
     const buttons = document.querySelectorAll<HTMLButtonElement>(`.export-item button`)
     expect(Array.from(buttons, (button) => button.disabled)).toEqual(disabled)
   })
@@ -242,10 +239,7 @@ describe(`ExportPanel`, () => {
       const state = new FileExportState(() => `model`)
       state.destination = destination
       const full = { label: `OBJ`, on_download: vi.fn(), copy_text: () => `obj`, ...item }
-      mount(ExportPanel, {
-        target: document.body,
-        props: { sections: [{ items: [full] }], state },
-      })
+      render(ExportPanel, { sections: [{ items: [full] }], state })
       const buttons = [
         download_button(`OBJ`),
         doc_query(`[aria-label="Copy OBJ to clipboard"]`),
@@ -270,7 +264,7 @@ describe(`ExportPanel`, () => {
     vi.spyOn(console, `error`).mockImplementation(() => {})
     const copy_text = vi.fn().mockRejectedValue(error)
     const sections = [{ items: [{ label: `JSON`, copy_text }] }]
-    mount(ExportPanel, { target: document.body, props: { sections } })
+    render(ExportPanel, { sections })
     await click(doc_query(`[aria-label="Copy JSON to clipboard"]`))
     await vi.waitFor(() => expect(copy_text).toHaveBeenCalledOnce())
     await tick()
@@ -302,9 +296,10 @@ describe(`ExportPanel`, () => {
       ]
       const names = { filename_empty: ` `, filename_separator: `a/b` }
       const state = new FileExportState(() => Reflect.get(names, key) ?? `figure`)
-      mount(ExportPanel, { target: document.body, props: { sections, labels, state } })
-      for (const trigger of document.querySelectorAll(`[aria-haspopup]`))
-        trigger.dispatchEvent(new MouseEvent(`mouseenter`))
+      render(ExportPanel, { sections, labels, state })
+      if (key === `section_details` || key === `format_details`)
+        for (const trigger of document.querySelectorAll(`[aria-haspopup]`))
+          trigger.dispatchEvent(new MouseEvent(`mouseenter`))
       // the copy toast's two outcomes
       if (key === `copy_failed`)
         write_clipboard.mockRejectedValueOnce(new Error(`denied`))
@@ -320,10 +315,7 @@ describe(`ExportPanel`, () => {
     [(html: string) => html, `<b>bold</b>`],
   ])(`render_html=%s renders a hint as %s`, async (render_html, markup) => {
     const item = { label: `XYZ`, hint: `<b>bold</b>`, disabled_reason: `No atoms` }
-    mount(ExportPanel, {
-      target: document.body,
-      props: { sections: [{ items: [item] }], render_html },
-    })
+    render(ExportPanel, { sections: [{ items: [item] }], render_html })
     const trigger = doc_query(`.export-item span[aria-haspopup]`)
     trigger.dispatchEvent(new MouseEvent(`mouseenter`))
     await vi.waitFor(() =>

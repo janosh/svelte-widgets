@@ -170,23 +170,29 @@
   // a row equal to its id's previous one keeps that object: a live refresh (a trajectory
   // frame's fresh rows) then re-renders only the rows whose values changed. Plain objects
   // only: own keys and values are all a cell can read of them (a class row's getters aren't).
+  const same_row = (old: RowData, row: RowData) => {
+    if (old === row) return true
+    if (!is_plain_object(old) || !is_plain_object(row)) return false
+    const keys = Object.keys(row)
+    return (
+      same_parts(keys, Object.keys(old)) &&
+      keys.every((key) => Object.is(old[key], row[key]))
+    )
+  }
   let prev_rows = new Map<RowId, Row & RowData>()
   const data = $derived.by(() => {
     const rows = input_data as (Row & RowData)[]
-    if (row_key === undefined) return rows
+    if (row_key === undefined) {
+      prev_rows.clear()
+      return rows
+    }
     const prev = prev_rows
     prev_rows = new Map()
     return rows.map((row) => {
       const id = get_row_id(row)
       if (prev_rows.has(id)) throw new Error(`Duplicate row id: ${id}`)
       const old = prev.get(id)
-      const kept =
-        old &&
-        is_plain_object(row) &&
-        same_parts(Object.keys(old), Object.keys(row)) &&
-        same_parts(Object.values(old), Object.values(row))
-          ? old
-          : row
+      const kept = old && same_row(old, row) ? old : row
       prev_rows.set(id, kept)
       return kept
     })
@@ -462,14 +468,10 @@
   // query: 537 -> 132 ms). Objects and Dates can change inside, so their text is never cached.
   type SearchEntry = { values: CellVal[]; text: string[] }
   const search_cache = new WeakMap<object, SearchEntry>()
-  // Every row with its index in `data`. None is skipped: a row whose fields are all undefined
-  // still renders (as n/a), and cell-snippet columns may read no row field at all. Without
-  // search.keys only column data is searched, not row style/class or other fields.
+  // Only a nonempty query needs this index. A column filter alone reads its own keys.
   let search_index = $derived.by(() => {
     const keys = search_config?.keys ?? columns.map(cell_key)
-    const index: { row: Row & RowData; row_idx: number; entry: SearchEntry }[] = []
-    for (let row_idx = 0; row_idx < data.length; row_idx++) {
-      const row = data[row_idx]
+    return data.map((row) => {
       const cached = search_cache.get(row)
       const entry =
         cached?.values.length === keys.length &&
@@ -477,9 +479,8 @@
           ? cached
           : { values: keys.map((key) => row[key]), text: [] }
       if (entry !== cached) search_cache.set(row, entry)
-      index.push({ row, row_idx, entry })
-    }
-    return index
+      return entry
+    })
   })
 
   // One compiled test per filter, rebuilt when the filters or data change. Numeric filters
@@ -500,26 +501,35 @@
     ),
   )
 
-  // Rows surviving the global query and every per-column filter, with their index in `data`
-  let filtered_items = $derived.by(() => {
+  // Keep the original indices for column statistics. No filters means no index to build.
+  let { rows: filtered_data, idxs: filtered_row_idxs } = $derived.by(() => {
     const query = debounced_query.toLowerCase().trim()
-    const [tests, fuzzy] = [filter_tests, search_config?.fuzzy]
-    return search_index.filter(
-      ({ row, row_idx, entry: { values, text } }) =>
-        tests.every((test) => test(row, row_idx)) &&
-        (!query ||
-          values.some((val, val_idx) =>
-            text_matches_query(
-              val !== null && typeof val === `object`
-                ? cell_text(val).toLowerCase()
-                : (text[val_idx] ??= cell_text(val).toLowerCase()),
-              query,
-              fuzzy,
-            ),
-          )),
-    )
+    const tests = filter_tests
+    if (!query && !tests.length) return { rows: data.slice() }
+    const index = query ? search_index : null
+    const fuzzy = search_config?.fuzzy
+    const idxs = new Int32Array(data.length)
+    let count = 0
+    const rows = data.filter((row, row_idx) => {
+      if (tests.length && !tests.every((test) => test(row, row_idx))) return false
+      if (index) {
+        const { values, text } = index[row_idx]
+        const matched = values.some((val, val_idx) =>
+          text_matches_query(
+            val !== null && typeof val === `object`
+              ? cell_text(val).toLowerCase()
+              : (text[val_idx] ??= cell_text(val).toLowerCase()),
+            query,
+            fuzzy,
+          ),
+        )
+        if (!matched) return false
+      }
+      idxs[count++] = row_idx
+      return true
+    })
+    return { rows, idxs: idxs.subarray(0, count) }
   })
-  let filtered_data = $derived(filtered_items.map(({ row }) => row))
 
   // === Sorting ===
   // `sort` holds column IDs; the row sort reads their data keys
@@ -712,13 +722,6 @@
   // One numeric pass per visible column, shared by color scales, summary row, best-cell
   // highlighting and data bars, carrying its resolved color domain. Quantiles only on request.
   let needs_median = $derived(summary_stats.includes(`median`))
-  // Built once per filter change and read by every column, rather than each column copying
-  // its filtered values out (50k x 30, no quantiles: ~14 -> ~3 ms)
-  let filtered_row_idxs = $derived.by(() => {
-    const idxs = new Int32Array(filtered_items.length) // a loop: Int32Array.from is ~25x slower
-    for (let pos = 0; pos < idxs.length; pos++) idxs[pos] = filtered_items[pos].row_idx
-    return idxs
-  })
   let column_stats = $derived.by(() => {
     const stats = new Map<string, ColumnStats & { domain: [number, number] }>()
     const groups = new Map<string, [number, number]>()
@@ -1701,6 +1704,7 @@ to the delegated tooltip (otherwise plain text, no extra node) -->
         <button
           class="icon-btn selection-badge"
           onclick={() => (selected_ids = [])}
+          aria-label={msg.clear_selected(selected_ids.length)}
           title={msg.clear_selected(selected_ids.length)}
         >
           <span class="badge">{selected_ids.length}</span>

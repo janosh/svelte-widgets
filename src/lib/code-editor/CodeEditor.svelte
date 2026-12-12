@@ -1232,7 +1232,7 @@
   style:--editor-line-height={`${line_height}px`}
   style:--editor-tab-size={tab_size}
 >
-  <span class="sr-only" id={keyboard_help_id}>{msg.keyboard_help}</span>
+  <span hidden id={keyboard_help_id}>{msg.keyboard_help}</span>
   <button
     class="search-toggle"
     type="button"
@@ -1617,13 +1617,5 @@
     &::selection {
       background: var(--editor-selection-bg);
     }
-  }
-  .sr-only {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
   }
 </style>

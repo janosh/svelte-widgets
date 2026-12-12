@@ -6,6 +6,7 @@ import {
   active_text,
   get_input,
   mount_multiselect,
+  option_description,
   option_rows,
   press_sequence,
   type_search_text,
@@ -133,9 +134,16 @@ describe(`virtual_list`, () => {
   })
 
   test(`fuzzy search filtering still works in virtual mode`, async () => {
-    mount_multiselect(virtual_props)
+    mount_multiselect({ ...virtual_props, auto_active_first_option: true })
+    const list = doc_query<HTMLUListElement>(`ul.options`)
+    list.scrollTop = 600
+    list.dispatchEvent(new Event(`scroll`))
+    await tick()
 
-    const input = await type_search_text(`999`)
+    const input = await type_search_text(`option 9`)
+    expect(active_text()).toBe(`option 9`)
+    expect(list.scrollTop).toBe(0)
+    await type_search_text(`999`, input)
 
     const rendered = option_rows()
     expect(rendered).toHaveLength(1)
@@ -179,6 +187,7 @@ describe(`virtual_list`, () => {
     ])
     // first rendered option = flat idx 13 = group 1's 4th option = label "option 16"
     expect(option_rows()[0].textContent?.trim()).toBe(`option 16`)
+    expect(option_description(option_rows()[0])).toBe(`Group: group 1`)
     const [top_spacer, bottom_spacer] = get_spacers()
     expect(top_spacer.style.height).toBe(`${15 * item_height}px`) // 15 rows above window
     expect(bottom_spacer.style.height).toBe(`${(55 - 39) * item_height}px`) // 16 below

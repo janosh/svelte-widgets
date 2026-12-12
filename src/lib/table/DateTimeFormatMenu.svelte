@@ -57,8 +57,7 @@
     })}
   >
     <Icon icon={Calendar} />
-    <span id={label_id} class="sr-only"
-      >{labels.datetime_format_for(html_to_text(col_label))}</span
+    <span id={label_id} hidden>{labels.datetime_format_for(html_to_text(col_label))}</span
     >
   </button>
   {#if open}
@@ -93,17 +92,6 @@
     height: 10px;
     opacity: 0.75;
     transform: translateY(-1px);
-  }
-  .sr-only {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    padding: 0;
-    margin: -1px;
-    overflow: hidden;
-    clip: rect(0, 0, 0, 0);
-    white-space: nowrap;
-    border: 0;
   }
   .datetime-format-select {
     min-width: max-content;

@@ -484,6 +484,13 @@ export const TOC_LABELS = {
 }
 export type TocLabels = typeof TOC_LABELS
 
+// name (and tooltip) of a branch's toggle button, given the branch's label
+export const TREE_VIEW_LABELS = {
+  collapse: (label: string) => `Collapse ${label}`,
+  expand: (label: string) => `Expand ${label}`,
+}
+export type TreeViewLabels = typeof TREE_VIEW_LABELS
+
 // Ignore explicit undefined overrides, which type-check without exactOptionalPropertyTypes.
 export const merge_defaults = <Defaults extends object>(
   defaults: Defaults,

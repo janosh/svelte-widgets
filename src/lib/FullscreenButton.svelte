@@ -24,7 +24,6 @@
     fullscreen = $bindable(false),
     wrapper,
     placement = `inline`,
-    bg_css_var = `--fullscreen-bg`,
     icons,
     labels,
     on_change,
@@ -38,7 +37,6 @@
     wrapper?: HTMLElement
     // `corner`: top-right of nearest positioned ancestor (CSS vars, overridable)
     placement?: `inline` | `corner`
-    bg_css_var?: string
     icons?: Partial<{ enter: IconData; exit: IconData }>
     labels?: Partial<FullscreenButtonLabels>
     // once per actual transition of `wrapper`, whatever initiated it; never for a rejected request
@@ -97,7 +95,6 @@
     get_wrapper: () => wrapper,
     get_fullscreen: () => fullscreen,
     set_fullscreen: (next_fullscreen) => (fullscreen = next_fullscreen),
-    get_bg_css_var: () => bg_css_var,
     on_change: (next_fullscreen) => on_change?.(next_fullscreen),
     on_request_error: (error) => on_request_error?.(error),
   })

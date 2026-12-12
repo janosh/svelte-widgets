@@ -2,18 +2,21 @@ import type { GroupedOptions, LoadOptionsConfig, Option, OptionListProps } from 
 import { create_term_matcher } from '../match'
 import { get_label, has_group, is_object } from '../utils'
 import { reveal_scroll, virtual_window } from '../virtual'
-import { keep_unchanged } from './key-selector.svelte.ts'
 
 export const option_disabled = (option: Option): boolean =>
   Boolean(is_object(option) && option.disabled)
 
 // Filters call this per option with the same query, so reuse the last prepared matcher.
-let last_matcher = { key: ``, matches: (_text: string) => true }
+let last_matcher = { search: ``, fuzzy: true, matches: (_text: string) => true }
 export const option_matches = (option: Option, search: string, fuzzy = true): boolean => {
-  const key = `${fuzzy}:${search}`
-  if (last_matcher.key !== key)
-    last_matcher = { key, matches: create_term_matcher(search, { fuzzy, split: false }) }
-  return last_matcher.matches(`${get_label(option)}`)
+  if (!search) return true
+  if (last_matcher.search !== search || last_matcher.fuzzy !== fuzzy)
+    last_matcher = {
+      search,
+      fuzzy,
+      matches: create_term_matcher(search, { fuzzy, split: false }),
+    }
+  return last_matcher.matches(String(get_label(option)))
 }
 
 // An option passes its filter, or with search_matches_groups a non-blank query naming its group.
@@ -58,18 +61,31 @@ export function group_options<T extends Option>(
     }))
 }
 
+export const group_id = (base_id: string, group: string | null) =>
+  group === null ? undefined : `${base_id}-group-${encodeURIComponent(group)}`
+
 // Named groups in display order, or only the collapsed ones.
 export const group_names = (groups: GroupedOptions[], collapsed_only = false): string[] =>
   groups.flatMap(({ group, collapsed }) =>
     group !== null && (collapsed || !collapsed_only) ? [group] : [],
   )
 
-// Keyboard order: every option outside collapsed groups.
-export const navigable_options = <T extends Option>(
+// Keyboard order, excluding collapsed groups and options beyond the render limit.
+export function navigable_options<T extends Option>(
   groups: GroupedOptions<T>[],
   collapsible: boolean,
-): T[] =>
-  groups.flatMap(({ options, collapsed }) => (collapsible && collapsed ? [] : options))
+  max_options?: number,
+): T[] {
+  const visible: T[] = []
+  for (const { options, collapsed } of groups) {
+    if (collapsible && collapsed) continue
+    for (const option of options) {
+      if (visible.length === max_options) return visible
+      visible.push(option)
+    }
+  }
+  return visible
+}
 
 export type OptionGroupRow<T extends Option> = GroupedOptions<T> & {
   kind: `header`
@@ -103,33 +119,30 @@ export function create_option_rows<T extends Option>() {
     const built = new Map<unknown, OptionItemRow<T>>()
     let flat_idx = 0
     for (const { group, options, collapsed } of groups) {
+      if (flat_idx >= limit) break
       const hidden = collapsed && collapsible
       const selectable: T[] = []
-      // Past the max_options limit a header would label an empty section. Collapsed groups
-      // add no visible rows, so headers after them must still compare against the cap.
-      if (group !== null && flat_idx < limit) {
+      if (group !== null) {
         const render_key = header_keys.get(group) ?? Symbol(`sms-header-${group}`)
         header_keys.set(group, render_key)
         rows.push({ kind: `header`, group, options, collapsed, selectable, render_key })
       }
       for (const option of options) {
+        if (flat_idx >= limit) break
         // Count hidden occurrences too, so collapsing a group cannot rekey later duplicates.
         const render_key = key(option)
-        const visible = !hidden && flat_idx < limit
-        if (group !== null && (hidden || visible) && !option_disabled(option))
-          selectable.push(option)
+        if (group !== null && !option_disabled(option)) selectable.push(option)
         if (hidden) continue
-        if (visible) {
-          const row = keep_unchanged(previous.get(render_key), {
-            kind: `option` as const,
-            option,
-            flat_idx,
-            render_key,
-            group,
-          })
-          built.set(render_key, row)
-          rows.push(row)
-        }
+        let row = previous.get(render_key)
+        if (
+          !row ||
+          row.option !== option ||
+          row.flat_idx !== flat_idx ||
+          row.group !== group
+        )
+          row = { kind: `option`, option, flat_idx, render_key, group }
+        built.set(render_key, row)
+        rows.push(row)
         flat_idx++
       }
     }
@@ -158,17 +171,28 @@ export function option_window(
   }
 }
 
-// Scroll offset that mounts and reveals the option row at flat_idx in a virtual window.
-export const option_row_scroll = (
+// Scroll to mount the active row, or reset to the top when a search clears it.
+// Sync state directly too: assigning scrollTop doesn't fire a synchronous scroll event.
+export function reveal_option_row(
+  list: HTMLElement | null | undefined,
   rows: OptionRow<Option>[],
-  flat_idx: number,
-  { item_height, viewport }: { item_height: number; viewport: number },
+  flat_idx: number | null,
+  window: ReturnType<typeof option_window>,
   scroll: number,
-): number => {
-  const row_idx = rows.findIndex(
-    (row) => row.kind === `option` && row.flat_idx === flat_idx,
-  )
-  return reveal_scroll(row_idx * item_height, item_height, viewport, scroll)
+): number {
+  let top = 0
+  if (window && flat_idx !== null) {
+    const { item_height, viewport } = window
+    // Headers only shift rows forward. Flat lists hit on the first read.
+    for (let row_idx = flat_idx; row_idx < rows.length; row_idx++) {
+      const row = rows[row_idx]
+      if (row.kind !== `option` || row.flat_idx !== flat_idx) continue
+      top = reveal_scroll(row_idx * item_height, item_height, viewport, scroll)
+      break
+    }
+  }
+  if (list && top !== scroll) list.scrollTop = top
+  return top
 }
 
 // The optional trailing row is used by controls that can create a new option.

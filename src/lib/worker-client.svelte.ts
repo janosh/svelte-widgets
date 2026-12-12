@@ -93,12 +93,14 @@ export const check_blob_workers = async (label: string): Promise<void> => {
     new Blob([`postMessage(0)`], { type: `text/javascript` }),
   )
   let worker: Worker | undefined
+  let timer: ReturnType<typeof setTimeout> | undefined
   const refusal = await new Promise<string | null>((resolve) => {
     worker = new Worker(url, { type: `module` })
     worker.addEventListener(`message`, () => resolve(null))
     worker.addEventListener(`error`, (event) => resolve(event.message || `start failed`))
-    setTimeout(resolve, 2000, `no answer within 2 s`) // a host that neither starts nor fails it
+    timer = setTimeout(resolve, 2000, `no answer within 2 s`) // a host that neither starts nor fails it
   }).catch((error: unknown) => to_error(error).message)
+  clearTimeout(timer)
   worker?.terminate()
   URL.revokeObjectURL(url)
   if (refusal === null) return
@@ -139,6 +141,9 @@ export function create_worker_client<
     retained_inputs = 0,
   } = config
 
+  if (!Number.isSafeInteger(retained_inputs) || retained_inputs < 0)
+    throw new RangeError(`${label} retained_inputs must be a non-negative safe integer`)
+
   interface Request {
     key: string
     // postMessage id; null for sync fallbacks, which never enter `pending`
@@ -159,7 +164,7 @@ export function create_worker_client<
   const pending = new Map<number, Request>()
   const pending_by_key = new Map<string, Request>()
   let held_tokens: number[] = [] // inputs (by token) the live worker retains, oldest first
-  let busy = false // retaining clients only: the one posted request is still unanswered
+  let active_id: number | null = null // retaining clients post one request at a time
   let n_mounts = 0
   let end_when_idle = false // the last mounted component left with work still in flight
   let abandon_timer: ReturnType<typeof setTimeout> | undefined
@@ -168,20 +173,21 @@ export function create_worker_client<
     worker?.terminate()
     worker = null
     held_tokens = [] // a replacement worker starts empty: every input is sent afresh
-    busy = false
+    active_id = null
     clearTimeout(abandon_timer)
     abandon_timer = undefined
     // that end has now happened: unmounted, the client keeps its next worker like an unmounted one
     if (pending.size === 0) end_when_idle = false
   }
   const post_next = (): void => {
-    for (const queued of pending.values()) if (!busy) queued.post?.()
+    for (const queued of pending.values()) {
+      queued.post?.()
+      if (active_id !== null) break // only a failed post needs another attempt
+    }
   }
   // Past the grace, restarting the worker (and sending the next input again) beats waiting on
   // work nobody wants, and a compute that never returns cannot hold the client forever
   const end_abandoned_work = (): void => {
-    abandon_timer = undefined
-    if (!busy || [...pending.values()].some((request) => !request.post)) return
     terminate_worker()
     post_next()
   }
@@ -278,7 +284,8 @@ export function create_worker_client<
         // drops its inputs, so an options edit mid-compute would send the whole input again.
         request.reject(error)
         if (!retained_inputs) end_if_idle()
-        else abandon_timer ??= setTimeout(end_abandoned_work, ABANDON_GRACE_MS)
+        else if (active_id !== null && request.id === active_id)
+          abandon_timer = setTimeout(end_abandoned_work, ABANDON_GRACE_MS)
       }
       reject(error)
     }
@@ -320,6 +327,7 @@ export function create_worker_client<
         cancel(error?.message ?? `${label} worker reported an error with no request id`)
         return
       }
+      if (retained_inputs && identifier !== active_id) return
       const request = pending.get(identifier)
       // by key, not value: a bare `report_progress()` tick is progress, not a missing result
       if (Object.hasOwn(data, `progress`)) {
@@ -331,10 +339,12 @@ export function create_worker_client<
       if (error != null) request?.reject(from_worker_error(error))
       else request?.resolve(result)
       // The reply, even to an abandoned request, frees a retaining worker for the next one
-      busy = false
-      clearTimeout(abandon_timer)
-      abandon_timer = undefined
-      post_next()
+      if (retained_inputs) {
+        active_id = null
+        clearTimeout(abandon_timer)
+        abandon_timer = undefined
+        post_next()
+      }
       if (end_when_idle) end_if_idle()
     })
     // Both handlers must tear the worker down: an unsettled `pending` entry leaves every
@@ -367,9 +377,8 @@ export function create_worker_client<
       // postMessage. Identity-keyed clients defer payload construction until a cache miss.
       const content_keyed = !main_thread && dedupe_by === `unordered-payload`
       const keyed_payload = content_keyed ? build_payload(input) : undefined
-      const input_key = content_keyed
-        ? payload_key_of(keyed_payload)
-        : `input:${identity_token(input)}`
+      const token = identity_token(input)
+      const input_key = content_keyed ? payload_key_of(keyed_payload) : `input:${token}`
       const request_key = main_thread
         ? `main:${++next_id}`
         : `${input_key.length}:${input_key}${options_key_of(options)}`
@@ -377,7 +386,6 @@ export function create_worker_client<
       if (existing) return join(existing, request_options)
 
       const wkr = main_thread ? null : ensure_worker()
-      const token = identity_token(input)
       // The options the request key was built from: a snapshot for requests a worker can take,
       // whether or not one does, and live for main-thread-only ones, whose providers (functions,
       // class instances) a snapshot would strip
@@ -388,9 +396,11 @@ export function create_worker_client<
         request.post = () => {
           request.post = undefined
           // What the worker retains once this request lands, this input last
-          const held = [...held_tokens.filter((kept) => kept !== token), token]
-          held.splice(0, held.length - retained_inputs)
-          const send_input = !held_tokens.includes(token)
+          const held = retained_inputs
+            ? [...held_tokens.filter((kept) => kept !== token), token].slice(
+                -retained_inputs,
+              )
+            : undefined
           try {
             // Copied, never transferred: the same input is posted again later (to a replacement
             // worker when retained), and a transferred typed-array buffer would be detached.
@@ -402,19 +412,23 @@ export function create_worker_client<
               )
             target.postMessage({
               id: request.id,
-              input: send_input ? (keyed_payload ?? build_payload(input)) : undefined,
+              input: held_tokens.includes(token)
+                ? undefined
+                : (keyed_payload ?? build_payload(input)),
               options: posted_options,
-              held: retained_inputs > 0 ? held : undefined,
+              held,
             }) // oxlint-disable-line unicorn/require-post-message-target-origin
             // Only once posted: a payload that failed to clone never reached the worker
-            held_tokens = held
-            busy = retained_inputs > 0
+            if (held) {
+              held_tokens = held
+              active_id = request.id
+            }
           } catch (err) {
             request.reject(to_error(err))
           }
         }
         // Behind a busy retaining worker it waits unsent: abandoned by then, it costs nothing
-        if (!busy) request.post()
+        if (active_id === null) request.post()
       } else {
         Promise.resolve()
           .then(() => {

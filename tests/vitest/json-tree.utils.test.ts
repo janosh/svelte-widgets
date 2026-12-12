@@ -189,7 +189,7 @@ describe(`node_matches_search`, () => {
     // numeric key
     [123, `value`, `12`, true],
     // string value (case-insensitive)
-    [`key`, `Hello World`, `world`, true],
+    [`key`, `Hello World`, `WORLD`, true],
     // number value
     [`key`, 3.14, `3.14`, true],
     // boolean value
@@ -349,6 +349,7 @@ describe(`get_children / get_value_at_path`, () => {
     ],
   ])(`get_children(%j, sort=%s)`, (value, sort_keys, expected) => {
     expect(get_children(value, sort_keys)).toStrictEqual(expected)
+    expect(get_children(value, sort_keys, 1)).toStrictEqual(expected.slice(0, 1))
   })
 
   it.each([
@@ -364,6 +365,8 @@ describe(`get_children / get_value_at_path`, () => {
     [`arr[1].nope`, undefined, undefined],
     [`arr[9]`, undefined, undefined],
     [`arr.length`, undefined, undefined],
+    [`arr[0x1]`, undefined, undefined],
+    [`arr[""]`, undefined, undefined],
     [`missing.deeper`, undefined, undefined],
     [`__proto__`, undefined, undefined],
     [`toString`, undefined, undefined],
@@ -419,8 +422,16 @@ describe(`set_at_path`, () => {
     `__proto__.polluted`,
     `obj.constructor.prototype`,
     `obj.b.deep`,
+    `arr.length`,
+    `arr[0x1]`,
   ])(`rejects missing or inherited path %s`, (path) => {
     expect(() => set_at_path(root, path, 9)).toThrow(`Cannot edit missing path ${path}`)
+  })
+
+  it(`fills a sparse slot rendered as undefined without touching the original`, () => {
+    const source = Array<unknown>(1)
+    expect(set_at_path(source, `[0]`, 9)).toStrictEqual([9])
+    expect(Object.hasOwn(source, 0)).toBe(false)
   })
 
   it(`edits literal prototype keys and proxy values without cloning unrelated data`, () => {
@@ -645,6 +656,13 @@ describe(`compute_diff`, () => {
       { user: { name: `Bo`, age: 30 } },
       undefined,
       { status: `changed`, path: `user.name`, old_value: `Al`, new_value: `Bo` },
+    ],
+    [
+      `added undefined sparse slot`,
+      [],
+      Array<unknown>(1),
+      `arr`,
+      { status: `added`, path: `arr[0]`, new_value: undefined },
     ],
     [
       `added array element`,

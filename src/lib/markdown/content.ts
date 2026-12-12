@@ -293,17 +293,12 @@ export function content_manifest(
     // Same-length masks keep a `>` or quote in `onclick={() => go()}` from ending a tag,
     // so attribute and heading offsets index `visible` unchanged
     const markup = svelte ? mask_svelte_expressions(visible) : visible
-    const lower_markup = markup.toLowerCase()
-    const pre_ranges = [...markup.matchAll(/<pre\b[^>]*>[^]*?<\/pre\s*>/giu)].map(
-      (match) => ({ start: match.index, end: match.index + match[0].length }),
-    )
+    let in_pre = false
     for (const match of markup.matchAll(
       /<(?<closing>\/?)(?<tag>[a-z][\w:-]*)\b(?:[^>"']|"[^"]*"|'[^']*')*>/giu,
     )) {
       const tag = match[2].toLowerCase()
-      const in_pre = pre_ranges.some(
-        ({ start, end }) => match.index > start && match.index < end,
-      )
+      if (tag === `pre`) in_pre = !match[1] && !/\/\s*>$/u.test(match[0])
       if (!in_pre && (tag === `a` || tag === `button`)) {
         if (match[1]) {
           const ancestor = interactive_containers.lastIndexOf(tag)
@@ -338,26 +333,29 @@ export function content_manifest(
       }
       if (/^h[1-6]$/u.test(tag) && !(svelte && id?.includes(`{`)) && !in_pre) {
         const start = match.index + match[0].length
-        const end = lower_markup.indexOf(`</${tag}>`, start)
-        if (end !== -1)
-          headings.push({
-            id,
-            depth: Number(tag[1]),
-            text: heading_text(visible.slice(start, end), svelte),
-            range: range(
-              mapped.offsets[match.index] ?? body_offset,
-              (mapped.offsets[end + tag.length + 2] ?? body_offset) + 1,
-            ),
-            token,
-            link_insertion:
-              heading_link &&
-              links_enabled &&
-              !has_heading_anchor(visible.slice(start, end), svelte) &&
-              interactive_containers.length === 0
-                ? end
-                : undefined,
-            insertion: id === undefined ? match.index + match[0].length - 1 : undefined,
-          })
+        // Lowercasing the whole document shifts offsets after expanding letters like İ.
+        const closing = new RegExp(`</${tag}\\s*>`, `giu`)
+        closing.lastIndex = start
+        const end = closing.exec(markup)?.index
+        if (end === undefined) continue
+        headings.push({
+          id,
+          depth: Number(tag[1]),
+          text: heading_text(visible.slice(start, end), svelte),
+          range: range(
+            mapped.offsets[match.index] ?? body_offset,
+            (mapped.offsets[closing.lastIndex - 1] ?? body_offset) + 1,
+          ),
+          token,
+          link_insertion:
+            heading_link &&
+            links_enabled &&
+            !has_heading_anchor(visible.slice(start, end), svelte) &&
+            interactive_containers.length === 0
+              ? end
+              : undefined,
+          insertion: id === undefined ? match.index + match[0].length - 1 : undefined,
+        })
       }
     }
   }

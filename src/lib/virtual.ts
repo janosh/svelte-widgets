@@ -20,7 +20,9 @@ export function virtual_window({
 }): { start: number; end: number } {
   if (count <= 0 || item_size <= 0) return { start: 0, end: 0 }
   const top = Math.min(scroll, Math.max(0, count * item_size - viewport))
-  const start = clamp(Math.floor(top / item_size) - overscan, 0, count)
+  // A stale offset in a hidden list must still leave rows to measure when it reappears.
+  const max_start = viewport ? count : Math.max(0, count - min_window)
+  const start = clamp(Math.floor(top / item_size) - overscan, 0, max_start)
   const end = clamp(Math.ceil((top + viewport) / item_size) + overscan, 0, count)
   return { start, end: Math.max(end, clamp(start + min_window, 0, count)) }
 }

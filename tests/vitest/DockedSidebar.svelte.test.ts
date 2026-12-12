@@ -1,10 +1,11 @@
 import { DockedSidebar } from '#lib'
-import { flushSync, mount, tick, unmount } from 'svelte'
+import { flushSync, tick } from 'svelte'
 import { beforeEach, expect, onTestFinished, test } from 'vite-plus/test'
 import {
   doc_query,
   pointer_event,
   raw_snippet,
+  render,
   resize_observers,
   stub_resize_observer,
 } from './index'
@@ -33,9 +34,10 @@ const mount_sidebar = async (row_width: number) => {
   set_width(row, row_width)
   document.body.append(row)
   const bound = $state({ width: -1 })
-  const sidebar = mount(DockedSidebar, {
-    target: row,
-    props: {
+  onTestFinished(() => row.remove())
+  const cleanup = render(
+    DockedSidebar,
+    {
       label: `site table`,
       header: raw_snippet(`<span>Sites</span>`),
       children: raw_snippet(`<p>rows</p>`),
@@ -46,13 +48,12 @@ const mount_sidebar = async (row_width: number) => {
         bound.width = width
       },
     },
-  })
-  onTestFinished(() => row.remove())
-  // effects first (they start the ResizeObservers), then their initial measurements
-  flushSync()
+    row,
+  )
+  // Let the ResizeObservers report their initial measurements.
   await tick()
   const [aside, divider] = [doc_query(`.docked-sidebar`), doc_query(`.pane-divider`)]
-  return { row, sidebar, bound, aside, divider }
+  return { row, cleanup, bound, aside, divider }
 }
 // Every class/style attribute write to the row, as the viewer's theme observers see them.
 // happy-dom re-sets the style attribute on any setProperty/removeProperty, even unchanged.
@@ -151,7 +152,7 @@ test(`a divider drag removes --docked-sidebar-width for good`, async () => {
 })
 
 test(`DockedSidebar stacks in a narrow row and hands the row back clean on unmount`, async () => {
-  const { row, sidebar, divider, aside, bound } = await mount_sidebar(375) // too narrow for both
+  const { row, cleanup, divider, aside, bound } = await mount_sidebar(375) // too narrow for both
   expect(row.classList.contains(`docked-sidebar-stacked`)).toBe(true)
   expect(divider.style.getPropertyValue(`--docked-sidebar-width`)).toMatch(/^\d+px$/)
   await resize(row, 600)
@@ -163,7 +164,7 @@ test(`DockedSidebar stacks in a narrow row and hands the row back clean on unmou
   expect(bound.width).toBe(300)
 
   // a host summing viewer and sidebar widths must not count a sidebar that is gone
-  await unmount(sidebar)
+  await cleanup()
   expect(bound.width).toBe(0)
   expect(row.classList.contains(`docked-sidebar-stacked`)).toBe(false)
   expect(divider.isConnected).toBe(false)

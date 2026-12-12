@@ -286,6 +286,13 @@ describe(`highlight_ranges`, () => {
     expect(delete_spy).toHaveBeenCalledExactlyOnceWith(`text-search-match`)
   })
 
+  it(`registers more hits than a constructor argument list can hold`, () => {
+    const [first, last] = search(`<p>aa</p>`, `a`)
+    const release = highlight_ranges([...Array<Range>(150_000).fill(first), last])
+    expect(installed_ranges()).toEqual([first, last])
+    release?.()
+  })
+
   it(`unions ranges from several owners until the last releases`, () => {
     const first = search(`<p>alpha</p>`, `alpha`)
     const second = search(`<p>beta</p>`, `beta`)

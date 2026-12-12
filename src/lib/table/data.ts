@@ -36,9 +36,14 @@ export const MIDDLE_ELLIPSIS_MIN_LENGTH = 16
 // which trim edge spaces ("diatomic nonmetal" showed as "diatomicnonmetal"). Same lengths, so
 // offsets into the text still line up.
 export const middle_ellipsis_parts = (text: string): [string, string] => {
-  const chars = Array.from(grapheme_segmenter.segment(text), ({ segment }) => segment)
-  const split_at = chars.length - Math.min(8, Math.floor(chars.length / 2))
-  const [start, end] = [chars.slice(0, split_at).join(``), chars.slice(split_at).join(``)]
+  // Printable ASCII already has one code unit per grapheme. Keep CRLF on the Unicode path.
+  const offsets = /[^ -~]/u.test(text)
+    ? Array.from(grapheme_segmenter.segment(text), ({ index }) => index)
+    : undefined
+  const length = offsets?.length ?? text.length
+  const split = length - Math.min(8, Math.floor(length / 2))
+  const offset = offsets ? (offsets[split] ?? text.length) : split
+  const [start, end] = [text.slice(0, offset), text.slice(offset)]
   return [start.replace(/ $/, `\u00A0`), end.replace(/^ /, `\u00A0`)]
 }
 

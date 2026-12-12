@@ -60,26 +60,59 @@ export const is_expandable = (value: unknown): boolean =>
 export function get_child_count(value: unknown): number {
   if (Array.isArray(value)) return value.length
   if (value instanceof Map || value instanceof Set) return value.size
-  return get_value_type(value) === `object` ? Object.keys(value as object).length : 0
+  return child_keys(value, false)?.length ?? 0
 }
 
-// Shared traversal: Map entries become indexed { key, value } objects so non-string keys
-// remain expandable; Set members use numeric indices.
-export function get_children(value: unknown, sort_keys = false): JsonChild[] {
-  // Array.from (not .map) so sparse-array holes become undefined children
-  if (Array.isArray(value) || value instanceof Set)
-    return Array.from(value, (val, idx) => ({ key: idx, value: val }))
-  if (value instanceof Map)
-    return Array.from(value, ([key, val], idx) => ({
-      key: idx,
-      value: { key, value: val },
-    }))
-  if (get_value_type(value) !== `object`) return []
-  const record = value as Record<string, unknown>
-  const keys = Object.keys(record)
-  if (sort_keys) keys.sort()
-  return keys.map((key) => ({ key, value: record[key] }))
+export function child_keys(value: unknown, sort: boolean): string[] | undefined {
+  if (get_value_type(value) !== `object`) return undefined
+  const keys = Object.keys(value as object)
+  if (sort) keys.sort()
+  return keys
 }
+
+// Walkers consume children directly. A page materializes only its visible rows.
+function for_each_child(
+  value: unknown,
+  keys: string[] | undefined,
+  visit: (key: string | number, item: unknown) => void,
+  limit = Infinity,
+): void {
+  if (keys) {
+    const record = value as Record<string, unknown>
+    for (let idx = 0; idx < keys.length && idx < limit; idx++)
+      visit(keys[idx], record[keys[idx]])
+  } else if (Array.isArray(value) || value instanceof Set || value instanceof Map) {
+    // Sparse holes render as undefined. Map keys stay expandable through { key, value }.
+    let idx = 0
+    const map = value instanceof Map
+    for (const item of value) {
+      visit(idx++, map ? { key: item[0], value: item[1] } : item)
+      if (idx >= limit) break
+    }
+  }
+}
+
+function indexed_values(value: unknown, limit = Infinity): unknown[] {
+  if (Array.isArray(value)) return value
+  const items: unknown[] = []
+  for_each_child(value, undefined, (_, item) => items.push(item), limit)
+  return items
+}
+
+export function get_children(
+  value: unknown,
+  sort_keys = false,
+  limit = Infinity,
+): JsonChild[] {
+  const children: JsonChild[] = []
+  const add = (key: string | number, item: unknown) => children.push({ key, value: item })
+  if (limit >= 1)
+    for_each_child(value, child_keys(value, sort_keys), add, Math.floor(limit))
+  return children
+}
+
+const valid_index = (key: string | number, length: number): key is number =>
+  typeof key === `number` && Number.isInteger(key) && key >= 0 && key < length
 
 // Strip the verbatim root label before parsing: labels such as `data.json` can contain dots.
 // Require a segment boundary so `data.json` does not strip a prefix from `data.jsonl`.
@@ -112,10 +145,8 @@ function resolve_path(
     }
     if (type !== `array` && type !== `map` && type !== `set`) return null
     // by rendered child index: a sparse array's holes are children too
-    const idx = Number(segment)
-    if (!Number.isInteger(idx) || idx < 0 || idx >= get_child_count(current)) return null
-    current =
-      type === `array` ? (current as unknown[])[idx] : get_children(current)[idx].value
+    if (!valid_index(segment, get_child_count(current))) return null
+    current = indexed_values(current, segment + 1)[segment]
   }
   return { value: current }
 }
@@ -222,14 +253,20 @@ function walk_tree(
   sort_keys: boolean,
   visit: (value: unknown, path: string, key: NodeKey, depth: number) => boolean,
 ): void {
-  const seen = new WeakSet<object>()
+  const seen = new Set<object>()
   const recurse = (val: unknown, path: string, key: NodeKey, depth: number) => {
-    if (!visit(val, path, key, depth) || !is_expandable(val) || seen.has(val as object))
+    if (
+      !visit(val, path, key, depth) ||
+      val === null ||
+      typeof val !== `object` ||
+      seen.has(val)
+    )
       return
-    seen.add(val as object)
-    for (const child of get_children(val, sort_keys))
-      recurse(child.value, build_path(path, child.key), child.key, depth + 1)
-    seen.delete(val as object)
+    seen.add(val)
+    for_each_child(val, child_keys(val, sort_keys), (child_key, child) =>
+      recurse(child, build_path(path, child_key), child_key, depth + 1),
+    )
+    seen.delete(val)
   }
   recurse(value, current_path, null, 0)
 }
@@ -316,12 +353,13 @@ export function set_at_path(
   const segments = relative_path_segments(path_str, root_label)
   const replace = (current: unknown, depth: number): unknown => {
     if (depth === segments.length) return new_value
-    const collection = current instanceof Map || current instanceof Set
-    const container = collection
-      ? get_children(current).map(({ value }) => value)
-      : current
-    const key = collection ? Number(segments[depth]) : segments[depth]
-    if (!container || typeof container !== `object` || !Object.hasOwn(container, key))
+    const container =
+      current instanceof Map || current instanceof Set ? indexed_values(current) : current
+    const key = segments[depth]
+    const exists = Array.isArray(container)
+      ? valid_index(key, container.length)
+      : get_value_type(container) === `object` && Object.hasOwn(container as object, key)
+    if (!exists)
       throw new Error(`Cannot edit missing path ${path_str} at segment ${String(key)}`)
     const record = container as Record<string | number, unknown>
     const copy = Array.isArray(container) ? container.slice() : { ...record }
@@ -387,9 +425,9 @@ export function estimate_byte_size(
     estimate_byte_size(val, max_depth, current_depth + 1)
   let size = 2
   if (type === `object`) {
-    for (const [key, val] of Object.entries(value as Record<string, unknown>)) {
-      size += key.length + 4 + child_size(val)
-    }
+    const record = value as Record<string, unknown>
+    for (const key of Object.keys(record))
+      size += key.length + 4 + child_size(record[key])
   } else if (type === `map`) {
     for (const val of (value as Map<unknown, unknown>).values())
       size += child_size(val) + 10
@@ -423,6 +461,9 @@ export function build_ghost_map(
   return ghost_map
 }
 
+// A sparse array slot holds undefined. A key absent on one side of the diff is distinct.
+const absent = Symbol(`absent`)
+
 // path -> DiffEntry for every path that differs between old_val and new_val
 export function compute_diff(
   old_val: unknown,
@@ -450,25 +491,31 @@ export function compute_diff(
   compared.add(new_val as object)
   seen.set(old_val as object, compared)
 
-  // Objects diff by key; arrays, Maps and Sets diff by index (Map entries wrapped as
-  // { key, value }, matching how get_children renders them)
-  const child_map = (val: unknown) =>
-    new Map(get_children(val).map(({ key, value }) => [key, value]))
-  const [old_children, new_children] = [child_map(old_val), child_map(new_val)]
-  for (const key of new Set([...old_children.keys(), ...new_children.keys()])) {
-    const child_path = build_path(current_path, key)
-    const existed = old_children.has(key)
-    if (existed && new_children.has(key)) {
-      compute_diff(old_children.get(key), new_children.get(key), child_path, result, seen)
-    } else {
-      result.set(child_path, {
-        status: existed ? `removed` : `added`,
-        path: child_path,
-        ...(existed
-          ? { old_value: old_children.get(key) }
-          : { new_value: new_children.get(key) }),
-      })
-    }
+  const compare = (key: string | number, before: unknown, after: unknown) => {
+    if (Object.is(before, after)) return
+    const path = build_path(current_path, key)
+    if (before === absent) result.set(path, { status: `added`, path, new_value: after })
+    else if (after === absent)
+      result.set(path, { status: `removed`, path, old_value: before })
+    else compute_diff(before, after, path, result, seen)
+  }
+  if (old_type === `object`) {
+    const before = old_val as Record<string, unknown>
+    const after = new_val as Record<string, unknown>
+    const new_keys = new Set(Object.keys(after))
+    for (const key of Object.keys(before))
+      compare(key, before[key], new_keys.delete(key) ? after[key] : absent)
+    for (const key of new_keys) compare(key, absent, after[key])
+  } else {
+    const before = indexed_values(old_val)
+    const after = indexed_values(new_val)
+    const length = Math.max(before.length, after.length)
+    for (let idx = 0; idx < length; idx++)
+      compare(
+        idx,
+        idx < before.length ? before[idx] : absent,
+        idx < after.length ? after[idx] : absent,
+      )
   }
   compared.delete(new_val as object)
   return result

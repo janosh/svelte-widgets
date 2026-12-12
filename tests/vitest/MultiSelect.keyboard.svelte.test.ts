@@ -429,6 +429,11 @@ describe(`keyboard shortcuts`, () => {
       { select_all_option: true, shortcuts: { select_all: `ctrl+` } },
       { ctrlKey: true },
     ],
+    [
+      `no rendered options`,
+      { select_all_option: true, shortcuts: { select_all: `ctrl+a` }, max_options: 0 },
+      { ctrlKey: true },
+    ],
     [`empty string`, { select_all_option: true, shortcuts: { select_all: `` } }, {}],
   ])(`select_all %s: the key is not swallowed`, async (_, extra_props, modifiers) => {
     const { props, event } = await test_shortcut(extra_props, {

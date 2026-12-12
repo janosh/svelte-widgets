@@ -63,19 +63,28 @@ const base_ref_id = (label: string, occurrence: number): string =>
 // lines too when one follows) and lazy lines continuing a paragraph. Returns raw and the
 // dedented body.
 function definition_extent(src: string, head: string): { raw: string; body: string } {
-  const lines = src.slice(head.length).split(`\n`)
-  const body = [lines[0]]
-  let consumed = head.length + lines[0].length
-  let open_fence = opens_fence(lines[0])
-  let in_paragraph = !open_fence && paragraph_text(lines[0])
-  for (const [idx, line] of lines.entries()) {
-    if (idx === 0) continue
-    if (line.trim() === ``) {
-      const next = lines.slice(idx + 1).find((candidate) => candidate.trim() !== ``)
-      if (next === undefined || !indented.test(next)) break
-      body.push(``)
+  // Read only this definition. Splitting the remaining document for each is quadratic.
+  const line_end = (start: number) => {
+    const end = src.indexOf(`\n`, start)
+    return end === -1 ? src.length : end
+  }
+  let consumed = line_end(head.length)
+  const first = src.slice(head.length, consumed)
+  const body = [first]
+  let open_fence = opens_fence(first)
+  let in_paragraph = !open_fence && paragraph_text(first)
+  let blanks = 0
+  for (let start = consumed + 1; start < src.length;) {
+    const end = line_end(start)
+    const line = src.slice(start, end)
+    start = end + 1
+    if (!line.trim()) {
+      blanks++
       in_paragraph = false
-    } else if (indented.test(line)) {
+      continue
+    }
+    if (indented.test(line)) {
+      for (; blanks > 0; blanks--) body.push(``)
       const dedented = line.replace(indented, ``)
       body.push(dedented)
       if (open_fence) {
@@ -87,7 +96,7 @@ function definition_extent(src: string, head: string): { raw: string; body: stri
       }
     } else if (in_paragraph && !block_start.test(line)) body.push(line)
     else break
-    consumed += line.length + 1
+    consumed = end
   }
   return {
     raw: src.slice(0, consumed + (src[consumed] === `\n` ? 1 : 0)),
@@ -101,7 +110,6 @@ export function create_footnotes() {
   // filled by resolve from the final token tree: re-lexed passes leave stale tokens
   const definitions = new Map<string, Definition>()
   // labels by first reference, and every reference to each
-  const order: string[] = []
   const references = new Map<string, Reference[]>()
   // definitions inside a Svelte block that hold Svelte markup: it would render outside the
   // block's scope, in the closing section
@@ -190,17 +198,16 @@ export function create_footnotes() {
         if (token.type === `footnote_ref`) {
           const reference = token as unknown as Reference
           const refs = references.get(reference.label) ?? []
-          if (!refs.length) order.push(reference.label)
-          references.set(reference.label, [...refs, reference])
-          reference.number = order.indexOf(reference.label) + 1
-          reference.occurrence = refs.length + 1
+          if (!refs.length) references.set(reference.label, refs)
+          reference.number = refs[0]?.number ?? references.size
+          reference.occurrence = refs.push(reference)
         }
         visit(child_tokens(token))
       }
     }
     visit(tokens)
-    // labels pushed while visiting a definition are visited too: the iterator re-reads length
-    for (const label of order) visit(definitions.get(label)?.tokens ?? [])
+    // Map iteration visits new labels discovered in definition bodies too.
+    for (const label of references.keys()) visit(definitions.get(label)?.tokens ?? [])
     // unique ids in label order: `[^a]`'s second reference and `[^a-2]`'s first would both
     // be fnref-a-2
     const used_ids = new Set<string>()
@@ -233,7 +240,7 @@ export function create_footnotes() {
       ]
     })
     // the section's hidden label, sourced at the first footnote's definition
-    const first = definitions.get(order[0] ?? ``)
+    const first = definitions.get(references.keys().next().value ?? ``)
     return first ? [{ id: label_id, token: first }, ...ids] : ids
   }
   function update_manifest(
@@ -262,11 +269,9 @@ export function create_footnotes() {
   // The closing footnotes section, rendering each referenced definition's blocks with
   // its back-links appended to the last paragraph (or a paragraph of their own)
   function section(render: (tokens: Token[]) => string): string {
-    const items = order.map((label, idx) => {
+    const items = Array.from(references, ([label, refs], idx) => {
       const definition = definitions.get(label)
-      const refs = references.get(label)
-      if (!definition || !refs)
-        throw new Error(`footnote ${label} resolved without a definition`)
+      if (!definition) throw new Error(`footnote ${label} resolved without a definition`)
       const backrefs = refs
         .map(({ occurrence, id }) => {
           const suffix = occurrence === 1 ? `` : `-${occurrence}`

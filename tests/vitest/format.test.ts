@@ -1,4 +1,5 @@
 import {
+  default_spec,
   format_bytes,
   format_duration,
   format_power_ten,
@@ -164,6 +165,7 @@ test(`format_locale uses the host locale when none is given`, () => {
     host({ useGrouping: `min2`, maximumFractionDigits: 0 })(1234567),
     host({ useGrouping: `min2`, maximumSignificantDigits: 3 })(55.85),
   ])
+  expect(() => format_locale(3, { locale: `undefined` })).toThrow(RangeError)
 })
 
 // formatters are cached, so options that look alike must not share one: each pair differs
@@ -245,6 +247,8 @@ test.each<[number, string, string]>([
   // fill, align, zero padding and width; zero padding is grouped too
   [3.14567, `08.2f`, `00003.15`],
   [1234.5, `010,.1f`, `0,001,234.5`],
+  [-1234, `($012,.2~s`, `($000,001.2k)`],
+  [1e27, `,.3~s`, `1,000Y`],
   [42, `*^9d`, `***42****`],
   [42, `<6d`, `42    `],
   [-42, `=+8d`, `−     42`],
@@ -262,6 +266,15 @@ test.each<[number, string, string]>([
 ])(`format_num(%s, %j) = %s`, (value, spec, expected) => {
   expect(format_num(value, spec)).toBe(expected)
 })
+
+// Adjacent doubles on either side of the three-digit rounding cutoffs.
+test.each([0.9994999999999999, 0.9995, 9.995e26, 9.995000000000001e26])(
+  `adaptive spec at %s`,
+  (value) => {
+    const rounded = Number(value.toPrecision(3))
+    expect(default_spec(-value)).toBe(rounded >= 1 && rounded < 1e27 ? `,.3~s` : `.3~g`)
+  },
+)
 
 // .3~s at each SI prefix edge, at 0.9995x (rounds up across the edge, unless binary rounding
 // lands below the tie) and at 0.99949x (stays on the prefix below)

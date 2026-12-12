@@ -107,13 +107,6 @@ export function create_sequence_player(inputs: SequencePlayerInputs) {
     if (can_auto_play) untrack(() => set_playing(true))
   })
 
-  function advance(): void {
-    if (inputs.index < inputs.count - 1) return next()
-    inputs.on_end?.()
-    seek(0)
-    inputs.on_loop?.()
-  }
-
   function handle_keydown(event: KeyboardEvent): boolean {
     if (event.defaultPrevented || event.isComposing) return false
     const key = event.key.length === 1 ? event.key.toLowerCase() : event.key
@@ -172,7 +165,13 @@ export function create_sequence_player(inputs: SequencePlayerInputs) {
           break
         }
         accumulated_ms -= step_ms
-        advance()
+        if (inputs.index < inputs.count - 1) next()
+        else {
+          inputs.on_end?.()
+          if (disposed || !is_playing || !can_play) break
+          seek(0)
+          if (!disposed) inputs.on_loop?.()
+        }
       }
       if (disposed) return
       if (is_playing && can_play) play_raf = requestAnimationFrame(tick)
