@@ -1,5 +1,18 @@
 # Changelog
 
+## [v1.13.0](https://github.com/janosh/svelte-widgets/compare/v1.12.0...v1.13.0)
+
+> 12 December 2026
+
+- **Breaking** — Use `disabled` with inverted values in place of `enabled`, pass element attributes through `*_props` and translate strings through `labels`. Overlay callbacks now report the cause as `{ via }`. See the [1.13 migration guide](https://github.com/janosh/svelte-widgets#migrating-to-113) for prop, event and CSS changes [`#481`](https://github.com/janosh/svelte-widgets/pull/481) [`#482`](https://github.com/janosh/svelte-widgets/pull/482)
+- **Breaking** — DataTable exports now use `on_export(format, context)`. `ExportPanel` handles file destinations, image options and copying data. Add `svelte-widgets/figure-export` and `svelte-widgets/sanitize` [`#484`](https://github.com/janosh/svelte-widgets/pull/484)
+- **Breaking** — Remove `FullscreenButton.bg_css_var` and `sync_fullscreen`'s `get_bg_css_var`. The fullscreen backdrop uses `--fullscreen-bg` in documents and open shadow roots. Focus and keyboard handling also follow widgets into shadow roots [`#485`](https://github.com/janosh/svelte-widgets/pull/485)
+- Add `create_worker_client`, `serve_worker`, `create_sequence_player` and `SequenceControls` [`#479`](https://github.com/janosh/svelte-widgets/pull/479)
+- Virtualize large tables, add `PropsTable` and expose component metadata through `svelte-widgets/prop-docs/vite-plugin` [`#480`](https://github.com/janosh/svelte-widgets/pull/480)
+- Markdown supports GitHub alerts, footnotes and math fences. Add an accessibility audit in `svelte-widgets/a11y` [`#482`](https://github.com/janosh/svelte-widgets/pull/482)
+- Add `format_duration`, `format_power_ten` and icon aliases [`#483`](https://github.com/janosh/svelte-widgets/pull/483)
+- Defer DataTable indexing until search, page through JsonTree children and speed up number formatting, footnotes and worker queues. Fix stale MultiSelect results, missing group names in virtualized lists, Unicode search offsets and overflowing table means
+
 ## [v1.12.0](https://github.com/janosh/svelte-widgets/compare/v1.11.0...v1.12.0)
 
 > 21 November 2026
