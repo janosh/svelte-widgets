@@ -9,6 +9,7 @@
   import { create_option_loader } from './option-loader.svelte.ts'
   import {
     create_option_rows,
+    group_id,
     group_names,
     group_options,
     matches_query,
@@ -16,8 +17,8 @@
     next_option_index,
     option_disabled,
     option_matches,
-    option_row_scroll,
     option_window,
+    reveal_option_row,
     validate_option_list_config,
   } from './option-list'
   import OptionRows from './OptionRows.svelte'
@@ -85,7 +86,6 @@
   const unique_id = $props.id()
   const msg = $derived(merge_defaults(MULTI_SELECT_LABELS, labels))
   const base_id = $derived(id ?? `options-${unique_id}`)
-  const group_id = (group: string) => `${base_id}-group-${encodeURIComponent(group)}`
   const query = $derived(search_text.trim() ? search_text : ``)
   let list = $state<HTMLUListElement>()
   let scroll_top = $state(0)
@@ -104,10 +104,8 @@
   })
   $effect.pre(() => {
     const config = { filter_func, search_matches_groups, fuzzy }
-    matching_options = [
-      ...options.filter((item) => matches_query(item, query, config)),
-      ...(loader.config ? loader.options : []),
-    ]
+    const local = options.filter((item) => matches_query(item, query, config))
+    matching_options = loader.config ? local.concat(loader.options) : local
   })
   const groups = $derived(
     group_options(matching_options, {
@@ -117,7 +115,7 @@
     }),
   )
   const visible_options = $derived(
-    navigable_options(groups, collapsible_groups).slice(0, max_options ?? undefined),
+    navigable_options(groups, collapsible_groups, max_options),
   )
   const build_rows = create_option_rows<Item>()
   const rows = $derived(build_rows(groups, key, collapsible_groups, max_options))
@@ -135,6 +133,10 @@
     option_window(virtual_list, scroll_top, client_height, rows.length),
   )
   const row_height = $derived(viewport?.row_height)
+  function reveal_active_row() {
+    if (virtual_list)
+      scroll_top = reveal_option_row(list, rows, active_index, viewport, scroll_top)
+  }
   const is_active_idx = create_key_selector(() => active_index)
   let previous_index: number | null = untrack(() => active_index)
   let previous_option: Item | null = null
@@ -184,6 +186,7 @@
   $effect(() => {
     if (query && search_expands_collapsed_groups && collapsible_groups)
       untrack(expand_matching_groups)
+    if (auto_scroll) untrack(reveal_active_row)
   })
   async function handle_keydown(event: KeyboardEvent) {
     if (disabled || is_composing(event)) return
@@ -205,10 +208,7 @@
       active_option = active_index === null ? null : visible_options[active_index]
       on_activate?.({ option: active_option, index: active_index })
       if (!auto_scroll || active_index === null) return
-      if (viewport && list) {
-        scroll_top = option_row_scroll(rows, active_index, viewport, scroll_top)
-        list.scrollTop = scroll_top
-      }
+      reveal_active_row()
       await tick()
       list?.querySelector(`.active`)?.scrollIntoView({ block: `nearest` })
     }
@@ -267,7 +267,7 @@
       scroll_to_match: false,
     })}
   >
-    <OptionRows {rows} window={viewport}>
+    <OptionRows {base_id} describe={msg.group} {rows} window={viewport}>
       {#snippet children(row)}
         {#if row.kind === `header`}
           <li
@@ -281,7 +281,8 @@
             style:height={row_height}
             style:box-sizing={row_height && `border-box`}
           >
-            <span id={group_id(row.group)}>
+            <span hidden id={group_id(base_id, row.group)}>{msg.group(row.group)}</span>
+            <span>
               {#if group_header}{@render group_header({
                   group: row.group,
                   options: row.options,
@@ -307,7 +308,7 @@
             role="option"
             aria-selected="false"
             aria-disabled={disabled_option || undefined}
-            aria-describedby={row.group === null ? undefined : group_id(row.group)}
+            aria-describedby={group_id(base_id, row.group)}
             aria-posinset={row.flat_idx + 1}
             aria-setsize={visible_options.length}
             class={[

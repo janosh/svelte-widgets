@@ -226,14 +226,14 @@
   const backdrop_closes = $derived((dialog_props?.closedby ?? `any`) === `any`)
   // Bare action shortcuts stay inert while the menu is up: the keyboard belongs to the
   // search input then.
-  const key_bindings = $derived<Hotkey[]>([
-    ...toggle_bindings,
-    ...actions.map((action) => ({
-      keys: action.shortcut ?? ``,
-      disabled: !global_shortcuts || open || action.disabled,
-      handler: () => execute_action(action),
-    })),
-  ])
+  const key_bindings = $derived.by(() => {
+    if (open || !global_shortcuts) return toggle_bindings
+    const bindings = [...toggle_bindings]
+    for (const action of actions)
+      if (action.shortcut && !action.disabled)
+        bindings.push({ keys: action.shortcut, handler: () => execute_action(action) })
+    return bindings
+  })
 
   function handle_dialog_cancel(event: DialogEvent) {
     if (effective_closedby === `none`) event.preventDefault()

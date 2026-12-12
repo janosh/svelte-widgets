@@ -4,7 +4,7 @@
 
 The sync is **keyed to one wrapper element**: sending one of two viewers fullscreen leaves the other's flag alone. A flag read off `document.fullscreenElement` alone would flip on every viewer, and each flipped flag would fire its own `requestFullscreen`.
 
-A fullscreened element inherits nothing from the page and would otherwise render on black, so entering fullscreen also paints the page background onto a CSS variable (`--fullscreen-bg` by default, renameable via `bg_css_var`).
+A fullscreened element inherits nothing from the page and would otherwise render on black, so entering fullscreen also paints the page background onto the wrapper's `--fullscreen-bg` variable and matches its `color-scheme` to it. The `::backdrop` behind the wrapper takes that color too (a stylesheet adopted into the wrapper's document or shadow root), so a wrapper with a translucent or no background shows the page color, not black, without any CSS of your own. To restyle it, an unlayered `:fullscreen::backdrop` rule wins.
 
 ### Two independent wrappers
 
@@ -50,9 +50,8 @@ Send one panel fullscreen; the other's flag stays `false`.
     justify-content: space-between;
     gap: 1em;
   }
-  /* the CSS var the button paints on the way in */
+  /* no background of its own: the page-colored ::backdrop shows through */
   .panel:fullscreen {
-    background: var(--fullscreen-bg);
     display: flex;
     flex-direction: column;
     justify-content: center;
@@ -83,7 +82,6 @@ Send one panel fullscreen; the other's flag stays `false`.
     <FullscreenButton
       {wrapper}
       bind:fullscreen
-      bg_css_var="--demo-bg"
       on_change={(next) => (events = [`on_change: ${next}`, ...events].slice(0, 4))}
       on_request_error={(error) => (events = [`error: ${error}`, ...events])}
     />
@@ -105,7 +103,7 @@ Send one panel fullscreen; the other's flag stays `false`.
 
 <style>
   div:fullscreen {
-    background: var(--demo-bg);
+    background: var(--fullscreen-bg);
     display: flex;
     flex-direction: column;
     justify-content: center;
@@ -122,7 +120,6 @@ sync_fullscreen({
   get_wrapper: () => wrapper,
   get_fullscreen: () => fullscreen,
   set_fullscreen: (next) => (fullscreen = next),
-  get_bg_css_var: () => `--viewer-bg`,
 })
 ```
 

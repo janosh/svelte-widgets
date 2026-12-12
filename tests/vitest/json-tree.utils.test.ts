@@ -189,7 +189,7 @@ describe(`node_matches_search`, () => {
     // numeric key
     [123, `value`, `12`, true],
     // string value (case-insensitive)
-    [`key`, `Hello World`, `world`, true],
+    [`key`, `Hello World`, `WORLD`, true],
     // number value
     [`key`, 3.14, `3.14`, true],
     // boolean value
@@ -349,6 +349,7 @@ describe(`get_children / get_value_at_path`, () => {
     ],
   ])(`get_children(%j, sort=%s)`, (value, sort_keys, expected) => {
     expect(get_children(value, sort_keys)).toStrictEqual(expected)
+    expect(get_children(value, sort_keys, 1)).toStrictEqual(expected.slice(0, 1))
   })
 
   it.each([
@@ -364,6 +365,8 @@ describe(`get_children / get_value_at_path`, () => {
     [`arr[1].nope`, undefined, undefined],
     [`arr[9]`, undefined, undefined],
     [`arr.length`, undefined, undefined],
+    [`arr[0x1]`, undefined, undefined],
+    [`arr[""]`, undefined, undefined],
     [`missing.deeper`, undefined, undefined],
     [`__proto__`, undefined, undefined],
     [`toString`, undefined, undefined],
@@ -419,8 +422,16 @@ describe(`set_at_path`, () => {
     `__proto__.polluted`,
     `obj.constructor.prototype`,
     `obj.b.deep`,
+    `arr.length`,
+    `arr[0x1]`,
   ])(`rejects missing or inherited path %s`, (path) => {
     expect(() => set_at_path(root, path, 9)).toThrow(`Cannot edit missing path ${path}`)
+  })
+
+  it(`fills a sparse slot rendered as undefined without touching the original`, () => {
+    const source = Array<unknown>(1)
+    expect(set_at_path(source, `[0]`, 9)).toStrictEqual([9])
+    expect(Object.hasOwn(source, 0)).toBe(false)
   })
 
   it(`edits literal prototype keys and proxy values without cloning unrelated data`, () => {
@@ -596,101 +607,63 @@ describe(`compute_diff`, () => {
   })
 
   const map = (...entries: [string, number][]) => new Map(entries)
+  const added = (path: string, new_value: unknown) => ({
+    status: `added`,
+    path,
+    new_value,
+  })
+  const removed = (path: string, old_value: unknown) => ({
+    status: `removed`,
+    path,
+    old_value,
+  })
+  const changed = (path: string, old_value: unknown, new_value: unknown) => ({
+    status: `changed`,
+    path,
+    old_value,
+    new_value,
+  })
   it.each([
+    [`primitive`, 1, 2, `root`, changed(`root`, 1, 2)],
+    [`default empty root`, NaN, 42, undefined, changed(``, NaN, 42)],
+    [`type change`, `string`, 42, `val`, changed(`val`, `string`, 42)],
     [
-      `changed primitive`,
-      1,
-      2,
-      `root`,
-      { status: `changed`, path: `root`, old_value: 1, new_value: 2 },
-    ],
-    [
-      `change at the default empty root`,
-      NaN,
-      42,
-      undefined,
-      { status: `changed`, path: ``, old_value: NaN, new_value: 42 },
-    ],
-    [
-      `type change`,
-      `string`,
-      42,
-      `val`,
-      { status: `changed`, path: `val`, old_value: `string`, new_value: 42 },
-    ],
-    [
-      `date change within the same second`,
+      `date within a second`,
       new Date(0),
       new Date(1),
       `d`,
-      { status: `changed`, path: `d`, old_value: new Date(0), new_value: new Date(1) },
+      changed(`d`, new Date(0), new Date(1)),
     ],
+    [`added key`, { a: 1 }, { a: 1, b: 2 }, `root`, added(`root.b`, 2)],
+    [`removed key`, { a: 1, b: 2 }, { a: 1 }, `root`, removed(`root.b`, 2)],
     [
-      `added object key`,
-      { a: 1 },
-      { a: 1, b: 2 },
-      `root`,
-      { status: `added`, path: `root.b`, new_value: 2 },
-    ],
-    [
-      `removed object key`,
-      { a: 1, b: 2 },
-      { a: 1 },
-      `root`,
-      { status: `removed`, path: `root.b`, old_value: 2 },
-    ],
-    [
-      `nested change, unchanged siblings omitted`,
+      `nested change only`,
       { user: { name: `Al`, age: 30 } },
       { user: { name: `Bo`, age: 30 } },
       undefined,
-      { status: `changed`, path: `user.name`, old_value: `Al`, new_value: `Bo` },
+      changed(`user.name`, `Al`, `Bo`),
     ],
-    [
-      `added array element`,
-      [1, 2],
-      [1, 2, 3],
-      `arr`,
-      { status: `added`, path: `arr[2]`, new_value: 3 },
-    ],
-    [
-      `removed array element`,
-      [1, 2, 3],
-      [1, 2],
-      `arr`,
-      { status: `removed`, path: `arr[2]`, old_value: 3 },
-    ],
-    // Map entries are wrapped as { key, value } to match rendering
+    [`added sparse slot`, [], Array<unknown>(1), `arr`, added(`arr[0]`, undefined)],
+    [`added item`, [1, 2], [1, 2, 3], `arr`, added(`arr[2]`, 3)],
+    [`removed item`, [1, 2, 3], [1, 2], `arr`, removed(`arr[2]`, 3)],
     [
       `changed Map value`,
       map([`a`, 1], [`b`, 2]),
       map([`a`, 1], [`b`, 99]),
       `m`,
-      { status: `changed`, path: `m[1].value`, old_value: 2, new_value: 99 },
+      changed(`m[1].value`, 2, 99),
     ],
-    [
-      `changed Map key`,
-      map([`a`, 1]),
-      map([`b`, 1]),
-      `m`,
-      { status: `changed`, path: `m[0].key`, old_value: `a`, new_value: `b` },
-    ],
+    [`changed Map key`, map([`a`, 1]), map([`b`, 1]), `m`, changed(`m[0].key`, `a`, `b`)],
     [
       `added Map entry`,
       map([`a`, 1]),
       map([`a`, 1], [`b`, 2]),
       `m`,
-      { status: `added`, path: `m[1]`, new_value: { key: `b`, value: 2 } },
+      added(`m[1]`, { key: `b`, value: 2 }),
     ],
-    [
-      `removed Set member`,
-      new Set([1, 2, 3]),
-      new Set([1, 2]),
-      `s`,
-      { status: `removed`, path: `s[2]`, old_value: 3 },
-    ],
+    [`removed Set member`, new Set([1, 2]), new Set([1]), `s`, removed(`s[1]`, 2)],
   ])(`detects %s`, (_desc, old_val, new_val, root, entry) => {
-    expect([...compute_diff(old_val, new_val, root).values()]).toEqual([entry])
+    expect([...compute_diff(old_val, new_val, root)]).toStrictEqual([[entry.path, entry]])
   })
 
   it(`handles multiple changes at different depths`, () => {

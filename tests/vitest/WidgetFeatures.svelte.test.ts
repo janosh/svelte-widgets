@@ -221,6 +221,8 @@ test(`option rows re-slice only when the window's rows change, reusing unchanged
     target,
     props: {
       rows,
+      base_id: `test`,
+      describe: (group: string) => group,
       get window() {
         return window
       },
@@ -383,15 +385,12 @@ test.each([false, true])(
   `tree replacement ignores stale loads (reject=%s)`,
   async (reject_old) => {
     const target = target_for()
-    const requests: {
-      signal: AbortSignal
-      resolve: (nodes: TreeNode[]) => void
-      reject: (error: Error) => void
-    }[] = []
-    const load = (signal: AbortSignal) =>
-      new Promise<TreeNode[]>((resolve, reject) => {
-        requests.push({ signal, resolve, reject })
-      })
+    const requests: (PromiseWithResolvers<TreeNode[]> & { signal: AbortSignal })[] = []
+    const load = (signal: AbortSignal) => {
+      const request = Promise.withResolvers<TreeNode[]>()
+      requests.push({ ...request, signal })
+      return request.promise
+    }
     const props = $state({
       nodes: [{ id: `root`, label: `Old`, load }],
       expanded: new Set([`root`]),
@@ -411,10 +410,19 @@ test.each([false, true])(
     await tick()
     expect(target.querySelector(`[data-tree-id="child"]`)).not.toBeNull()
     expect(root.getAttribute(`aria-busy`)).toBe(`false`)
+    props.nodes = [{ id: `root`, label: `Broken`, load }]
+    await tick()
+    requests[2].reject(new Error(`Offline`))
+    await tick()
+    const status = doc_query(`[role="status"]`)
+    expect(status.textContent).toBe(`Could not load Broken: Error: Offline`)
     props.nodes = [{ id: `root`, label: `Unmounting`, load }]
     await tick()
+    expect(status.textContent).toBe(``)
+    press_key(root, `ArrowRight`)
+    await tick()
     await unmount_tree()
-    expect(requests[2].signal.aborted).toBe(true)
+    expect(requests[3].signal.aborted).toBe(true)
   },
 )
 
@@ -503,6 +511,21 @@ test.each([`ctrlKey`, `metaKey`] as const)(
     expect(on_change).toHaveBeenLastCalledWith([`alpha`, `folder`, `delta`])
   },
 )
+
+// a branch toggle's name and tooltip come from labels in both states
+test(`tree toggle names follow labels`, async () => {
+  const labels = {
+    collapse: (label: string) => `Zuklappen: ${label}`,
+    expand: (label: string) => `Aufklappen: ${label}`,
+  }
+  const nodes = [
+    { id: `folder`, label: `Folder`, children: [{ id: `leaf`, label: `Leaf` }] },
+  ]
+  render(TreeView, { nodes, expanded: new Set([`folder`]), labels })
+  await click(`button[aria-label="Zuklappen: Folder"][title="Zuklappen: Folder"]`)
+  const toggle = doc_query<HTMLButtonElement>(`button[aria-label="Aufklappen: Folder"]`)
+  expect(toggle.title).toBe(`Aufklappen: Folder`)
+})
 
 // each row reads its node's label when it re-renders: the reads count the rows a change hit
 test(`expanding or lazily loading one branch re-renders no sibling row`, async () => {

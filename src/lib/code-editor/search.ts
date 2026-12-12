@@ -174,22 +174,28 @@ export const update_editor_matches = (
     to: resync,
   }))
     result.push(match)
-  const shifted = matches
-    .slice(first_index(matches, ({ from }) => from >= edit_end - delta))
-    .map(({ from, to }) => ({ from: from + delta, to: to + delta }))
-  let tail_idx = first_index(shifted, ({ from }) => from >= resync)
+  // Search in the old coordinates. Only shift the matches we actually keep.
+  let tail_idx = first_index(matches, ({ from }) => from >= resync - delta)
+  const append_tail = () => {
+    let idx = result.length
+    result.length += matches.length - tail_idx
+    for (; tail_idx < matches.length; tail_idx++) {
+      const match = matches[tail_idx]
+      result[idx++] = delta ? { from: match.from + delta, to: match.to + delta } : match
+    }
+    return result
+  }
   // Both scans resume identically past `resync` once their cursors coincide there.
-  const cursor_after = (list: readonly EditorMatch[], end: number): number =>
-    Math.max(resync, end > 0 ? list[end - 1].to : 0)
-  const new_cursor = cursor_after(result, result.length)
-  if (new_cursor === cursor_after(shifted, tail_idx))
-    return result.concat(shifted.slice(tail_idx))
+  const previous = matches[tail_idx - 1]
+  const old_end = previous && previous.from + delta >= edit_end ? previous.to + delta : 0
+  const new_cursor = Math.max(resync, result.at(-1)?.to ?? 0)
+  if (new_cursor === Math.max(resync, old_end)) return append_tail()
   for (const match of iterate_editor_matches(model, query, options, {
     from: new_cursor,
   })) {
-    while (tail_idx < shifted.length && shifted[tail_idx].from < match.from) tail_idx++
-    if (shifted[tail_idx]?.from === match.from)
-      return result.concat(shifted.slice(tail_idx))
+    while (tail_idx < matches.length && matches[tail_idx].from < match.from - delta)
+      tail_idx++
+    if (matches[tail_idx]?.from === match.from - delta) return append_tail()
     result.push(match)
   }
   return result

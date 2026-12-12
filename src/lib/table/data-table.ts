@@ -246,15 +246,23 @@ export function compute_column_stats(
     if (val > 0 && val < lowest_positive) lowest_positive = val
   }
   if (count === 0) return null
-  // Running mean only when the plain sum overflowed (~1.8e308), so huge values stay finite
   let mean = sum / count
   if (!Number.isFinite(mean)) {
-    mean = 0
-    let n_seen = 0
+    // Scale by a power of two to leave room for every term. Neumaier compensation
+    // recovers small values between huge terms that later cancel.
+    const scale = 2 ** Math.ceil(Math.log2(count))
+    let correction = 0
+    sum = 0
     for (let pos = 0; pos < n_vals; pos++) {
       const val = values[row_idxs ? row_idxs[pos] : pos]
-      if (typeof val === `number` && Number.isFinite(val)) mean += (val - mean) / ++n_seen
+      if (typeof val !== `number` || !Number.isFinite(val)) continue
+      const part = val / scale
+      const next = sum + part
+      correction +=
+        Math.abs(sum) >= Math.abs(part) ? sum - next + part : part - next + sum
+      sum = next
     }
+    mean = Math.min(highest, Math.max(lowest, (sum + correction) / (count / scale)))
   }
   const nums = gathered?.subarray(0, count)
   return {

@@ -165,6 +165,18 @@ const mount_table = (props: TableProps): (() => Promise<void>) =>
     Object.assign(props, { render_html: props.render_html ?? trusted_html }),
   )
 
+// A cell held outside the row's enumerable fields, invisible to Object.keys/values.
+class GetterRow {
+  [key: string]: RowData[string]
+  readonly #value: number
+  constructor(value: number) {
+    this.#value = value
+  }
+  get B() {
+    return this.#value
+  }
+}
+
 const plain_columns = (...labels: string[]): Column[] =>
   labels.map((label) => ({ id: label, label }))
 // A grouped column whose ID qualifies its label, reading `key` from rows when given
@@ -709,8 +721,9 @@ describe(`DataTable`, () => {
         row_key: `Name`,
       })
       expect(runs).toBe(8)
-      data = data.with(2, { ...data[2], Value: 30 })
-      flushSync()
+      flushSync(() => {
+        data = data.with(2, { ...data[2], Value: 30 })
+      })
       // both cells of the replaced row get the new row object, no other cell re-runs
       expect(runs).toBe(10)
       expect(seen_cols.size).toBe(2)
@@ -1492,6 +1505,10 @@ describe(`DataTable`, () => {
     expect(state.selected_ids).toEqual([`Model A`, `Model B`, `Model C`])
     const badge = document.querySelector<HTMLElement>(`.selection-badge .badge`)
     expect(badge?.textContent).toBe(`3`)
+    // named by its action, not the bare count it shows
+    expect(doc_query(`.selection-badge`).getAttribute(`aria-label`)).toBe(
+      `Clear 3 selected rows`,
+    )
 
     // the header checkbox deselects every row, then selects them all again
     await click(select_all)
@@ -2210,21 +2227,11 @@ describe(`DataTable`, () => {
   // class rows keep their values in prototype getters, not own keys: they still count, even
   // with no own key at all
   it(`renders rows whose column values come from getters`, () => {
-    class Element_row {
-      [key: string]: RowData[string]
-      readonly #symbol: string
-      constructor(symbol: string) {
-        this.#symbol = symbol
-      }
-      get mass() {
-        return this.#symbol.length
-      }
-    }
     mount_table({
-      data: [new Element_row(`He`), new Element_row(`O`)],
-      columns: [{ id: `mass`, label: `mass` }],
+      data: [new GetterRow(2), new GetterRow(1)],
+      columns: plain_columns(`B`),
     })
-    expect(col_values(`mass`)).toEqual([`2`, `1`])
+    expect(col_values(`B`)).toEqual([`2`, `1`])
   })
 
   it(`shows an empty row with colspan over every column, select and row-number`, () => {
@@ -2331,10 +2338,10 @@ describe(`DataTable`, () => {
     // keep their objects, so only changed rows re-render
     it(`keeps the objects of unchanged rows across a data refresh`, async () => {
       const on_row_click = vi.fn()
-      const state = $state<{ data: { A: number; B: number | undefined }[] }>({
+      const state = $state<{ data: { A: number; B?: number | undefined }[] }>({
         data: [
           { A: 1, B: 1 },
-          { A: 2, B: 2 },
+          { A: 2, B: -0 },
         ],
       })
       const [first] = state.data
@@ -2347,7 +2354,7 @@ describe(`DataTable`, () => {
       await tick()
       state.data = [
         { A: 1, B: 1 },
-        { A: 2, B: 3 },
+        { A: 2, B: 0 }, // signed zero is visible to custom formatters
       ]
       await tick()
       for (const idx of [0, 1]) doc_query(`tbody tr[data-row-idx="${idx}"]`).click()
@@ -2355,19 +2362,16 @@ describe(`DataTable`, () => {
       expect(kept).toBe(first)
       expect(changed).toBe(state.data[1])
       // a class row's getter is no own value, so equal own fields don't vouch for its cell
-      const scores = new Map([[1, 1]])
-      class Scored {
-        constructor(readonly A: number) {}
-        get B() {
-          return scores.get(this.A)
-        }
-      }
-      state.data = [new Scored(1)]
+      const scored = (score: number) => Object.assign(new GetterRow(score), { A: 1 })
+      state.data = [scored(1)]
       await tick()
-      scores.set(1, 5)
-      state.data = [new Scored(1)]
+      state.data = [scored(5)]
       await tick()
       expect(cell_at(0, 1).textContent?.trim()).toBe(`5`)
+      // A plain replacement has the same own keys but no inherited B.
+      state.data = [{ A: 1 }]
+      await tick()
+      expect(cell_at(0, 1).textContent?.trim()).toBe(`n/a`)
       // a refresh repeating an id names it (not the keyed each's generic error), rows kept
       expect(() => {
         state.data = [
@@ -2376,7 +2380,7 @@ describe(`DataTable`, () => {
         ]
         flushSync()
       }).toThrow(`Duplicate row id: 1`)
-      expect(texts(`tbody td`)).toEqual([`1`, `5`])
+      expect(texts(`tbody td`)).toEqual([`1`, `n/a`])
     })
 
     // A DataTable nested in a cell (a per-row mini table) carries its own data-row-idx /
@@ -2776,11 +2780,17 @@ describe(`DataTable`, () => {
     // like a filter change — that re-filtered every row and wiped the cell selection.
     it(`updates preferences without rescanning offscreen rows or clearing selection`, async () => {
       let offscreen_reads = 0
+      let search_reads = 0
       const props = $state({
+        search: { keys: [`Hidden`] },
         data: [
           ...metric_rows,
           {
             Model: `D`,
+            get Hidden() {
+              search_reads++
+              return `search only`
+            },
             get Score() {
               offscreen_reads++
               return 40
@@ -2808,6 +2818,7 @@ describe(`DataTable`, () => {
       }
       await tick()
       expect(offscreen_reads).toBe(0)
+      expect(search_reads).toBe(0) // an empty query never reads search-only keys
       expect(n_selected()).toBe(1)
       expect(
         document.querySelector(`td.best-cell[data-col="Score"]`)?.textContent?.trim(),
@@ -2815,7 +2826,7 @@ describe(`DataTable`, () => {
       expect(document.querySelector(`tfoot td:nth-child(2)`)?.textContent?.trim()).toBe(
         `25`,
       )
-      props.data[3] = { Model: `D`, Score: 80 }
+      props.data[3] = { Model: `D`, Score: 80, Hidden: `updated` }
       await tick()
       expect(document.querySelector(`tfoot td:nth-child(2)`)?.textContent?.trim()).toBe(
         `35`,
@@ -3447,8 +3458,9 @@ describe(`DataTable`, () => {
       await tick()
       expect(n_selected()).toBe(4)
       expect(cell_at(0, 1).textContent?.trim()).toBe(`0.96`)
-      data = data.toReversed()
-      await tick()
+      flushSync(() => {
+        data = data.toReversed()
+      })
       expect(n_selected()).toBe(0)
     })
 

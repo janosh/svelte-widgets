@@ -6,8 +6,10 @@ import {
   active_text,
   get_input,
   mount_multiselect,
+  option_description,
   option_rows,
   press_sequence,
+  scroll_options,
   type_search_text,
   user_msg_text,
 } from './MultiSelect.test-utils'
@@ -73,15 +75,8 @@ describe(`virtual_list`, () => {
   test(`scrolling the dropdown re-windows which options are rendered`, async () => {
     mount_multiselect(virtual_props)
 
-    const ul_options = doc_query<HTMLUListElement>(`ul.options`)
     const scroll_top = 600
-    // happy-dom has no layout, so fake the scroll offset and fire the event manually
-    Object.defineProperty(ul_options, `scrollTop`, {
-      value: scroll_top,
-      configurable: true,
-    })
-    ul_options.dispatchEvent(new Event(`scroll`))
-    await tick()
+    await scroll_options(scroll_top)
 
     const expected_start = Math.floor(scroll_top / item_height) - overscan // 15
     const rendered = option_rows()
@@ -133,9 +128,13 @@ describe(`virtual_list`, () => {
   })
 
   test(`fuzzy search filtering still works in virtual mode`, async () => {
-    mount_multiselect(virtual_props)
+    mount_multiselect({ ...virtual_props, auto_active_first_option: true })
+    const list = await scroll_options(600)
 
-    const input = await type_search_text(`999`)
+    const input = await type_search_text(`option 9`)
+    expect(active_text()).toBe(`option 9`)
+    expect(list.scrollTop).toBe(0)
+    await type_search_text(`999`, input)
 
     const rendered = option_rows()
     expect(rendered).toHaveLength(1)
@@ -161,13 +160,9 @@ describe(`virtual_list`, () => {
       virtual_list: { item_height, overscan },
     })
     await tick()
-    const ul_options = doc_query<HTMLUListElement>(`ul.options`)
-
     // scroll to the middle: window = rows [15, 39) of 55 — options flat 13-34 plus
     // the group 2 and group 3 headers (rows 22 and 33)
-    ul_options.scrollTop = 600
-    ul_options.dispatchEvent(new Event(`scroll`))
-    await tick()
+    const ul_options = await scroll_options(600)
 
     const headers = [
       ...document.querySelectorAll<HTMLElement>(`ul.options li.group-header`),
@@ -179,6 +174,7 @@ describe(`virtual_list`, () => {
     ])
     // first rendered option = flat idx 13 = group 1's 4th option = label "option 16"
     expect(option_rows()[0].textContent?.trim()).toBe(`option 16`)
+    expect(option_description(option_rows()[0])).toBe(`Group: group 1`)
     const [top_spacer, bottom_spacer] = get_spacers()
     expect(top_spacer.style.height).toBe(`${15 * item_height}px`) // 15 rows above window
     expect(bottom_spacer.style.height).toBe(`${(55 - 39) * item_height}px`) // 16 below

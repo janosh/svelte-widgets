@@ -377,6 +377,22 @@ describe(`Toc`, () => {
     },
   )
 
+  test(`dynamic items track late headings outside the default levels and moved sections`, async () => {
+    set_body(`<main></main>`)
+    await mount_toc({ items: [{ id: `topic`, title: `Topic`, level: 5 }] })
+    const main = doc_query(`main`)
+    main.innerHTML = `<h5 id="topic">Topic</h5>`
+    await tick()
+    expect(active_text()).toBe(`Topic`)
+    const section = document.createElement(`section`)
+    main.append(section)
+    section.append(doc_query(`h5`))
+    await tick()
+    section.remove()
+    await tick()
+    expect(document.querySelector(`aside.toc li.active`)).toBeNull()
+  })
+
   test(`Heading keeps its identity and link synchronized with dynamic props`, async () => {
     const props = $state<ComponentProps<typeof Heading>>({
       id: `initial`,
@@ -878,8 +894,8 @@ describe(`Toc`, () => {
     press_key(document.activeElement ?? document.body, `ArrowDown`)
     await tick()
     expect(active_text()).toBe(`Heading 2`)
-    // 4 from locating the headings, then one per re-run row: 2 here, all 8 (12) per-row compare
-    expect(id_reads).toBe(6)
+    // One read to navigate, then one per changed row.
+    expect(id_reads).toBe(3)
   })
 
   // a class that hides the active heading leaves the heading set as it was

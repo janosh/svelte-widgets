@@ -17,7 +17,6 @@ import {
   option_texts,
   press_sequence,
   type_search_text,
-  unmount_component,
   user_msg_text,
 } from './MultiSelect.test-utils'
 
@@ -258,13 +257,12 @@ describe(`load_options feature`, () => {
   // the unmount abort lives in a teardown-returning $effect that reads like a missing call
   test(`unmounting aborts the in-flight fetch`, async () => {
     const { fn: load_options } = deferred_load()
-    const component = mount_multiselect({ load_options, open: true })
+    const cleanup = mount_multiselect({ load_options, open: true })
     await tick()
     expect(load_options).toHaveBeenCalledTimes(1)
     expect(load_options.mock.calls[0][0].signal?.aborted).toBe(false)
 
-    void unmount_component(component)
-    await tick()
+    await cleanup()
 
     expect(load_options.mock.calls[0][0].signal?.aborted).toBe(true)
   })
@@ -604,6 +602,7 @@ describe(`load_options feature`, () => {
       const input = await type_search_text(`b`)
       await type_search_text(`a`, input)
       await vi.advanceTimersByTimeAsync(99)
+      expect(input.getAttribute(`aria-busy`)).toBe(`true`)
       expect(load_options).toHaveBeenCalledOnce()
       await vi.runAllTimersAsync()
       expect(load_options).toHaveBeenCalledTimes(2)
@@ -612,6 +611,7 @@ describe(`load_options feature`, () => {
       )
       resolvers[1]({ options: [`Apple`], has_more: false })
       await vi.runAllTimersAsync()
+      expect(input.getAttribute(`aria-busy`)).toBeNull()
       expect(doc_query(`ul.options`).textContent).toContain(`Apple`)
     },
   )

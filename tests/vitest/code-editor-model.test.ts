@@ -167,6 +167,11 @@ test(`an edit rescans only its neighborhood of a large document`, () => {
   expect(sliced.reduce((total, length) => total + length, 0)).toBeLessThan(100)
   expect(updated).toHaveLength(200_001)
   expect(updated[100_000]).toEqual({ from, to: from + 3 })
+  // Replacing a hit without shifting the suffix reuses its untouched match objects.
+  const replaced = model.transact([{ from, to: from + 3, insert: `baz` }])
+  const next = update_editor_matches(model, `bar`, updated, replaced.edits)
+  expect(next).toHaveLength(200_000)
+  expect(next.at(-1)).toBe(updated.at(-1))
 })
 test(`long literal queries verify overlapping candidates without RegExp size limits`, () => {
   const query = `${`😀x`.repeat(15_000)}end`

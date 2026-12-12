@@ -14,12 +14,30 @@ export type FullscreenSyncOptions = {
   get_wrapper: () => HTMLElement | undefined
   get_fullscreen: () => boolean
   set_fullscreen: (fullscreen: boolean) => void
-  // CSS variable painted on the wrapper with the page background, e.g. `--struct-bg-fullscreen`
-  get_bg_css_var?: () => string | undefined
   // Reports each real transition (click, flag write, Esc, F11), not rejections or wrapper swaps.
   on_change?: (fullscreen: boolean) => void
   // Reports rejected enter and exit requests.
   on_request_error?: (error: unknown) => void
+}
+
+// A document and its shadow roots can share a constructed sheet. A different document
+// (e.g. an iframe) needs its own. Only wrappers carrying our variable get the backdrop.
+const backdrop_sheets = new WeakMap<Document, CSSStyleSheet>()
+
+function adopt_backdrop_sheet(wrapper: HTMLElement): void {
+  const doc = wrapper.ownerDocument
+  const root: Node & { adoptedStyleSheets?: CSSStyleSheet[] } = wrapper.getRootNode()
+  const sheets = root.adoptedStyleSheets
+  if (!sheets || !doc.defaultView) return
+  let sheet = backdrop_sheets.get(doc)
+  if (!sheet) {
+    sheet = new doc.defaultView.CSSStyleSheet()
+    sheet.replaceSync(
+      `:where(:fullscreen[style*='--fullscreen-bg'])::backdrop { background: var(--fullscreen-bg) }`,
+    )
+    backdrop_sheets.set(doc, sheet)
+  }
+  if (!sheets.includes(sheet)) sheets.push(sheet)
 }
 
 // Two-way sync between a bindable `fullscreen` flag and the browser's fullscreen state,
@@ -102,29 +120,40 @@ export function sync_fullscreen(options: FullscreenSyncOptions): void {
     const fullscreen = options.get_fullscreen()
     reconcile(wrapper)
 
-    // a fullscreened element inherits nothing and would render on black; dropped on the way
-    // out (and on a var rename, wrapper swap or unmount) so nothing reads a stale value
     if (!fullscreen) return undefined
-    const bg_css_var = options.get_bg_css_var?.() ?? `--fullscreen-bg`
-    const prev_scheme = wrapper.style.colorScheme
-    let scheme = prev_scheme
+    adopt_backdrop_sheet(wrapper)
+    // Restore each inline value and priority on exit unless the host took it over.
+    const { style } = wrapper
+    const follow_style = (property: string) => {
+      const original = style.getPropertyValue(property)
+      const priority = style.getPropertyPriority(property)
+      let applied = original
+      return (value = original) => {
+        if (
+          value === applied ||
+          style.getPropertyValue(property) !== applied ||
+          style.getPropertyPriority(property) !== priority
+        )
+          return
+        style.setProperty(property, value, priority)
+        applied = value
+      }
+    }
+    const background = follow_style(`--fullscreen-bg`)
+    const scheme = follow_style(`color-scheme`)
     // re-read on a theme toggle while fullscreen, else wrapper and page part ways
     const paint = () => {
       const bg_color = get_bg_color(document.body)
-      wrapper.style.setProperty(bg_css_var, bg_color)
-      // text, Canvas and light-dark() colors follow color-scheme: match it to the painted
-      // background (a page may paint dark without declaring it), else a light-scheme widget
-      // on a dark page draws dark text on it. Left alone once something else restyled it.
-      if (wrapper.style.colorScheme !== scheme) return
-      scheme = pick_contrast_color({ bg_color }) === `white` ? `dark` : `light`
-      wrapper.style.colorScheme = scheme
+      background(bg_color)
+      // Match text, Canvas and light-dark() to the actual page color.
+      scheme(pick_contrast_color({ bg_color }) === `white` ? `dark` : `light`)
     }
     paint()
     const unwatch = watch_theme_changes(document.body, paint, [`background-color`])
     return () => {
       unwatch()
-      wrapper.style.removeProperty(bg_css_var)
-      if (wrapper.style.colorScheme === scheme) wrapper.style.colorScheme = prev_scheme
+      background()
+      scheme()
     }
   })
 }

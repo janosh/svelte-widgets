@@ -34,6 +34,7 @@ describe(`rows_to_csv`, () => {
   test.each([
     [`=1+2`, `'=1+2`], // formula-like text is quoted so spreadsheets don't evaluate it
     [`@cmd`, `'@cmd`],
+    [`\n=1+2`, `"'\n=1+2"`],
     [`-2`, `-2`], // numeric text is no formula
     [Number.NaN, ``],
     [-Infinity, ``],

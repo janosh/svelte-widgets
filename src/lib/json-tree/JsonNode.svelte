@@ -6,9 +6,12 @@
   import JsonValue from './JsonValue.svelte'
   import { get_json_tree_context } from './types'
   import {
+    child_keys,
     estimate_byte_size,
     format_preview,
+    get_child_count,
     get_children,
+    relative_path_segments,
     get_value_type,
     is_expandable_type,
     is_folded,
@@ -73,36 +76,32 @@
 
   // ctx.settings is a fresh object per change: only a sort_keys change re-lists the children
   const sort_keys = $derived(ctx.settings.sort_keys)
-  const children = $derived(expandable ? get_children(value, sort_keys) : [])
+  const keys = $derived(child_keys(value, sort_keys))
+  const child_count = $derived(keys?.length ?? get_child_count(value))
   let shown_count = $state(CHILD_PAGE_SIZE)
-  // The current search match (or the ancestor holding it) may sit past the bound: extend it
-  // to that child so JsonTree can scroll the match into view
-  // (unpaged nodes return before reading the match, so a search step re-runs only paged ones)
+  // Only paged containers track the search match. Reveal up to its direct ancestor.
   const revealed_count = $derived.by(() => {
-    if (children.length <= shown_count) return shown_count
+    if (child_count <= shown_count) return shown_count
     const match = ctx.current_match_path
-    if (!match || !match.startsWith(path)) return shown_count
-    const idx = children.findIndex(({ key }) => {
-      const child_path = build_path(path, key)
-      return (
-        match === child_path ||
-        match.startsWith(`${child_path}.`) ||
-        match.startsWith(`${child_path}[`)
-      )
-    })
-    return idx === -1 ? shown_count : Math.max(shown_count, idx + 1)
+    if (
+      !match ||
+      (path && !match.startsWith(`${path}.`) && !match.startsWith(`${path}[`))
+    )
+      return shown_count
+    const [key] = relative_path_segments(match, path)
+    const idx = typeof key === `number` ? key : (keys?.indexOf(key) ?? -1)
+    return Math.max(shown_count, idx + 1)
   })
-  const visible_children = $derived(children.slice(0, revealed_count))
-  const hidden_count = $derived(children.length - visible_children.length)
+  const visible_children = $derived.by(() => {
+    if (!keys) return get_children(value, false, revealed_count)
+    // Paging and stepping through matches reuse the object's sorted keys.
+    const record = value as Record<string, unknown>
+    return keys.slice(0, revealed_count).map((key) => ({ key, value: record[key] }))
+  })
+  const hidden_count = $derived(child_count - visible_children.length)
 
-  // Removed entries from the diff (pre-computed in JsonTree) not shadowed by a live child
-  const ghost_children = $derived.by(() => {
-    if (!expandable || is_collapsed) return []
-    const all_ghosts = ctx.ghost_map.get(path) ?? []
-    if (all_ghosts.length === 0) return []
-    const existing_keys = new Set(children.map((child) => String(child.key)))
-    return all_ghosts.filter((ghost) => !existing_keys.has(String(ghost.key)))
-  })
+  // Only entries absent from the current value are marked removed.
+  const ghost_children = $derived(ctx.ghost_map.get(path) ?? [])
 
   // Expanded shallow nodes keep their header visible while scrolling through children
   const is_sticky = $derived(expandable && !is_collapsed && depth <= 2)
@@ -266,7 +265,7 @@
           path={build_path(path, child.key)}
           depth={depth + 1}
           ancestors={child_ancestors}
-          is_last={idx === children.length - 1 && ghost_children.length === 0}
+          is_last={idx === child_count - 1 && ghost_children.length === 0}
         />
       {/each}
       {#if hidden_count > 0}
@@ -278,11 +277,8 @@
             {ctx.msg.show_more(Math.min(CHILD_PAGE_SIZE, hidden_count))}
           </button>
           {#if hidden_count > CHILD_PAGE_SIZE}
-            <button
-              type="button"
-              onclick={stopped(() => (shown_count = children.length))}
-            >
-              {ctx.msg.show_all(children.length)}
+            <button type="button" onclick={stopped(() => (shown_count = child_count))}>
+              {ctx.msg.show_all(child_count)}
             </button>
           {/if}
         </div>

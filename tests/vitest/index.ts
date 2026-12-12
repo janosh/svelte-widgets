@@ -135,10 +135,9 @@ export const stub_css_highlights = () => {
   })
   vi.stubGlobal(
     `Highlight`,
-    class {
-      readonly ranges: readonly Range[]
-      constructor(...ranges: Range[]) {
-        this.ranges = ranges
+    class extends Set<Range> {
+      get ranges() {
+        return [...this]
       }
     },
   )
@@ -216,19 +215,28 @@ export type Test2WayBindProps = MultiSelectProps & {
 export const raw_snippet = (html: string) =>
   createRawSnippet(() => ({ render: () => html }))
 
-// mounts into the body, flushes, and unmounts when the test finishes
+// Tests reading exports or pre-effect markup need the instance before a flush.
+export const mount_test = <Props extends object, Exports extends object>(
+  component: Component<Props, Exports>,
+  props: NoInfer<Props>,
+  target: Element | ShadowRoot = document.body,
+) => {
+  const instance = mount(component, { target, props })
+  let unmounted: Promise<void> | undefined
+  // Per-test cleanup also works when multiple files share the same module graph.
+  const cleanup = () => (unmounted ??= unmount(instance))
+  onTestFinished(cleanup)
+  return { instance, cleanup }
+}
+
 export const render = <Props extends object>(
   component: Component<Props>,
   props: Props,
   target: Element = document.body,
 ): (() => Promise<void>) => {
-  const instance = mount(component, { target, props })
-  let unmounted: Promise<void> | undefined
-  // safe to call early (teardown tests); the finish hook then skips it
-  const unmount_once = () => (unmounted ??= unmount(instance))
-  onTestFinished(unmount_once)
+  const { cleanup } = mount_test(component, props, target)
   flushSync()
-  return unmount_once
+  return cleanup
 }
 
 // resolves after one macrotask, for work a component defers with setTimeout(..., 0)

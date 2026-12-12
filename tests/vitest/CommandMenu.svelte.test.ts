@@ -17,7 +17,11 @@ import {
   press_key,
   render,
 } from './index'
-import { type_search_text } from './MultiSelect.test-utils'
+import {
+  option_description,
+  scroll_options,
+  type_search_text,
+} from './MultiSelect.test-utils'
 
 const make_actions = (...labels: string[]) =>
   labels.map((label) => ({ id: label, label, action: vi.fn() }))
@@ -332,6 +336,7 @@ test(`keeps command groups but excludes selection state, chips and bulk controls
   })
   mount_menu(props)
   expect(doc_query(`dialog li.group-header`).textContent).toContain(`Commands`)
+  expect(option_description(doc_query(`dialog [role="option"]`))).toBe(`Gruppe: Commands`)
   const group_toggle = () => doc_query<HTMLButtonElement>(`dialog li.group-header button`)
   expect([group_toggle().getAttribute(`aria-label`), group_toggle().title]).toEqual([
     `Gruppe: Commands`,
@@ -588,6 +593,15 @@ test.each([
   mount_menu({ open: true, actions: mock_actions, virtual_list })
   const rows = [...document.querySelectorAll<HTMLElement>(`li[role="option"]`)]
   expect(rows.map((row) => row.style.height)).toEqual(mock_actions.map(() => height))
+})
+
+test(`virtual search keeps the active command mounted after scrolling`, async () => {
+  const actions = make_actions(...Array.from({ length: 500 }, (_, idx) => `item ${idx}`))
+  mount_menu({ open: true, actions, virtual_list: true })
+  const list = await scroll_options(1200)
+  await type_search(`item 1`)
+  expect(doc_query(`li.active`).textContent?.trim()).toBe(`item 1`)
+  expect(list.scrollTop).toBe(0)
 })
 
 // an empty-list row would contradict a pending load or render as a blank option

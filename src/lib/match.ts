@@ -55,7 +55,10 @@ export function fuzzy_match_indices(
 export function fuzzy_match(search_text: string, target_text: string): boolean {
   // Filtering needs no source offsets or highlighted indices, even when case folding
   // expands a character. Only the rendering helper pays for those allocations.
-  const [search, target] = fuzzy_fold(search_text, target_text)
+  return is_subsequence(...fuzzy_fold(search_text, target_text))
+}
+
+function is_subsequence(search: string, target: string): boolean {
   let offset = 0
   for (const character of search) {
     offset = target.indexOf(character, offset)
@@ -93,6 +96,7 @@ export function create_term_matcher(
       const normalized = keep_marks ? folded.normalize(`NFC`) : strip_diacritics(folded)
       return { term: normalized, chars: Array.from(normalized), keep_marks }
     })
+  if (!terms.length) return () => true
   // A hit may not stop before a mark NFC couldn't compose, which belongs to its letter
   // (क vs क़); fuzzy hits apply that to every matched char.
   const occurs = ({ term, chars }: (typeof terms)[number], text: string): boolean => {
@@ -102,7 +106,8 @@ export function create_term_matcher(
       return false
     }
     let offset = 0
-    for (const [char_idx, char] of chars.entries()) {
+    for (let char_idx = 0; char_idx < chars.length; char_idx++) {
+      const char = chars[char_idx]
       let position = text.indexOf(char, offset)
       while (
         position !== -1 &&
@@ -115,11 +120,14 @@ export function create_term_matcher(
     return true
   }
   return (text) => {
-    if (!split) text = text.replaceAll(/\s+/g, ` `)
-    // ASCII has no case expansion or diacritics to fold
+    if (!split && HAS_COLLAPSIBLE_WHITESPACE.test(text))
+      text = text.replaceAll(/\s+/g, ` `)
+    // ASCII has no combining marks to split, even in a fuzzy match.
     if (!NON_ASCII.test(text)) {
       const lower = text.toLowerCase()
-      return terms.every((term) => occurs(term, lower))
+      return terms.every(({ term }) =>
+        fuzzy ? is_subsequence(term, lower) : lower.includes(term),
+      )
     }
     const folded = fold_case(text)
     let marked: string | undefined
@@ -140,6 +148,7 @@ export function create_cmd_action_filter(
   search: string,
   fuzzy = true,
 ): (action: CmdAction) => boolean {
+  if (!search.trim()) return () => true
   const matches = create_term_matcher(search, { fuzzy })
   return (action) =>
     matches(

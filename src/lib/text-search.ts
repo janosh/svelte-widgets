@@ -99,14 +99,12 @@ type MatchBounds = { start: number; end: number }
 type NormalizedText = { text: string; offsets: MatchBounds[] | null }
 
 const WHITESPACE = /\s/u
-// Printable ASCII has no case expansion, decomposition or surrogates, so without whitespace
-// runs to collapse it lowercases in place and skips the per-char tokens below
+// Printable ASCII has no case expansion, decomposition or surrogates.
 const PRINTABLE_ASCII = /^[ -~]*$/ // space through tilde
+const lower_nfd = (text: string) =>
+  text.toLowerCase().replaceAll(`ς`, `σ`).normalize(`NFD`)
 
-// maps each normalized unit back to source bounds despite case/decomposition expansion,
-// astral UTF-16 pairs and collapsed whitespace
-type NormalizedToken = MatchBounds & { char: string }
-
+// Map each normalized UTF-16 unit back to source bounds, including expansions and pairs.
 const normalize_with_offsets = (source: string): NormalizedText => {
   if (PRINTABLE_ASCII.test(source) && !source.includes(`  `))
     return { text: source.toLowerCase(), offsets: null }
@@ -114,49 +112,44 @@ const normalize_with_offsets = (source: string): NormalizedText => {
   const offsets: MatchBounds[] = []
   let source_idx = 0
   let in_whitespace = false
-  const tokens: NormalizedToken[] = []
-
-  const flush_tokens = (): void => {
-    if (tokens.length === 0) return
-    const token_queues: Record<string, NormalizedToken[]> = {}
-    const queue_offsets: Record<string, number> = {}
-    for (const token of tokens) (token_queues[token.char] ??= []).push(token)
-    const normalized = tokens
-      .map((token) => token.char)
-      .join(``)
-      .normalize(`NFD`)
-    for (const char of normalized) {
-      const queue_offset = queue_offsets[char] ?? 0
-      const token = token_queues[char][queue_offset]
-      queue_offsets[char] = queue_offset + 1
-      text += char
-      offsets.push(token)
-      if (char.length === 2) offsets.push(token)
-    }
-    tokens.length = 0
-  }
-
   for (const char of source) {
     const next_idx = source_idx + char.length
-    if (WHITESPACE.test(char)) {
-      flush_tokens()
-      // Collapse whitespace; trimmed queries cannot start or end inside the remainder.
-      if (!in_whitespace) {
-        text += ` `
-        offsets.push({ start: source_idx, end: next_idx })
-        in_whitespace = true
-      }
-    } else {
-      in_whitespace = false
-      // Readers treat final and medial sigma as equivalent.
-      const normalized_char = char.toLowerCase().replaceAll(`ς`, `σ`).normalize(`NFD`)
-      for (const code_point of normalized_char)
-        tokens.push({ char: code_point, start: source_idx, end: next_idx })
+    const whitespace = WHITESPACE.test(char)
+    if (!whitespace || !in_whitespace) {
+      const normalized = whitespace
+        ? ` `
+        : char <= `~`
+          ? char.toLowerCase()
+          : lower_nfd(char)
+      text += normalized
+      const bounds = { start: source_idx, end: next_idx }
+      // Offsets are UTF-16 units. A for…of would emit only one per surrogate pair.
+      while (offsets.length < text.length) offsets.push(bounds)
     }
     source_idx = next_idx
+    in_whitespace = whitespace
   }
-  flush_tokens()
-  return { text, offsets }
+
+  // Only canonically out-of-order combining marks require a second pass. Equal code
+  // points retain their relative order, so consume each point's original offsets in turn.
+  const ordered = text.normalize(`NFD`)
+  if (ordered === text) return { text, offsets }
+  const queues: Record<string, MatchBounds[]> = {}
+  const consumed: Record<string, number> = {}
+  let unit_idx = 0
+  for (const char of text) {
+    ;(queues[char] ??= []).push(offsets[unit_idx])
+    unit_idx += char.length
+  }
+  unit_idx = 0
+  for (const char of ordered) {
+    const pos = consumed[char] ?? 0
+    const bounds = queues[char][pos]
+    consumed[char] = pos + 1
+    offsets[unit_idx++] = bounds
+    if (char.length === 2) offsets[unit_idx++] = bounds
+  }
+  return { text: ordered, offsets }
 }
 
 // Binary-search cumulative node ends to avoid quadratic scans over tokenized blocks.
@@ -267,9 +260,7 @@ const strip_marks = ({ text, offsets }: NormalizedText): NormalizedText => {
   return { text: stripped, offsets: stripped_offsets }
 }
 
-// `search_text` re-normalizes every segment per keystroke, char by char with a token per
-// code point, though the result depends only on the segment's own text. Bounded memoization
-// keeps typing off every word in the document; the result is read-only, so sharing is safe.
+// Reuse source offsets across keystrokes, with a bounded least-recently-used cache.
 const NORMALIZE_CACHE_LIMIT = 512
 // entries hold the mark-preserving and mark-stripped forms, the latter built on first use
 type CachedText = { marked: NormalizedText; stripped?: NormalizedText }
@@ -291,8 +282,8 @@ const normalize_cached = (source: string, keep_marks: boolean): NormalizedText =
 // and only a match builds (and caches) offsets. A long non-ASCII page outgrows the cache,
 // which then rebuilt every segment's offsets per keystroke.
 const plain_normalized = (source: string, keep_marks: boolean): string => {
-  const lower = source.replaceAll(/\s+/gu, ` `).toLowerCase().replaceAll(`ς`, `σ`)
-  const text = lower.normalize(`NFD`)
+  if (PRINTABLE_ASCII.test(source) && !source.includes(`  `)) return source.toLowerCase()
+  const text = lower_nfd(source.replaceAll(/\s+/gu, ` `))
   return keep_marks ? text : text.replaceAll(DIACRITICS, ``)
 }
 
@@ -307,7 +298,7 @@ export const search_text = (
     node_filter = () => NodeFilter.FILTER_ACCEPT,
     segment_selector = DEFAULT_SEGMENT_SELECTOR,
   } = options
-  const normalized_query = normalize_with_offsets(query).text.trim()
+  const normalized_query = plain_normalized(query, true).trim()
   if (!normalized_query) return []
   // diacritics in the query must match; a query without them ignores them in the text
   const keep_marks = DIACRITIC.test(normalized_query)
@@ -317,16 +308,17 @@ export const search_text = (
   const misses = new Set<string>()
   for (const segment of text_segments(root, node_filter, segment_selector)) {
     if (misses.has(segment.text)) continue
-    if (
-      !normalize_cache.has(segment.text) &&
-      !match_bounds(plain_normalized(segment.text, keep_marks), normalized_query, fuzzy)
-        .length
-    ) {
+    const normalized = normalize_cache.has(segment.text)
+      ? normalize_cached(segment.text, keep_marks)
+      : undefined
+    const text = normalized?.text ?? plain_normalized(segment.text, keep_marks)
+    const hits = match_bounds(text, normalized_query, fuzzy)
+    if (!hits.length) {
       misses.add(segment.text)
       continue
     }
-    const { text, offsets } = normalize_cached(segment.text, keep_marks)
-    for (const { start, end } of match_bounds(text, normalized_query, fuzzy)) {
+    const { offsets } = normalized ?? normalize_cached(segment.text, keep_marks)
+    for (const { start, end } of hits) {
       const source = source_bounds(offsets, start, end)
       matches.push({
         element: segment.element,
@@ -377,9 +369,10 @@ export const sync_owned_highlight = (
   // yield to another writer, but reclaim a name merely cleared from the registry
   if (highlight_entry.installed && current && current !== highlight_entry.installed)
     return
-  highlight_entry.installed = new Highlight(
-    ...[...highlight_entry.owners.values()].flat(),
-  )
+  // Spreading all hits into the constructor exceeds the engine argument limit on large pages.
+  highlight_entry.installed = new Highlight()
+  for (const owned of highlight_entry.owners.values())
+    for (const range of owned) highlight_entry.installed.add(range)
   registry.set(css_class, highlight_entry.installed)
 }
 

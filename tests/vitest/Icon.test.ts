@@ -5,7 +5,7 @@ import { escape_template_literal } from '#root/scripts/generate-icons.ts'
 import { icon_aliases, iconify_icons } from '#root/scripts/icons-manifest.ts'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { mount } from 'svelte'
+import { mount, unmount } from 'svelte'
 import { describe, expect, onTestFinished, test, vi } from 'vite-plus/test'
 import { create_element, doc_query, render } from './index'
 
@@ -92,11 +92,10 @@ describe(`icons-manifest`, () => {
 
 describe(`Icon`, () => {
   // Check every glyph and report all malformed entries in one failure.
-  test(`every icon renders its viewBox, fill, stroke and shape`, () => {
+  test(`every icon renders its viewBox, fill, stroke and shape`, async () => {
     const offenders: string[] = []
     for (const [name, entry] of Object.entries<IconData>(icons)) {
-      document.body.innerHTML = ``
-      mount(Icon, { target: document.body, props: { icon: entry } })
+      const icon = mount(Icon, { target: document.body, props: { icon: entry } })
       const svg = doc_query<SVGSVGElement>(`svg`)
       const { viewBox, stroke, fill = stroke ? `none` : `currentColor` } = entry
 
@@ -110,6 +109,7 @@ describe(`Icon`, () => {
       } else if (svg.querySelector(`path`)?.getAttribute(`d`) !== entry.d) {
         offenders.push(`${name}: d`)
       }
+      await unmount(icon)
     }
     expect(offenders).toEqual([])
   })

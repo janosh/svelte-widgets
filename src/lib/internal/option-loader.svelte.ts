@@ -42,25 +42,23 @@ export function create_option_loader<T extends Option>(get: {
     options: [] as T[],
     has_more: true,
     loading: false,
-    last_search: null as string | null, // null = nothing dispatched yet
+    debouncing: false,
     error: null as Error | null,
     get config() {
       return load_options_config
     },
-    // loading, or a changed query whose debounced fetch hasn't started yet
+    // A → B → A still has to reload A after B cleared its results.
     get pending() {
-      return (
-        Boolean(load_options_config) &&
-        (loader.loading ||
-          (get.open() && loader.has_more && (loader.last_search ?? ``) !== get.query()))
-      )
+      return loader.loading || loader.debouncing
     },
     load: load_dynamic_options,
     on_scroll: handle_options_scroll,
   })
+  // undefined before the first dispatch this open, null once a query invalidates its batch
+  let last_search: string | null | undefined
   let load_request_id = 0 // monotonic counter to invalidate stale in-flight fetches
   let load_abort_controller: AbortController | null = null
-  let previous_load_options_fetch: LoadOptionsConfig<T>[`fetch`] | null = null
+  let previous_fetch: LoadOptionsConfig<T>[`fetch`] | undefined
   let auto_fill_count = 0
   const MAX_AUTO_FILL_ROUNDS = 20
 
@@ -96,7 +94,8 @@ export function create_option_loader<T extends Option>(get: {
     const request_id = ++load_request_id
     const abort_controller = new AbortController()
     load_abort_controller = abort_controller
-    loader.last_search = search
+    last_search = search
+    loader.debouncing = false
     loader.loading = true
     loader.error = null
     // whether this batch moved the next offset; one that didn't would only repeat itself
@@ -124,14 +123,12 @@ export function create_option_loader<T extends Option>(get: {
       }
       console.error(`OptionList: load_options error:`, error)
       // a superseded request must not clobber the live request's state
-      if (request_id === load_request_id) {
-        loader.error = to_error(error)
-      }
+      if (request_id === load_request_id) loader.error = to_error(error)
     } finally {
       // only the active request may clear loading; a newer reset may have started meanwhile
       if (request_id === load_request_id) {
         loader.loading = false
-        if (load_abort_controller === abort_controller) load_abort_controller = null
+        load_abort_controller = null
       }
     }
     // auto-fill: a batch that doesn't overflow the dropdown yields no scrollbar, so onscroll
@@ -158,47 +155,35 @@ export function create_option_loader<T extends Option>(get: {
   // Single effect handles initial load + search changes.
   $effect(() => {
     const config = load_options_config
-    if (!config) {
-      loader.error = null
-      cancel_in_flight_load()
-      previous_load_options_fetch = null
-      return undefined
-    }
-    const fetch_changed = config.fetch !== previous_load_options_fetch
-    previous_load_options_fetch = config.fetch
-    // Reset when closed or when the loader changes under the current query.
-    const open = get.open()
-    if (!open || fetch_changed) {
+    const open = config && get.open()
+    if (!open || config.fetch !== previous_fetch) {
       reset_loaded_batch()
-      loader.last_search = null
+      last_search = undefined
+      previous_fetch = config?.fetch
     }
     if (!open) return undefined
 
     const search = get.query()
-    // first load = nothing dispatched yet for this open (none completed, none in flight).
-    // untrack the loading flag, else its synchronous set re-triggers this effect and
-    // keystrokes during the first fetch fire immediate loads instead of debouncing.
-    const is_first_load = loader.last_search === null && !untrack(() => loader.loading)
+    const is_first_load = last_search === undefined
     if (is_first_load && config.should_fetch_on_open) {
       void load_dynamic_options(true)
       return undefined
     }
-    // Returning to a cleared query still needs a fetch; unchanged results/errors wait
-    // for explicit retry. Don't subscribe to completion and rerun the scheduling effect.
-    const unchanged_search =
-      search === loader.last_search &&
-      untrack(
-        () =>
-          loader.loading || loader.options.length > 0 || !loader.has_more || loader.error,
-      )
-    if (is_first_load ? !search : unchanged_search) return undefined
-    // abort the superseded fetch and clear stale results now, then debounce the new search
-    if (!is_first_load) reset_loaded_batch()
+    if (search === last_search || (is_first_load && !search)) return undefined
+    // Invalidate once per dispatched batch, even across a burst of keystrokes.
+    if (last_search != null) {
+      reset_loaded_batch()
+      last_search = null
+    }
+    loader.debouncing = true
     const debounce_timer = setTimeout(
       () => void load_dynamic_options(true),
       config.debounce_ms,
     )
-    return () => clearTimeout(debounce_timer)
+    return () => {
+      clearTimeout(debounce_timer)
+      loader.debouncing = false
+    }
   })
   // abort on unmount so callers forwarding `signal` can bail
   $effect(() => () => cancel_in_flight_load())

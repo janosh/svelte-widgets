@@ -8,6 +8,7 @@ import {
   live_region,
   mount_multiselect,
   option_by_label,
+  option_description,
   option_rows,
   press_sequence,
   selected_chips,
@@ -72,7 +73,14 @@ describe(`option grouping feature`, () => {
     await mount_grouped({ on_change })
 
     expect(header_names()).toEqual([`Genre`, `Key`])
-    expect(option_rows()).toHaveLength(6)
+    expect(option_rows().map(option_description)).toEqual([
+      null,
+      `Group: Genre`,
+      `Group: Genre`,
+      `Group: Genre`,
+      `Group: Key`,
+      `Group: Key`,
+    ])
 
     await click(option_by_label(`Rock`))
     expect(on_change).toHaveBeenCalledWith({
@@ -290,7 +298,7 @@ describe(`option grouping feature`, () => {
 
   // a listbox may only own `option`/`group` children, so the header row is presentational:
   // focusability or a global ARIA attribute on the <li> would demote it to listitem, hence
-  // no aria-label/tabindex/role=button and the group name rides option aria-describedby
+  // no aria-label/tabindex/role=button or other interactive semantics
   test.each([true, false] as const)(
     `group headers stay presentational when collapsible_groups=%s`,
     async (collapsible_groups) => {
@@ -303,8 +311,6 @@ describe(`option grouping feature`, () => {
         // either of these would demote it back to a listitem, an invalid listbox child
         expect(header.getAttribute(`tabindex`)).toBeNull()
         expect(header.getAttribute(`aria-label`)).toBeNull()
-        // the description lives on a hidden span inside, not on the <li>
-        expect(header.querySelector(`span.sr-only[id]`)).not.toBeNull()
       }
 
       // the collapse control is a real button, and only exists when it can do something
@@ -318,33 +324,6 @@ describe(`option grouping feature`, () => {
       }
     },
   )
-
-  test(`options name their group through aria-describedby on the header`, async () => {
-    await mount_grouped({})
-    const header_ids = new Set(
-      [...document.querySelectorAll<HTMLElement>(`li.group-header span.sr-only[id]`)].map(
-        (span) => span.id,
-      ),
-    )
-    expect(header_ids.size).toBe(2)
-
-    const described = option_rows().map((option) => [
-      option.textContent?.trim(),
-      option.getAttribute(`aria-describedby`),
-    ])
-    // every grouped option points at its own header; the ungrouped one points at nothing
-    expect(described).toHaveLength(6)
-    for (const [label, described_by] of described) {
-      if (label === `Ungrouped Option`) {
-        expect(described_by).toBeNull()
-        continue
-      }
-      expect(header_ids.has(described_by ?? ``)).toBe(true)
-      expect(document.querySelector(`#${described_by}`)?.textContent).toContain(
-        label === `C Major` || label === `D Minor` ? `Key` : `Genre`,
-      )
-    }
-  })
 
   test.each([
     [`none`, [`Zebra`, `Alpha`, `Middle`]],

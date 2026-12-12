@@ -6,9 +6,16 @@ import {
 import FindBar from '#lib/FindBar.svelte'
 import { escape_layer } from '#lib/attachments/shared.ts'
 import type { ComponentProps } from 'svelte'
-import { flushSync, mount, tick, unmount } from 'svelte'
+import { flushSync, tick } from 'svelte'
 import { describe, expect, onTestFinished, test, vi } from 'vite-plus/test'
-import { click, doc_query, fire_input, press_key, stub_css_highlights } from './index'
+import {
+  click,
+  doc_query,
+  fire_input,
+  mount_test,
+  press_key,
+  stub_css_highlights,
+} from './index'
 
 type Props = ComponentProps<typeof FindBar>
 
@@ -20,13 +27,11 @@ const render_root = (html: string): HTMLElement => {
 const mount_bar = (html: string, extra: Partial<Props> = {}) => {
   const root = render_root(html)
   const on_close = vi.fn()
-  const bar = mount(FindBar, {
-    target: doc_query(`#bar`),
-    props: { root, on_close, ...extra },
-  })
-  let unmounted: Promise<void> | undefined
-  const unmount_bar = () => (unmounted ??= unmount(bar))
-  onTestFinished(unmount_bar)
+  const { instance: bar, cleanup: unmount_bar } = mount_test(
+    FindBar,
+    { root, on_close, ...extra },
+    doc_query(`#bar`),
+  )
   return { bar, root, on_close, unmount_bar }
 }
 
@@ -87,8 +92,7 @@ describe(`FindBar`, () => {
   test(`a bar mounted before its root searches nothing until the root binds`, async () => {
     const root = render_root(`<p>alpha</p>`)
     const props = $state<Props>({ root: undefined, on_close: vi.fn() })
-    const bar = mount(FindBar, { target: doc_query(`#bar`), props })
-    onTestFinished(() => unmount(bar))
+    mount_test(FindBar, props, doc_query(`#bar`))
     await type_query(`alpha`)
     expect(status()).toBe(`No matches`)
 
@@ -114,8 +118,7 @@ describe(`FindBar`, () => {
   test(`never searches its own chrome when mounted inside the root`, async () => {
     vi.useFakeTimers()
     const root = render_root(`<p>alpha</p>`)
-    const bar = mount(FindBar, { target: root, props: { root, on_close: vi.fn() } })
-    onTestFinished(() => unmount(bar))
+    mount_test(FindBar, { root, on_close: vi.fn() }, root)
     await type_query(`matches`)
     expect(status()).toBe(`No matches`)
     await vi.advanceTimersByTimeAsync(400)
@@ -324,8 +327,7 @@ describe(`create_find_state`, () => {
       `<main id="second"><p>alpha second</p></main><div id="bar"></div>`
     const [first_root, second_root] = [doc_query(`#first`), doc_query(`#second`)]
     const props = $state<Props>({ root: first_root, on_close: vi.fn() })
-    const bar = mount(FindBar, { target: doc_query(`#bar`), props })
-    onTestFinished(() => unmount(bar))
+    mount_test(FindBar, props, doc_query(`#bar`))
     const match_node = () =>
       (registry.get(`find-match`) as { ranges: Range[] }).ranges[0].startContainer
 

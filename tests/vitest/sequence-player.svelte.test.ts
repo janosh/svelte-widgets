@@ -214,15 +214,18 @@ describe(`create_sequence_player`, () => {
     expect(cancel_raf).toHaveBeenLastCalledWith(2)
   })
 
-  test(`schedules no frame after a callback destroys the player`, () => {
+  test.each([`pause`, `destroy`] as const)(`on_end can %s without looping`, (action) => {
     const { callbacks, run_frame } = stub_animation_frames()
-    let destroy_player = () => {}
-    const { host, player, destroy } = make_player({ index: 4 }, () => destroy_player())
-    destroy_player = destroy
+    const { host, player, destroy, events } = make_player({ index: 4 }, () =>
+      action === `pause` ? player.pause() : destroy(),
+    )
     player.play()
     flushSync()
-    run_frame(200) // two steps: the first passes the end, where on_end destroys the player
-    expect([callbacks.length, host.index]).toEqual([0, 0])
+    run_frame(200)
+    expect([callbacks.length, host.index]).toEqual([0, 4])
+    expect(events).toEqual(
+      action === `pause` ? [`play:4`, `end:4`, `pause:4`] : [`play:4`, `end:4`],
+    )
   })
 
   test(`stops with on_pause when the sequence shrinks below two items while playing`, () => {

@@ -1,15 +1,15 @@
 import { Masonry } from '#lib'
 import { order_options as ALL_ORDER_MODES } from '#lib/utils.ts'
-import { type ComponentProps, mount, tick } from 'svelte'
+import { type ComponentProps, tick } from 'svelte'
 import { beforeEach, describe, expect, test, vi } from 'vite-plus/test'
-import { doc_query, resize_observers, stub_resize_observer } from './index'
+import { doc_query, mount_test, resize_observers, stub_resize_observer } from './index'
 import MasonryAppendHarness from './MasonryAppendHarness.svelte'
 
 const mount_masonry = (props: ComponentProps<typeof Masonry>) =>
-  mount(Masonry, { target: document.body, props })
+  mount_test(Masonry, props)
 
 const mount_harness = (props: ComponentProps<typeof MasonryAppendHarness> = {}) =>
-  mount(MasonryAppendHarness, { target: document.body, props })
+  mount_test(MasonryAppendHarness, props).instance
 
 const n_items = 30
 const make_items = (count: number) => Array.from({ length: count }, (_, idx) => idx)

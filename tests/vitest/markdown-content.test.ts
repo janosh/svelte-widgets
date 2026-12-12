@@ -135,6 +135,21 @@ describe(`Markdown content manifests`, () => {
     expect(result.code).toContain(`id="hello-world-1"`)
   })
 
+  test.each([`</h2>`, `</H2 >`])(
+    `raw heading offsets after İ, closing with %s`,
+    async (close) => {
+      const source = `<div title="İ"><h2>Title${close}</div>`
+      const document = assert_ok(
+        await create_markdown().parse(source, { dialect: `markdown` }),
+      )
+      expect(assert_ok(await render_markdown(document))).toContain(
+        `<h2 id="title">Title<a data-heading-anchor`,
+      )
+      const { start, end } = document.manifest.headings[0].range
+      expect(source.slice(start.offset, end.offset)).toBe(`<h2>Title${close}`)
+    },
+  )
+
   test(`a > inside a Svelte expression ends no tag`, async () => {
     const { code, manifest } = await compile_markdown(
       `<h2 onclick={() => go()}>Title</h2>\n\n<Button onclick={() => go()} />\n\n## Later <a onclick={() => go()} aria-hidden="true" href="#later">#</a>\n\n## Last\n\n<img onload={() => go()} src="./pic.png">\n\n<textarea placeholder={a > b} id="notes"></textarea>\n\n<textarea data={[{ x: 1 }].length > 0} id="deep"></textarea>`,

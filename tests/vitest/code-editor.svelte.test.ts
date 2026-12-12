@@ -827,7 +827,7 @@ test.each([
   [{}, `Press Escape, then Tab to move focus away`],
 ])(`labels %o override the keyboard hint`, async (labels, expected) => {
   const { textarea } = await mount_editor(undefined, { labels })
-  const help = doc_query(`.sr-only`)
+  const help = doc_query(`span[hidden][id]`)
   expect(help.textContent).toBe(expected)
   expect(textarea.getAttribute(`aria-describedby`)).toBe(help.id)
 })

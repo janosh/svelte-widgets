@@ -399,10 +399,12 @@ test.each([
     if (outcome === `silence`) vi.advanceTimersByTime(2000)
     else workers()[0]?.emit(outcome, { message: refusal })
     await checked
+    const timers = vi.getTimerCount()
     vi.useRealTimers()
     const [revoked, warned] = [[...revoke.mock.calls], [...warn.mock.calls]]
     revoke.mockRestore()
     warn.mockRestore()
+    expect(timers).toBe(0)
     expect(revoked).toEqual([[expect.stringMatching(/^blob:/)]])
     expect(workers().map(({ url, terminated }) => [url, terminated])).toEqual(
       outcome === `throw` ? [] : [[revoked[0][0], 1]],
@@ -778,6 +780,10 @@ const request = (
   reply(workers().at(-1))
 }
 
+test.each([-1, 0.5, Infinity])(`rejects invalid retained_inputs=%s`, (limit) => {
+  expect(() => make_client(undefined, limit)).toThrow(RangeError)
+})
+
 test(`a retained input is sent once, named afterwards, and dropped once least recently used`, async () => {
   const run = make_client(undefined, 2)
   // an input whose post failed is not counted as held
@@ -805,12 +811,18 @@ test.each([`unmount`, `cancel`] as const)(
     const superseded = controllers.map(({ signal }, step) =>
       run(input, { step }, { signal }),
     )
-    for (const controller of controllers) controller.abort()
+    // Dropping unsent jobs must not start the running job's grace period.
+    controllers[1].abort()
+    controllers[2].abort()
+    vi.advanceTimersByTime(600)
+    controllers[0].abort()
+    vi.advanceTimersByTime(999)
     await expect(Promise.all(superseded)).rejects.toMatchObject({ name: `AbortError` })
     const latest = run(input, { step: 3 })
     const [worker] = workers()
     // progress of the abandoned compute is dropped; its reply frees the worker
     emit_message(worker, { progress: 0.5 })
+    emit_message(worker, { id: -1, result: `unrelated` })
     const state = [worker.terminated, run.holds(input), posts(worker)]
     expect(state).toEqual([0, true, [`+a`]])
     reply(worker, `stale`)
