@@ -572,9 +572,18 @@ const create_tooltip_manager = (doc: Document, on_empty: () => void) => {
     return changed_attribute_names(active_observer.takeRecords(), `title`)
   }
 
+  // Re-applies the open surface's context (rebuilt from scratch, so it covers class, style,
+  // lang and dir changes), optionally re-renders its content, then repositions.
+  const refresh_open = ({ trigger, registration }: ActiveTooltip, render: boolean) => {
+    apply_surface_context(trigger, registration.options)
+    if (render && !render_active_content()) return hide_active(`visibility`)
+    position_active()
+  }
+
   const active_observer = new MutationObserver((mutations) => {
     const observed = active
-    if (!observed) return
+    // a cleaned registration's own title restore must not be re-stripped
+    if (!observed || observed.registration.cleaned) return
     const changed_attributes = changed_attribute_names(mutations)
     if (changed_attributes.includes(`title`)) {
       const also_changed = restrip_title(observed)
@@ -593,11 +602,10 @@ const create_tooltip_manager = (doc: Document, on_empty: () => void) => {
     const content_changed = changed_attributes.some((attribute) =>
       TOOLTIP_CONTENT_ATTRIBUTES.includes(attribute),
     )
-    const { options } = observed.registration
-    if (content_changed && options.content === undefined && !render_active_content())
-      return hide_active(`visibility`)
-    apply_surface_context(observed.trigger, options)
-    position_active()
+    refresh_open(
+      observed,
+      content_changed && observed.registration.options.content === undefined,
+    )
   })
 
   // Detaching fires no scroll or resize, so repositioning alone would leave the surface
@@ -610,9 +618,12 @@ const create_tooltip_manager = (doc: Document, on_empty: () => void) => {
 
   // Fill the recycled surface and show it. Top-layer mode degrades to absolute positioning
   // without the Popover API rather than throwing on every hover.
-  const mount_surface = (trigger: HTMLElement, options: TooltipOptions) => {
+  const fill_surface = (options: TooltipOptions) => {
     surface.replaceChildren(content_el)
     if (options.show_arrow !== false) surface.append(arrow_el)
+  }
+  const mount_surface = (trigger: HTMLElement, options: TooltipOptions) => {
+    fill_surface(options)
     surface.hidden = false
     if (!surface.isConnected) doc.body.append(surface)
     const top_layer = (options.strategy ?? `top-layer`) === `top-layer`
@@ -761,19 +772,53 @@ const create_tooltip_manager = (doc: Document, on_empty: () => void) => {
 
   const register = (registration: TooltipRegistration): (() => void) => {
     registration_count += 1
-    return () => {
-      if (registration.cleaned) return
-      registration.cleaned = true
+    // Svelte re-runs an attachment whose options changed: the old cleanup runs, then this
+    // registration on the same root adopts its still-active tooltip, so it stays open
+    // (WCAG 1.4.13) and only takes the new content and options. Disabling, a strategy
+    // change (mounted top-layer or not), a trigger mode refusing the interaction holding it
+    // open or a new target leave it to the old release's close.
+    const { root, options } = registration
+    const adopted = active
+    if (
+      adopted?.registration.cleaned &&
+      adopted.registration.root === root &&
+      !options.disabled &&
+      (options.strategy ?? `top-layer`) ===
+        (adopted.registration.options.strategy ?? `top-layer`) &&
+      accepts_tooltip_trigger(options, adopted.focus ? `focus` : `hover`) &&
+      registration_target(registration, adopted.trigger) === adopted.trigger
+    ) {
+      remember_and_strip_title(registration, adopted.trigger)
+      // drop the old cleanup's title restore, else restrip_title drops this registration's
+      // copy; class/style/lang/dir records dropped with it are covered by refresh_open
+      active_observer.takeRecords()
+      adopted.registration = registration
+      if (adopted.open) {
+        fill_surface(options)
+        refresh_open(adopted, true)
+      }
+    }
+    const release = () => {
       if (active?.registration === registration) hide_active(`visibility`)
-      for (const [element, title] of registration.original_titles)
-        restore_title(element, title)
-      registration.original_titles.clear()
       registration_count -= 1
       if (registration_count > 0) return
       doc.removeEventListener(`pointerdown`, track_input, true)
       doc.removeEventListener(`keydown`, track_input, true)
       surface.remove()
       on_empty()
+    }
+    return () => {
+      if (registration.cleaned) return
+      registration.cleaned = true
+      // restored synchronously, so a re-run attachment sees and strips the title again
+      for (const [element, title] of registration.original_titles)
+        restore_title(element, title)
+      registration.original_titles.clear()
+      // A re-run attachment registers on the same root within this task and adopts the
+      // tooltip, so its close waits a microtask. With `experimental.async` and pending
+      // async work, Svelte may defer the new effect past it, and the tooltip closes.
+      if (active?.registration === registration) queueMicrotask(release)
+      else release()
     }
   }
 

@@ -195,15 +195,18 @@
     search_input?.focus()
   }
 
-  const handle_keydown = async (event: KeyboardEvent): Promise<void> => {
-    if (event.key !== `Escape` || (!query && !collapsible)) return
+  // Escape clears the query, and collapses an icon-trigger field back onto its button. With
+  // nothing to do it passes the key on to older layers (a dialog around the settings).
+  // Synchronous: the layer reads the return value, and a Promise would always be truthy.
+  const clear_on_escape = (event: KeyboardEvent): boolean => {
+    if (!query && !collapsible) return false
     event.preventDefault()
-    event.stopPropagation()
     query = ``
-    if (!collapsible) return
-    opened = false
-    await tick()
-    search_trigger?.focus()
+    if (collapsible) {
+      opened = false
+      void tick().then(() => search_trigger?.focus())
+    }
+    return true
   }
 </script>
 
@@ -218,9 +221,7 @@
         bind:value={query}
         placeholder={msg.search_placeholder}
         aria-label={collapsible ? msg.search : undefined}
-        onkeydown={handle_keydown}
-        {@attach (node) =>
-          escape_layer(() => Boolean(query) || collapsible, { while_focused: node })}
+        {@attach (node) => escape_layer(clear_on_escape, { while_focused: node })}
         onblur={() => {
           if (collapsible && !query) opened = false
         }}

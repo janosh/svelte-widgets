@@ -30,6 +30,7 @@ import {
   type TreeMode,
 } from './index'
 import { escape_layer } from '#lib/attachments/shared.ts'
+import { stub_modal_dialog } from './shortcuts.test-utils'
 
 const undo = { label: `Undo` }
 // The ladder this queue was extracted from: `action` for undo prompts, `watch` for
@@ -431,7 +432,10 @@ describe(`ToastStore`, () => {
 
     act(store)
 
-    expect(on_close).toHaveBeenCalledExactlyOnceWith(expect.anything(), { via })
+    expect(on_close).toHaveBeenCalledExactlyOnceWith({
+      toast: expect.objectContaining({ id: `toast-1`, message: `a` }),
+      via,
+    })
     expect(on_click).toHaveBeenCalledTimes(via === `action` ? 1 : 0)
   })
 
@@ -442,7 +446,10 @@ describe(`ToastStore`, () => {
     store.show(`kept`)
     store.show(`dropped`, { on_close })
 
-    expect(on_close.mock.calls[0][1]).toEqual({ via: `overflow` })
+    expect(on_close).toHaveBeenCalledExactlyOnceWith({
+      toast: expect.objectContaining({ message: `dropped` }),
+      via: `overflow`,
+    })
     expect(messages(store.items)).toEqual([`active`, `kept`])
   })
 
@@ -721,6 +728,24 @@ describe(`<Toast />`, () => {
 
     press_focus_hotkey()
     expect(document.activeElement).toBe(before)
+  })
+
+  // macOS Option+T types `†` and matches by its KeyT code. With no toast up nothing is bound,
+  // so Option+T still types `†`; behind a foreign modal the key is left to that dialog.
+  test.each([
+    [`a toast is up`, true, false, true],
+    [`no toast is up`, false, false, false],
+    [`a foreign modal dialog is open`, true, true, false],
+  ])(`Option+T focuses the toast when %s`, async (_desc, show, modal, focused) => {
+    const store = render()
+    if (show) store.show(`a`)
+    await tick()
+    if (modal) stub_modal_dialog()
+
+    const event = press_key(document.body, `†`, { code: `KeyT`, altKey: true })
+
+    expect(event.defaultPrevented).toBe(focused)
+    expect(document.activeElement?.matches(`.toast-dismiss`) ?? false).toBe(focused)
   })
 
   // every exit unmounts the button holding focus, so each must restore the origin rather

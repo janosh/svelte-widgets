@@ -4,7 +4,7 @@
 
 It runs one command and closes, keeping no selection; `value` bindings, selection limits, chips, user-created options, bulk selection and pasted option lists belong to [MultiSelect](multiselect). `on_execute({ action })` (formerly `on_add`) reports each command invoked by menu selection or global shortcut, without waiting for async actions to finish, and `on_activate` tracks keyboard navigation. `on_open({ via })` and `on_close({ via })` report each change of `open` once: `shortcut` (a trigger combo or a non-Escape close key), `escape`, `pointer` (backdrop), `select` (running an action) or `programmatic` (the bound `open` or a direct `dialog.close()`); mounting reports nothing. `PageSearch` forwards both.
 
-Search, grouping, loading, and styling props share `OptionListProps` with [MultiSelect](multiselect). `labels` (defaults in `COMMAND_MENU_LABELS`) holds all its text: `menu` and `search` name the dialog and its input, `search_placeholder` and `no_matches` fill the input and the empty list, and the option list's MultiSelect entries (`loading_more`, `loading_failed`, `retry`, `group`, `option_disabled`) localize status messages, group buttons and disabled-option tooltips. `PageSearch` takes the same keys with site-search defaults (`PAGE_SEARCH_LABELS`).
+Search, grouping, loading, and styling props share `OptionListProps` with [MultiSelect](multiselect). `labels` (defaults in `COMMAND_MENU_LABELS`) holds all its text: `menu` and `search` name the dialog and its input, `search_placeholder` and `no_matches` fill the input and the empty list, `pages`, `root` and `opens_page` name the nested-page breadcrumb, its top-level button and the screen-reader cue on page entries, and the option list's MultiSelect entries (`loading_more`, `loading_failed`, `retry`, `group`, `option_disabled`) localize status messages, group buttons and disabled-option tooltips. `PageSearch` takes the same keys with site-search defaults (`PAGE_SEARCH_LABELS`).
 
 ```svelte example id="command-menu-basic"
 <script lang="ts">
@@ -107,6 +107,44 @@ The `navigate` callback receives the selected result's `query`, `label`, and `de
 
 See the [`highlight_matches` attachments demo](attachments/highlight-matches) for options and effects. Stemmed Pagefind results may have no exact substring.
 
+## Nested Pages
+
+An entry with a `children` array instead of an `action` opens a page of its own entries. Pages are tracked by `id`, so replacing `actions` updates an open page and its breadcrumb, and a page that disappears falls back to its closest remaining ancestor. Pages may also come from `load_options` results. Entries that open a page end in a chevron (`--cmd-page-arrow`, a CSS `content` value), which custom `option` snippets keep too; `--cmd-crumb-separator` sets the breadcrumb separator. A breadcrumb above the input jumps back to any level, <kbd>Backspace</kbd> on an empty query goes up one, and <kbd>Escape</kbd> closes the whole menu. A page's `shortcut` opens the menu on that page; `disabled` on a page silences every shortcut under it. `on_execute` and recents track leaf actions only. While a modal dialog outside the menu is open, its triggers and shortcuts do nothing.
+
+```svelte example id="command-menu-pages"
+<script lang="ts">
+  import { CommandMenu, type CmdEntry } from 'svelte-widgets'
+  import { apply_theme_mode, THEME_MODES } from 'svelte-widgets/theme'
+
+  let last_triggered = $state(``)
+  const run = (label: string) => (last_triggered = label)
+
+  const actions: CmdEntry[] = [
+    {
+      id: `theme`,
+      label: `Theme`,
+      description: `Pick a color scheme`,
+      shortcut: `ctrl+shift+e`,
+      children: THEME_MODES.map((mode) => ({
+        id: `theme-${mode}`,
+        label: mode,
+        action: () => {
+          apply_theme_mode(mode)
+          run(`Theme: ${mode}`)
+        },
+      })),
+    },
+    { id: `pages-help`, label: `Help`, action: run },
+  ]
+</script>
+
+<CommandMenu {actions} triggers={[`e`]} />
+<p>
+  Open with <kbd>cmd/ctrl+e</kbd>, or go straight to the theme page with
+  <kbd>ctrl+shift+e</kbd>. Last triggered: <strong>{last_triggered || `none`}</strong>
+</p>
+```
+
 ## Shortcuts, Descriptions & Recent Actions
 
 Actions can carry a `description`, `metadata`, `badge`, `keywords`, `shortcut`, and `disabled` state. The default filter matches multiple terms against all visible fields plus `keywords`. Shortcuts render as <kbd>⌘</kbd>-style key hints and trigger globally while the menu is closed unless `global_shortcuts={false}`. Pass `recent_actions_key` to persist triggered actions to `localStorage` and rank them first when the menu reopens.
@@ -161,4 +199,4 @@ Actions can carry a `description`, `metadata`, `badge`, `keywords`, `shortcut`, 
 </p>
 ```
 
-Empty action lists are valid and can be populated later. Actions require a stable, unique, nonempty string `id`, including across static actions and loaded pages. Numeric, empty, whitespace-only, and duplicate IDs are rejected. Labels may repeat or change; exact string IDs identify actions and persisted recents. [`ActionMenu`](popover#actionmenu) uses the same identity rules.
+Empty action lists are valid and can be populated later. Actions require a stable, unique, nonempty string `id`, including across static actions, nested pages and loaded pages. Numeric, empty, whitespace-only, and duplicate IDs are rejected. Labels may repeat or change; exact string IDs identify actions and persisted recents. [`ActionMenu`](popover#actionmenu) uses the same identity rules.

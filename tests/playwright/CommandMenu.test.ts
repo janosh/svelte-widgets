@@ -16,6 +16,28 @@ test(`closing the native dialog restores focus to the opener`, async ({ page }) 
   await expect(opener).toBeFocused()
 })
 
+// A modal stacked over the open menu owns the keyboard: the focused modal decides, so Escape
+// closes only the top one, though the menu is itself a modal containing its own listener
+test(`a modal stacked over the open menu takes Escape`, async ({ page }) => {
+  await goto(page, `/command-menu`, { waitUntil: `networkidle` })
+  await page.keyboard.press(`Control+n`)
+  const menu = page.getByRole(`dialog`, { name: `Command menu` })
+  await expect(menu).toBeVisible()
+  await page.evaluate(() => {
+    const stacked = document.createElement(`dialog`)
+    stacked.id = `stacked`
+    stacked.innerHTML = `<button>inside</button>`
+    document.body.append(stacked)
+    stacked.showModal()
+  })
+  const stacked = page.locator(`#stacked`)
+  await expect(stacked.getByRole(`button`)).toBeFocused()
+
+  await page.keyboard.press(`Escape`)
+  await expect(stacked).toBeHidden()
+  await expect(menu).toBeVisible()
+})
+
 // dialog.close() queues its close event; a reopen during the fade-out must not be undone by it
 test(`reopening right after running an action keeps the menu open`, async ({ page }) => {
   await goto(page, `/command-menu`, { waitUntil: `networkidle` })

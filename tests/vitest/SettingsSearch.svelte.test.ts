@@ -1,7 +1,8 @@
 import { SettingsSearch } from '#lib'
 import type { SettingsSearchLabels } from '#lib/labels.ts'
 import { tick } from 'svelte'
-import { describe, expect, test, vi } from 'vite-plus/test'
+import { describe, expect, onTestFinished, test, vi } from 'vite-plus/test'
+import { escape_layer } from '#lib/attachments/shared.ts'
 import { click, doc_query, escape_key, raw_snippet, render } from './index'
 import { type_search_text } from './MultiSelect.test-utils'
 import SettingsSearchHarness from './SettingsSearchHarness.svelte'
@@ -135,6 +136,7 @@ describe(`SettingsSearch`, () => {
       await type_search_text(`damping`, input)
       expect([filtered_out(appearance), camera.open]).toEqual([true, true])
 
+      input.focus()
       input.dispatchEvent(escape_key())
       await tick()
       expect(input.value).toBe(``)
@@ -146,6 +148,39 @@ describe(`SettingsSearch`, () => {
       ])
     },
   )
+
+  // One Escape path, the focused field's layer: it leaves IME composition alone, and with
+  // nothing to clear (inline, empty) it passes the key on to an older layer such as a
+  // dialog around the settings. An async handler would claim every key, its Promise truthy.
+  test.each<[string, string, KeyboardEventInit, string, number]>([
+    [`plain Escape clears the query`, `damping`, {}, ``, 0],
+    [
+      `a composing Escape keeps the query`,
+      `damping`,
+      { isComposing: true },
+      `damping`,
+      0,
+    ],
+    [`Escape in an empty field passes on to older layers`, ``, {}, ``, 1],
+  ])(`%s`, async (_desc, text, init, expected_query, outer_calls) => {
+    const outer = vi.fn(() => true)
+    onTestFinished(escape_layer(outer))
+    const { input } = await mounted_search()
+    await type_search_text(text, input)
+    input.focus()
+
+    // the key still reaches the input's own listeners
+    const on_input_keydown = vi.fn()
+    input.addEventListener(`keydown`, on_input_keydown)
+    const event = escape_key(init)
+    input.dispatchEvent(event)
+    await tick()
+
+    expect(on_input_keydown).toHaveBeenCalledOnce()
+    expect(input.value).toBe(expected_query)
+    expect(event.defaultPrevented).toBe(text !== `` && !init.isComposing)
+    expect(outer).toHaveBeenCalledTimes(outer_calls)
+  })
 
   test(`leaves rows the caller hides after mount alone`, async () => {
     const { input, camera } = await mounted_search()

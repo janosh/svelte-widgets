@@ -1,4 +1,5 @@
 import Toc from '#lib/Toc.svelte'
+import Dialog from '#lib/Dialog.svelte'
 import Heading from '#lib/Heading.svelte'
 import type { CollapseMode, TocCloseVia, TocHeadingData, TocOpenVia } from '#lib/types.ts'
 import type { ComponentProps } from 'svelte'
@@ -179,7 +180,7 @@ describe(`Toc`, () => {
       if (mobile) {
         const toggle = doc_query(`aside.toc > button`)
         expect(toggle.getAttribute(`aria-expanded`)).toBe(`true`)
-        press_key(globalThis, `Escape`)
+        press_key(document.body, `Escape`)
         await tick()
         expect(toggle.getAttribute(`aria-expanded`)).toBe(`false`)
       }
@@ -688,11 +689,11 @@ describe(`Toc`, () => {
     set_window_width(600)
     await tick()
     await click(`aside.toc button`)
-    press_key(globalThis, `Escape`)
+    press_key(document.body, `Escape`)
     await tick()
     // changes are reported from an effect, so opening and closing in one tick nets to nothing
     doc_query(`aside.toc button`).click()
-    press_key(globalThis, `Escape`)
+    doc_query(`aside.toc button`).click()
     await tick()
 
     expect(events).toEqual([
@@ -712,7 +713,7 @@ describe(`Toc`, () => {
     { initial: true, via: `programmatic`, act: set_open(false) },
     { initial: true, via: `pointer`, act: () => click(document.body) },
     { initial: true, via: `select`, act: () => click(`aside.toc > nav > ol > li`) },
-    { initial: true, via: `escape`, act: () => press_key(globalThis, `Escape`) },
+    { initial: true, via: `escape`, act: () => press_key(document.body, `Escape`) },
     {
       initial: true,
       via: `tab`,
@@ -1032,43 +1033,92 @@ describe(`Toc`, () => {
     },
   )
 
-  // a null via means the key is absent from react_to_keys, so nothing should happen
+  // a null via means the key is absent from react_to_keys, so nothing should happen. Escape
+  // from inside the panel hands focus to the toggle, else unmounting the panel drops it on
+  // <body>; from outside, focus stays put.
   test.each([
-    { desc: `Escape closes the mobile ToC`, key: `Escape`, via: `escape` },
-    { desc: `Tab out of a focused ToC closes it`, key: `Tab`, via: `tab` },
-    { desc: `an empty react_to_keys ignores Escape`, key: `Escape`, via: null },
-  ] as const)(`$desc`, async ({ key, via }) => {
+    { desc: `Escape closes the mobile ToC`, key: `Escape`, via: `escape`, inside: false },
+    {
+      desc: `Escape from inside the panel closes it onto the toggle`,
+      key: `Escape`,
+      via: `escape`,
+      inside: true,
+    },
+    { desc: `Tab out of a focused ToC closes it`, key: `Tab`, via: `tab`, inside: true },
+    {
+      desc: `an empty react_to_keys ignores Escape`,
+      key: `Escape`,
+      via: null,
+      inside: false,
+    },
+  ] as const)(`$desc`, async ({ key, via, inside }) => {
     set_headings(2)
     set_window_width(600)
     const on_close = vi.fn()
     const react_to_keys = via === null ? [] : [key]
     await mount_toc({ open: true, react_to_keys, on_close })
 
-    if (via === `tab`) doc_query(`aside.toc > nav > ol > li.active > a`).focus()
-    const key_event = press_key(globalThis, key)
+    if (inside) doc_query(`aside.toc > nav > ol > li.active > a`).focus()
+    const key_event = press_key(document.activeElement ?? document.body, key)
     await tick()
 
     // Tab must stay un-prevented so focus still leaves the ToC
     expect(key_event.defaultPrevented).toBe(via === `escape`)
     if (via === null) expect(on_close).not.toHaveBeenCalled()
     else expect(on_close).toHaveBeenCalledExactlyOnceWith({ desktop: false, via })
+    if (via === `escape`)
+      expect(document.activeElement).toBe(
+        inside ? doc_query(`aside.toc > button`) : document.body,
+      )
   })
 
-  // the hover check used to scan the whole document for :hover on every keystroke
-  test.each([
-    [`Escape with a focused desktop ToC has nothing to close`, `Escape`, true],
-    [`ArrowUp skips a desktop ToC neither hovered nor focused`, `ArrowUp`, false],
-  ])(`%s and stays un-prevented`, async (_, key, focused) => {
+  // A dialog opened over the mobile panel registers a newer Escape layer, so it closes
+  // first and the ToC stays open
+  test(`a modal dialog over the open mobile ToC takes Escape`, async () => {
+    set_headings(2)
+    set_window_width(600)
+    const on_close = vi.fn()
+    await mount_toc({ open: true, on_close })
+    render(Dialog, { open: true, children: raw_snippet(`<p>dialog</p>`) })
+    await tick()
+
+    press_key(document.body, `Escape`)
+    await tick()
+
+    expect(on_close).not.toHaveBeenCalled()
+    expect(doc_query(`aside.toc > button`).getAttribute(`aria-expanded`)).toBe(`true`)
+  })
+
+  // The hover check used to scan the whole document for :hover on every keystroke. Chords
+  // (Cmd+Arrow scrolls the page), IME composition and Shift+Space (page up) belong to the
+  // browser even with focus in the ToC, and desktop has nothing for Escape to close, even
+  // with `open` left true (bound, or carried over from a resized mobile panel).
+  test.each<[string, string, KeyboardEventInit, boolean, boolean?]>([
+    [`Escape with a focused desktop ToC has nothing to close`, `Escape`, {}, true],
+    [`Escape on a desktop ToC with open=true`, `Escape`, {}, true, true],
+    [`ArrowUp skips a desktop ToC neither hovered nor focused`, `ArrowUp`, {}, false],
+    [`Ctrl+ArrowDown`, `ArrowDown`, { ctrlKey: true }, true],
+    [`Meta+ArrowDown`, `ArrowDown`, { metaKey: true }, true],
+    [`Alt+ArrowDown`, `ArrowDown`, { altKey: true }, true],
+    [`a composing ArrowDown`, `ArrowDown`, { isComposing: true }, true],
+    [`Shift+Space on a link`, ` `, { shiftKey: true }, true],
+    [`Ctrl+Space on a link`, ` `, { ctrlKey: true }, true],
+  ])(`%s stays un-prevented and moves nothing`, async (_, key, init, focused, open) => {
     set_headings(3)
-    await mount_toc()
+    const on_close = vi.fn()
+    await mount_toc({ open, on_close })
     const active_before = doc_query(`aside.toc li.active`)
     if (focused) doc_query(`aside.toc li.active > a`).focus()
+    const on_click = vi.fn()
+    doc_query(`aside.toc`).addEventListener(`click`, on_click, true)
     const query_spy = vi.spyOn(document, `querySelectorAll`)
-    const key_event = press_key(globalThis, key)
+    const key_event = press_key(document.activeElement ?? document.body, key, init)
     await tick()
     expect(query_spy).not.toHaveBeenCalled()
     expect(key_event.defaultPrevented).toBe(false)
     expect(doc_query(`aside.toc li.active`)).toBe(active_before)
+    expect(on_click).not.toHaveBeenCalled()
+    expect(on_close).not.toHaveBeenCalled()
   })
 
   test(`mutation observer tracks headings added and removed after mount`, async () => {
