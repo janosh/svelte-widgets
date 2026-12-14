@@ -171,6 +171,26 @@ export function option_window(
   }
 }
 
+// Row index of the option at flat_idx, or -1. Headers only shift rows forward, so flat lists
+// hit on the first read.
+export function option_row_index(rows: OptionRow<Option>[], flat_idx: number): number {
+  for (let row_idx = flat_idx; row_idx < rows.length; row_idx++) {
+    const row = rows[row_idx]
+    if (row.kind === `option` && row.flat_idx === flat_idx) return row_idx
+  }
+  return -1
+}
+
+// True when the option at flat_idx has a row and, in a virtual list, sits inside the window
+export const option_row_mounted = (
+  rows: OptionRow<Option>[],
+  flat_idx: number | null,
+  window: ReturnType<typeof option_window>,
+): boolean => {
+  const row_idx = flat_idx === null ? -1 : option_row_index(rows, flat_idx)
+  return row_idx >= 0 && (!window || (row_idx >= window.start && row_idx < window.end))
+}
+
 // Scroll to mount the active row, or reset to the top when a search clears it.
 // Sync state directly too: assigning scrollTop doesn't fire a synchronous scroll event.
 export function reveal_option_row(
@@ -180,17 +200,16 @@ export function reveal_option_row(
   window: ReturnType<typeof option_window>,
   scroll: number,
 ): number {
-  let top = 0
-  if (window && flat_idx !== null) {
-    const { item_height, viewport } = window
-    // Headers only shift rows forward. Flat lists hit on the first read.
-    for (let row_idx = flat_idx; row_idx < rows.length; row_idx++) {
-      const row = rows[row_idx]
-      if (row.kind !== `option` || row.flat_idx !== flat_idx) continue
-      top = reveal_scroll(row_idx * item_height, item_height, viewport, scroll)
-      break
-    }
-  }
+  const row_idx = window && flat_idx !== null ? option_row_index(rows, flat_idx) : -1
+  const top =
+    window && row_idx >= 0
+      ? reveal_scroll(
+          row_idx * window.item_height,
+          window.item_height,
+          window.viewport,
+          scroll,
+        )
+      : 0
   if (list && top !== scroll) list.scrollTop = top
   return top
 }

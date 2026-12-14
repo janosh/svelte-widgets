@@ -1,4 +1,5 @@
 import type { ContrastOptions } from '#lib/attachments/index.ts'
+import { paint_color, parse_color_literal } from '#lib/attachments/contrast-color.ts'
 import {
   computed_color,
   contrast_color,
@@ -6,22 +7,10 @@ import {
   parse_color,
   pick_contrast_color,
 } from '#lib/attachments/index.ts'
-import { describe, expect, it, vi } from 'vite-plus/test'
+import { describe, expect, it, onTestFinished, vi } from 'vite-plus/test'
 import { create_element } from '../index'
 
 describe(`contrast_color`, () => {
-  // perceived brightness of the parsed color over a white page, to pin each color space's
-  // conversion with one number per case
-  const brightness = (color: string): number => {
-    const parsed = parse_color(color)
-    if (!parsed) throw new Error(`unparsable test color ${color}`)
-    const [red, green, blue, alpha] = parsed
-    const [over_red, over_green, over_blue] = [red, green, blue].map(
-      (channel) => channel * alpha + 255 * (1 - alpha),
-    )
-    return (0.299 * over_red + 0.587 * over_green + 0.114 * over_blue) / 255
-  }
-
   it.each([
     [`light rgb background`, `rgb(255, 255, 255)`, `black`],
     [`dark rgb background`, `rgb(20, 20, 20)`, `white`],
@@ -30,80 +19,41 @@ describe(`contrast_color`, () => {
     [`six-digit hex`, `#ffffff`, `black`],
     [`three-digit hex`, `#111`, `white`],
     [`eight-digit hex`, `#ffffffcc`, `black`],
-    // computed styles keep the authored color space, so these reach get_bg_color verbatim;
-    // the luminance tables below pin each space precisely
-    [`white xyz`, `color(xyz 0.9505 1 1.089)`, `black`],
-    [`white hwb`, `hwb(0 100% 0%)`, `black`], // white + black >= 1 short-circuits to gray
+    [`named color the browser paints`, `navy`, `white`],
   ])(`picks contrast text for a %s`, (_desc, bg_color, expected) => {
     expect(pick_contrast_color({ bg_color, backdrop: `white` })).toBe(expected)
   })
 
-  // each must land on the same luminance as its equivalent sRGB spelling
-  it.each([
-    [`oklab(0.627955 0.224863 0.125846)`, 0.299],
-    [`oklch(62.7955% 0.257683 29.2338deg)`, 0.299],
-    [`lab(54.291 80.805 69.891)`, 0.299],
-    [`color(srgb 1 0 0)`, 0.299],
-    [`color(display-p3 1 0 0)`, 0.299], // p3 red is out of sRGB gamut and clips to red
-    [`color(prophoto-rgb 1 1 1)`, 1],
-    [`color(a98-rgb 1 1 1)`, 1],
-    [`color(srgb-linear 1 1 1)`, 1],
-    [`color(xyz-d50 0.9643 1 0.8251)`, 1],
-    [`hwb(0.5turn 0% 0%)`, 0.701], // cyan
-    // same cyan: 200grad is 180deg; `grad` must not parse as the `rad` it ends with (NaN)
-    [`hwb(200grad 0% 0%)`, 0.701],
-    [`oklch(0.627955 0.257683 0.51022606rad)`, 0.299], // red, the 29.2338deg above in radians
-    // perceived brightness weights green 0.587, red 0.299, blue 0.114; a plain channel
-    // average would land all three on 0.333
-    [`rgb(0, 255, 0)`, 0.587],
-    [`rgb(0, 0, 255)`, 0.114],
-    // percentages are as legal in rgb() as anywhere else, in channels and alpha alike
-    [`rgb(100% 0% 0%)`, 0.299],
-    // translucent colors are judged over the white page they show through to
-    [`rgb(0 0 0 / 50%)`, 0.5],
-    [`rgba(255, 255, 255, 50%)`, 1],
-    [`rgba(0, 0, 0, 0.1)`, 0.9],
-    [`transparent`, 1],
-    [`hwb(0 25% 25%)`, 0.3995], // white and black both mixed into the pure hue
-    [`hsla(0, 100%, 50%, 0.5)`, 0.6495], // red at half strength over white
-  ])(`%s converts to a brightness of %f`, (bg_color, expected) => {
-    expect(Math.abs(brightness(bg_color) - expected)).toBeLessThan(1e-4)
-  })
-
-  // the cases above are primaries or white, which every space maps to the same sRGB
-  // corner, so any matrix passes them. These are mid-gamut, where the matrices decide.
-  // Expected channels are what Chrome 144 paints (canvas fillStyle + getImageData), good
-  // to half a channel (0.5/255 = 1.96e-3 luminance) - hence the tolerance. Wrong-matrix
-  // results (skipping the D50 adaptation above all) miss by far more.
-  it.each([
-    [`oklch(0.7 0.15 30)`, [237, 118, 101]],
-    [`oklab(0.35 0.08 -0.12)`, [75, 28, 118]],
-    [`lab(50 40 -30)`, [165, 91, 171]],
-    [`lch(60 50 300)`, [157, 131, 222]],
-    [`hsl(200 60% 40%)`, [41, 122, 163]],
-    [`hwb(45 60% 10%)`, [230, 210, 153]],
-    [`color(srgb-linear 0.5 0.5 0.5)`, [188, 188, 188]],
-    [`color(display-p3 0.8 0.2 0.4)`, [222, 24, 101]],
-    [`color(a98-rgb 0.5 0.5 0.2)`, [128, 128, 40]],
-    [`color(prophoto-rgb 0.4 0.7 0.3)`, [0, 204, 64]],
-    [`color(rec2020 0.6 0.3 0.8)`, [187, 74, 218]],
-    [`color(xyz-d50 0.3 0.4 0.2)`, [122, 184, 127]],
-    [`color(xyz-d65 0.3 0.4 0.2)`, [139, 182, 107]],
-  ])(`%s lands where Chrome paints it`, (bg_color, [red, green, blue]) => {
-    const luminance = (0.299 * red + 0.587 * green + 0.114 * blue) / 255
-    expect(Math.abs(brightness(bg_color) - luminance)).toBeLessThan(2e-3)
-  })
-
+  // read without a DOM: hex, number rgb()/rgba() and hsl()/hsla() (channels and alpha
+  // clamp) and the defaults; hsl() matches Chromium's computed rgb() before its 8-bit rounding
   it.each([
     [`#f008`, [255, 0, 0, 0x88 / 255]],
     [`#1A2b3C`, [26, 43, 60, 1]],
     [`#1a2b3c80`, [26, 43, 60, 0x80 / 255]],
-  ])(`parse_color reads the hex %s`, (color, expected) => {
-    expect(parse_color(color)).toEqual(expected)
+    [`rgb(300 -10 0)`, [255, 0, 0, 1]],
+    [`rgba(0, 255, 0, 50%)`, [0, 255, 0, 0.5]],
+    [` rgb(255 0 0 / 1.5) `, [255, 0, 0, 1]],
+    [`RGBA(1e2, .5, 0, 0.25)`, [100, 0.5, 0, 0.25]],
+    [`White`, [255, 255, 255, 1]],
+    [`transparent`, [0, 0, 0, 0]],
+    [`hsl(120, 100%, 25%)`, [0, 127.5, 0, 1]],
+    [`hsla(240, 50%, 50%, 0.5)`, [63.75, 63.75, 191.25, 0.5]],
+    [`hsl(200 60% 40% / 25%)`, [40.8, 122.4, 163.2, 0.25]],
+    [`HSL(-30 80% 60%)`, [234.6, 71.4, 153, 1]], // hues wrap
+    [`hsl(0.5turn 50% 50%)`, [63.75, 191.25, 191.25, 1]],
+    [`hsl(100grad 30% 20%)`, [51, 66.3, 35.7, 1]],
+    [`hsl(90deg 100 50)`, [127.5, 255, 0, 1]], // modern syntax takes plain numbers
+    [`hsl(60 120% -5%)`, [0, 0, 0, 1]],
+  ])(`parse_color_literal(%j) = %j`, (color, expected) => {
+    for (const parsed of [parse_color_literal(color), parse_color(color)]) {
+      expect(parsed).toHaveLength(4)
+      // hsl() channels drift by a few ulps of 255 (~1e-13) through the f64 conversion
+      parsed?.forEach((part, idx) => expect(part).toBeCloseTo(expected[idx], 12))
+    }
   })
 
-  // CSS decimals only, no empty fields, and comma syntax (rgb/hsl only) never mixed with
-  // spaces or a slash; a browser would refuse to paint each
+  // CSS decimals only, no empty fields, and comma syntax never mixed with spaces or a slash;
+  // the rest (names, percentage channels, other functions) is left to the browser
   it.each([
     `rgb(0x10, 0, 0)`,
     `rgba(255, 0, 0, )`,
@@ -113,17 +63,27 @@ describe(`contrast_color`, () => {
     `rgb(1 2, 3)`,
     `rgb(255, 0, 0 / 0.5)`,
     `rgb(1,2,3 4)`,
-    `hsl(120 50% 50% 0.5)`,
-    `oklch(0.5 0.1 120 0.5)`,
-    `lab(50, 0, 0)`,
-  ])(`parse_color rejects %s`, (color) => expect(parse_color(color)).toBeNull())
+    `rgb(100% 0% 0%)`,
+    `#12345`,
+    `ffffff`,
+    `navy`,
+    `constructor`,
+    `hsl(0, 100, 50)`, // legacy syntax needs percentages
+    `hsl(0 100% 50% 0.5)`,
+    `hsl(none 100% 50%)`,
+  ])(`parse_color_literal leaves %j to the browser`, (color) =>
+    expect(parse_color_literal(color)).toBeNull(),
+  )
 
+  // the canvas ignores what it can't paint, so only colors it took read back
   it.each([
-    [`rgb(300 -10 0)`, [255, 0, 0, 1]], // channels clamp like every other space
-    [`hsla(120, 100%, 50%, 0.5)`, [0, 255, 0, 0.5]],
-    [`rgb(255 0 0 / 50%)`, [255, 0, 0, 0.5]],
-  ])(`parse_color(%s) = %j`, (color, expected) => {
-    expect(parse_color(color)).toEqual(expected)
+    [`color(srgb 1 0 0 / 0.5)`, [255, 0, 0, 128 / 255]],
+    [`rgb(0, 0, 0)`, [0, 0, 0, 1]], // equal to the first sentinel, still a color
+    [`#fff`, [255, 255, 255, 1]],
+    [`not-a-color`, null],
+    [`30%`, null],
+  ])(`paint_color(%j) = %j`, (color, expected) => {
+    expect(paint_color(color)).toEqual(expected)
   })
 
   // the browser's computed style reads what the syntax parser can't (color-mix(), system and
@@ -137,11 +97,23 @@ describe(`contrast_color`, () => {
     `inherit`,
     ` unset `,
     `revert-layer`,
+    `revert-rule`,
     `env(safe-area-inset-top)`,
   ])(`computed_color(%j) is null and leaves the DOM untouched`, (value) => {
     const append = vi.spyOn(document.documentElement, `append`)
     expect(computed_color(value)).toBeNull()
     expect(append).not.toHaveBeenCalled()
+  })
+
+  // a computed rgb() is read as text: the canvas would round this alpha to 0 or 1/255
+  it(`parse_color reads the computed value as text before painting it`, () => {
+    const real = globalThis.getComputedStyle
+    vi.spyOn(globalThis, `getComputedStyle`).mockImplementation((element) =>
+      element instanceof HTMLSpanElement && element.style.color === `navy`
+        ? ({ color: `rgba(0, 0, 128, 0.002)` } as CSSStyleDeclaration)
+        : real(element),
+    )
+    expect(parse_color(`navy`)).toEqual([0, 0, 128, 0.002])
   })
 
   it(`computed_color removes its probe`, () => {
@@ -170,7 +142,7 @@ describe(`contrast_color`, () => {
     ],
     [
       `transparent fill shows the backdrop`,
-      { bg_color: `transparent`, backdrop: `black` },
+      { bg_color: `#0000`, backdrop: `black` },
       `white`,
     ],
     // a translucent choice is judged blended over the background it sits on
@@ -203,24 +175,33 @@ describe(`contrast_color`, () => {
     ).toThrow(/backdrop must be opaque/u)
   })
 
-  // color-mix() needs the browser's computed style, which happy-dom lacks
+  // context-dependent and rejected colors throw instead of guessing
   it.each([
     `notacolor`,
-    `ffffff`, // a hex without `#` is no name, though the name table holds its digits
+    `ffffff`, // a hex without `#` is no name
     `currentcolor`,
-    `color-mix(in oklab, red, blue)`,
-    `color(not-a-space 1 1 1)`,
-    // Object.prototype keys are not color spaces: a bare lookup finds `constructor`
-    `color(constructor 1 1 1)`,
-    `color(srgb 1 1)`,
-    `color(srgb 1 0 0 0.5)`, // alpha only after a slash
-    `oklch(0.7 0.1)`,
+    `var(--x)`,
     `#12345`,
     `rgb(1, 2)`,
-    `rgb(1 2 3 4 5)`,
     `rgb(a, b, c)`,
   ])(`throws on the unparsable color %s`, (bg_color) => {
     expect(() => pick_contrast_color({ bg_color })).toThrow(/cannot read color/u)
+  })
+
+  // SSR reads literals alone, and says which ones when it meets another color
+  it(`reads hex, rgb() and hsl() without a DOM and names them when it can't`, () => {
+    onTestFinished(() => {
+      vi.unstubAllGlobals()
+    })
+    vi.stubGlobal(`document`, undefined)
+    expect(pick_contrast_color({ bg_color: `hsl(137.5 65% 47%)`, min_ratio: 3 })).toBe(
+      `black`,
+    )
+    expect(pick_contrast_color({ bg_color: `hsl(240 100% 25%)` })).toBe(`white`)
+    for (const bg_color of [`gray`, `oklch(0.5 0.1 200)`])
+      expect(() => pick_contrast_color({ bg_color })).toThrow(
+        `without a DOM only hex, rgb()/rgba() and hsl()/hsla() with number channels, black, white and transparent are read`,
+      )
   })
 
   it.each([undefined, ``])(
@@ -258,20 +239,22 @@ describe(`contrast_color`, () => {
     expect(node.style.color).toBe(expected_color)
   })
 
-  // the walk stops at the first painted bg - rgb()-only reading skipped wide-gamut ones
+  // the walk stops at the first painted bg, whatever syntax it computes to
   it.each([
-    [`oklch(0.3 0.1 200)`, `white`, true],
-    [`oklch(0.3 0.1 200 / 0)`, `black`, false],
+    [`navy`, `white`, true],
+    [`hsl(0 0% 0% / 0)`, `black`, false],
     [`rgb(0 0 0 / 0%)`, `black`, false], // a percentage alpha reads as transparent too
-    [`color(display-p3 1 1 1)`, `black`, true],
   ])(`sees %s as a painted ancestor: %s`, (background, expected_color, painted) => {
     const [ancestor, node] = [create_element(), document.createElement(`span`)]
     ancestor.append(node)
-    vi.spyOn(globalThis, `getComputedStyle`).mockImplementation(
-      (element) =>
-        ({
-          backgroundColor: element === ancestor ? background : `rgba(0, 0, 0, 0)`,
-        }) as CSSStyleDeclaration,
+    // only the walk is stubbed: computed_color's probe still reads its real style
+    const real = globalThis.getComputedStyle
+    vi.spyOn(globalThis, `getComputedStyle`).mockImplementation((element) =>
+      element === ancestor || element === node
+        ? ({
+            backgroundColor: element === ancestor ? background : `rgba(0, 0, 0, 0)`,
+          } as CSSStyleDeclaration)
+        : real(element),
     )
 
     expect(get_bg_color(node)).toBe(painted ? background : `rgb(255 255 255)`) // the page canvas

@@ -1,3 +1,4 @@
+import { parse_color_literal } from '#lib/attachments/contrast-color.ts'
 import type * as Tokens from '#lib/code-editor/tokens.ts'
 import Heading from '#lib/Heading.svelte'
 import { mount, unmount } from 'svelte'
@@ -25,6 +26,39 @@ vi.mock(`#lib/code-editor/tokens.ts`, async (import_original) => {
 
 // happy-dom's ResizeObserver never fires; tests fire the fake by hand
 install_fake_resize_observer()
+
+// happy-dom paints nothing, so the color probe's canvas (paint_color) gets a fake that reads
+// hex/rgb()/hsl() like the module and these colors as Chrome and WebKit paint them. Like a real
+// canvas it ignores colors it doesn't know. Assigned, not spied: beforeEach restores spies.
+const PAINTED = new Map<string, number[]>([
+  [`navy`, [0, 0, 128, 255]],
+  [`gold`, [255, 215, 0, 255]],
+  [`red`, [255, 0, 0, 255]],
+  [`blue`, [0, 0, 255, 255]],
+  [`oklch(0 0 0)`, [0, 0, 0, 255]],
+  [`oklch(1 0 0)`, [255, 255, 255, 255]],
+  [`color(srgb 1 0 0 / 0.5)`, [255, 0, 0, 128]],
+])
+const paint = (color: string): number[] | undefined => {
+  const rgba = parse_color_literal(color)
+  return rgba
+    ? rgba.map((part, idx) => Math.round(idx < 3 ? part : part * 255))
+    : PAINTED.get(color)
+}
+OffscreenCanvas.prototype.getContext = function get_fake_context() {
+  let [fill_style, pixel] = [`#000`, [0, 0, 0, 0]]
+  return {
+    get fillStyle() {
+      return fill_style
+    },
+    set fillStyle(color: string) {
+      if (paint(color)) fill_style = color
+    },
+    clearRect: () => (pixel = [0, 0, 0, 0]),
+    fillRect: () => (pixel = paint(fill_style) ?? pixel),
+    getImageData: () => ({ data: pixel }),
+  }
+} as unknown as OffscreenCanvas[`getContext`]
 
 const open_popovers = new WeakSet<HTMLElement>()
 const native_matches = Element.prototype.matches

@@ -9,6 +9,7 @@ import {
   unique_heading_id,
 } from '#lib/heading-anchors.ts'
 import Heading from '#lib/Heading.svelte'
+import { value_text } from '#lib/table/data.ts'
 import { Check } from '#lib/icons.ts'
 import { describe, expect, it, vi } from 'vite-plus/test'
 import { doc_query, next_task, render, raw_snippet } from './index'
@@ -139,6 +140,16 @@ describe(`has_heading_anchor`, () => {
     [`<a data-x="{" aria-hidden="true" data-y="}">`, true, false],
   ])(`has_heading_anchor(%j) -> %s`, (inner, expected, svelte = true) => {
     expect(has_heading_anchor(inner, svelte)).toBe(expected)
+  })
+
+  // a shared /g attribute regex kept the lastIndex of DataTable's early-returning sort-value
+  // scan, so matchAll skipped past the anchor's attributes
+  it(`is unaffected by a preceding data-sort-value read`, () => {
+    const anchor = `<a aria-hidden="true" href="#x">#</a>`
+    expect(
+      value_text(`<span class="long-class-name" data-sort-value="5"><svg/></span>`),
+    ).toBe(`5`)
+    expect(has_heading_anchor(anchor, false)).toBe(true)
   })
 })
 

@@ -103,7 +103,8 @@ test.each([
 })
 
 const sci: FormatLocaleOptions = { sci_range: [1e-3, 1e6] }
-// String()-like, typeable into a number input
+const table_sci: FormatLocaleOptions = { sci_range: [1e-3, 1e15] }
+// String()-like plain notation
 const plain: FormatLocaleOptions = { digits: 3, sci_range: [1e-6, 1e21], grouping: false }
 test.each<[number, FormatLocaleOptions | undefined, string]>([
   [0, undefined, `0`],
@@ -111,10 +112,10 @@ test.each<[number, FormatLocaleOptions | undefined, string]>([
   [-0, plain, `0`],
   [NaN, undefined, `NaN`],
   [Infinity, undefined, `∞`],
-  [-Infinity, undefined, `-∞`],
+  [-Infinity, undefined, `−∞`], // U+2212, as format_num writes it
   [NaN, sci, `NaN`], // non-finite values never go scientific
-  [-Infinity, sci, `-∞`],
-  // DataTable's default: integers in full, 3 significant digits, grouped from 5 digits
+  [-Infinity, sci, `−∞`],
+  // integer digits in full, else 3 significant digits, grouped from 5 digits
   [1234567, undefined, `1,234,567`],
   [1766, undefined, `1766`], // years and IDs stay ungrouped below 5 digits
   [12345, undefined, `12,345`],
@@ -122,34 +123,43 @@ test.each<[number, FormatLocaleOptions | undefined, string]>([
   [0.000123, undefined, `0.000123`],
   [1e-4, undefined, `0.0001`],
   [999999.9, undefined, `1,000,000`],
-  [-0.5, undefined, `-0.5`],
-  [-0.12355, undefined, `-0.124`],
-  [-12345.67, undefined, `-12,300`],
+  [-0.5, undefined, `−0.5`],
+  [-0.12355, undefined, `−0.124`],
+  [-12345.67, undefined, `−12,346`], // not a padded 12,300
+  [999.95, undefined, `1000`],
   // grouping and locale
   [1766, { grouping: true }, `1,766`],
   [1766, { grouping: true, locale: `es` }, `1.766`], // `true` always groups, past es's min2
   [12345, { grouping: false }, `12345`],
-  [12345.678, { locale: `de-DE` }, `12.300`],
+  [12345.678, { locale: `de-DE` }, `12.346`],
   // scientific outside sci_range, on the rounded value, mantissa unpadded
   [999999.9, sci, `1e6`],
   [1e6, sci, `1e6`],
   [1234567, sci, `1.23e6`],
   [1e-4, sci, `1e-4`],
-  [-1.5e-7, sci, `-1.5e-7`],
+  [-1.5e-7, sci, `−1.5e-7`],
   // notation is decided in en-US even for comma-decimal locales, and the scientific formatter
   // is cached per locale (the plain en-US call warms the cache first)
   [0.00012, { digits: 2, sci_range: [1e-3, 1e6], locale: `de-DE` }, `1,2e-4`], // unique digits: a fresh rounding cache key
   [1.5e-7, sci, `1.5e-7`],
   [1.5e-7, { ...sci, locale: `de-DE` }, `1,5e-7`],
   // RTL bidi marks around Intl's exponent stay out of the mantissa
-  [-1.23e-5, { ...sci, locale: `ar-EG` }, `\u061C-١٫٢٣e-٥`],
+  [-1.23e-5, { ...sci, locale: `ar-EG` }, `\u061C−١٫٢٣e-٥`],
+  [-12, { locale: `ar-EG` }, `\u061C−١٢`],
   [0.001, sci, `0.001`],
   // notation follows the digits Intl shows, not toPrecision's binary rounding (9.99, 0.000999)
   [9.995, { sci_range: [1e-3, 10], locale: `en-US` }, `1e1`],
   [0.0009995, sci, `0.001`],
+  // DataTable's default range: plain up to its bounds
+  [999999999999999, table_sci, `999,999,999,999,999`],
+  [1e15, table_sci, `1e15`],
+  [123456789, table_sci, `123,456,789`],
+  [1e-300, table_sci, `1e-300`],
+  [0.000123456, table_sci, `1.23e-4`],
+  [0.000123456, undefined, `0.000123`],
   // String()-like plain notation, integers in full
   [123456, plain, `123456`],
-  [123456.7, plain, `123000`],
+  [123456.7, plain, `123457`],
   [0.000021799999999999998, plain, `0.0000218`],
   [1.5e-7, plain, `1.5e-7`],
   [1e21, plain, `1e21`],
@@ -165,6 +175,10 @@ test(`format_locale uses the host locale when none is given`, () => {
     host({ useGrouping: `min2`, maximumFractionDigits: 0 })(1234567),
     host({ useGrouping: `min2`, maximumSignificantDigits: 3 })(55.85),
   ])
+  // morePrecision: integer digits survive the 3 significant digits
+  expect(format_locale(12345.678)).toBe(
+    host({ useGrouping: `min2`, maximumFractionDigits: 0 })(12346),
+  )
   expect(() => format_locale(3, { locale: `undefined` })).toThrow(RangeError)
 })
 
@@ -255,9 +269,16 @@ test.each<[number, string, string]>([
   // non-finite values
   [NaN, `.3~f`, `NaN`],
   [NaN, `,.3~s`, `NaN`],
-  [Infinity, `.2f`, `Infinity`],
-  [-Infinity, `,.3~s`, `−Infinity`],
+  // ±Infinity print as ∞ for every type, keeping prefix and suffix
+  [Infinity, `.2f`, `∞`],
+  [-Infinity, `,.3~s`, `−∞`],
   [Infinity, `d`, `∞`],
+  [-Infinity, `.1%`, `−∞%`],
+  [Infinity, `$,.2f`, `$∞`],
+  [-Infinity, `($.2f`, `($∞)`],
+  // pinned as is: zero padding fills in front of ∞ as it would in front of digits
+  [Infinity, `08.2f`, `0000000∞`],
+  [-Infinity, `08,.2f`, `−000,000∞`],
   // s past the prefix range: yocto and yotta stay, digits pad or shrink
   [1e-27, `.3~s`, `0.001y`],
   [1e30, `.3~s`, `1000000Y`],

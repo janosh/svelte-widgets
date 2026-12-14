@@ -1,18 +1,29 @@
 import { CommandMenu, PageSearch } from '#lib'
 import type {
   CmdAction,
+  CmdEntry,
+  CmdPage,
   CommandMenuCloseVia,
   CommandMenuOpenVia,
   LoadOptionsParams,
 } from '#lib/types.ts'
-import { MULTI_SELECT_LABELS } from '#lib/labels.ts'
-import { type ComponentProps, tick } from 'svelte'
-import { beforeEach, describe, expect, expectTypeOf, test, vi } from 'vite-plus/test'
+import { COMMAND_MENU_LABELS, MULTI_SELECT_LABELS } from '#lib/labels.ts'
+import { type ComponentProps, createRawSnippet, tick } from 'svelte'
+import {
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  expectTypeOf,
+  test,
+  vi,
+} from 'vite-plus/test'
 import {
   click,
   create_element,
   doc_query,
   key_reads,
+  next_task,
   pointer_event,
   press_key,
   render,
@@ -22,6 +33,7 @@ import {
   scroll_options,
   type_search_text,
 } from './MultiSelect.test-utils'
+import { stub_modal_dialog } from './shortcuts.test-utils'
 
 const make_actions = (...labels: string[]) =>
   labels.map((label) => ({ id: label, label, action: vi.fn() }))
@@ -575,15 +587,23 @@ test(`a bound open change reports programmatic, and a callback flipping it back 
 })
 
 test(`renders an empty list and later plain actions as default option rows`, async () => {
-  const props = $state({ open: true, actions: [] as CmdAction[] })
+  const props = $state({ open: true, actions: [] as CmdEntry[] })
   mount_menu(props)
   expect(document.querySelectorAll(`[role="option"]:not(.user-msg)`)).toHaveLength(0)
   expect(document.body.textContent).toContain(`No matching commands`)
   props.actions = mock_actions
   await tick()
   expect(document.querySelectorAll(`[role="option"]`)).toHaveLength(mock_actions.length)
-  // without shortcut/description/badge/metadata the rich action snippet stays unused
+  // without shortcut/description/badge/metadata the rich action snippet stays unused and a
+  // row holds the bare label, as OptionList renders it by default
   expect(document.querySelector(`.cmd-action`)).toBeNull()
+  const row = doc_query(`li[role="option"]`)
+  expect([row.childElementCount, row.textContent]).toEqual([0, mock_actions[0].label])
+  // a page row alone adds its chevron, not the rich layout for the whole level
+  props.actions = [...mock_actions, { id: `more`, label: `More`, children: [leaf(`x`)] }]
+  await tick()
+  expect(document.querySelector(`.cmd-action`)).toBeNull()
+  expect(document.querySelector(`.cmd-page`)).not.toBeNull()
 })
 
 test.each([
@@ -1752,3 +1772,320 @@ test.each([
     expect(stored_recents(storage_key)).toEqual(expected)
   },
 )
+
+// Another modal owns the keyboard: the trigger and bare action shortcuts stay inert and leave
+// the key unprevented for it
+test.each([
+  [`the trigger chord`, `k`, { ctrlKey: true }],
+  [`a bare action shortcut`, `n`, {}],
+])(`%s does nothing behind a foreign modal dialog`, async (_desc, key, init) => {
+  const action = vi.fn()
+  const props = $state({
+    open: false,
+    actions: [{ id: `new`, label: `new`, action, shortcut: `n` }],
+  })
+  mount_menu(props)
+  stub_modal_dialog()
+
+  const event = press_key(document.body, key, init)
+  await tick()
+
+  expect(event.defaultPrevented).toBe(false)
+  expect(props.open).toBe(false)
+  expect(action).not.toHaveBeenCalled()
+})
+
+test(`the open menu's own modal dialog does not block its close keys`, async () => {
+  const props = $state({
+    open: true,
+    close_keys: [`Escape`, `ctrl+j`],
+    actions: mock_actions,
+  })
+  mount_menu(props)
+  stub_modal_dialog(dialog_el())
+
+  const event = press_key(globalThis, `j`, { ctrlKey: true })
+  await tick()
+
+  expect([event.defaultPrevented, props.open]).toEqual([true, false])
+})
+
+// === Nested pages ===
+const leaf = (id: string, extra: Partial<CmdAction> = {}): CmdAction => ({
+  id,
+  label: id,
+  action: vi.fn(),
+  ...extra,
+})
+const nested_actions = (): CmdEntry[] => [
+  leaf(`top`),
+  {
+    id: `theme`,
+    label: `Theme`,
+    shortcut: `ctrl+shift+t`,
+    children: [
+      leaf(`light`),
+      leaf(`dark`, { shortcut: `ctrl+shift+d` }),
+      { id: `accent`, label: `Accent`, children: [leaf(`blue`), leaf(`red`)] },
+    ],
+  },
+]
+// option labels without shortcut keys and the page screen-reader cue
+const entry_labels = () =>
+  Array.from(document.querySelectorAll(`li[role='option']`), (li) => {
+    const row = li.cloneNode(true) as HTMLElement
+    for (const extra of row.querySelectorAll(`.cmd-meta, .sr-only`)) extra.remove()
+    return row.textContent?.trim()
+  })
+const option_row = (label: string) => {
+  const row = [...document.querySelectorAll(`li[role='option']`)].find((li) =>
+    li.textContent?.trim().startsWith(label),
+  )
+  assert(row instanceof HTMLElement, `no option row ${label}`)
+  return row
+}
+const open_entry = (label: string) => click(option_row(label))
+const crumbs = (nav_label = `Command pages`) =>
+  Array.from(
+    document.querySelectorAll(`nav[aria-label='${nav_label}'] li > *`),
+    (crumb) => `${crumb.tagName.toLowerCase()}:${crumb.textContent?.trim()}`,
+  )
+
+// the page cue and breadcrumb text come from labels; the chevrons are CSS (--cmd-page-arrow,
+// --cmd-crumb-separator), so no row or crumb holds a hard-coded glyph
+test.each([
+  [`default rows`, undefined, {}],
+  [
+    `a custom option snippet and labels`,
+    createRawSnippet<[{ option: CmdEntry }]>((args) => ({
+      render: () => `<b>${args().option.label}</b>`,
+    })),
+    { pages: `Trail`, root: `Home`, opens_page: `submenu` },
+  ],
+])(
+  `a page opens its children with breadcrumb and page cue (%s)`,
+  async (_desc, option, labels) => {
+    const { pages, root, opens_page } = { ...COMMAND_MENU_LABELS, ...labels }
+    mount_menu({ open: true, actions: nested_actions(), option, labels })
+    const page_row = option_row(`Theme`)
+    expect(page_row.querySelector(`.cmd-page .sr-only`)?.textContent).toBe(opens_page)
+    expect(page_row.textContent).not.toContain(`›`)
+    expect(option_row(`top`).querySelector(`.cmd-page, .sr-only`)).toBeNull()
+    if (option) expect(page_row.querySelector(`b`)?.textContent).toBe(`Theme`)
+
+    await open_entry(`Theme`)
+    expect(entry_labels()).toEqual([`light`, `dark`, `Accent`])
+    expect(crumbs(pages)).toEqual([`button:${root}`, `span:Theme`])
+    expect(doc_query(`[aria-current='page']`).textContent).toBe(`Theme`)
+    expect(document.activeElement).toBe(menu_input())
+  },
+)
+
+// Backspace goes back only from an empty query and not on autorepeat
+test.each([
+  [`an empty query goes back`, ``, false, [`top`, `Theme`]],
+  [`a query only loses a character`, `lig`, false, [`light`]],
+  [`autorepeat stays on the page`, ``, true, [`light`, `dark`, `Accent`]],
+])(`Backspace on a page: %s`, async (_desc, query, repeat, expected) => {
+  mount_menu({ open: true, actions: nested_actions() })
+  await open_entry(`Theme`)
+  if (query) await type_search(query)
+
+  const event = press_key(menu_input(), `Backspace`, { repeat })
+  await tick()
+
+  expect(event.defaultPrevented).toBe(!query)
+  expect(entry_labels()).toEqual(expected)
+})
+
+test(`breadcrumbs jump between levels, and closing resets to the top`, async () => {
+  const props = $state({ open: true, actions: nested_actions() })
+  mount_menu(props)
+  await open_entry(`Theme`)
+  await open_entry(`Accent`)
+  expect(crumbs()).toEqual([`button:All commands`, `button:Theme`, `span:Accent`])
+  expect(entry_labels()).toEqual([`blue`, `red`])
+
+  // a focused crumb unmounts once activated, so focus has to go back to the input
+  const crumb_button = (selector: string) => {
+    const button = doc_query<HTMLButtonElement>(
+      `nav[aria-label='Command pages'] ${selector}`,
+    )
+    button.focus()
+    return button
+  }
+  await click(crumb_button(`li:nth-child(2) button`))
+  expect(entry_labels()).toEqual([`light`, `dark`, `Accent`])
+  expect(document.activeElement).toBe(menu_input())
+  await click(crumb_button(`button`))
+  expect(document.activeElement).toBe(menu_input())
+  expect(entry_labels()).toEqual([`top`, `Theme`])
+  expect(document.querySelector(`nav[aria-label='Command pages']`)).toBeNull()
+
+  await open_entry(`Theme`)
+  press_key(menu_input(), `Escape`)
+  await tick()
+  expect(props.open).toBe(false)
+  props.open = true
+  await tick()
+  expect(entry_labels()).toEqual([`top`, `Theme`])
+})
+
+// Pages resolve by id against the live actions: a replaced prop updates the open page and
+// its breadcrumb, and a removed page (or one turned into a leaf) falls back to its ancestor
+// for good: restoring the original actions then leaves the menu where it is
+test.each([
+  [
+    `replaced children and label`,
+    { id: `files`, label: `Renamed`, children: [leaf(`a`), leaf(`b`)] },
+    [`a`, `b`],
+    [`button:All commands`, `span:Renamed`],
+    [`a`],
+  ],
+  [`a removed page`, null, [`top`, `a`], [], [`top`, `Files`]],
+  [`a page turned into a leaf`, leaf(`files`), [`top`, `files`], [], [`top`, `Files`]],
+])(
+  `an open page follows its actions: %s`,
+  async (_desc, next_page, rows, trail, restored_rows) => {
+    const original = [leaf(`top`), { id: `files`, label: `Files`, children: [leaf(`a`)] }]
+    const props = $state<{ open: boolean; actions: CmdEntry[] }>({
+      open: true,
+      actions: original,
+    })
+    mount_menu(props)
+    await open_entry(`Files`)
+    expect(crumbs()).toEqual([`button:All commands`, `span:Files`])
+
+    props.actions = [leaf(`top`), next_page ?? leaf(`a`)]
+    await tick()
+
+    expect(entry_labels()).toEqual(rows)
+    expect(crumbs()).toEqual(trail)
+
+    props.actions = original
+    await tick()
+    expect(entry_labels()).toEqual(restored_rows)
+  },
+)
+
+// global shortcuts reach nested leaves; a page's shortcut opens the menu on that page, and
+// nothing under a disabled page fires
+test.each([
+  [`a nested leaf runs while closed`, false, `d`, `dark`, null],
+  [
+    `a page shortcut opens the menu on that page`,
+    false,
+    `t`,
+    null,
+    [`light`, `dark`, `Accent`],
+  ],
+  [`a disabled page silences its subtree`, true, `d`, null, null],
+])(`global shortcuts: %s`, async (_desc, disabled, key, ran, page) => {
+  const actions = nested_actions()
+  Object.assign(actions[1], { disabled })
+  const on_execute = vi.fn()
+  const props = $state({ open: false, actions, on_execute })
+  mount_menu(props)
+
+  press_ctrl_shift(key)
+  await tick()
+
+  const dark = (props.actions[1] as { children: CmdAction[] }).children[1]
+  expect(dark.action).toHaveBeenCalledTimes(ran ? 1 : 0)
+  if (ran) expect(on_execute.mock.calls[0][0].action).toBe(dark)
+  expect(props.open).toBe(page !== null)
+  if (page) expect(entry_labels()).toEqual(page)
+})
+
+// opening a page is navigation, not an execution
+test(`on_execute reports only the nested leaf`, async () => {
+  const on_execute = vi.fn()
+  const props = $state({ open: true, actions: nested_actions(), on_execute })
+  mount_menu(props)
+  await open_entry(`Theme`)
+  await open_entry(`light`)
+  const light = (props.actions[1] as { children: CmdAction[] }).children[0]
+  expect(on_execute).toHaveBeenCalledOnce()
+  expect(on_execute.mock.lastCall?.[0].action).toBe(light)
+})
+
+test(`a leaf's own children field is data, not a page`, async () => {
+  const with_children = leaf(`with children`, { children: [`not`, `a page`] })
+  mount_menu({ open: true, actions: [with_children] })
+  await open_entry(`with children`)
+  expect(with_children.action).toHaveBeenCalledExactlyOnceWith(`with children`)
+})
+
+test.each([
+  [
+    `a duplicate ID across levels`,
+    [leaf(`dark`), ...nested_actions()],
+    `Duplicate command action id: dark`,
+  ],
+  [
+    `an entry with neither action nor children`,
+    [{ id: `bare`, label: `Bare` } as unknown as CmdEntry],
+    `Command entry 'bare' needs an \`action\` function or a \`children\` array`,
+  ],
+])(`rejects %s`, (_desc, actions, message) => {
+  expect(() => mount_menu({ actions })).toThrow(message)
+})
+
+// Remote root results share the static IDs' namespace, nested pages included
+test.each([
+  [`colliding with a static ID`, [leaf(`top`)], `Duplicate command action id: top`],
+  [
+    `duplicated inside a nested array`,
+    [{ id: `inner`, label: `Inner`, children: [leaf(`twice`), leaf(`twice`)] }],
+    `Duplicate command action id: twice`,
+  ],
+])(`a remote page with a child %s fails the load`, async (_desc, children, message) => {
+  const error = vi.spyOn(console, `error`).mockImplementation(() => {})
+  const page = { id: `page`, label: `Page`, children }
+  const props = $state({
+    open: true,
+    load_error: null as Error | null,
+    actions: [leaf(`top`)],
+    load_options: {
+      fetch: async () => ({ options: [page], has_more: false }),
+      debounce_ms: 0,
+    },
+  })
+  mount_menu(props)
+  await vi.waitFor(() =>
+    expect(error).toHaveBeenCalledWith(
+      `OptionList: load_options error:`,
+      expect.objectContaining({ message }),
+    ),
+  )
+  expect(props.load_error?.message).toBe(message)
+})
+
+// a page from remote results resolves against the latest batch, which no refetch replaces
+// while the page is open
+test(`a remote page opens and runs its leaves`, async () => {
+  const remote_leaf = leaf(`remote leaf`)
+  const fetch = vi.fn(async () => ({
+    options: [{ id: `remote`, label: `Remote`, children: [remote_leaf] }],
+    has_more: false,
+  }))
+  mount_menu({
+    open: true,
+    actions: [leaf(`top`)],
+    load_options: { fetch, debounce_ms: 0 },
+  })
+  await vi.waitFor(() => expect(entry_labels()).toEqual([`top`, `Remote`]))
+  await open_entry(`Remote`)
+  await next_task()
+  expect(entry_labels()).toEqual([`remote leaf`])
+  expect(crumbs()).toEqual([`button:All commands`, `span:Remote`])
+  await open_entry(`remote leaf`)
+  expect(remote_leaf.action).toHaveBeenCalledOnce()
+})
+
+// active_option, matching_options and the option snippet see pages too, not only leaves
+test(`active_option is typed as a command entry`, () => {
+  expectTypeOf<ComponentProps<typeof CommandMenu>[`active_option`]>()
+    .extract<CmdPage>()
+    .not.toBeNever()
+})

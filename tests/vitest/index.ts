@@ -120,6 +120,14 @@ export const press_key = (
 }
 
 // happy-dom implements neither CSS.highlights nor Highlight.
+// text of static range bounds, read through a live Range
+export const range_text = (bounds: StaticRangeInit): string => {
+  const range = document.createRange()
+  range.setStart(bounds.startContainer, bounds.startOffset)
+  range.setEnd(bounds.endContainer, bounds.endOffset)
+  return range.toString()
+}
+
 export const stub_css_highlights = () => {
   const registry = new Map<string, unknown>()
   const clear_spy = vi.fn(() => registry.clear())
@@ -135,12 +143,16 @@ export const stub_css_highlights = () => {
   })
   vi.stubGlobal(
     `Highlight`,
-    class extends Set<Range> {
+    class extends Set<AbstractRange> {
       get ranges() {
         return [...this]
       }
     },
   )
+  // happy-dom lacks StaticRange: owned highlights snapshot their bounds into one
+  vi.stubGlobal(`StaticRange`, function (this: object, init: StaticRangeInit) {
+    Object.assign(this, init)
+  })
   onTestFinished(() => void vi.unstubAllGlobals())
   return { registry, clear_spy, set_spy, delete_spy }
 }

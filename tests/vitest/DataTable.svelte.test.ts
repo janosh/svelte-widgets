@@ -272,6 +272,16 @@ describe(`DataTable`, () => {
     expect(col_values(`Score`)).toEqual(expected)
   })
 
+  // wiring of the default format_number (format_locale with sci_range [1e-3, 1e15], pinned in
+  // format.test.ts): 1e-300 printed as 302 characters
+  it(`default format_number goes scientific outside [1e-3, 1e15)`, () => {
+    mount_table({
+      data: value_rows([1e-300, -12345.678]),
+      columns: plain_columns(`Value`),
+    })
+    expect(col_values(`Value`)).toEqual([`1e-300`, `−12,346`])
+  })
+
   // the delegated tooltip's data-title gives a number cell's full value where the format
   // rounded it, in body and summary rows; missing values keep their n/a note
   it(`titles rounded number cells with their full value`, () => {
@@ -1213,7 +1223,7 @@ describe(`DataTable`, () => {
     const search_rows = [
       { Model: `Model A`, Note: `great`, style: `background: gold` },
       { Model: `Model B`, Note: `model a lookalike` },
-      { Model: `<b>bold</b> Model C &amp; co`, Note: `` },
+      { Model: `<b>bold</b> Model C &amp; co`, Note: `n/a` },
     ]
     const shown_models = { A: `Model A`, B: `Model B`, C: `bold Model C & co` }
     it.each<[string, TableProps[`search`], string, (keyof typeof shown_models)[]]>([
@@ -1223,6 +1233,7 @@ describe(`DataTable`, () => {
       [`empty query returns all rows`, true, `  `, [`A`, `B`, `C`]],
       [`non-column keys like row style are not searched`, true, `gold`, []],
       [`entities decode before matching`, true, `c & co`, [`C`]],
+      [`placeholder cells search as shown`, true, `n/a`, [`C`]],
       [
         `keys restricts matching to the given columns`,
         { keys: [`Model`] },
@@ -1946,6 +1957,46 @@ describe(`DataTable`, () => {
           ),
         ).toEqual([false, true, false, false, true, false])
       }
+    })
+
+    // missing cells (placeholders, blank or placeholder data-sort-values, bare icons) are gaps
+    // in a numeric column, ±Infinity are numbers, other text makes the column text
+    it.each<[RowData[string][], boolean]>([
+      [[1, `n/a`, 2], true],
+      [[1, 2, `<span data-sort-value="">42</span>`], true],
+      [[1, `<svg></svg>`], true],
+      [[1, `<span data-sort-value="NaN">—</span>`, ` – `], true],
+      [[1, `<span data-sort-value="-Infinity">x</span>`], true],
+      [[1, `timeout`], false],
+    ])(`numeric-col for %j: %s`, (values, numeric) => {
+      mount_table({ data: value_rows(values), columns: plain_columns(`Value`) })
+      expect(doc_query(`td[data-col="Value"]`).classList.contains(`numeric-col`)).toBe(
+        numeric,
+      )
+    })
+
+    it(`gives ±Infinity cells no color or bar and leaves them out of summaries`, () => {
+      mount_table({
+        data: value_rows([1, Infinity, 3]),
+        columns: [
+          ...plain_columns(`Name`),
+          { id: `Value`, label: `Value`, render_as: `both` },
+        ],
+        column_color: value_color,
+        summary: true,
+      })
+      const cells = [...document.querySelectorAll<HTMLElement>(`td[data-col="Value"]`)]
+      expect(cells.map((td) => td.style.getPropertyValue(`--cell-bg`))).toEqual([
+        `rgb(1 0 0)`,
+        ``,
+        `rgb(3 0 0)`,
+      ])
+      expect(cells.map((td) => td.querySelector(`.data-bar`) !== null)).toEqual([
+        true,
+        false,
+        true,
+      ])
+      expect(texts(`tfoot .summary-row td`)).toEqual([`mean`, `2`])
     })
 
     // The dragging class follows the drag state reactively rather than being poked onto the
@@ -3131,6 +3182,61 @@ describe(`DataTable`, () => {
       },
     )
 
+    // data formats write missing cells empty (CSV) or null (JSON), presentation formats as
+    // shown; text-less cells export their data-sort-value
+    const missing_rows = [
+      {
+        Name: `A`,
+        Score: 1,
+        Note: `<span data-sort-value="">n/a <small>x</small></span>`,
+      },
+      { Name: `B`, Score: `n/a`, Note: `<span data-sort-value="ok"><svg></svg></span>` },
+      { Name: `C`, Score: 2, Note: `<span data-sort-value="">42</span>` },
+    ]
+    it.each<[string, string[]]>([
+      [`CSV`, [`Name,Score,Note`, `A,1,`, `B,,ok`, `C,2,`]],
+      [
+        `Markdown`,
+        [
+          `| Name | Score | Note |`,
+          `| :--- | ---: | :--- |`,
+          `| A | 1 | n/a x |`,
+          `| B | n/a | ok |`,
+          `| C | 2 | 42 |`,
+        ],
+      ],
+    ])(`exports missing cells to %s`, async (format, expected) => {
+      const columns = plain_columns(`Name`, `Score`, `Note`)
+      const text = await export_table_text(
+        { data: missing_rows, columns },
+        undefined,
+        format,
+      )
+      expect(text.split(`\n`)).toEqual(expected)
+    })
+
+    it(`renders, summarizes and exports a numeric column with n/a cells`, async () => {
+      const columns = plain_columns(`Name`, `Score`, `Note`)
+      const json = await export_table_text(
+        { data: missing_rows, columns, summary: true },
+        undefined,
+        `JSON`,
+      )
+      expect(JSON.parse(json)).toEqual([
+        { Name: `A`, Score: 1, Note: null },
+        { Name: `B`, Score: null, Note: `ok` },
+        { Name: `C`, Score: 2, Note: null },
+      ])
+      const score = doc_query(`td[data-col="Score"][data-row-idx="1"]`)
+      // the host's own n/a text, not the table's missing note
+      expect([score.textContent?.trim(), score.querySelector(`[data-title]`)]).toEqual([
+        `n/a`,
+        null,
+      ])
+      expect(score.classList.contains(`numeric-col`)).toBe(true)
+      expect(texts(`tfoot .summary-row td`)).toContain(`1.5`)
+    })
+
     it(`text formats copy to the clipboard, TSV for pasting into spreadsheet columns`, async () => {
       mount_table({
         data: [{ Model: `Model\tA\nB`, Score: 1, Value: 2 }],
@@ -3296,6 +3402,15 @@ describe(`DataTable`, () => {
       ],
       datetime_format_for: [dated],
       datetime_mode: [dated, () => click(`.datetime-format-trigger`)],
+      relative_time: [
+        {
+          ...dated,
+          columns: [
+            { id: `Model`, label: `Model` },
+            { id: `Score`, label: `Score`, datetime_format: `relative` as const },
+          ],
+        },
+      ],
       column_picker: [{ show_column_toggle: true }],
       column_filter: [{ show_filters: true }],
       export_panel: [exporting, open_export],

@@ -1,6 +1,6 @@
 ## `sortable`
 
-Click a header to sort its column, again to flip the direction. The sorted header gets `aria-sort`, so style its direction with `th[aria-sort='ascending']` and `th[aria-sort='descending']`, and its background with `--sortable-sorted-bg`.
+Click a header to sort its column, again to flip the direction. The sorted header gets `aria-sort`, so style its direction with `th[aria-sort='ascending']` and `th[aria-sort='descending']`, and its background with `--sortable-sorted-bg`. Cells sort as in `DataTable`: by a `data-sort-value` (the cell's own, else its first descendant's) or else their text. Numbers read as `DataTable` reads them (`1.5 eV`, `1.23 ± 0.05`, `−3`, `inf`), ISO dates sort by instant, and other text sorts in natural order. Numbers come before text, and missing cells (blank, `n/a`, `—`, `NaN`) go last, in both directions. Pass `arrows: { asc: '▲', desc: '▼' }` to change the direction glyphs.
 
 ```svelte example id="attachments-sortable"
 <script lang="ts">

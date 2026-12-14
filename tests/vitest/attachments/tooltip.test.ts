@@ -1,5 +1,6 @@
 import type { TooltipOptions } from '#lib/attachments/index.ts'
 import { escape_layer, tooltip } from '#lib/attachments/index.ts'
+import { flushSync } from 'svelte'
 import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vite-plus/test'
 import {
   create_element,
@@ -10,9 +11,11 @@ import {
   pointer_event,
   press_escape,
   press_key,
+  render,
   stub_props,
   tree_target,
 } from '../index'
+import TooltipRerunHarness from './TooltipRerunHarness.svelte'
 
 describe(`tooltip manager`, () => {
   beforeEach(() => {
@@ -26,7 +29,8 @@ describe(`tooltip manager`, () => {
   ): (() => void) => {
     if (!Object.hasOwn(element, `getBoundingClientRect`))
       mock_rect(element, { left: 100, top: 100, width: 80, height: 30 })
-    options.strategy ??= `absolute`
+    // an explicit `strategy: undefined` keeps the top-layer default
+    if (!Object.hasOwn(options, `strategy`)) options.strategy = `absolute`
     options.open_delay_ms ??= 0
     options.close_delay_ms ??= 0
     const cleanup = tooltip(options)(element)
@@ -103,21 +107,158 @@ describe(`tooltip manager`, () => {
     [`title`, `From title`],
     [`aria-label`, `From aria`],
     [`data-title`, `From data`],
-  ])(`resolves %s content and closes once on repeated cleanup`, (attribute, expected) => {
-    const element = create_element(`button`)
-    element.setAttribute(attribute, expected)
-    const [on_open, on_close] = [vi.fn(), vi.fn()]
-    const cleanup = attach_tooltip(element, { on_open, on_close })
-    pointer_over(element)
+  ])(
+    `resolves %s content and closes once on repeated cleanup`,
+    async (attribute, expected) => {
+      const element = create_element(`button`)
+      element.setAttribute(attribute, expected)
+      const [on_open, on_close] = [vi.fn(), vi.fn()]
+      const cleanup = attach_tooltip(element, { on_open, on_close })
+      pointer_over(element)
 
-    expect(doc_query(`.tooltip-content`).textContent).toBe(expected)
+      expect(doc_query(`.tooltip-content`).textContent).toBe(expected)
+      cleanup()
+      cleanup()
+      await Promise.resolve() // an open tooltip's close waits a microtask for a re-attach
+      expect(on_open).toHaveBeenCalledExactlyOnceWith({
+        trigger: element,
+        via: `pointer`,
+      })
+      expect(on_close).toHaveBeenCalledExactlyOnceWith({
+        trigger: element,
+        via: `visibility`,
+      })
+    },
+  )
+
+  // Svelte re-runs an attachment whose options changed: the old cleanup, then the new
+  // attach in the same task. An open tooltip must survive that (WCAG 1.4.13). The first
+  // attach is absolute unless a row's last entry overrides it; the top-layer default and an
+  // explicit `top-layer` are one strategy.
+  it.each<
+    [string, TooltipOptions | null, string | null, `visibility` | null, TooltipOptions?]
+  >([
+    [`new content`, { content: `Two` }, `Two`, null],
+    [
+      `the default strategy made explicit`,
+      { content: `Two`, strategy: `top-layer` },
+      `Two`,
+      null,
+      { strategy: undefined },
+    ],
+    [
+      `an explicit top-layer strategy left to the default`,
+      { content: `Two`, strategy: undefined },
+      `Two`,
+      null,
+      { strategy: `top-layer` },
+    ],
+    [`a hidden arrow`, { content: `One`, show_arrow: false }, `One`, null],
+    [`emptied content`, { content: `` }, null, `visibility`],
+    [`disabled`, { content: `One`, disabled: true }, null, `visibility`],
+    [`another strategy`, { content: `One`, strategy: `fixed` }, null, `visibility`],
+    [
+      `a trigger refusing its hover`,
+      { content: `One`, trigger: `focus` },
+      null,
+      `visibility`,
+    ],
+    [`no re-attach`, null, null, `visibility`],
+  ])(
+    `re-attaching an open tooltip with %s`,
+    async (_desc, next, expected_text, closed_via, first) => {
+      const element = create_element(`button`)
+      const [on_open, on_close] = [vi.fn(), vi.fn()]
+      const cleanup = attach_tooltip(element, {
+        content: `One`,
+        ...first,
+        on_open,
+        on_close,
+      })
+      pointer_over(element)
+      cleanup()
+      if (next) attach_tooltip(element, { ...next, on_open, on_close })
+      else expect(visible_text()).toBe(`One`) // the close waits a microtask for a re-attach
+      await Promise.resolve()
+      expect(visible_text()).toBe(expected_text)
+      if (expected_text) {
+        const arrow = document.querySelector(`.custom-tooltip-arrow`)
+        expect(arrow !== null).toBe(!(next && `show_arrow` in next))
+      }
+      expect(on_open).toHaveBeenCalledOnce()
+      expect(on_close.mock.calls).toEqual(
+        closed_via ? [[{ trigger: element, via: closed_via }]] : [],
+      )
+    },
+  )
+
+  it(`a delegated root re-attached while open keeps its child's new title stripped`, async () => {
+    const root = create_element(`div`)
+    const child = append_child(root, `title`, `A`)
+    const on_close = vi.fn()
+    const cleanup = attach_tooltip(root, { on_close })
+    pointer_over(child)
+    expect(visible_text()).toBe(`A`)
+    child.title = `B`
     cleanup()
+    const final_cleanup = attach_tooltip(root, { on_close })
+    await Promise.resolve()
+    expect([visible_text(), child.getAttribute(`title`)]).toEqual([`B`, null])
+    expect(on_close).not.toHaveBeenCalled()
+    final_cleanup()
+    await Promise.resolve()
+    expect(child.title).toBe(`B`)
+  })
+
+  it.each([
+    [`a selector it no longer matches`, false, `.nope`],
+    // an ancestor's delegated tooltip would claim the child, but only the same root adopts
+    [`a delegated ancestor`, true, undefined],
+  ])(
+    `a delegated tooltip re-registered by %s closes`,
+    async (_desc, on_parent, delegate) => {
+      const parent = create_element()
+      const root = document.createElement(`div`)
+      parent.append(root)
+      const child = append_child(root, `title`, `A`)
+      const on_close = vi.fn()
+      const cleanup = attach_tooltip(root, { on_close })
+      pointer_over(child)
+      cleanup()
+      attach_tooltip(on_parent ? parent : root, { delegate, on_close })
+      await Promise.resolve()
+      expect(visible_text()).toBeNull()
+      expect([child.title, child.getAttribute(`aria-label`)]).toEqual([`A`, null])
+      expect(on_close).toHaveBeenCalledOnce()
+    },
+  )
+
+  it(`a title root cleaned up while open gets its title back and no aria-label`, async () => {
+    const on_close = vi.fn()
+    const { cleanup, element } = show_tooltip({ on_close })
     cleanup()
-    expect(on_open).toHaveBeenCalledExactlyOnceWith({ trigger: element, via: `pointer` })
+    await Promise.resolve()
+    expect([element.title, element.getAttribute(`aria-label`)]).toEqual([
+      `Tooltip content`,
+      null,
+    ])
     expect(on_close).toHaveBeenCalledExactlyOnceWith({
       trigger: element,
       via: `visibility`,
     })
+  })
+
+  it(`stays open when a Svelte attachment re-runs with new content`, async () => {
+    const on_close = vi.fn()
+    onTestFinished(render(TooltipRerunHarness, { on_close }))
+    const [trigger, change] = document.querySelectorAll(`button`)
+    pointer_over(trigger)
+    expect(visible_text()).toBe(`One`)
+    change.click()
+    flushSync()
+    await Promise.resolve()
+    expect(visible_text()).toBe(`Two`)
+    expect(on_close).not.toHaveBeenCalled()
   })
 
   it.each([
@@ -177,7 +318,7 @@ describe(`tooltip manager`, () => {
   )
 
   // Svelte re-attaches when `disabled` flips, so that's what each toggle simulates here
-  it(`disabled holds the title, never opens, and closes an open tooltip`, () => {
+  it(`disabled holds the title, never opens, and closes an open tooltip`, async () => {
     const outer = create_element()
     attach_tooltip(outer, { content: `Outer`, trigger: `hover` })
     const element = document.createElement(`button`)
@@ -191,6 +332,7 @@ describe(`tooltip manager`, () => {
 
     cleanup()
     cleanup = attach_tooltip(element, { on_open, on_close, disabled: true })
+    await Promise.resolve() // the old registration's release closes it
     expect(on_close).toHaveBeenLastCalledWith({ trigger: element, via: `visibility` })
     expect(element.hasAttribute(`title`)).toBe(false)
     focus_in(element)

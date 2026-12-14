@@ -415,38 +415,66 @@ test(`contrast_color walks slotted content through the slot's painted wrapper`, 
   expect(walked).toEqual({ slotted: true, bg_color: `rgb(10, 10, 10)`, color: `white` })
 })
 
-// computed style resolves what the syntax parser can't, against the root's color-scheme, and
-// an unpainted page shows the browser's own (here dark) canvas
+// computed style resolves what the syntax parser can't, against the root's color-scheme, the
+// canvas paints it to 8-bit sRGB, and an unpainted page shows the browser's own (dark) canvas
 test(`parse_color and get_bg_color resolve browser-only colors and the dark page canvas`, async ({
   page,
 }) => {
   const code = await bundle_contrast_module()
-  await page.emulateMedia({ colorScheme: `dark` })
+  // neither forced colors nor page CSS may reach the probe reading a color
+  await page.emulateMedia({ colorScheme: `dark`, forcedColors: `active` })
   await page.setContent(
-    `<html style="color-scheme: light dark"><body><span></span></body></html>`,
+    `<html style="color-scheme: light dark"><style>* { color: green !important }</style><body><span></span><p style="background: oklch(0.3 0.1 200)"><i></i></p></body></html>`,
   )
   await page.addScriptTag({ content: code })
-  const resolved = await page.evaluate(() => {
+  // mid-gamut colors, where a wrong conversion matrix (skipping the D50 adaptation above
+  // all) would land far off; a translucent one reads back un-premultiplied
+  const colors = [
+    `color-mix(in srgb, red 50%, blue)`,
+    `light-dark(red, blue)`,
+    `oklch(0.7 0.15 30)`,
+    `lab(50 40 -30)`,
+    `hwb(45 60% 10%)`,
+    `color(display-p3 0.8 0.2 0.4)`,
+    `color(rec2020 0.6 0.3 0.8)`,
+    `color(xyz-d50 0.3 0.4 0.2)`,
+    `color(srgb 1 0 0 / 0.5)`,
+    `navy`,
+    `light-dark(blue, rgb(200 100 50 / 0.3))`,
+    `currentcolor`,
+  ]
+  const resolved = await page.evaluate((inputs) => {
     const { contrast_color, get_bg_color, parse_color } = (
       globalThis as unknown as { contrast_module: typeof ContrastModule }
     ).contrast_module
-    const node = document.querySelector(`span`)
-    if (!node) throw new Error(`missing span`)
+    const [node, painted] = [`span`, `i`].map((tag) =>
+      document.querySelector<HTMLElement>(tag),
+    )
+    if (!node || !painted) throw new Error(`missing span or i`)
     contrast_color()(node)
+    contrast_color()(painted) // over the oklch() paragraph
     return {
-      mixed: parse_color(`color-mix(in srgb, red 50%, blue)`),
-      light_dark: parse_color(`light-dark(red, blue)`),
+      parsed: inputs.map(parse_color),
       page: get_bg_color(node),
       text: node.style.color,
+      painted_text: painted.style.color,
     }
-  })
-  // color(srgb 0.5 0 0.5) goes through the sRGB transfer and back: ulp-level drift only
-  const expected_mix = [127.5, 0, 127.5, 1]
-  resolved.mixed?.forEach((channel, idx) =>
-    expect(channel).toBeCloseTo(expected_mix[idx], 9),
-  )
-  expect(resolved.mixed).toHaveLength(4)
-  expect(resolved.light_dark).toEqual([0, 0, 255, 1])
+  }, colors)
+  expect(resolved.parsed).toEqual([
+    [128, 0, 128, 1],
+    [0, 0, 255, 1], // the dark branch, from the root's color-scheme
+    [237, 118, 101, 1],
+    [165, 91, 171, 1],
+    [230, 210, 153, 1],
+    [222, 24, 101, 1],
+    [187, 74, 218, 1],
+    [122, 184, 127, 1],
+    [255, 0, 0, 128 / 255],
+    [0, 0, 128, 1],
+    [200, 100, 50, 0.3], // computed to rgb(), read as text: the canvas reads 199, 99, 50, 77 / 255
+    null, // the canvas would paint it black, so it never gets there
+  ])
+  expect(resolved.painted_text).toBe(`white`)
   expect(resolved.page).not.toBe(`rgb(255 255 255)`)
   expect(resolved.text).toBe(`white`)
 })

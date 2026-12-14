@@ -59,14 +59,14 @@ A repeat with the same `dedupe_key` (default: the message) updates the queued to
       dedupe_key: `delete-${Math.random()}`,
       duration_ms: null,
       action: { label: `Undo`, on_click: () => record(`undo pressed`) },
-      on_close: (toast, { via }) => record(`${via}: ${toast.message}`),
+      on_close: ({ toast, via }) => record(`${via}: ${toast.message}`),
     })
   const spam = () => {
     for (const idx of [1, 2, 3, 4, 5]) {
       store.show(`Background job ${idx} finished`, {
         priority: `success`,
         duration_ms: null,
-        on_close: (toast, { via }) => record(`${via}: ${toast.message}`),
+        on_close: ({ toast, via }) => record(`${via}: ${toast.message}`),
       })
     }
   }
@@ -92,7 +92,7 @@ A repeat with the same `dedupe_key` (default: the message) updates the queued to
 
 Both live regions stay mounted, since a region created together with its first message goes unannounced in several screen readers. Sticky priorities (`warning` and `error` by default, or the `assertive` prop) go to the assertive region and everything else to the polite one, rather than flipping `aria-live` on one region mid-flight, which is just as unreliable.
 
-The countdown pauses while the keyboard is inside the stack or the pointer is over it (`pause_on_hover={false}` drops the latter), so reaching for the action button cannot make it disappear ([WCAG 2.2.1][wcag-timing]). <kbd>Alt</kbd>+<kbd>T</kbd> (`focus_hotkey`, `null` opts out) moves focus to the toast's first control from anywhere, and <kbd>Escape</kbd> dismisses only once focus is inside, so it never fights a dialog for the key. `dismissible={false}` removes the close button and Escape dismissal.
+The countdown pauses while the keyboard is inside the stack or the pointer is over it (`pause_on_hover={false}` drops the latter), so reaching for the action button cannot make it disappear ([WCAG 2.2.1][wcag-timing]). <kbd>Alt</kbd>+<kbd>T</kbd> (<kbd>⌥</kbd>+<kbd>T</kbd> on a Mac, `focus_hotkey`, `null` opts out) moves focus to the toast's first control from anywhere outside a modal dialog, while a toast is up, and <kbd>Escape</kbd> dismisses only once focus is inside, so it never fights a dialog for the key. `dismissible={false}` removes the close button and Escape dismissal.
 
 [wcag-timing]: https://www.w3.org/WAI/WCAG22/Understanding/timing-adjustable
 

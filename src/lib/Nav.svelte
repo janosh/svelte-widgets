@@ -184,24 +184,47 @@
   // `/docs` and `/docs/` name one page. Only slash-less hrefs also match their subpages: a
   // trailing-slash href like the root `/` or a base-path home `/base/` prefixes every page.
   const trim_slash = (path: string) => path.replace(/\/$/u, ``)
-  const matches_page = (path: string) =>
-    pathname !== undefined &&
-    (trim_slash(pathname) === trim_slash(path) || pathname.startsWith(`${path}/`))
+  // URL keeps existing escapes as written: uppercase them so `%c3%a9` and `%C3%A9` match
+  const upper_escapes = (path: string) =>
+    path.replaceAll(/%[\da-f]{2}/giu, (escape) => escape.toUpperCase())
   // Only the most specific matching link is current: a section link like `/docs` stays lit on
   // its subpages, unless the nav also links that subpage (`/docs/api`) itself. Disabled links
   // render as a <span> without aria-current, so they can't claim it either.
   // Holds the link object, not its href, so two links to the same page (`/docs` and
   // `/docs/`) can't both be current.
   const current_link = $derived.by(() => {
+    if (pathname === undefined) return undefined
+    // hrefs may carry a query or hash and spell paths raw or percent-encoded: compare the
+    // same-origin paths a URL parser resolves them to. Hash- or query-only hrefs point into
+    // the current page on every page, so they never name it. Assigning the pathname keeps a
+    // `//x` path from parsing as host x.
+    const page = new URL(`http://nav.invalid`)
+    page.pathname = pathname
+    const page_pathname = upper_escapes(page.pathname)
+    const page_path = trim_slash(page_pathname)
     let best: Route | undefined
-    let best_length = -1
+    let best_rank = -1
     for (const route of checked_routes) {
       if (route.separator) continue
       for (const link of [route, ...(route.children ?? [])]) {
         const { href, disabled } = link
-        if (!href || disabled || !matches_page(href)) continue
-        const length = trim_slash(href).length
-        if (length > best_length) [best, best_length] = [link, length]
+        if (!href || disabled || /^[#?]/u.test(href)) continue
+        // new URL over URL.parse (Safari 18): the library's floor is Safari 17.4, set by
+        // Map.groupBy and Promise.withResolvers. An unparsable href names no page.
+        let url: URL
+        try {
+          url = new URL(href, page)
+        } catch {
+          continue
+        }
+        if (url.origin !== page.origin) continue
+        const link_pathname = upper_escapes(url.pathname)
+        const path = trim_slash(link_pathname)
+        if (path !== page_path && !page_pathname.startsWith(`${link_pathname}/`)) continue
+        // longer paths win; at equal length the plain page link beats its hash or query
+        // variants, and links differing only in query or hash tie, so the first one wins
+        const rank = path.length * 2 + Number(!url.search && !url.hash)
+        if (rank > best_rank) [best, best_rank] = [link, rank]
       }
     }
     return best
@@ -744,9 +767,16 @@
     top: calc(
       var(--nav-burger-inset) + var(--nav-burger-box) + var(--nav-mobile-menu-gap, 0.5rem)
     );
-    /* span the viewport at the burger's inset so page text never shows beside the open menu;
-       --nav-mobile-inset: `1rem auto` hugs the content beside the burger instead */
+    /* hugs the widest entry from the burger's side, up to the inset on the far one;
+       --nav-mobile-width: auto spans both */
     inset-inline: var(--nav-mobile-inset, var(--nav-burger-inset));
+    box-sizing: border-box;
+    width: var(--nav-mobile-width, fit-content);
+    /* fit-content alone outgrows the insets for an entry that can't wrap */
+    max-width: -webkit-fill-available;
+    max-width: stretch;
+    /* stay below the burger where the page's direction differs from the nav's */
+    margin-inline-end: auto;
     background-color: var(--nav-surface-bg);
     border: 1px solid var(--nav-surface-border);
     box-shadow: var(--nav-surface-shadow);

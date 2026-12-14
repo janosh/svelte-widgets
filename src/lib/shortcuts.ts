@@ -14,12 +14,48 @@ const KEY_TOKENS = new Map([
 ])
 const TOKEN_KEYS = new Map([...KEY_TOKENS].map(([key, token]) => [token, key]))
 
+// Matching rules. event.key is tried first. Layouts that type something else on a key fall
+// back to its physical event.code: a Digit* code for any key that is not an ASCII letter or
+// digit (US Shift+1 is `!` but matches `shift+1`), a Key* code only in Alt/Ctrl/Meta chords
+// whose key the layout composed (macOS Option+K is `˚`, German macOS Option+L is `@`, Ctrl+K
+// on a Cyrillic layout is `л`). AltGr (Windows Ctrl+Alt off Apple, Linux AltGraph) types real
+// characters and is never remapped. In a text field an Option-composed character stays typing.
+// Known limitations:
+// - Both fallbacks are positional. On AZERTY bare digit bindings follow the key (`1` fires on
+//   `&`, not on Shift+& which types 1), and on AZERTY, QWERTZ or Dvorak Macs Option chords
+//   name the US key at that position (Option+A on AZERTY sends KeyQ and matches `alt+q`).
+// - On macOS `alt+space`, `alt+/` and other Option chords of non-letter keys never match:
+//   Option types a different character there and only Key*/Digit* codes are remapped.
+// - `!` and `shift+1` match the same US keystroke and are not flagged as conflicting.
+// - hotkey digits are positional (Digit* codes), while viewer_keys matches by character.
+
 // A caseless symbol like `?` or `!` already says in event.key whether Shift produced it (on
 // US layouts Shift+/ arrives as `?` with shiftKey), so `shift` is dropped from its combos and
-// `?` and `shift+?` are one shortcut. Letters fold case and whitespace keys look alike with
-// and without Shift, so for those Shift stays significant.
-const shift_in_key = (key: string): boolean =>
-  /^\S$/u.test(key) && key.toLowerCase() === key.toUpperCase()
+// `?` and `shift+?` are one shortcut. Letters fold case, digits are bound by their Digit*
+// code (`shift+1`), and whitespace keys look alike with and without Shift, so for those
+// Shift stays significant.
+const shift_in_key = (key: string): boolean => /^[^\p{L}\p{N}\s]$/u.test(key)
+
+// A key the layout composed rather than plain ASCII: é, ˚, a dead key, or any character of a
+// Mac Option layer (German Option+L types an ASCII `@`)
+const is_composed = ({ key, altKey, ctrlKey }: KeyboardEvent): boolean =>
+  key === `Dead` ||
+  (key.codePointAt(0) ?? 0) > 0x7e ||
+  (altKey && !ctrlKey && key.length === 1 && primary_modifier() === `meta`)
+
+// The key event.code stands for when event.key is something the layout composed (see the
+// matching rules above), else null
+const code_key = (event: KeyboardEvent): string | null => {
+  const { key, code, altKey, ctrlKey, metaKey } = event
+  if (key !== `Dead` && !/^[^a-z\d]$/iu.test(key)) return null
+  const alt_graph =
+    (ctrlKey && altKey && primary_modifier() !== `meta`) ||
+    (event.getModifierState(`AltGraph`) && !altKey)
+  if (alt_graph) return null
+  const { kind, char } = /^(?<kind>Digit|Key)(?<char>.)$/u.exec(code)?.groups ?? {}
+  if (!char || kind === `Digit`) return char ?? null
+  return is_composed(event) && (altKey || ctrlKey || metaKey) ? char.toLowerCase() : null
+}
 
 export function parse_shortcut(shortcut: string) {
   const parts = shortcut_parts(shortcut, true)
@@ -42,7 +78,7 @@ export function matches_shortcut(
   if (!parsed) return false
   const { key, ctrl, shift, alt, meta } = parsed
   return (
-    event.key.toLowerCase() === key &&
+    (event.key.toLowerCase() === key || code_key(event) === key) &&
     event.ctrlKey === ctrl &&
     (event.shiftKey === shift || shift_in_key(key)) &&
     event.altKey === alt &&
@@ -81,22 +117,42 @@ export type Hotkey = {
   keys: string | string[] // e.g. `mod+k`, `ctrl+shift+p`, `Escape`
   handler: (event: KeyboardEvent) => void
   disabled?: boolean
-  // bare keys are ignored while typing in a text field (chords always fire);
-  // set true for keys that must work either way
+  // bare keys and Option-composed characters are ignored while typing in a text field
+  // (other chords fire); set true for keys that must work either way
   allow_in_inputs?: boolean
   prevent_default?: boolean // default true
 }
 
-// Runs the first matching binding and reports whether one fired
-export function run_hotkeys(event: KeyboardEvent, bindings: Hotkey[]): boolean {
+// In a text field a bare key is typing, and so is an Option-composed character
+const is_typing = (event: KeyboardEvent): boolean =>
+  (!is_modifier_chord(event) ||
+    (event.altKey && !event.ctrlKey && !event.metaKey && is_composed(event))) &&
+  is_typing_event(event)
+
+// Runs the first matching binding and reports whether one fired. With a modal_owner, a match
+// is dropped untouched (no preventDefault, so the key reaches the modal) while a modal
+// <dialog> is open that does not contain the owner; pass document.body to yield to any
+// modal. Shadow-root modals are not seen.
+export function run_hotkeys(
+  event: KeyboardEvent,
+  bindings: Hotkey[],
+  { modal_owner }: { modal_owner?: Element } = {},
+): boolean {
   if (is_composing(event)) return false // mid-IME the keystroke belongs to the editor
-  // outside a chord, a bare key in a text field is typing, not a shortcut
-  const typing = !is_modifier_chord(event) && is_typing_event(event)
   for (const binding of bindings) {
     if (binding.disabled) continue
     const keys = Array.isArray(binding.keys) ? binding.keys : [binding.keys]
     if (!keys.some((key) => matches_shortcut(event, key))) continue
-    if (typing && !binding.allow_in_inputs) continue
+    if (!binding.allow_in_inputs && is_typing(event)) continue
+    if (modal_owner) {
+      // the focused modal is the topmost one (a lower modal's subtree is inert); without
+      // focus in one, the first open modal stands in
+      const origin = event_origin(event)
+      const modal =
+        (origin instanceof Element ? origin.closest(`dialog:modal`) : null) ??
+        modal_owner.ownerDocument.querySelector(`dialog:modal`)
+      if (modal && !modal.contains(modal_owner)) return false
+    }
     if (binding.prevent_default !== false) event.preventDefault()
     binding.handler(event)
     return true
@@ -191,7 +247,7 @@ export function event_to_combo(
   event: KeyboardEvent,
   { mod = true }: { mod?: boolean } = {},
 ): string | null {
-  const key = event.key.toLowerCase()
+  const key = (is_composed(event) ? code_key(event) : null) ?? event.key.toLowerCase()
   if (MODIFIER_EVENT_KEYS.has(key)) return null
   const held: Record<string, boolean> = {
     meta: event.metaKey,
@@ -210,7 +266,6 @@ export function event_to_combo(
 
 // Parsing, formatting, matching and conflict detection all use this grammar.
 function shortcut_parts(combo: string, resolve_mod = false): string[] | null {
-  const primary = primary_modifier()
   const segments = combo
     .toLowerCase()
     .split(`+`)
@@ -219,7 +274,7 @@ function shortcut_parts(combo: string, resolve_mod = false): string[] | null {
   if (segments.at(-1) === `` && segments.at(-2) === ``) segments.splice(-2, 2, `+`)
   const parts = segments.map((part) => {
     const name = MODIFIER_ALIASES.get(part) ?? part
-    return resolve_mod && name === `mod` ? primary : name
+    return resolve_mod && name === `mod` ? primary_modifier() : name
   })
   if (parts.includes(``)) return null
   const keys = parts.filter((part) => !MODIFIER_ORDER.includes(part))

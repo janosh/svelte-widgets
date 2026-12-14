@@ -89,7 +89,7 @@ const mock_offscreen_canvas = (): HTMLCanvasElement & {
     }),
     toBlob: make_mock_toBlob(),
   }
-  // other elements stay real: get_bg_color probes colors with a <div>
+  // other elements stay real: get_bg_color probes colors with a <span>
   vi.spyOn(document, `createElement`).mockImplementation((tag: string) =>
     tag === `canvas`
       ? (canvas as unknown as HTMLElement)

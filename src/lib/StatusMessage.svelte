@@ -64,7 +64,7 @@ unreliable -->
     border-radius: var(--border-radius, 3pt);
     backdrop-filter: blur(8px);
     &.info {
-      border: 2px dashed var(--text-color-muted, #ccc);
+      border: var(--info-border, 1px solid var(--border-color, light-dark(#ccc, #555)));
       background: transparent;
       color: var(--text-color-muted, light-dark(#666, #bbb));
       padding: var(--status-message-padding, 2em);

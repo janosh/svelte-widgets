@@ -6,8 +6,18 @@
   import type { CollapseMode, TocCloseVia, TocHeadingData, TocOpenVia } from './types'
   import { create_key_selector } from './internal/key-selector.svelte.ts'
   import { flash_toc_target, get_heading_visibility } from './toc-utils'
-  import { is_editable_event_target, is_modified_click } from './shortcuts'
-  import { deep_active_element, focus_within, override_style } from './attachments/shared'
+  import {
+    is_editable_event_target,
+    is_modified_click,
+    is_modifier_chord,
+  } from './shortcuts'
+  import {
+    deep_active_element,
+    escape_layer,
+    focus_within,
+    is_composing,
+    override_style,
+  } from './attachments/shared'
   import { fragment_href } from './heading-anchors'
   import { track_open } from './internal/open-state.svelte.ts'
   import { merge_defaults, TOC_LABELS, type TocLabels } from './labels'
@@ -134,9 +144,13 @@
   // distance increase (px) that counts as the user manually scrolling away from a target
   const manual_scroll_threshold_px = 50
   const custom_interactive_selector = `a, button, input, select, textarea, summary, [role="button"], [role="link"], [tabindex]`
-  const is_activation_key = (key: string) => key === `Enter` || key === ` `
+  // Shift+Space and chords (Ctrl+Enter etc.) stay the browser's
+  const is_activation_key = (event: KeyboardEvent) =>
+    !is_modifier_chord(event) &&
+    (event.key === `Enter` || (event.key === ` ` && !event.shiftKey))
 
   let window_width: number = $state(0)
+  let toggle_button: HTMLButtonElement | null = $state(null)
   // ignores spurious scrollend events chrome fires on page load before any real scrolling
   let page_has_scrolled: boolean = $state(false)
   // desktop only
@@ -586,7 +600,7 @@
     if (event.defaultPrevented) return
     if (in_custom_interactive(event.target, event.currentTarget)) return
     if (event instanceof MouseEvent && is_modified_click(event)) return
-    if (event instanceof KeyboardEvent && !is_activation_key(event.key)) return
+    if (event instanceof KeyboardEvent && !is_activation_key(event)) return
     const link =
       event.target instanceof Element
         ? event.target.closest<HTMLAnchorElement>(`a[href]`)
@@ -642,8 +656,29 @@
     })
   })
 
+  // Escape rides the shared layer stack (newest first), so a dialog or popover opened over
+  // the mobile ToC takes the key first. Desktop has nothing to close. Focus inside the
+  // panel moves to the toggle first, or unmounting the panel would drop it on <body>.
+  $effect(() => {
+    if (!open || desktop || !react_to_keys || !react_to_keys.includes(`Escape`)) return
+    return escape_layer((event) => {
+      event.preventDefault()
+      if (focus_within(nav)) toggle_button?.focus()
+      change_open(false, `escape`)
+      return true
+    })
+  })
+
   function on_keydown(event: KeyboardEvent) {
-    if (event.defaultPrevented) return
+    // IME composition, chords (Cmd+Arrow etc.) and Shift+Space (page up) stay the browser's
+    if (
+      event.defaultPrevented ||
+      event.key === `Escape` ||
+      is_composing(event) ||
+      is_modifier_chord(event) ||
+      (event.key === ` ` && event.shiftKey)
+    )
+      return
     if (!react_to_keys || !react_to_keys.includes(event.key)) return
 
     const toc_has_focus = focus_within(nav)
@@ -660,26 +695,19 @@
 
     const focused = deep_active_element()
     // Supplemental links and disclosure controls keep native keyboard behavior.
-    if (event.key !== `Escape` && focused?.closest(`[data-toc-footer]`)) return
+    if (focused?.closest(`[data-toc-footer]`)) return
     if (event.key === `Tab`) {
       if (toc_has_focus) change_open(false, `tab`)
       return
     }
     const focused_li = focused?.closest(`li`)
     if (
-      is_activation_key(event.key) &&
+      is_activation_key(event) &&
       nav?.contains(focused_li ?? null) &&
       in_custom_interactive(focused, focused_li)
     )
       return
-    if (event.key === `Escape`) {
-      // nothing to close on desktop, so leave the key to e.g. an open dialog
-      if (!is_open) return
-      event.preventDefault()
-      change_open(false, `escape`)
-      return
-    }
-    // Navigation must not consume keys owned by outside controls; Escape/Tab are handled above.
+    // Navigation must not consume keys owned by outside controls; Tab is handled above.
     const focus_is_idle =
       !focused || focused === document.body || focused === document.documentElement
     // a text field owns its arrows even when a custom toc_item renders it inside nav
@@ -699,7 +727,7 @@
       focus_toc_item(next_toc_li)
       const next_id = heading_data[toc_items.indexOf(next_toc_li)]?.id
       active_heading = headings.find(({ id }) => id === next_id) ?? null
-    } else if (is_activation_key(event.key)) {
+    } else if (is_activation_key(event)) {
       const link = toc_item
         ? null
         : current_toc_li.querySelector<HTMLAnchorElement>(`a[href]`)
@@ -761,6 +789,7 @@
   no visible way out, only an outside click, Escape or a tab-out -->
   {#if !desktop && (heading_data.length >= min_items || footer)}
     <button
+      bind:this={toggle_button}
       {...open_button_props}
       onclick={(event) => {
         open_button_props.onclick?.(event)

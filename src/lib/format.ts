@@ -51,7 +51,8 @@ export const format_power_ten = (text: string): string =>
   )
 
 export interface FormatLocaleOptions {
-  // significant digits non-integers round to; integers print in full in plain notation
+  // significant digits fractions round to; integer digits always print in full in plain
+  // notation (12345.678 as 12,346, not a padded 12,300)
   digits?: number
   // [low, high]: scientific notation when the rounded magnitude is >= high or below low
   // (zero and non-finite values never are); omit for plain notation throughout
@@ -63,21 +64,22 @@ export interface FormatLocaleOptions {
 }
 
 // Intl.NumberFormat construction costs far more than formatting, and tables call this per
-// cell, so formatters are cached under their locale and options
+// cell, so formatters are cached under their locale and options. `digits` significant digits
+// or all integer digits, whichever keeps more, so integers never round to fake zeros.
 const formatters = new Map<string, Intl.NumberFormat>()
 const cached_format = (
   locale: string | undefined,
   grouping: boolean | 'min2' | 'scientific',
-  digits: number | 'integer',
+  digits: number,
 ): Intl.NumberFormat => {
   const key = `${grouping}:${digits}${locale === undefined ? `` : `:${locale}`}`
   let format = formatters.get(key)
   if (!format) {
     format = new Intl.NumberFormat(locale, {
       ...(grouping === `scientific` ? { notation: grouping } : { useGrouping: grouping }),
-      ...(digits === `integer`
-        ? { maximumFractionDigits: 0 }
-        : { maximumSignificantDigits: digits }),
+      maximumSignificantDigits: digits,
+      maximumFractionDigits: 0,
+      roundingPriority: `morePrecision`,
     })
     evict_oldest(formatters)
     formatters.set(key, format)
@@ -149,7 +151,8 @@ const format_rounded = (value: number, precision: number, si = false): string =>
 const format_integer = (value: number): string => {
   const rounded = Math.round(value)
   return Math.abs(rounded) >= 1e21
-    ? cached_format(`en`, false, `integer`).format(rounded)
+    ? // 1 significant digit, but morePrecision with 0 fraction digits keeps every integer digit
+      cached_format(`en`, false, 1).format(rounded)
     : rounded.toString(10)
 }
 
@@ -254,7 +257,13 @@ const compile_spec = (spec: string): ((value: number) => string) => {
     else {
       // -0 is not below 0, but 1 / -0 is
       let negative = value < 0 || 1 / value < 0
-      body = Number.isNaN(value) ? `NaN` : format_type(Math.abs(value), digits)
+      // ±Infinity print as ∞ for every type but `c` (a character code), where d3 writes
+      // `Infinity` for most
+      body = Number.isNaN(value)
+        ? `NaN`
+        : Number.isFinite(value)
+          ? format_type(Math.abs(value), digits)
+          : `∞`
       if (trim) body = trim_zeros(body)
       // positive exponents drop d3's `+`, which only widens cells and ticks: 1.06e+29 -> 1.06e29,
       // and scientific zero (0e+0, 0.00e+0) is a plain 0
@@ -331,7 +340,8 @@ export const default_spec = (value: number): string => {
 
 // Typographic number formatting from a d3-format spec string; no spec (or ``) picks one from
 // DEFAULT_FMT: 1.23k, 45.6M, 0.123, 1.23e-7. Formats as d3-format's `format(spec)(value)` in its
-// default locale, except positive exponents print without `+` (1.2e6) and scientific zero as 0:
+// default locale, except positive exponents print without `+` (1.2e6), scientific zero as 0
+// and ±Infinity as `∞`/`−∞` with any prefix and suffix (`∞%`, `$∞`; not for `c`):
 // full grammar [[fill]align][sign][symbol][0][width][,][.precision][~][type] with types
 // % b c d e f g n o p r s x X and none, `s` using SI prefixes y z a f p n µ m k M G T P E Z Y.
 // Negatives use U+2212 `−` as d3 does. An invalid spec or unknown type throws, where d3 reads
@@ -339,33 +349,33 @@ export const default_spec = (value: number): string => {
 export const format_num = (value: number, spec?: string): string =>
   spec_formatter(spec === undefined || spec === `` ? default_spec(value) : spec)(value)
 
-// Locale-aware Intl formatting, typeable into a number input: `digits` significant digits
-// (integers in full), optional scientific notation outside `sci_range` (as `1.23e6`, `4.56e-4`,
-// mantissa unpadded), Intl digit grouping and locale. -0 prints as 0, NaN and ±Infinity as
-// Intl's `NaN`, `∞`, `-∞`, negatives with the locale's minus (`-` in en).
+// Locale-aware Intl formatting for display: `digits` significant digits with integer digits
+// in full (12345.678 as 12,346), optional scientific notation outside `sci_range` (as `1.23e6`,
+// `4.56e-4`, mantissa unpadded), Intl digit grouping and locale. Negatives use U+2212 `−` as
+// format_num does (the locale's ASCII `-` replaced, the exponent's kept), -0 prints as 0, NaN
+// as `NaN` and ±Infinity as `∞`/`−∞`.
 export const format_locale = (
   value: number,
   options: FormatLocaleOptions = {},
 ): string => {
   const { digits = 3, sci_range, grouping = `min2`, locale } = options
-  const keep_integer = Number.isInteger(value)
   if (value === 0) value = 0 // Intl would print -0 as `-0`
   // Notation is picked on Intl's own rounding (half away from zero on the shortest decimal),
-  // so it matches the digits shown: 9.995 at 3 digits shows 10, not toPrecision's 9.99
-  const rounded =
-    sci_range && !keep_integer
-      ? Number(cached_format(`en-US`, false, digits).format(value))
-      : value
-  const magnitude = Math.abs(rounded)
-  // NaN, and ±Infinity (Intl's `∞` parses to NaN), fail both comparisons, so stay plain
+  // so it matches the digits shown: 9.995 at 3 digits shows 10, not toPrecision's 9.99.
+  // Rounding moves a value by under half of 10^(1 - digits) relative, so only values that
+  // close to a bound need that extra Intl call (3x slower for every cell before).
+  let magnitude = Math.abs(value)
+  const near = (bound: number) => Math.abs(magnitude - bound) < bound * 10 ** (1 - digits)
+  if (sci_range && (near(sci_range[0]) || near(sci_range[1])))
+    magnitude = Math.abs(Number(cached_format(`en-US`, false, digits).format(value)))
+  // NaN and ±Infinity stay plain
   const sci =
     sci_range !== undefined &&
+    Number.isFinite(value) &&
     magnitude > 0 &&
     (magnitude >= sci_range[1] || magnitude < sci_range[0])
   if (!sci)
-    return cached_format(locale, grouping, keep_integer ? `integer` : digits).format(
-      value,
-    )
+    return cached_format(locale, grouping, digits).format(value).replace(`-`, MINUS)
   const parts = cached_format(locale, `scientific`, digits).formatToParts(value)
   let [mantissa, exponent, in_exponent] = [``, ``, false]
   for (const { type, value: text } of parts) {
@@ -375,7 +385,7 @@ export const format_locale = (
     // RTL locales (ar-EG) wrap the exponent in bidi marks, which belong to Intl's `E`
     else if (!in_exponent) mantissa += text
   }
-  return `${mantissa}e${exponent}`
+  return `${mantissa.replace(`-`, MINUS)}e${exponent}`
 }
 
 // === CSV ===
@@ -383,12 +393,13 @@ export const format_locale = (
 export type CsvCell = number | string | boolean | null | undefined
 
 // RFC 4180 quoting, a lone CR included (readers split records on CR, LF and CRLF alike).
-// Non-finite numbers are missing data, so they print empty, and text starting like a formula
-// (=SUM(...), @cmd), headers included, gets a leading `'` so spreadsheets show it rather
-// than evaluate it; numeric text such as `-2` is no formula.
+// NaN is missing data, so it prints empty (±Infinity as `Infinity`/`-Infinity`, which pandas
+// reads back), and text starting like a formula (=SUM(...), @cmd), headers included, gets a
+// leading `'` so spreadsheets show it rather than evaluate it; numeric text such as `-2` is no
+// formula.
 export const escape_csv_field = (value: CsvCell): string => {
   const field =
-    typeof value === `number` && !Number.isFinite(value)
+    typeof value === `number` && Number.isNaN(value)
       ? ``
       : typeof value === `string` &&
           /^[=+\-@\t\r\n]/u.test(value) &&

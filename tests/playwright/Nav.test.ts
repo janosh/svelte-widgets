@@ -686,9 +686,8 @@ test(`expanded submenu rows are compact and share one continuous guide line`, as
 
 // The panel hangs off the pinned burger but used to restate its corner as its own constants,
 // which drifted as the button grew: it covered the burger's bottom 2px and started 8px to its
-// left. Both now derive from --nav-burger-inset and the button's own box. It spans the
-// viewport at that inset so page text never shows beside the open menu.
-test(`the mobile menu clears the burger and mirrors its inset`, async ({ page }) => {
+// left. Both now derive from --nav-burger-inset and the button's own box.
+test(`the mobile menu clears the burger and hugs its entries`, async ({ page }) => {
   const burger = await open_mobile_nav(page, `/`, 614)
   const menu = page.locator(`nav.mobile .menu`).first()
   await expect(menu).toBeVisible()
@@ -719,11 +718,39 @@ test(`the mobile menu clears the burger and mirrors its inset`, async ({ page })
   expect(menu_box.y, `menu overlaps the burger`).toBeGreaterThanOrEqual(
     burger_box.y + burger_box.height,
   )
-  const viewport_width = page.viewportSize()?.width ?? 0
-  expect(
-    viewport_width - (menu_box.x + menu_box.width),
-    `menu does not span to the burger's inset on the right`,
-  ).toBeCloseTo(burger_box.x, 0)
+  // the entries' own width on this viewport, the burger's inset on a narrower one
+  const content_width = await menu.evaluate((element: HTMLElement) => {
+    element.style.width = `max-content`
+    const { width } = element.getBoundingClientRect()
+    element.style.width = ``
+    return width
+  })
+  expect(menu_box.width, `menu does not hug its entries`).toBeCloseTo(content_width, 0)
+  // an unbreakable entry stops it at the burger's inset, also in an RTL nav on an LTR page
+  await menu.evaluate((element) => {
+    const entry = document.createElement(`span`)
+    entry.textContent = `x`.repeat(200)
+    element.append(entry)
+  })
+  for (const dir of [`ltr`, `rtl`]) {
+    await page
+      .locator(`nav.mobile`)
+      .first()
+      .evaluate((nav, value) => nav.setAttribute(`dir`, value), dir)
+    const box = await menu.boundingBox()
+    expect(box?.x, `${dir} menu left`).toBeCloseTo(burger_box.x, 0)
+    expect(box?.width, `${dir} menu width`).toBeCloseTo(614 - 2 * burger_box.x, 0)
+  }
+  await menu.evaluate((element) => element.lastElementChild?.remove())
+  const [rtl_burger, rtl_menu] = await Promise.all([
+    burger.boundingBox(),
+    menu.boundingBox(),
+  ])
+  if (!rtl_burger || !rtl_menu) throw new Error(`Missing RTL burger or menu geometry`)
+  expect(rtl_menu.x + rtl_menu.width, `RTL menu leaves its burger`).toBeCloseTo(
+    rtl_burger.x + rtl_burger.width,
+    0,
+  )
 })
 
 // Every page, linked from the site nav or not, renders exactly one <main> landmark: the

@@ -10,6 +10,8 @@
   import { track_open } from './internal/open-state.svelte.ts'
   import type {
     CmdAction,
+    CmdEntry,
+    CmdPage,
     CommandMenuCloseVia,
     CommandMenuOpenVia,
     LoadOptionsParams,
@@ -18,10 +20,11 @@
   import type { Hotkey } from './shortcuts'
   import { create_cmd_action_filter, format_cmd_metadata } from './match'
   import { COMMAND_MENU_LABELS, merge_defaults, type CommandMenuLabels } from './labels'
-  import { chain_handlers, clamp_integer } from './utils'
+  import { chain_handlers, clamp_integer, get_label } from './utils'
   import { format_shortcut, run_hotkeys } from './shortcuts'
 
   type DialogEvent = Parameters<NonNullable<HTMLDialogAttributes[`oncancel`]>>[0]
+  type EntryArgs = Parameters<NonNullable<OptionListProps<CmdEntry<Action>>[`option`]>>[0]
 
   let {
     actions,
@@ -57,11 +60,20 @@
     max_recent = 20,
     ...rest
   }: Omit<
-    OptionListProps<Action>,
-    `auto_active_first_option` | `disabled` | `key` | `labels` | `options` | `placeholder`
+    OptionListProps<CmdEntry<Action>>,
+    | `auto_active_first_option`
+    | `children`
+    | `disabled`
+    | `key`
+    | `labels`
+    | `options`
+    | `placeholder`
   > & {
-    actions: Action[]
-    // Called after a menu selection or global shortcut invokes its action.
+    // Leaves run their `action`. An entry with a `children` array instead opens a nested
+    // page. Backspace on an empty query goes back a page, the breadcrumb jumps to any level,
+    // Escape closes the whole menu.
+    actions: CmdEntry<Action>[]
+    // Called after a menu selection or global shortcut invokes a leaf action.
     on_execute?: (detail: { action: Action }) => unknown
     // Each real change of `open` reports once, never on mount.
     on_open?: (detail: { via: CommandMenuOpenVia }) => void
@@ -77,7 +89,10 @@
     // input names, placeholder and no-match row, plus the option list's MultiSelect entries
     labels?: Partial<CommandMenuLabels>
     dialog_props?: HTMLDialogAttributes
-    // run action.shortcut hotkeys globally while the menu is closed (default: true)
+    // run action.shortcut hotkeys globally while the menu is closed (default: true). A page's
+    // shortcut opens the menu on that page. Neither these nor the triggers fire while a modal
+    // dialog outside the menu is open, so a CommandMenu mounted inside another modal stays
+    // inert while that modal is open.
     global_shortcuts?: boolean
     // localStorage key persisting recently triggered actions, which then rank first
     // (most recent on top); null disables
@@ -103,11 +118,30 @@
         })
       : null,
   )
+  // CmdAction takes arbitrary extra keys, so a `children` field on a leaf is user data; the
+  // required `action` callback is what a leaf has and a page lacks
+  const is_page = (entry: CmdEntry<Action>): entry is CmdPage<Action> =>
+    !(`action` in entry)
+  // Every entry with the pages leading to it
+  const walk = (
+    entries: readonly CmdEntry<Action>[],
+    path: CmdPage<Action>[] = [],
+  ): { entry: CmdEntry<Action>; path: CmdPage<Action>[] }[] =>
+    entries.flatMap((entry) => {
+      if (!is_page(entry)) return [{ entry, path }]
+      if (!Array.isArray(entry.children))
+        throw new TypeError(
+          `Command entry '${entry.id}' needs an \`action\` function or a \`children\` array`,
+        )
+      return [{ entry, path }, ...walk(entry.children, [...path, entry])]
+    })
+  const walked = $derived(walk(actions))
+  const static_ids = $derived(validate_cmd_actions(walked.map(({ entry }) => entry)))
   // Reject invalid initial props during SSR, before client effects can run.
-  untrack(() => validate_cmd_actions(actions))
+  untrack(() => static_ids)
   // Includes dynamically loaded options and appended pages.
   $effect(() => {
-    validate_cmd_actions(actions)
+    void static_ids
     validate_cmd_actions(matching_actions)
   })
   // Validate remote batches before the option loader merges and proxies the static matches.
@@ -123,11 +157,13 @@
     return async (params: LoadOptionsParams) => {
       const result = await fetch(params)
       if (params.signal?.aborted) return result
+      const appended = Boolean(params.offset) && !result.replace
       loaded_ids = validate_cmd_actions(
-        result.options,
-        params.offset && !result.replace ? new Set(loaded_ids) : new Set(),
-        validate_cmd_actions(actions),
+        walk(result.options).map(({ entry }) => entry),
+        appended ? new Set(loaded_ids) : new Set(),
+        static_ids,
       )
+      remote_entries = appended ? [...remote_entries, ...result.options] : result.options
       return result
     }
   })
@@ -143,23 +179,55 @@
     if (recent_actions) recent_action_ids = recent_actions.load()
   })
 
+  // === Nested pages ===
+  // Root entries a page id can resolve against: the static actions and the latest remote
+  // batch (no refetch runs while a page is open, so a remote page stays resolvable on it)
+  let remote_entries = $state.raw<CmdEntry<Action>[]>([])
+  // Pages are held by id and resolved against the live entries, so a replaced `actions` prop
+  // updates an open page and its breadcrumb, and a page that disappeared (or stopped being
+  // a page) drops the stack to its last surviving ancestor for good
+  let page_ids = $state.raw<string[]>([])
+  const page_stack = $derived.by(() => {
+    const stack: CmdPage<Action>[] = []
+    let entries: readonly CmdEntry<Action>[] = [...actions, ...remote_entries]
+    for (const id of page_ids) {
+      const page = entries.find((entry) => entry.id === id)
+      if (!page || !is_page(page)) break
+      stack.push(page)
+      entries = page.children
+    }
+    return stack
+  })
+  // forget the unresolved tail, else a page that came back would reopen
+  $effect.pre(() => {
+    if (page_stack.length < page_ids.length)
+      page_ids = page_ids.slice(0, page_stack.length)
+  })
+  const current_page = $derived(page_stack.at(-1))
+  // refocuses the input: an activated breadcrumb unmounts and would drop focus to <body>
+  const go_to = (stack: CmdPage<Action>[]) => {
+    page_ids = stack.map(({ id }) => id)
+    search_text = ``
+    input?.focus()
+  }
+
   // recently triggered actions first (most recent on top), rest keep original order
-  const sorted_actions = $derived.by(() => {
-    if (!recent_actions || recent_action_ids.length === 0) return actions
+  const shown_entries = $derived.by(() => {
+    const entries = current_page?.children ?? actions
+    if (!recent_actions || recent_action_ids.length === 0) return entries
     const rank = new Map(recent_action_ids.map((id, idx) => [id, idx]))
-    return actions.toSorted(
-      (left_action, right_action) =>
-        (rank.get(left_action.id) ?? recent_action_ids.length) -
-        (rank.get(right_action.id) ?? recent_action_ids.length),
+    return entries.toSorted(
+      (left, right) =>
+        (rank.get(left.id) ?? recent_action_ids.length) -
+        (rank.get(right.id) ?? recent_action_ids.length),
     )
   })
 
   // Dynamic actions may contain metadata not present in the static action list.
   const has_action_meta = $derived(
-    Boolean(rest.load_options) ||
-      actions.some(
-        (action) =>
-          action.shortcut || action.description || action.badge || action.metadata,
+    (!current_page && Boolean(rest.load_options)) ||
+      shown_entries.some(
+        (entry) => entry.shortcut || entry.description || entry.badge || entry.metadata,
       ),
   )
   // `$effect.pre` closes before `{#if open}` unmounts so native `onclose` still fires.
@@ -184,6 +252,7 @@
     active_idx = null
     active_option = null
     search_text = ``
+    page_ids = []
   }
 
   // The native dialog closes on its own for Escape and light dismiss; the last input names
@@ -224,14 +293,34 @@
   ])
   // Backdrop clicks close by default even when Escape doesn't (native closedby `none`)
   const backdrop_closes = $derived((dialog_props?.closedby ?? `any`) === `any`)
+  // Backspace on an empty query goes back a page; held down, it stops at the current one
+  const input_bindings = $derived<Hotkey[]>([
+    ...toggle_bindings,
+    {
+      keys: `Backspace`,
+      handler: (event) => {
+        if (!event.repeat) go_to(page_stack.slice(0, -1))
+      },
+      disabled: !page_stack.length || search_text !== ``,
+      allow_in_inputs: true,
+    },
+  ])
   // Bare action shortcuts stay inert while the menu is up: the keyboard belongs to the
-  // search input then.
+  // search input then. Nothing under a disabled page fires.
   const key_bindings = $derived.by(() => {
     if (open || !global_shortcuts) return toggle_bindings
     const bindings = [...toggle_bindings]
-    for (const action of actions)
-      if (action.shortcut && !action.disabled)
-        bindings.push({ keys: action.shortcut, handler: () => execute_action(action) })
+    for (const { entry, path } of walked) {
+      if (!entry.shortcut || entry.disabled || path.some((page) => page.disabled))
+        continue
+      const handler = is_page(entry)
+        ? () => {
+            go_to([...path, entry])
+            change_open(true, `shortcut`)
+          }
+        : () => execute_action(entry)
+      bindings.push({ keys: entry.shortcut, handler })
+    }
     return bindings
   })
 
@@ -252,22 +341,25 @@
     if (open) native_close_via = event.key === `Escape` ? `escape` : null
     // a close key still lands after another handler already called preventDefault
     if (event.defaultPrevented && !(open && close_keys.includes(event.key))) return
-    run_hotkeys(event, key_bindings)
+    // the dialog is only mounted while open, so a closed menu yields to any open modal
+    run_hotkeys(event, key_bindings, { modal_owner: dialog ?? document.body })
   }
 
-  function execute_action(action: Action) {
-    if (action.disabled) return
+  // A page opens instead of running; recents and on_execute track leaves only
+  function execute_action(entry: CmdEntry<Action>) {
+    if (entry.disabled) return
+    if (is_page(entry)) return go_to([...page_stack, entry])
     if (recent_actions)
-      recent_action_ids = recent_actions.remember(action.id, recent_action_ids)
+      recent_action_ids = recent_actions.remember(entry.id, recent_action_ids)
     if (open) close_menu(`select`)
-    action.action(action.label)
-    on_execute?.({ action })
+    entry.action(entry.label)
+    on_execute?.({ action: entry })
   }
 </script>
 
 <svelte:window onkeydown={handle_window_keydown} />
 
-{#snippet action_item({ option }: { option: Action })}
+{#snippet action_item({ option }: { option: CmdEntry<Action> })}
   {@const metadata = format_cmd_metadata(option.metadata)}
   <span class="cmd-action">
     <span class="cmd-label">
@@ -292,6 +384,22 @@
   </span>
 {/snippet}
 
+<!-- every row goes through here, so pages get their chevron and screen-reader cue with a
+caller's option snippet too -->
+{#snippet entry_item(args: EntryArgs)}
+  {#snippet content()}
+    {#if option_snippet}{@render option_snippet(args)}
+    {:else if has_action_meta}{@render action_item(args)}
+    {:else}{get_label(args.option)}{/if}
+  {/snippet}
+  {#if is_page(args.option)}
+    <span class="cmd-page">
+      {@render content()}
+      <span class="sr-only">{msg.opens_page}</span>
+    </span>
+  {:else}{@render content()}{/if}
+{/snippet}
+
 {#if open}
   <dialog
     bind:this={dialog}
@@ -313,10 +421,26 @@
     )}
     onclick={chain_handlers(backdrop.onclick, dialog_props?.onclick)}
   >
+    {#if page_stack.length}
+      <nav aria-label={msg.pages}>
+        <ol class="cmd-pages">
+          <li><button type="button" onclick={() => go_to([])}>{msg.root}</button></li>
+          {#each page_stack as page, idx (page.id)}
+            <li>
+              {#if idx < page_stack.length - 1}
+                <button type="button" onclick={() => go_to(page_stack.slice(0, idx + 1))}
+                  >{page.label}</button
+                >
+              {:else}<span aria-current="page">{page.label}</span>{/if}
+            </li>
+          {/each}
+        </ol>
+      </nav>
+    {/if}
     <OptionList
       {...rest}
-      options={sorted_actions}
-      {load_options}
+      options={shown_entries}
+      load_options={current_page ? undefined : load_options}
       bind:active_index={active_idx}
       bind:active_option
       auto_active_first_option
@@ -335,11 +459,8 @@
       placeholder={msg.search_placeholder}
       key={({ id }) => id}
       on_execute={execute_action}
-      onkeydown={chain_handlers(
-        (event) => run_hotkeys(event, toggle_bindings),
-        onkeydown,
-      )}
-      option={option_snippet ?? (has_action_meta ? action_item : undefined)}
+      onkeydown={chain_handlers((event) => run_hotkeys(event, input_bindings), onkeydown)}
+      option={entry_item}
       --sms-bg="var(--sms-options-bg)"
       --sms-width="var(--cmd-width, min(38rem, 90vw))"
     />
@@ -381,6 +502,49 @@
     opacity: 0.7;
     font-size: var(--cmd-badge-font-size, 0.7em);
   }
+  .cmd-page {
+    display: flex;
+    align-items: center;
+    gap: 0.5em;
+  }
+  .cmd-page::after {
+    content: var(--cmd-page-arrow, '›') / '';
+    margin-inline-start: auto;
+    opacity: 0.6;
+  }
+  .sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .cmd-pages {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.3em;
+    margin: 0 0 4pt;
+    padding: 2pt 6pt;
+    border-radius: 4pt;
+    background: var(--sms-options-bg, Canvas);
+    list-style: none;
+    font-size: 0.8em;
+    li:not(:first-child)::before {
+      content: var(--cmd-crumb-separator, '›') / '';
+      margin-inline-end: 0.3em;
+      opacity: 0.6;
+    }
+    button {
+      padding: 0;
+      border: none;
+      background: none;
+      color: inherit;
+      font: inherit;
+      text-decoration: underline;
+      cursor: pointer;
+    }
+  }
   .cmd-shortcut {
     flex-shrink: 0;
     display: flex;
@@ -407,6 +571,7 @@
     padding: var(--cmd-dialog-padding, 6pt);
     background-color: transparent;
     display: flex;
+    flex-direction: column;
     /* Let command results/popovers escape the dialog; default clipping hides suggestions. */
     overflow: visible;
     color: light-dark(#222, #eee);

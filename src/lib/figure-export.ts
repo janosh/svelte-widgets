@@ -13,7 +13,7 @@
 //   or descendant of the SVG's parent, redrawn as SVG at its on-screen position
 // - set_export_painter, set_export_renderer: canvases redraw at export resolution instead of
 //   being upscaled
-import { parse_color_syntax } from './attachments/contrast-color'
+import { paint_color } from './attachments/contrast-color'
 import { blob_to_data_url } from './browser/download'
 import { clamp, hash_string, to_error, with_timeout } from './utils'
 
@@ -271,10 +271,15 @@ const is_no_paint = (paint: string): boolean =>
 // A computed color as paint every SVG reader takes: color-mix() and the wide-gamut functions
 // compute to `color(srgb …)`, `oklch(…)` and the like, which only browsers parse
 const svg_color = (color: string): string => {
-  const rgba = /^(?:color|(?:ok)?l(?:ab|ch))\(/.test(color) && parse_color_syntax(color)
+  const rgba = /^(?:color|(?:ok)?l(?:ab|ch))\(/.test(color) && paint_color(color)
   if (!rgba) return color
-  const [red, green, blue] = rgba.map(Math.round)
-  const alpha = Math.round(rgba[3] * 1000) / 1000
+  const [red, green, blue, opacity] = rgba
+  // the canvas reads alpha in 8 bits: two decimals unless the byte needs a third, as CSSOM
+  const short = Math.round(opacity * 100) / 100
+  const alpha =
+    Math.round(short * 255) === Math.round(opacity * 255)
+      ? short
+      : Math.round(opacity * 1000) / 1000
   return alpha < 1
     ? `rgba(${red}, ${green}, ${blue}, ${alpha})`
     : `rgb(${red}, ${green}, ${blue})`
@@ -801,7 +806,7 @@ function parse_linear_gradient(background_image: string) {
     return [color, offset]
   })
   // anything else between the commas (a second layer, a px offset, a color hint) is no stop
-  if (!stops.every(([color]) => parse_color_syntax(color))) return null
+  if (!stops.every(([color]) => paint_color(color))) return null
   return { vector, stops }
 }
 

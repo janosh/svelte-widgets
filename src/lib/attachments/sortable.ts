@@ -1,8 +1,18 @@
-export const get_html_sort_value = (element: HTMLElement): string =>
-  element.getAttribute(`data-sort-value`) ??
-  element.querySelector(`[data-sort-value]`)?.getAttribute(`data-sort-value`) ??
-  element.textContent ??
-  ``
+import { compare_sort_vals, key_text_sort_val, present_key } from '../table/cells'
+import type { SortDir } from '../table/data-table'
+
+// A cell's sort key, read as DataTable reads one: its trimmed data-sort-value (its own, else the
+// first descendant's), else its trimmed text. null marks a missing cell: a blank or placeholder
+// key (`n/a`, `—`, `NaN`), with no fallback from such a data-sort-value to the text.
+export const get_html_sort_value = (element: HTMLElement): string | null =>
+  present_key(
+    (
+      element.getAttribute(`data-sort-value`) ??
+      element.querySelector(`[data-sort-value]`)?.getAttribute(`data-sort-value`) ??
+      element.textContent ??
+      ``
+    ).trim(),
+  )
 
 // Visual column of a cell: colspans before it and rowspans from earlier rows of its
 // section (multi-row thead) shift every later column, which cellIndex ignores
@@ -48,6 +58,8 @@ const header_controls = `a, button, input, select, textarea, label, [contentedit
 export interface SortableOptions {
   header_selector?: string
   disabled?: boolean
+  // direction glyphs appended to the sorted header
+  arrows?: Record<SortDir, string>
 }
 
 // Sorts a table by clicking column headers; clicking again flips direction. The sorted header
@@ -56,14 +68,17 @@ export interface SortableOptions {
 export const sortable =
   (options: SortableOptions = {}) =>
   (node: HTMLElement) => {
-    const { header_selector = `thead th`, disabled = false } = options
+    const {
+      header_selector = `thead th`,
+      disabled = false,
+      arrows = { asc: `↑`, desc: `↓` },
+    } = options
 
     if (disabled) return undefined
 
     const headers = node.querySelectorAll<HTMLTableCellElement>(header_selector)
-    const collator = new Intl.Collator(undefined, { numeric: true })
     let sort_col_idx = -1
-    let sort_dir = 1 // 1 = asc, -1 = desc
+    let sort_dir: SortDir = `asc`
 
     const listeners = new AbortController()
     type HeaderState = {
@@ -110,13 +125,13 @@ export const sortable =
           reset_header(stored)
           stored.header.style.cursor = `pointer`
         }
-        sort_dir = column === sort_col_idx ? -sort_dir : 1
+        sort_dir = column === sort_col_idx && sort_dir === `asc` ? `desc` : `asc`
         sort_col_idx = column
-        header.setAttribute(`aria-sort`, sort_dir > 0 ? `ascending` : `descending`)
+        header.setAttribute(`aria-sort`, sort_dir === `asc` ? `ascending` : `descending`)
         header.style.backgroundColor = `var(--sortable-sorted-bg, rgba(255, 255, 255, 0.1))`
         state.arrow = header.ownerDocument.createElement(`span`)
         state.arrow.className = `sort-arrow`
-        state.arrow.textContent = ` ${sort_dir > 0 ? `↑` : `↓`}`
+        state.arrow.textContent = ` ${arrows[sort_dir]}`
         header.append(state.arrow)
 
         const table_body = node.querySelector(`tbody`)
@@ -126,22 +141,15 @@ export const sortable =
         const rows = Array.from(
           table_body.querySelectorAll<HTMLTableRowElement>(`:scope > tr`),
           (row) => {
-            // Missing cells sort last, as do cells spanning in from an earlier column
-            // (placeholder rows). Read each cell once per click.
+            // Keyed and compared as DataTable sorts: missing cells, and cells spanning in from
+            // an earlier column (placeholder rows), last and numbers before text in either
+            // direction. Read each cell once per click.
             const cell = cell_at(row, column)
-            return [row, cell ? get_html_sort_value(cell).trim() : ``] as const
+            const text = cell ? get_html_sort_value(cell) : null
+            return [row, text === null ? null : key_text_sort_val(text)] as const
           },
         )
-        rows.sort(([, val_1], [, val_2]) => {
-          if (val_1 === val_2) return 0
-          if (val_1 === ``) return 1 // empty/whitespace cells last in either direction
-          if (val_2 === ``) return -1
-          const [num_1, num_2] = [Number(val_1), Number(val_2)]
-          const [text_1, text_2] = [Number.isNaN(num_1), Number.isNaN(num_2)]
-          // non-numeric values sort after numeric ones
-          if (text_1 !== text_2) return text_1 ? sort_dir : -sort_dir
-          return sort_dir * (text_1 ? collator.compare(val_1, val_2) : num_1 - num_2)
-        })
+        rows.sort(([, val_1], [, val_2]) => compare_sort_vals(val_1, val_2, sort_dir))
 
         for (const [row] of rows) table_body.append(row)
       }

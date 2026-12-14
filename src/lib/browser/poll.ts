@@ -56,10 +56,8 @@ export const start_polling = (
     if (in_flight) return
     in_flight = true
     const started_ms = Date.now()
-    // The executor calls the task at once and turns a synchronous throw into a rejection
-    void new Promise((resolve) => {
-      resolve(task(signal))
-    })
+    // Promise.try calls the task at once and turns a synchronous throw into a rejection
+    void Promise.try(task, signal)
       .then(
         (value) => {
           if (value !== false) last_run_ms = started_ms

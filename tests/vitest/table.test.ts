@@ -404,23 +404,34 @@ describe(`filters`, () => {
     [3, { kind: `numeric`, min: 1, max: 2 }, false],
     [`abc`, { kind: `numeric`, min: 0 }, false],
     [`0x1f`, { kind: `numeric`, min: 0 }, false], // hex is an ID, not 31
-    [`1e400`, { kind: `numeric`, min: 0 }, false], // overflows to Infinity, no number
+    // overflowing decimal text is no number, Infinity text is
+    [`1e400`, { kind: `numeric`, min: 0 }, false],
+    [`1e400`, { kind: `numeric`, max: 5 }, false],
+    [`−∞`, { kind: `numeric`, max: 5 }, true],
+    [`−∞`, { kind: `numeric`, min: 0 }, false],
+    [`Inf`, { kind: `numeric`, min: 0 }, true],
+    [`INF`, { kind: `numeric`, min: 0 }, false], // a code or label, not a number
     [``, { kind: `numeric`, max: 1 }, false], // blank is missing, not 0
     [5, { kind: `numeric`, max: 5 }, true],
     [`−1.5`, { kind: `numeric`, min: -2, max: -1 }, true], // typeset Unicode minus, as cells read it
     [`oxide`, { kind: `category`, values: [`oxide`] }, true],
-    // missing cells never match a category; real blanks do
-    [null, { kind: `category`, values: [``] }, false],
-    [NaN, { kind: `category`, values: [``, `NaN`] }, false],
+    // every missing cell (null, NaN, blank, placeholders) shares the `` choice
+    [null, { kind: `category`, values: [``] }, true],
+    [NaN, { kind: `category`, values: [`NaN`] }, false],
     [` `, { kind: `category`, values: [``] }, true],
+    [` n/a `, { kind: `category`, values: [``] }, true],
+    [`—`, { kind: `category`, values: [`—`] }, false],
     [`Fe2O3`, { kind: `text`, text: `e2o` }, true],
     [`Fe2O3`, { kind: `text`, text: `cu` }, false],
+    [`xabcx`, { kind: `text`, text: ` abc ` }, true], // the needle is trimmed
+    [null, { kind: `text`, text: `  ` }, true], // a blank needle filters nothing
     // default cell text: dates as ISO strings, other objects as JSON
     [new Date(Date.UTC(2024, 0, 2)), { kind: `text`, text: `2024-01-02t` }, true],
     [{ el: `Fe` }, { kind: `text`, text: `"el":"fe"` }, true],
-    // only finite numbers and decimal text pass a range; NaN, invalid dates and nullish
+    // only numbers and decimal or Infinity text pass a range; NaN, invalid dates and nullish
     // cells have blank text, booleans their own
-    [Infinity, { kind: `numeric`, min: 0 }, false],
+    [Infinity, { kind: `numeric`, min: 0 }, true],
+    [Infinity, { kind: `numeric`, max: 5 }, false],
     [true, { kind: `numeric`, min: 0 }, false],
     [NaN, { kind: `text`, text: `nan` }, false],
     [new Date(NaN), { kind: `text`, text: `invalid` }, false],
@@ -439,22 +450,36 @@ describe(`filters`, () => {
     expect(compile_filter({ kind: `numeric`, min: 1 }, { to_number })(`1.5 ± 0.1`)).toBe(
       true,
     )
-    // a custom is_missing also keeps sentinel cells out of category matches
-    const is_missing = (val: unknown) => val === `n/a`
-    expect(
-      compile_filter({ kind: `category`, values: [`n/a`] }, { is_missing })(`n/a`),
-    ).toBe(false)
+    // a host sentinel joins the missing-cell choice when to_text reads it as ``
+    const missing = { kind: `category` as const, values: [``] }
+    const sentinel_text = (val: unknown) => (val === `?` ? `` : String(val))
+    expect(compile_filter(missing)(`?`)).toBe(false)
+    expect(compile_filter(missing, { to_text: sentinel_text })(`?`)).toBe(true)
   })
 
   const tags = Array.from({ length: CATEGORY_LIMIT + 1 }, (_unused, idx) => `t${idx}`)
   // oxfmt-ignore
   test.each<[string, unknown[], FilterPanelOptions, ReturnType<typeof filter_panel>]>([
-    // distinct, natural order (t2 before t10), missing values skipped
-    [`few strings`, [`t10`, `t2`, null, `t2`], {},
-      { kind: `category`, choices: [`t2`, `t10`] }],
+    // distinct, natural order (t2 before t10), missing values as one last `` choice
+    [`few strings`, [`t10`, `t2`, null, `t2`, `n/a`], {},
+      { kind: `category`, choices: [`t2`, `t10`, ``] }],
+    [`only missing values`, [null, NaN, `n/a`], {}, { kind: `text`, choices: [``] }],
     [`too many strings`, tags, {}, { kind: `text`, choices: [] }],
+    // the missing-cell choice doesn't count toward the cap
+    [`capped strings plus missing`, [...tags.slice(1), null], {},
+      { kind: `category`, choices: [...tags.slice(1), ``] }],
     [`numbers`, [3, `1.5`, NaN, 2], {},
-      { kind: `numeric`, choices: [`1.5`, `2`, `3`], extent: { min: 1.5, max: 3 } }],
+      { kind: `numeric`, choices: [`1.5`, `2`, `3`, ``], extent: { min: 1.5, max: 3 } }],
+    // ±Infinity are numbers that never stretch the extent
+    [`infinite numbers`, [1, Infinity, 3], {},
+      { kind: `numeric`, choices: [`1`, `3`, `Infinity`], extent: { min: 1, max: 3 } }],
+    [`Infinity text`, [`1`, `inf`], {},
+      { kind: `numeric`, choices: [`1`, `inf`], extent: { min: 1, max: 1 } }],
+    // equal infinities order by text, whatever their insertion order
+    [`infinity spellings`, [`inf`, `2`, `Infinity`, `x`], { kind: `category` },
+      { kind: `category`, choices: [`2`, `inf`, `Infinity`, `x`], extent: { min: 2, max: 2 } }],
+    [`infinity spellings reversed`, [`Infinity`, `2`, `inf`, `x`], { kind: `category` },
+      { kind: `category`, choices: [`2`, `inf`, `Infinity`, `x`], extent: { min: 2, max: 2 } }],
     [`numeric override`, [`a`, `b`], { numeric: true },
       { kind: `numeric`, choices: [`a`, `b`] }],
     [`text override, extent still read`, [1, `x`, -2], { kind: `text` },
@@ -463,10 +488,10 @@ describe(`filters`, () => {
     // blanks are gaps in a numeric column, still listed as blank
     [`numbers with blanks`, [1, ``, 2.5, ` `, 3], {},
       { kind: `numeric`, choices: [`1`, `2.5`, `3`, ``], extent: { min: 1, max: 3 } }],
-    // numbers by value (decimals, negatives), then text in natural order
+    // numbers by value (decimals, negatives), then text in natural order, missing last
     [`mixed numbers and text`, [0.5, 0.25, `N/A`, 1.75, -2, -10, 0.125, `n10`, `n9`], {},
       { kind: `category`, extent: { min: -10, max: 1.75 },
-        choices: [`-10`, `-2`, `0.125`, `0.25`, `0.5`, `1.75`, `N/A`, `n9`, `n10`] }],
+        choices: [`-10`, `-2`, `0.125`, `0.25`, `0.5`, `1.75`, `n9`, `n10`, ``] }],
     [`custom cap`, [`a`, `b`, `c`], { category_limit: 2 }, { kind: `text`, choices: [] }],
   ])(`filter_panel: %s`, (_desc, values, options, expected) => {
     expect(filter_panel(values, options)).toEqual(expected)

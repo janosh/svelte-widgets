@@ -60,9 +60,17 @@ export const to_error = (value: unknown): Error => {
 // pair, so `T < 300 K and P > 1 bar` read back as `T  1 bar`. Quoted attribute values may
 // hold `>` (`title="x>0"`), so they are skipped whole. Outside quotes the run stops at `<`:
 // with `[^>"']` every unclosed `<` rescanned to the end of input (quadratic), at the cost of
-// reading a malformed `<b c <i>` as text up to the `<i>` tag.
-export const HTML_TAG_SRC = String.raw`<(?:/?[a-z]|!)(?:[^<>"']|"[^"]*"|'[^']*')*>`
-const HTML_TAG_RE = new RegExp(HTML_TAG_SRC, `gi`)
+// reading a malformed `<b c <i>` as text up to the `<i>` tag. Comments come first and end at
+// `-->` (or `--!>`) whatever they hold, as in HTML: `<!-->` and `<!--->` are empty ones and an
+// unclosed one runs to the end of input.
+export const HTML_TAG_SRC = String.raw`<!--(?:-?>|[^]*?(?:--!?>|$))|<(?:/?[a-z]|!)(?:[^<>"']|"[^"]*"|'[^']*')*>`
+const HTML_TAG_RE = /* @__PURE__ */ new RegExp(HTML_TAG_SRC, `gi`)
+// One attribute per match in a start tag's attribute text, as groups [name (compare it
+// lowercased), double-quoted, single-quoted, unquoted value]; numbered, as named groups cost
+// an object per match. As in HTML, `/` separates attributes like whitespace, and a quoted value
+// can't start a match (`title="id=x"`); \x60 is a backtick. A source, not a shared /g regex:
+// an exec loop that returns early leaves lastIndex set, and matchAll starts from it.
+export const HTML_ATTR_SRC = String.raw`(?:^|[\s/])([^\s/"'=<>\x60]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>\x60]+))?)?`
 // Tags only, entities kept, for plain-text uses (titles, search records, lengths). Not a sanitizer:
 // a split tag reassembles (`<<b>img onerror=x>` leaves `<img onerror=x>`), so escape_html or
 // sanitize the result before it reaches {@html} or any other HTML sink.
@@ -76,35 +84,62 @@ export const strip_html = (html: string): string => html.replaceAll(HTML_TAG_RE,
 export const DECIMAL_SRC = String.raw`[-+−]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][-+−]?\d+)?`
 
 export const HTML_ENTITY_SRC = String.raw`&(?:#(?<dec>\d+)|#x(?<hex>[\da-f]+)|(?<name>[a-z][\da-z]+));`
-// Named entities common in science; a Map, so `&constructor;` can't hit Object.prototype
-// oxfmt-ignore
-const NAMED_ENTITIES = new Map(Object.entries({
-  amp: `&`, lt: `<`, gt: `>`, quot: `"`, apos: `'`, nbsp: `\u00A0`, thinsp: `\u2009`,
-  ndash: `–`, mdash: `—`, hellip: `…`, minus: `−`, plusmn: `±`, times: `×`, middot: `·`,
-  sdot: `⋅`, deg: `°`, prime: `′`, le: `≤`, ge: `≥`, ne: `≠`, asymp: `≈`, infin: `∞`,
-  sup2: `²`, sup3: `³`, rarr: `→`, larr: `←`, micro: `µ`, angst: `Å`, Aring: `Å`, aring: `å`,
-  Auml: `Ä`, auml: `ä`, Ouml: `Ö`, ouml: `ö`, Uuml: `Ü`, uuml: `ü`, eacute: `é`, egrave: `è`,
-  ccedil: `ç`, ntilde: `ñ`, szlig: `ß`, sigmaf: `ς`,
-}))
-const GREEK_NAMES = `alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi omicron pi rho sigma tau upsilon phi chi psi omega`
-for (const [idx, name] of GREEK_NAMES.split(` `).entries()) {
-  const letter = `αβγδεζηθικλμνξοπρστυφχψω`[idx]
-  NAMED_ENTITIES.set(name, letter)
-  NAMED_ENTITIES.set(name[0].toUpperCase() + name.slice(1), letter.toUpperCase())
+// Entity names: every HTML 4 name plus a few later ones, in a Map so `&constructor;` can't hit
+// Object.prototype. Built on first use, so importers of other utils don't keep the table.
+// The same table decides on server and client, so SSR text matches the first client render.
+const build_named_entities = (): Map<string, string> => {
+  const entities = new Map<string, string>()
+  // `name char` pairs, space-separated (the space-like chars are escapes, which split keeps)
+  // oxfmt-ignore
+  const pairs = `amp & lt < gt > quot " apos ' AMP & LT < GT > QUOT " COPY © REG ®
+    OElig Œ oelig œ Scaron Š scaron š Yuml Ÿ fnof ƒ circ ˆ tilde ˜ ensp   emsp  
+    thinsp   zwnj ‌ zwj ‍ lrm ‎ rlm ‏ ndash – mdash — lsquo ‘ rsquo ’
+    sbquo ‚ ldquo “ rdquo ” bdquo „ dagger † Dagger ‡ bull • hellip … permil ‰ prime ′ Prime ″
+    lsaquo ‹ rsaquo › oline ‾ frasl ⁄ euro € image ℑ weierp ℘ real ℜ trade ™ alefsym ℵ
+    larr ← uarr ↑ rarr → darr ↓ harr ↔ crarr ↵ lArr ⇐ uArr ⇑ rArr ⇒ dArr ⇓ hArr ⇔
+    forall ∀ part ∂ exist ∃ empty ∅ nabla ∇ isin ∈ notin ∉ ni ∋ prod ∏ sum ∑ minus − lowast ∗
+    radic √ prop ∝ infin ∞ ang ∠ and ∧ or ∨ cap ∩ cup ∪ int ∫ there4 ∴ sim ∼ cong ≅ asymp ≈
+    ne ≠ equiv ≡ le ≤ ge ≥ sub ⊂ sup ⊃ nsub ⊄ sube ⊆ supe ⊇ oplus ⊕ otimes ⊗ perp ⊥ sdot ⋅
+    lceil ⌈ rceil ⌉ lfloor ⌊ rfloor ⌋ lang ⟨ rang ⟩ loz ◊ spades ♠ clubs ♣ hearts ♥ diams ♦
+    thetasym ϑ upsih ϒ piv ϖ sigmaf ς hbar ℏ planck ℏ angst Å check ✓ cross ✗`
+    .trim().split(/[ \n]+/)
+  for (let idx = 0; idx < pairs.length; idx += 2) entities.set(pairs[idx], pairs[idx + 1])
+  // Latin-1 names spell U+00A0-U+00FF in code point order
+  // oxfmt-ignore
+  const latin1 = `nbsp iexcl cent pound curren yen brvbar sect uml copy ordf laquo not shy reg macr deg plusmn sup2 sup3 acute micro para middot cedil sup1 ordm raquo frac14 frac12 frac34 iquest Agrave Aacute Acirc Atilde Auml Aring AElig Ccedil Egrave Eacute Ecirc Euml Igrave Iacute Icirc Iuml ETH Ntilde Ograve Oacute Ocirc Otilde Ouml times Oslash Ugrave Uacute Ucirc Uuml Yacute THORN szlig agrave aacute acirc atilde auml aring aelig ccedil egrave eacute ecirc euml igrave iacute icirc iuml eth ntilde ograve oacute ocirc otilde ouml divide oslash ugrave uacute ucirc uuml yacute thorn yuml`
+  for (const [idx, name] of latin1.split(` `).entries())
+    entities.set(name, String.fromCodePoint(0xa0 + idx))
+  const greek = `alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi omicron pi rho sigma tau upsilon phi chi psi omega`
+  for (const [idx, name] of greek.split(` `).entries()) {
+    const letter = `αβγδεζηθικλμνξοπρστυφχψω`[idx]
+    entities.set(name, letter)
+    entities.set(name[0].toUpperCase() + name.slice(1), letter.toUpperCase())
+  }
+  return entities
 }
+let named_entities: Map<string, string> | undefined
 // Visible text of an HTML string without a DOM (SSR-safe). One pass drops tags and decodes
 // entities, so `&amp;lt;` reads `&lt;` and `&l<i></i>t;` stays `&lt;` as in a browser. Unknown
-// entities stay as written. NUL, surrogate and > U+10FFFF references read U+FFFD as in a browser,
-// but &#128;-&#159; stay C1 controls (browsers remap those to Windows-1252: &#128; reads €).
-const HTML_TEXT_RE = new RegExp(`${HTML_TAG_SRC}|${HTML_ENTITY_SRC}`, `gi`)
+// names and references without their `;` stay as written (`?id=1&copy&lang=en` is a URL, not
+// `©`). NUL, surrogate and > U+10FFFF references read U+FFFD as in a browser, but
+// &#128;-&#159; stay C1 controls (browsers remap those to Windows-1252: &#128; reads €).
+// Numbered groups: named ones allocate a groups object per match (2x the time on entity cells).
+const HTML_TEXT_RE = /* @__PURE__ */ new RegExp(
+  String.raw`${HTML_TAG_SRC}|&(?:#(\d+)|#x([\da-f]+)|([a-z][\da-z]+));`,
+  `gi`,
+)
 export const html_to_text = (str: string): string =>
-  str.replaceAll(HTML_TEXT_RE, (match, dec?: string, hex?: string, name?: string) => {
-    if (match.startsWith(`<`)) return ``
-    if (name) return NAMED_ENTITIES.get(name) ?? match
-    const code = hex ? Number.parseInt(hex, 16) : Number(dec)
-    const invalid = code === 0 || (code >= 0xd800 && code <= 0xdfff) || code > 0x10ffff
-    return invalid ? `\uFFFD` : String.fromCodePoint(code)
-  })
+  // without `&` there is no entity to decode: tags drop without a per-match callback
+  !str.includes(`&`)
+    ? strip_html(str)
+    : str.replaceAll(HTML_TEXT_RE, (match, dec?: string, hex?: string, name?: string) => {
+        if (match.startsWith(`<`)) return ``
+        if (name) return (named_entities ??= build_named_entities()).get(name) ?? match
+        const code = hex ? Number.parseInt(hex, 16) : Number(dec)
+        const invalid =
+          code === 0 || (code >= 0xd800 && code <= 0xdfff) || code > 0x10ffff
+        return invalid ? `�` : String.fromCodePoint(code)
+      })
 
 // Escape text for HTML element content and quoted attribute values (also valid XML)
 export const escape_html = (text: string): string =>

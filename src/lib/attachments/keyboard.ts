@@ -6,8 +6,9 @@ import { is_composing } from './shared'
 
 export interface HotkeyOptions {
   bindings: Hotkey[]
-  // listen on the document, for shortcuts that work anywhere; node-scoped by default so a
-  // shortcut dies with the surface that owns it
+  // listen on the document, for shortcuts that work anywhere (but not behind a modal dialog
+  // that does not contain the node); node-scoped by default so a shortcut dies with the
+  // surface that owns it
   global?: boolean
   disabled?: boolean
 }
@@ -23,7 +24,7 @@ export const hotkey =
     const target = global ? node.ownerDocument : node
     const on_keydown = (event: Event) => {
       if (event instanceof KeyboardEvent && !event.defaultPrevented)
-        run_hotkeys(event, bindings)
+        run_hotkeys(event, bindings, { modal_owner: global ? node : undefined })
     }
     target.addEventListener(`keydown`, on_keydown)
     return () => target.removeEventListener(`keydown`, on_keydown)

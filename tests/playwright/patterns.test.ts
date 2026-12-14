@@ -9,7 +9,15 @@ test(`FindBar registers the matching range`, async ({ page }) => {
 
   await expect
     .poll(() =>
-      page.evaluate(() => Array.from(CSS.highlights.get(`find-match`) ?? [], String)),
+      // highlights hold StaticRanges, which have no text: read it through a live Range
+      page.evaluate(() =>
+        Array.from(CSS.highlights.get(`find-match`) ?? [], (static_range) => {
+          const range = document.createRange()
+          range.setStart(static_range.startContainer, static_range.startOffset)
+          range.setEnd(static_range.endContainer, static_range.endOffset)
+          return range.toString()
+        }),
+      ),
     )
     .toEqual([`browser's own`])
 })

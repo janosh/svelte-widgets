@@ -1,6 +1,6 @@
 // Theme helpers free of runes and Svelte imports, so workers and plain-JS bootstraps (embedded
 // notebook widgets) can import them. theme.svelte.ts layers the reactive mode on top.
-import { parse_color_syntax } from './attachments/contrast-color'
+import { parse_color_literal, probe_color } from './attachments/contrast-color'
 
 export const THEME_MODES = [`light`, `dark`, `system`] as const
 export type ThemeMode = (typeof THEME_MODES)[number]
@@ -242,15 +242,10 @@ export const css_var_names = (value: string): string[] =>
 // color-mix()) computes to that literal string, not a color, which canvas and WebGL can't
 // paint. Resolve it as the `color` of a probe inside `node`: the probe inherits the node's
 // custom properties and color-scheme, which picks the light-dark() branch and system colors
-// (Canvas). Visible literal colors pass through as written; rejected values come back unchanged.
+// (Canvas). Visible hex, rgb() and hsl() literals pass through as written; rejected values
+// come back unchanged.
 export const resolve_color_token = (node: Element, value: string): string => {
-  if (!value || (parse_color_syntax(value)?.[3] ?? 0) > 0) return value
-  const probe = document.createElement(`span`)
-  probe.style.color = value
-  if (!probe.style.color) return value
+  if (!value || (parse_color_literal(value)?.[3] ?? 0) > 0) return value
   const host = node instanceof HTMLElement ? node : (node.parentElement ?? document.body)
-  host.append(probe)
-  const color = getComputedStyle(probe).color
-  probe.remove()
-  return color || value
+  return probe_color(host, value) ?? value
 }

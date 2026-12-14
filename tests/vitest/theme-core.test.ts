@@ -258,17 +258,21 @@ test.each([
 
 // Color-function tokens like light-dark() compute to that literal string, which only a browser
 // resolves. happy-dom can't, so a var() value and a stubbed probe style stand in for it.
-test(`resolve_color_token resolves color functions on a removed probe and passes colors through`, () => {
+test(`resolve_color_token resolves color functions on a removed boxless probe and passes colors through`, () => {
   const node = document.createElement(`div`)
   document.body.append(node)
   const real = globalThis.getComputedStyle
-  vi.spyOn(globalThis, `getComputedStyle`).mockImplementation((element) =>
-    element.tagName === `SPAN`
-      ? ({ color: `rgb(24, 23, 28)` } as CSSStyleDeclaration)
-      : real(element),
-  )
-  expect(resolve_color_token(node, `var(--surface)`)).toBe(`rgb(24, 23, 28)`)
+  const probe_displays = new Set<string>()
+  vi.spyOn(globalThis, `getComputedStyle`).mockImplementation((element) => {
+    if (!(element instanceof HTMLSpanElement)) return real(element)
+    probe_displays.add(element.style.display)
+    return { color: `rgb(24, 23, 28)` } as CSSStyleDeclaration
+  })
+  // only hex and rgb() literals skip the probe: a name resolves like any other function
+  for (const value of [`var(--surface)`, `red`])
+    expect(resolve_color_token(node, value)).toBe(`rgb(24, 23, 28)`)
   expect(node.querySelector(`span`)).toBeNull()
-  for (const value of [`#123456`, `red`, ``, `not-a-color`])
+  expect([...probe_displays]).toEqual([`none`]) // a box would lay out everything around it
+  for (const value of [`#123456`, `rgb(1 2 3)`, `white`, ``, `not-a-color`])
     expect(resolve_color_token(node, value)).toBe(value)
 })

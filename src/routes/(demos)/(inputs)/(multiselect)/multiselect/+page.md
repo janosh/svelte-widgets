@@ -141,7 +141,7 @@ Props ordered by how often you'll reach for them.
    required: boolean | number = false
    ```
 
-   For form validation. `true` requires at least 1 selected option, a number sets the minimum count.
+   For form validation. `true` requires at least 1 selected option, a number sets the minimum count. Validity follows the value, including changes from the parent, and updates in the next flush like the hidden input's value: a parent that sets `value` and calls `checkValidity()` in the same tick must `await tick()` first. Adding or removing an option clears the `invalid` styling; an unmet `required` flags it again on the next submit.
 
 ### Commonly Used Props
 
@@ -161,7 +161,7 @@ Props ordered by how often you'll reach for them.
    allow_user_options: boolean | `append` = false
    ```
 
-   Whether users can create new options by typing. `true` = add to selected only, `'append'` = add to both options and selected.
+   Whether users can create new options by typing. `true` = add to selected only, `'append'` = add to both options and selected. Next to number options, typed text becomes a number only when it is canonical (`'42'`, not `'007'`, `'1e3'`, `'0x10'`, `'1.50'`, `'-0'` or `'NaN'`); everything else stays a string, so parse it in `on_create` if you need more.
 
 1. ```ts
    loading: boolean = false
@@ -450,19 +450,19 @@ See the [grouping demo](https://svelte-widgets.janosh.dev/grouping) for live exa
    max_visible_chips: number | null = null
    ```
 
-   Max number of selected chips to render before collapsing the rest into a `+N more` toggle chip (click to expand/collapse). `null` renders all chips. Keyboard chip navigation auto-expands so hidden chips can't be highlighted invisibly. Ignored in `selected_display="input"` mode.
+   Max number of selected chips to render before collapsing the rest into a `+N more` toggle chip (click to expand/collapse). `null` renders all chips. Keyboard chip navigation auto-expands so hidden chips can't be highlighted invisibly. Ignored unless `selected_display="chips"`.
 
 1. ```ts
-   selected_display: 'chips' | 'input' = 'chips'
+   selected_display: 'chips' | 'input' | 'summary' = 'chips'
    ```
 
-   How selected options are shown. `'chips'` renders them as removable tags inside the input. `'input'` writes the selected label straight into the text input (combobox/datalist style) and requires `mode="single"`; other values throw a configuration error. See the [input-dropdown demo](https://svelte-widgets.janosh.dev/input-dropdown).
+   How selected options are shown. `'chips'` renders them as removable tags inside the input. `'summary'` renders one plain, non-interactive line (`labels.selected_summary`, default `N of M selected`; both count distinct keys, M being the `options` plus any selected entries outside them, so with `duplicates` a repeated option counts once) for long selections, such as checkbox lists with `keep_selected_in_dropdown="checkboxes"`, and requires `mode="multiple"` without `load_options` or `max_visible_chips`. `'input'` writes the selected label straight into the text input (combobox/datalist style) and requires `mode="single"`; other values throw a configuration error. See the [input-dropdown demo](https://svelte-widgets.janosh.dev/input-dropdown).
 
 1. ```ts
    virtual_list: boolean | { item_height?: number; overscan?: number } = false
    ```
 
-   Virtualized dropdown rendering for large option lists: only rows near the scroll viewport are rendered as DOM nodes. Pass `true` for defaults or an object to tune `item_height` (px per row, default 30, also applies to group headers; rendered rows are pinned to this height) and `overscan` (extra rows rendered above/below the visible window, default 10). Grouped options are supported, but combining them with `sticky_group_headers` throws a configuration error.
+   Virtualized dropdown rendering for large option lists: only rows near the scroll viewport are rendered as DOM nodes. Pass `true` for defaults or an object to tune `item_height` (px per row, default 30, also applies to group headers; rendered rows are pinned to this height) and `overscan` (extra rows rendered above/below the visible window, default 10). Grouped options are supported, but combining them with `sticky_group_headers` throws a configuration error. Scrolling the active row out of the rendered window drops `aria-activedescendant` (the row is gone from the DOM) but keeps `active_index`, so Enter still selects it and the next arrow key scrolls it back. For large lists, pass `options` as a plain array or `$state.raw`: a deep `$state` proxy adds a trap per option read on every keystroke.
 
 1. ```ts
    min_select: number | null = null
@@ -474,7 +474,7 @@ See the [grouping demo](https://svelte-widgets.janosh.dev/grouping) for live exa
    auto_active_first_option: boolean = false
    ```
 
-   Makes the first enabled option active whenever the open dropdown has no valid active option or the search changes, so Enter selects it.
+   With `false` (default), typing a non-empty search makes the first enabled match active once matches render, late `load_options` results included, so typing then Enter selects it. Opening the list, clearing the text or a bare modifier key activates nothing. `true` additionally keeps the first enabled option active on open, on empty text and whenever the active option disappears.
 
 1. ```ts
    dismiss_on: 'press' | 'release' = 'press'
@@ -516,7 +516,7 @@ See the [grouping demo](https://svelte-widgets.janosh.dev/grouping) for live exa
    labels: Partial<MultiSelectLabels> = {}
    ```
 
-   Overrides for the strings MultiSelect renders itself, merged over the `MULTI_SELECT_LABELS` defaults exported from `svelte-widgets/labels`. Covers the `+N more` / `show less` chip toggle, group headers, the select-all row text (`select_all`, used when `select_all_option` is `true`) and its three disabled titles, the disabled-option and disabled-input tooltips (`option_disabled`, `input_disabled`), the remove buttons' titles (`remove_option`, `remove_all`), screen-reader announcements and form-validity messages. Entries that interpolate a count or a label are functions, so a locale controls its own word order and plural rules. A key set to `undefined` falls back to its default, so `condition ? translation : undefined` is safe. It also holds the dropdown's message rows: `no_matches` shows when the search, or an empty query, yields no options (e.g. a faceted filter whose `load_options` returns nothing; with `allow_user_options`, nothing shows until the user types) and `duplicate_option` when the typed text duplicates a selected option. Set either to `''` to never show it. `create_option_msg` stays a prop since it can be a function of the search state or `null`. Every other component that renders text of its own takes the same prop.
+   Overrides for the strings MultiSelect renders itself, merged over the `MULTI_SELECT_LABELS` defaults exported from `svelte-widgets/labels`. Covers the `+N more` / `show less` chip toggle, group headers, the select-all row text (`select_all`, used when `select_all_option` is `true`, and `deselect_all`) and its three disabled titles, the disabled-option and disabled-input tooltips (`option_disabled`, `input_disabled`), the remove buttons' titles (`remove_option`, `remove_all`), screen-reader announcements and form-validity messages. Entries that interpolate a count or a label are functions, so a locale controls its own word order and plural rules. A key set to `undefined` falls back to its default, so `condition ? translation : undefined` is safe. It also holds the dropdown's message rows: `no_matches` shows when the search, or an empty query, yields no options (e.g. a faceted filter whose `load_options` returns nothing; with `allow_user_options`, nothing shows until the user types) and `duplicate_option` when the typed text duplicates a selected option. Set either to `''` to never show it. `create_option_msg` stays a prop since it can be a function of the search state or `null`. Every other component that renders text of its own takes the same prop.
 
    ```svelte
    <MultiSelect
@@ -533,7 +533,7 @@ See the [grouping demo](https://svelte-widgets.janosh.dev/grouping) for live exa
    select_all_option: boolean | string = false
    ```
 
-   Adds a "Select All" row at the top of the dropdown; a string sets its label.
+   Adds a "Select All" row at the top of the dropdown; a string sets its label. When selected options stay listed (`keep_selected_in_dropdown`) and all of them are selected, the row reads "Deselect all" (label key `deselect_all`) and removes them again, keeping the first `min_select` selections, like group headers with `group_select_all`. Deselecting fires `on_remove_all` and `on_change` with type `remove_all`.
 
 1. ```ts
    select_all_scope: 'visible' | 'matching' = 'visible'
@@ -661,7 +661,7 @@ Each inner element takes an object of HTML attributes (`class`, `style`, `data-*
    matching_options: Option[] = []  // bindable
    ```
 
-   The options matching the current search text.
+   The options matching the current search text. An output: MultiSelect overwrites it after each search or option change, so writes from the parent have no effect.
 
 ### Bindable Props
 
@@ -734,7 +734,7 @@ Example using several snippets:
    on_remove_all={({ options }) => console.log(options)}
    ```
 
-   Fires when selected options are removed at once (remove-all button, `clear_all` shortcut or a group's deselect-all). `options` are the removed ones (not all of them if `min_select` is set).
+   Fires when selected options are removed at once (remove-all button, `clear_all` shortcut, or the select-all row's or a group's deselect-all). `options` are the removed ones (not all of them if `min_select` is set).
 
 1. ```ts
    on_select_all={({ options, scope }) => console.log(options, scope)}
@@ -764,13 +764,13 @@ Example using several snippets:
    on_open={({ via }) => console.log(`Dropdown opened via`, via)}
    ```
 
-   Fires when the dropdown opens. `via` is `'pointer' | 'trigger' | 'focus' | 'keyboard' | 'input' | 'shortcut'`: `pointer` a click on the already focused input or elsewhere on the component (a first click on an unfocused input reports `focus`), `trigger` the expand icon, `focus` focusing the input (also programmatically), `keyboard` Enter or an arrow key, `input` typing and `shortcut` the `open` hotkey.
+   Fires when the dropdown opens. `via` is `'pointer' | 'trigger' | 'focus' | 'keyboard' | 'input' | 'shortcut' | 'programmatic'`: `pointer` a click on the already focused input or elsewhere on the component (a first click on an unfocused input reports `focus`), `trigger` the expand icon, `focus` focusing the input (also programmatically), `keyboard` Enter or an arrow key, `input` typing, `shortcut` the `open` hotkey and `programmatic` a parent setting `open`. Like `on_close`, it fires in the effect flush after `open` changes, not synchronously inside the triggering event.
 
 1. ```ts
    on_close={({ via }) => console.log(`Dropdown closed via`, via)}
    ```
 
-   Fires when the dropdown closes. `via` is `'escape' | 'tab' | 'shortcut' | 'select' | 'blur' | 'pointer' | 'trigger' | 'disabled'`: `select` covers `close_dropdown_on_select` and reaching `max_select`, `pointer` a press outside, `trigger` the expand icon, `shortcut` the `close` hotkey and `disabled` disabling an open dropdown.
+   Fires when the dropdown closes. `via` is `'escape' | 'tab' | 'shortcut' | 'select' | 'blur' | 'pointer' | 'trigger' | 'disabled' | 'programmatic'`: `select` covers `close_dropdown_on_select` and reaching `max_select`, `pointer` a press outside, `trigger` the expand icon, `shortcut` the `close` hotkey, `disabled` disabling an open dropdown and `programmatic` a parent setting `open`. Any close drops the active option. With `close_dropdown_on_select='retain-focus'`, the input is refocused before `on_close` runs and again after it, unless `on_close` moved focus itself.
 
 1. ```ts
    on_parsed_paste={({ added, rejected, overflow, raw_text }) => console.log(added, rejected)}

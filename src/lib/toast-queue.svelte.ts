@@ -43,10 +43,11 @@ export interface ToastAction {
   on_click?: (toast: ToastItem<string>) => void
 }
 
-export type ToastCloseHandler = (
-  toast: ToastItem<string>,
-  detail: { via: ToastLifecycleReason },
-) => void
+// Receives the closed toast and why it closed
+export type ToastCloseHandler = (detail: {
+  toast: ToastItem<string>
+  via: ToastLifecycleReason
+}) => void
 
 export interface ToastRequest<Priority extends string = ToastPriority> {
   message: string
@@ -512,7 +513,7 @@ export class ToastStore<Priority extends string = ToastPriority> {
     // after the queue is committed, so a handler enqueuing a follow-up sees current state
     for (const { toast, reason } of transition.effects) {
       if (reason === `action`) toast.action?.on_click?.(toast)
-      toast.on_close?.(toast, { via: reason })
+      toast.on_close?.({ toast, via: reason })
     }
   }
 

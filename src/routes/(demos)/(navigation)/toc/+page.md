@@ -34,6 +34,8 @@ This site's own TOC uses the Markdown manifest; the example below scopes its one
 </div>
 ```
 
+With focus or the pointer in the ToC, <kbd>↑</kbd>/<kbd>↓</kbd> move the active entry and <kbd>Enter</kbd>/<kbd>Space</kbd> follow it (`react_to_keys` picks which keys it handles). Chords such as <kbd>⌘</kbd>+<kbd>↓</kbd>, <kbd>Shift</kbd>+<kbd>Space</kbd> and keys typed during IME composition stay the browser's. <kbd>Escape</kbd> closes the mobile panel only, after handing focus to its toggle; a dialog opened above it takes the key first.
+
 ### Inside a scrolling pane
 
 In an app, the headings often scroll inside a pane rather than the page. Pass that element as `scroll_root`: headings are queried and observed only inside it, its scrolling moves the active entry, and `active_heading_scroll_offset` counts from its top edge. `update_fragment={false}` keeps a click from rewriting the page URL, whose `#id` could name a heading in another pane. Pair them with `breakpoint={0}` (no mobile panel) and `react_to_keys={false}` (the page keeps its keys).

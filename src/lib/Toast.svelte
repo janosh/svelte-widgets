@@ -15,9 +15,7 @@
     position = `bottom-right`,
     dismissible = true,
     pause_on_hover = true,
-    // Option+T types `†` on Apple keyboards, so the shortcut is bound under both
-    // spellings rather than silently doing nothing on macOS
-    focus_hotkey = [`alt+t`, `alt+†`],
+    focus_hotkey = `alt+t`,
     assertive,
     labels,
     children,
@@ -115,8 +113,10 @@
     void restore_focus()
   }
 
+  // Bound only while a toast is up, so with none on screen Option+T still types `†`.
+  // hotkey({ global }) leaves keys behind a foreign modal dialog alone.
   const bindings = $derived(
-    focus_hotkey?.length
+    active_toast && focus_hotkey?.length
       ? [{ keys: focus_hotkey, allow_in_inputs: true, handler: focus_toast }]
       : [],
   )

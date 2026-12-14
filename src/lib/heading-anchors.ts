@@ -4,6 +4,7 @@ import {
   mask_svelte_expressions,
   strip_svelte_expressions,
 } from './internal/svelte-expressions.ts'
+import { HTML_ATTR_SRC } from './utils'
 
 // Comments, then tags. Quoted attributes may contain `>`; only an unquoted one ends a tag.
 const heading_attrs = String.raw`(?:[^>"']|"[^"]*"|'[^']*')*`
@@ -11,8 +12,6 @@ const markup_regex = new RegExp(
   String.raw`<!--[^]*?-->|<\/?[A-Za-z][^\s/>]*(?<attrs>${heading_attrs})>`,
   `gu`,
 )
-const heading_attr_regex =
-  /(?:^|\s)(?<name>[^\s"'=<>`]+)(?:(?<equals>\s*=\s*)(?:"(?<double>[^"]*)"|'(?<single>[^']*)'|(?<unquoted>[^\s"'=<>`]+))?)?/gu
 const html_string_expression_regex = /\{@html\s+(?<json>"(?:\\.|[^"\\])*")\s*\}/gu
 const tex_annotation_regex =
   /<annotation\b[^>]*encoding="application\/x-tex"[^>]*>(?<tex>[\s\S]*?)<\/annotation>/iu
@@ -100,10 +99,10 @@ export const has_heading_anchor = (inner: string, svelte = true): boolean =>
   [...(svelte ? mask_svelte_expressions(inner) : inner).matchAll(markup_regex)].some(
     (match) =>
       /^<a[\s>]/iu.test(match[0]) &&
-      [...(match.groups?.attrs ?? ``).matchAll(heading_attr_regex)].some(
-        ({ groups }) =>
-          groups?.name.toLowerCase() === `aria-hidden` &&
-          (groups.double ?? groups.single ?? groups.unquoted) === `true`,
+      [...(match.groups?.attrs ?? ``).matchAll(new RegExp(HTML_ATTR_SRC, `g`))].some(
+        ([, name, double, single, unquoted]) =>
+          name.toLowerCase() === `aria-hidden` &&
+          (double ?? single ?? unquoted) === `true`,
       ),
   )
 

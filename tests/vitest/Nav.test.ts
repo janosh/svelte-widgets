@@ -287,11 +287,36 @@ describe(`Nav`, () => {
     [`/docs/`, `/docs`, `page`],
     [`/docs/intro`, `/docs`, `page`],
     [`/base/docs`, `/base/`, null],
-  ])(`aria-current: pathname=%s link=%s -> %s`, (pathname, link_href, expected) => {
-    mount_nav({ routes: [{ href: link_href, label: link_href }], pathname })
-    expect(doc_query(`a[href="${link_href}"]`).getAttribute(`aria-current`)).toBe(
-      expected,
-    )
+    // a query, hash or percent-encoding still names the same page
+    [`/docs`, `/docs#intro`, `page`],
+    [`/docs`, `/docs?tab=api`, `page`],
+    [`/docs/intro`, `/docs?tab=api`, `page`],
+    [`/na%C3%AFve`, `/naïve`, `page`],
+    [`/naïve`, `/na%C3%AFve`, `page`],
+    [`/na%C3%AFve`, `/na%c3%afve`, `page`],
+    [`/na%c3%afve/menu`, `/na%C3%AFve`, `page`],
+    [`/docs`, `/docs/#x`, `page`],
+    // in-page anchors point into every page, so they never name one
+    [`/docs`, `#top`, null],
+    [`/docs`, `?tab=api`, null],
+    // a protocol-relative page path stays a path rather than naming host foo
+    [`//foo/bar`, `/bar`, null],
+    [`/docs/api`, [`/docs`, `#top`], [`page`, null]],
+    [`/about`, `https://example.com/about`, null],
+    // at equal path length the plain link beats its hash or query variant, in any order
+    [`/docs`, [`/docs#intro`, `/docs`], [null, `page`]],
+    [`/docs`, [`/docs?tab=api`, `/docs`], [null, `page`]],
+    // links differing only in query tie, so the first one wins; an unparsable href names no page
+    [`/docs`, [`/docs?tab=a`, `/docs?tab=b`], [`page`, null]],
+    [`/docs`, [`http://[`, `/docs`], [null, `page`]],
+  ])(`aria-current: pathname=%s link=%s -> %s`, (pathname, link_hrefs, expected) => {
+    const route_hrefs = [link_hrefs].flat()
+    mount_nav({ routes: route_hrefs.map((href) => ({ href, label: href })), pathname })
+    expect(
+      route_hrefs.map((href) =>
+        doc_query(`a[href="${href}"]`).getAttribute(`aria-current`),
+      ),
+    ).toEqual([expected].flat())
   })
   // navigating re-checks only the links whose current/active state flips, not all six
   test(`navigating re-runs only the old and new current link`, async () => {

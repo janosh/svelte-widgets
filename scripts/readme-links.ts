@@ -1,7 +1,8 @@
 // Readme links to API symbols point at the line defining them on GitHub. Lines shift with
 // every edit, so the `#L` anchors are derived from each symbol's current definition rather
 // than maintained by hand: `node scripts/readme-links.ts` rewrites them, readme.test.ts fails
-// on stale ones, and the pre-commit hook runs the rewrite when src/lib changes.
+// on stale ones, and the pre-commit hook runs it with `--stage` when src/lib changes.
+import { execFileSync } from 'node:child_process'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 
@@ -48,14 +49,22 @@ export const sync_readme_links = (
 
 if (import.meta.main) {
   const root = resolve(import.meta.dirname, `..`)
+  const stage = process.argv.includes(`--stage`)
+  const git = (...args: string[]) =>
+    execFileSync(`git`, args, { cwd: root, encoding: `utf8` })
+  // --stage syncs what gets committed, so it reads the index instead of the working tree
+  const read = (file: string) =>
+    stage ? git(`show`, `:${file}`) : readFileSync(resolve(root, file), `utf8`)
   for (const readme of [`readme.md`, `src/lib/markdown/readme.md`]) {
-    const path = resolve(root, readme)
-    const { text, stale } = sync_readme_links(readFileSync(path, `utf8`), (file) =>
-      readFileSync(resolve(root, file), `utf8`),
-    )
-    if (stale.length) {
-      writeFileSync(path, text)
-      console.info(`${readme}: ${stale.join(`, `)}`)
+    const { text, stale } = sync_readme_links(read(readme), read)
+    if (!stale.length) continue
+    // staging the rewrite would also commit unstaged edits to the readme
+    if (stage && git(`diff`, `--name-only`, `--`, readme)) {
+      console.error(`readme-links: stage your ${readme} edits first`)
+      process.exit(1)
     }
+    writeFileSync(resolve(root, readme), text)
+    if (stage) git(`add`, readme)
+    console.info(`${readme}: ${stale.join(`, `)}`)
   }
 }
