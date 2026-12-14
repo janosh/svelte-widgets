@@ -98,13 +98,17 @@ for (const [idx, name] of GREEK_NAMES.split(` `).entries()) {
 // but &#128;-&#159; stay C1 controls (browsers remap those to Windows-1252: &#128; reads €).
 const HTML_TEXT_RE = new RegExp(`${HTML_TAG_SRC}|${HTML_ENTITY_SRC}`, `gi`)
 export const html_to_text = (str: string): string =>
-  str.replaceAll(HTML_TEXT_RE, (match, dec?: string, hex?: string, name?: string) => {
-    if (match.startsWith(`<`)) return ``
-    if (name) return NAMED_ENTITIES.get(name) ?? match
-    const code = hex ? Number.parseInt(hex, 16) : Number(dec)
-    const invalid = code === 0 || (code >= 0xd800 && code <= 0xdfff) || code > 0x10ffff
-    return invalid ? `\uFFFD` : String.fromCodePoint(code)
-  })
+  // without `&` there is no entity to decode: tags drop without a per-match callback
+  !str.includes(`&`)
+    ? strip_html(str)
+    : str.replaceAll(HTML_TEXT_RE, (match, dec?: string, hex?: string, name?: string) => {
+        if (match.startsWith(`<`)) return ``
+        if (name) return NAMED_ENTITIES.get(name) ?? match
+        const code = hex ? Number.parseInt(hex, 16) : Number(dec)
+        const invalid =
+          code === 0 || (code >= 0xd800 && code <= 0xdfff) || code > 0x10ffff
+        return invalid ? `\uFFFD` : String.fromCodePoint(code)
+      })
 
 // Escape text for HTML element content and quoted attribute values (also valid XML)
 export const escape_html = (text: string): string =>

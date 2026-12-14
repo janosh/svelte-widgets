@@ -36,8 +36,10 @@ describe(`rows_to_csv`, () => {
     [`@cmd`, `'@cmd`],
     [`\n=1+2`, `"'\n=1+2"`],
     [`-2`, `-2`], // numeric text is no formula
-    [Number.NaN, ``],
-    [-Infinity, ``],
+    [Number.NaN, ``], // missing data
+    [-Infinity, `-Infinity`], // a value pandas reads back
+    [Infinity, `Infinity`],
+    [`-Infinity`, `-Infinity`], // numeric text, no formula
     [`line1\rline2`, `"line1\rline2"`],
   ])(`escape_csv_field(%j) = %j`, (value, expected) => {
     expect(escape_csv_field(value)).toBe(expected)

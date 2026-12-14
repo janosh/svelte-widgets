@@ -15,7 +15,7 @@ export {
   format_datetime,
   infer_datetime_kind,
   is_html_str,
-  is_invalid,
+  is_missing,
   middle_ellipsis_parts,
   MIDDLE_ELLIPSIS_MIN_LENGTH,
   parse_datetime_val,
@@ -23,6 +23,8 @@ export {
   sort_table_rows,
   text_matches_query,
 } from './data'
+// the placeholder texts every table reads as missing: hosts .add() or .delete() their own
+export { MISSING_PLACEHOLDERS } from './cells'
 export * from './data-table'
 export * from './export'
 export * from './filter'

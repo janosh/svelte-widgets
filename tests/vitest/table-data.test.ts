@@ -10,18 +10,21 @@ import {
   type DateTimeFormatMode,
   compute_column_stats,
   discover_columns,
+  filter_panel,
   format_datetime,
   infer_datetime_kind,
+  is_missing,
   middle_ellipsis_parts,
+  MISSING_PLACEHOLDERS,
   parse_datetime_val,
   parse_numeric_val,
   resolve_domain,
   sort_table_rows,
 } from '#lib/table/index.ts'
-import { full_value_title } from '#lib/table/data.ts'
+import { full_value_title, value_text } from '#lib/table/data.ts'
 import { html_to_text } from '#lib/utils.ts'
 import { virtual_window } from '#lib/virtual.ts'
-import { describe, expect, it } from 'vite-plus/test'
+import { describe, expect, it, onTestFinished } from 'vite-plus/test'
 
 describe(`column stats and domains`, () => {
   const values = [...Array.from({ length: 20 }, (_unused_value, idx) => idx * 5), 10_000]
@@ -195,10 +198,74 @@ it.each([1.5, -0, 1e21, -2.5e-7, Infinity])(
   (num) => expect(cell_text(num)).toBe(html_to_text(String(num)).trim()),
 )
 
+// one missing notion: is_missing iff value_text is ``, while cell_text keeps what renders
+const annotated_na = `<span data-sort-value="">n/a <small>no run</small></span>`
+it.each<[CellVal, boolean, string, string]>([
+  [`n/a`, true, ``, `n/a`],
+  [`N/A`, true, ``, `N/A`],
+  [`—`, true, ``, `—`],
+  [`<b>n/a</b>`, true, ``, `n/a`],
+  [`<span data-title="no run">n/a</span>`, true, ``, `n/a`], // a tooltip-annotated placeholder
+  [`<span data-sort-value="NaN">n/a</span>`, true, ``, `n/a`],
+  [`<span data-sort-value=" NaN ">x</span>`, true, ``, `x`],
+  [`<span data-sort-value="">42</span>`, true, ``, `42`],
+  [`<svg></svg>`, true, ``, ``],
+  [``, true, ``, ``],
+  [null, true, ``, ``],
+  [undefined, true, ``, ``],
+  [NaN, true, ``, ``],
+  [new Date(NaN), true, ``, ``],
+  [annotated_na, true, ``, `n/a no run`], // missing, yet renders and searches as shown
+  [`<span data-sort-value="NaN"><svg/></span>`, true, ``, ``],
+  // exact placeholders only, and a usable data-sort-value restores a value
+  [`Na`, false, `Na`, `Na`],
+  [`Nan`, false, `Nan`, `Nan`],
+  [`<span data-sort-value="dash">—</span>`, false, `—`, `—`],
+  [`<span data-sort-value="5"><svg/></span>`, false, `5`, ``],
+  [`<span data-sort-value="ok"><svg/></span>`, false, `ok`, ``],
+  [0, false, `0`, `0`],
+  // data-sort-value read as the DOM reads it: entities decoded, spaced `=`, unquoted
+  [`<span data-sort-value="&minus;3">x</span>`, false, `x`, `x`],
+  [`<span data-sort-value="&mdash;">7</span>`, true, ``, `7`],
+  [`<span data-sort-value="&nbsp;">7</span>`, true, ``, `7`],
+  [`<span data-sort-value = "n/a">7</span>`, true, ``, `7`],
+  [`<span data-sort-value=ok><svg/></span>`, false, `ok`, ``],
+  // known limit of scanning the raw string: attribute-like text in a <code> cell reads as one
+  [`<code>data-sort-value="n/a"</code> 7`, true, ``, `data-sort-value="n/a" 7`],
+])(`%j: is_missing %s, value_text %j, cell_text %j`, (val, missing, value, shown) => {
+  expect([is_missing(val), value_text(val), cell_text(val)]).toEqual([
+    missing,
+    value,
+    shown,
+  ])
+  expect(is_missing(val)).toBe(value_text(val) === ``)
+})
+
+it(`reads host placeholders added to MISSING_PLACEHOLDERS as missing`, () => {
+  onTestFinished(() => {
+    MISSING_PLACEHOLDERS.delete(`--`)
+  })
+  expect(is_missing(`--`)).toBe(false)
+  MISSING_PLACEHOLDERS.add(`--`)
+  expect([is_missing(`--`), value_text(`<b>--</b>`), parse_numeric_val(`--`)]).toEqual([
+    true,
+    ``,
+    null,
+  ])
+})
+
 it.each<[CellVal, number | null]>([
   [42, 42],
-  [Infinity, null],
+  [Infinity, Infinity],
+  [-Infinity, -Infinity],
   [NaN, null],
+  [`inf`, Infinity],
+  [`-Inf`, -Infinity],
+  [`INF`, null], // as likely a code or label: stays text
+  [` −∞ `, -Infinity],
+  [`<span data-sort-value="-Infinity">x</span>`, -Infinity],
+  [`1e400`, null], // overflowing decimal text stays text
+  [`n/a`, null],
   [`1.23 ± 0.05`, 1.23],
   [`-1.5 +- 0.2`, -1.5],
   [`2.890(8)`, 2.89],
@@ -247,13 +314,72 @@ describe(`sort_table_rows`, () => {
     const bad_date = new Date(NaN)
     expect(cell_text(bad_date)).toBe(``)
     const blank_key = `<span data-sort-value="">42</span>` // not sorted by its numeric text
-    // blank text (`` rose above every number when descending) sinks too
-    const missing = [null, ``, undefined, NaN, blank_key, bad_date, ` <b></b>`]
-    const vals = [null, 3, ``, undefined, `a`, 1, NaN, 2, blank_key, bad_date, ` <b></b>`]
+    // blank text and placeholders (both rose above every number when descending) sink too
+    // oxfmt-ignore
+    const missing = [null, ``, undefined, NaN, blank_key, bad_date, ` <b></b>`, `n/a`, `N/A`,
+      `—`, `<b>n/a</b>`, `<span data-sort-value="NaN">n/a</span>`,
+      `<span data-sort-value=" NaN ">x</span>`, `<svg></svg>`]
+    // not placeholders: sort as text
+    const texts = [`<span data-sort-value="dash">—</span>`, `Na`, `Nan`]
+    const vals = [
+      missing[0],
+      3,
+      ...texts,
+      1,
+      ...missing.slice(1, 7),
+      2,
+      ...missing.slice(7),
+    ]
     expect(order(vals, dir)).toEqual([
-      ...(dir === `asc` ? [1, 2, 3, `a`] : [`a`, 3, 2, 1]),
+      ...(dir === `asc` ? [1, 2, 3, ...texts] : [3, 2, 1, ...texts.toReversed()]),
       ...missing, // in their input order
     ])
+  })
+
+  // `timeout` cells in a numeric column rose above every number when descending
+  // few distinct keys over many rows take the ranked path: case-insensitive ties share a rank,
+  // missing cells still sink, and the next criterion (numbers, compared directly) breaks ties
+  it.each<[TableSort[], number[]]>([
+    [[{ column: `cat`, dir: `asc` }], [1, 2, 7, 9, 0, 4, 5, 8, 3, 6]],
+    [
+      [
+        { column: `cat`, dir: `asc` },
+        { column: `id`, dir: `desc` },
+      ],
+      [9, 7, 2, 1, 8, 5, 4, 0, 6, 3],
+    ],
+    [
+      [
+        { column: `cat`, dir: `desc` },
+        { column: `id`, dir: `desc` },
+      ],
+      [8, 5, 4, 0, 9, 7, 2, 1, 6, 3],
+    ],
+  ])(`ranks repeated keys by %j`, (sort, expected_ids) => {
+    const cats = [`b`, `A`, `a`, null, `B`, `b`, `n/a`, `a`, `B`, `A`]
+    const data = cats.map((cat, id) => ({ cat, id }))
+    expect(sort_table_rows(data, sort).map(({ id }) => id)).toEqual(expected_ids)
+  })
+
+  it.each<[TableSort[`dir`], CellVal[]]>([
+    [`asc`, [1, 2, 3, `abc`, `timeout`]],
+    [`desc`, [3, 2, 1, `timeout`, `abc`]],
+  ])(`keeps numbers before text sorting %s`, (dir, expected) => {
+    expect(order([3, `timeout`, 1, `abc`, 2], dir)).toEqual(expected)
+  })
+
+  it.each<[TableSort[`dir`], number[]]>([
+    [`asc`, [3, 0, 4, 2, 1]],
+    [`desc`, [2, 4, 0, 3, 1]],
+  ])(`sorts ±Infinity text as numbers at the ends sorting %s`, (dir, expected_idxs) => {
+    const vals = [
+      1,
+      `abc`,
+      `<span data-sort-value="Infinity">x</span>`,
+      `<span data-sort-value="-inf">y</span>`,
+      2,
+    ]
+    expect(order(vals, dir)).toEqual(expected_idxs.map((idx) => vals[idx]))
   })
 
   // as text, a space sorted before `T` and every UTC offset compared as digits
@@ -272,7 +398,10 @@ describe(`sort_table_rows`, () => {
     // ±Infinity are numbers at the ends, not text after them
     const ascending = [-Infinity, 1, 3, Infinity]
     expect(order([3, Infinity, `x`, -Infinity, 1])).toEqual([...ascending, `x`])
-    expect(order([3, Infinity, -Infinity, 1], `desc`)).toEqual(ascending.toReversed())
+    expect(order([3, Infinity, `x`, -Infinity, 1], `desc`)).toEqual([
+      ...ascending.toReversed(),
+      `x`,
+    ])
     expect(order([`b`, `B`, `a`])).toEqual([`a`, `b`, `B`]) // case-insensitive keeps input order for ties
   })
 
@@ -293,16 +422,19 @@ describe(`sort_table_rows`, () => {
 
   // as text the collator compared digit runs as integers: 1.5 eV after 1.25 eV, -1 before -3
   // oxfmt-ignore
-  it.each<[CellVal[], CellVal[]]>([
+  // descending reverses each type's run, text staying after the numbers
+  it.each<[CellVal[], CellVal[], CellVal[]?]>([
     [[`1.5 eV`, `1.25 eV`, `0.9 eV`], [`0.9 eV`, `1.25 eV`, `1.5 eV`]],
     [[`-1 GPa`, `-3 GPa`, `2 GPa`], [`-3 GPa`, `-1 GPa`, `2 GPa`]],
     // equal numbers: a bare number first, then by text
-    [[`2 meV`, `abc`, `2 eV`, 2, `1e3 K`], [2, `2 eV`, `2 meV`, `1e3 K`, `abc`]],
+    [[`2 meV`, `abc`, `2 eV`, 2, `1e3 K`], [2, `2 eV`, `2 meV`, `1e3 K`, `abc`],
+      [`1e3 K`, `2 meV`, `2 eV`, 2, `abc`]],
     [[`3.10.0`, `3.9.0`], [`3.9.0`, `3.10.0`]], // versions keep natural text order
-    [[`0x1f`, `1 eV`, `0x0a`], [`1 eV`, `0x0a`, `0x1f`]], // so do hex IDs
-  ])(`sorts unit-suffixed numbers %j by their number`, (vals, expected) => {
-    expect(order(vals)).toEqual(expected)
-    expect(order(vals, `desc`)).toEqual(expected.toReversed())
+    // so do hex IDs
+    [[`0x1f`, `1 eV`, `0x0a`], [`1 eV`, `0x0a`, `0x1f`], [`1 eV`, `0x1f`, `0x0a`]],
+  ])(`sorts unit-suffixed numbers %j by their number`, (vals, asc, desc = asc.toReversed()) => {
+    expect(order(vals)).toEqual(asc)
+    expect(order(vals, `desc`)).toEqual(desc)
   })
 
   // the type-mismatch branch answered "the other one first" both ways: not a total order
@@ -390,14 +522,40 @@ describe(`search and filters`, () => {
     [`abc`, { kind: `numeric`, min: 0 }, false],
     [5, { kind: `numeric`, max: 5 }, true],
     [`<i>oxide</i>`, { kind: `category`, values: [`oxide`] }, true],
-    // n/a cells never match a category, blank strings do
-    [null, { kind: `category`, values: [``] }, false],
-    [NaN, { kind: `category`, values: [``] }, false],
-    [``, { kind: `category`, values: [``] }, true],
+    // every missing cell shares the `` choice, nothing else does
+    ...[null, NaN, ``, `n/a`, `<span data-sort-value="">n/a</span>`].map(
+      (val): [CellVal, ColumnFilterValue, boolean] => [
+        val,
+        { kind: `category`, values: [``] },
+        true,
+      ],
+    ),
+    ...[`0`, `Na`, `<span data-sort-value="ok"><svg/></span>`].map(
+      (val): [CellVal, ColumnFilterValue, boolean] => [
+        val,
+        { kind: `category`, values: [``] },
+        false,
+      ],
+    ),
+    [`<span data-sort-value="Infinity">x</span>`, { kind: `numeric`, min: 0 }, true],
     [`Fe2O3`, { kind: `text`, text: `e2o` }, true],
     [`Fe2O3`, { kind: `text`, text: `cu` }, false],
   ])(`cell %j against %j through cell_readers: %j`, (val, filter, expected) => {
     expect(compile_filter(filter, cell_readers)(val)).toBe(expected)
+  })
+
+  const icon = (status: string) => `<span data-sort-value="${status}"><svg/></span>`
+  // oxfmt-ignore
+  it.each<[string, CellVal[], ReturnType<typeof filter_panel>]>([
+    [`missing cells as one last choice`, [null, `n/a`, ``, `b`, `a`],
+      { kind: `category`, choices: [`a`, `b`, ``] }],
+    [`numeric data-sort-values`, [`<span data-sort-value="5">five</span>`, `<span data-sort-value="7">7!</span>`],
+      { kind: `numeric`, choices: [`7!`, `five`], extent: { min: 5, max: 7 } }],
+    [`icons by their data-sort-value`, [icon(`ok`), icon(`fail`), `<svg/>`],
+      { kind: `category`, choices: [`fail`, `ok`, ``] }],
+    [`only missing cells`, [null, NaN, `n/a`], { kind: `text`, choices: [``] }],
+  ])(`filter_panel through cell_readers: %s`, (_desc, values, expected) => {
+    expect(filter_panel(values, cell_readers)).toEqual(expected)
   })
 })
 
@@ -423,6 +581,11 @@ describe(`date/time columns`, () => {
     [1_700_000_000_000, explicit, 1_700_000_000_000],
     [12345, explicit, null], // too small to be a timestamp
     [`<span data-sort-value="1700000000000">x</span>`, explicit, 1_700_000_000_000],
+    // a blank or placeholder data-sort-value marks the cell missing, not its text a timestamp
+    [`<span data-sort-value="">1700000000</span>`, explicit, null],
+    [`<span data-sort-value="n/a">1700000000</span>`, explicit, null],
+    [`<span data-sort-value="">2024-01-02</span>`, plain, null],
+    [`<span data-sort-value="n/a">2024-01-02</span>`, explicit, null],
     [`not a date`, explicit, null],
     [new Date(NaN), plain, null],
   ])(`parse_datetime_val(%j) = %j`, (val, col, expected) => {
@@ -459,8 +622,32 @@ describe(`date/time columns`, () => {
     [now - 60 * 60_000, `relative`, `1h ago`, now],
     [now - 90 * 60_000, `relative`, `1h 30m ago`, now],
     [now - 30_000, `relative`, `0m ago`, now],
+    // months cap at 11, so 360-364 days don't read 12mo
+    ...(
+      [
+        [364, `11mo 4w 6d ago`],
+        [31, `1mo 1d ago`],
+        [61, `2mo 1d ago`],
+        [90, `3mo ago`],
+        [365, `1y ago`],
+      ] as const
+    ).map(([days, text]): [number, DateTimeFormatMode, string, number] => [
+      now - days * 86_400_000,
+      `relative`,
+      text,
+      now,
+    ]),
   ])(`format_datetime(%s, %s) = %s`, (timestamp, mode, expected, now_ms) => {
     expect(format_datetime(timestamp, mode, now_ms)).toBe(expected)
+  })
+
+  it(`words relative times with custom relative_time text`, () => {
+    const french = (parts: readonly (readonly [number, string])[], future: boolean) =>
+      `${future ? `dans` : `il y a`} ${parts.map(([count, unit]) => `${count} ${unit}`).join(`, `)}`
+    expect([
+      format_datetime(now - 90 * 60_000, `relative`, now, french),
+      format_datetime(now + 3 * 86_400_000, `relative`, now, french),
+    ]).toEqual([`il y a 1 h, 30 m`, `dans 3 d`])
   })
 })
 

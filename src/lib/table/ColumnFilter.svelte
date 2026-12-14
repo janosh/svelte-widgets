@@ -165,7 +165,7 @@
               {#if option}
                 {@render option({ value, checked })}
               {:else}
-                {value || msg.blank}
+                {value || msg.no_value}
               {/if}
             </label>
           {/each}
@@ -177,7 +177,7 @@
           placeholder={msg.contains}
           value={filter?.kind === `text` ? filter.text : ``}
           oninput={({ currentTarget: { value: text } }) =>
-            (filter = text ? { kind: `text`, text } : undefined)}
+            (filter = text.trim() ? { kind: `text`, text } : undefined)}
         />
       {/if}
       {#if filter}

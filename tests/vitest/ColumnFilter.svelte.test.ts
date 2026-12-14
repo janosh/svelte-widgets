@@ -83,21 +83,21 @@ describe(`ColumnFilter`, () => {
   })
 
   test(`few distinct values get a checklist, unchecking narrows and rechecking clears`, async () => {
-    const state = mount_filter([`beta`, ``, null, `alpha`, `beta`], {
-      labels: { blank: `(empty)` },
+    const state = mount_filter([`beta`, ``, null, `alpha`, `n/a`, `beta`], {
+      labels: { no_value: `(none)` },
     })
     const labels = () =>
       [...document.querySelectorAll(`.column-filter-choices label`)].map((label) =>
         label.textContent?.trim(),
       )
-    expect(labels()).toEqual([`(empty)`, `alpha`, `beta`]) // null is missing, not blank
+    expect(labels()).toEqual([`alpha`, `beta`, `(none)`]) // blank, null and n/a: one last entry
     const boxes = document.querySelectorAll<HTMLInputElement>(
       `.column-filter-choices input`,
     )
-    await click(boxes[2])
-    expect(state.filter).toEqual({ kind: `category`, values: [``, `alpha`] })
-    expect(boxes[2].checked).toBe(false)
-    await click(boxes[2])
+    await click(boxes[1])
+    expect(state.filter).toEqual({ kind: `category`, values: [`alpha`, ``] })
+    expect(boxes[1].checked).toBe(false)
+    await click(boxes[1])
     expect(state.filter).toBeUndefined() // all allowed again
   })
 
@@ -108,6 +108,17 @@ describe(`ColumnFilter`, () => {
     expect(state.filter).toEqual({ kind: `text`, text: `ab` })
     await fire_input(input, ``, `input`)
     expect(state.filter).toBeUndefined()
+    // whitespace alone filters nothing: inactive, no Clear button
+    await fire_input(input, `  `, `input`)
+    expect(state.filter).toBeUndefined()
+    expect(trigger().classList.contains(`active`)).toBe(false)
+    expect(document.querySelector(`.column-filter-clear`)).toBeNull()
+    // a leading space typed before the first character survives
+    await fire_input(input, ` a`, `input`)
+    expect([state.filter, input.value]).toEqual([{ kind: `text`, text: ` a` }, ` a`])
+    // backspacing to whitespace resets the box, a no-op filter either way
+    await fire_input(input, ` `, `input`)
+    expect([state.filter, input.value]).toEqual([undefined, ``])
   })
 
   test(`renders checklist entries through the option snippet`, () => {

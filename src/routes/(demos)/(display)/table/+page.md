@@ -401,7 +401,18 @@ The same interactions as above with your own markup: Shift/Cmd/Ctrl-drag adds ce
 
 ### Headless pieces
 
-Every part works without the others. Filters are plain data, so `filter_rows(rows, filters)` (or `compile_filter(filter)` for a reusable per-cell test) applies them anywhere, including on a server. Missing cells (`null`, `undefined`, `NaN`, invalid dates) never match a category filter, while real `''` cells list and match as blank. `filter_panel(values)` decides which control a column gets: `numeric` when every value parses as a number, `category` for up to `CATEGORY_LIMIT` (40) distinct values, else `text`, and reads the numeric extent the range inputs show as placeholders. Pass `to_text`, `to_number` and `is_missing` when cells hold markup, units or uncertainties.
+Every part works without the others. Filters are plain data, so `filter_rows(rows, filters)` (or `compile_filter(filter)` for a reusable per-cell test) applies them anywhere, including on a server. Missing cells all share one checklist entry, `''` (labelled `(no value)`, set via `labels.column_filter.no_value`), listed last. `filter_panel(values)` decides which control a column gets: `numeric` when every non-missing value parses as a number, `category` for up to `CATEGORY_LIMIT` (40) distinct values, else `text`, and reads the numeric extent the range inputs show as placeholders. Pass `to_text` and `to_number` when cells hold markup, units or uncertainties (`cell_readers` reads them as `DataTable` does). A `to_text` returns `''` for a missing cell, so hosts with their own placeholders map them to `''`.
+
+**Missing values.** One rule decides what is missing, and `is_missing(val)` exposes it: `null`, `undefined`, `NaN`, invalid dates, blank text, the exact placeholders in `MISSING_PLACEHOLDERS` (by default `n/a`, `N/A`, `NaN`, `nan`, `NAN`, `–` and `—`; an ASCII `-` is a value), and markup whose `data-sort-value` is blank or one of those placeholders, or which has neither a `data-sort-value` nor text (a bare icon). Missing cells sort last in both directions, leave a column numeric, list under `(no value)` and stay out of summaries. Numbers sort before text in both directions, so `timeout` cells stay below a numeric column's values. A usable `data-sort-value` makes any cell a value: `<span data-sort-value="dash">—</span>` reads `—`, and an icon with `data-sort-value="ok"` filters and exports as `ok`. `data-sort-value=""` marks a cell as missing but annotated, e.g. `<span data-sort-value="">n/a <small>no run</small></span>`. `data-sort-value` reads as the browser parses it: quoted or not, with entities decoded (`&minus;3` is −3, `&mdash;` missing). DataTable scans the raw cell string, so attribute-like text inside a cell (`<code>data-sort-value="9"</code>`) also counts as one. Rendering, search and copy use the visible text, so searching `n/a` still finds those rows. Filters, CSV/TSV (`''`) and JSON (`null`) use the value, and Markdown/LaTeX keep the visible text (`n/a`, `—`), except that `null`, `undefined`, `NaN` and invalid-date cells, which render the `missing` label, export empty. `Infinity`, `inf`, `Inf` and `∞`, optionally signed (Python's and Julia's `inf`), read as ±Infinity, while `INF` stays text: they sort at the ends and pass range filters, but get no color or bar and stay out of summaries. Text exports write them as `Infinity`, and JSON writes `null`, since JSON has no infinity.
+
+Hosts with their own placeholders register them once, before any table renders (tables don't re-read cells when the set changes). `relative` date/time cells read like `2h 5m ago`; pass `labels.relative_time` to word them for another language.
+
+```ts
+import { MISSING_PLACEHOLDERS } from 'svelte-widgets/table'
+
+MISSING_PLACEHOLDERS.add(`--`).add(`k. A.`)
+MISSING_PLACEHOLDERS.delete(`NaN`) // keep NaN text as a value
+```
 
 ```ts
 import { CellSelection, compile_filter, table_to_text } from 'svelte-widgets/table'

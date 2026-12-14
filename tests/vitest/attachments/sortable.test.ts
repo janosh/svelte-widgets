@@ -3,16 +3,26 @@ import {
   sortable,
   type SortableOptions,
 } from '#lib/attachments/index.ts'
+import { is_missing, parse_numeric_val, sort_table_rows } from '#lib/table/index.ts'
+import { key_text_sort_val } from '#lib/table/cells.ts'
 import { describe, expect, it, onTestFinished, vi } from 'vite-plus/test'
 import { create_element, press_key } from '../index'
 
 describe(`get_html_sort_value`, () => {
-  it.each([
+  it.each<readonly [string, string, string | null]>([
     [`data-sort-value wins over text`, `<p data-sort-value="key">Text</p>`, `key`],
-    [`an empty data-sort-value stays empty`, `<p data-sort-value="">Text</p>`, ``],
+    [`a padded data-sort-value trimmed`, `<p data-sort-value=" 7 ">Text</p>`, `7`],
+    [`an empty data-sort-value as missing`, `<p data-sort-value="">Text</p>`, null],
+    [`a placeholder data-sort-value as missing`, `<p data-sort-value="n/a">5</p>`, null],
     [`textContent without data-sort-value`, `<p>Element text</p>`, `Element text`],
-    [`an empty element`, `<p></p>`, ``],
-    [`whitespace textContent verbatim`, `<p>   \n\t   </p>`, `   \n\t   `],
+    [`padded textContent trimmed`, `<p>  Mars\n</p>`, `Mars`],
+    [`an empty element as missing`, `<p></p>`, null],
+    [`whitespace textContent as missing`, `<p>   \n\t   </p>`, null],
+    ...[`n/a`, `N/A`, `NaN`, `nan`, `NAN`, `–`, `—`, ` — `].map(
+      (text) => [`placeholder text ${text} as missing`, `<p>${text}</p>`, null] as const,
+    ),
+    [`an ASCII hyphen as a value`, `<p>-</p>`, `-`],
+    [`NA as a value`, `<p>NA</p>`, `NA`],
     [`complete cell text`, `<p>Item <strong>20</strong> kg</p>`, `Item 20 kg`],
     [
       `a child key after text`,
@@ -20,9 +30,9 @@ describe(`get_html_sort_value`, () => {
       `2`,
     ],
     [
-      `an empty child key`,
+      `an empty child key as missing`,
       `<p><span data-sort-value=""></span><span>Label</span></p>`,
-      ``,
+      null,
     ],
     [
       `the first nested key`,
@@ -35,6 +45,25 @@ describe(`get_html_sort_value`, () => {
     const element = host.firstElementChild
     if (!(element instanceof HTMLElement)) throw new TypeError(`bad markup ${markup}`)
     expect(get_html_sort_value(element)).toBe(expected)
+  })
+
+  // DataTable scans the raw HTML string, the attachment asks the DOM: both decode entities,
+  // allow spaces around `=` and unquoted values
+  it.each([
+    [`<span data-sort-value="&minus;3">x</span>`, -3],
+    [`<span data-sort-value="&mdash;">7</span>`, null],
+    [`<span data-sort-value="&nbsp;">7</span>`, null],
+    [`<span data-sort-value = "n/a">7</span>`, null],
+    [`<span data-sort-value=5>x</span>`, 5],
+  ])(`reads %s as DataTable does: %j`, (markup, num) => {
+    const cell = create_element(`td`)
+    cell.innerHTML = markup
+    const key = get_html_sort_value(cell)
+    expect([key === null, key === null ? null : key_text_sort_val(key)]).toEqual([
+      is_missing(markup),
+      num,
+    ])
+    expect(parse_numeric_val(markup)).toBe(num)
   })
 })
 
@@ -178,6 +207,16 @@ describe(`sortable`, () => {
     expect(sortable_header.getAttribute(`aria-sort`)).toBe(`ascending`)
   })
 
+  it(`appends custom arrows`, () => {
+    const table = create_table()
+    attach_sortable(table, { arrows: { asc: `▲`, desc: `▼` } })
+    const [header] = headers_of(table)
+    click(header)
+    expect(header.textContent).toBe(`Planet ▲`)
+    click(header)
+    expect(header.textContent).toBe(`Planet ▼`)
+  })
+
   const one_column = (...cells: string[]) =>
     `<thead><tr><th>Col</th></tr></thead><tbody>${cells.map((val) => `<tr><td>${val}</td></tr>`).join(``)}</tbody>`
   // the placeholder row has no cell at index 1
@@ -211,6 +250,16 @@ describe(`sortable`, () => {
       one_column(`foo`, `10`, `bar`, `2`),
       [`2`, `10`, `bar`, `foo`],
     ],
+    [
+      `numbers as DataTable reads them (units, uncertainty, Unicode minus, inf; no hex)`,
+      one_column(`0x10`, `inf`, `1.5 eV`, `2.890(8)`, `−3`, `1.25 eV`),
+      [`−3`, `1.25 eV`, `1.5 eV`, `2.890(8)`, `inf`, `0x10`],
+    ],
+    [
+      `ISO date-times by instant, not text`,
+      one_column(`2024-01-02T09:00Z`, `2024-01-02T10:00+02:00`),
+      [`2024-01-02T10:00+02:00`, `2024-01-02T09:00Z`],
+    ],
     [`missing cells last`, ragged, [`Bob`, `Alice`, `No data`]],
     [
       `the matched header's own column`,
@@ -231,6 +280,37 @@ describe(`sortable`, () => {
     const headers = headers_of(table)
     click(headers[headers.length - 1])
     expect(column_values(table).map((val) => val?.trim())).toEqual(expected)
+  })
+
+  it(`keeps text below numbers and missing cells last in both directions, as DataTable`, () => {
+    const scores = [
+      [`a`, `n/a`],
+      [`b`, `5`],
+      [`c`, `—`],
+      [`d`, `NaN`],
+      [`e`, `1`],
+      [`f`, `<span data-sort-value="n/a">9</span>`],
+      [`g`, `<span data-sort-value=" ">8</span>`],
+      [`h`, `timeout`],
+      [`i`, `  `],
+    ]
+    const table = create_table(
+      `<thead><tr><th>Name</th><th>Score</th></tr></thead><tbody>${scores
+        .map(([name, score]) => `<tr><td>${name}</td><td>${score}</td></tr>`)
+        .join(``)}</tbody>`,
+    )
+    attach_sortable(table)
+    const score_header = headers_of(table)[1]
+    const rows = scores.map(([name, score]) => ({ name, score }))
+    for (const [dir, expected] of [
+      [`asc`, [`e`, `b`, `h`, `a`, `c`, `d`, `f`, `g`, `i`]],
+      [`desc`, [`b`, `e`, `h`, `a`, `c`, `d`, `f`, `g`, `i`]],
+    ] as const) {
+      click(score_header)
+      expect(column_values(table)).toEqual(expected)
+      const table_order = sort_table_rows(rows, [{ column: `score`, dir }])
+      expect(table_order.map(({ name }) => name)).toEqual(expected)
+    }
   })
 
   // a same-origin iframe's rows are another realm's HTMLTableRowElement: stubbing this

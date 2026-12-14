@@ -22,6 +22,8 @@ export type CellVal =
 export type RowData = { style?: string; class?: ClassValue; [key: string]: CellVal }
 
 export type DateTimeFormatMode = `date` | `time` | `datetime` | `iso` | `relative`
+// units of `relative` date/time text, coarsest first: years, 30-day months, weeks, days, hours, minutes
+export type TimeUnit = `y` | `mo` | `w` | `d` | `h` | `m`
 
 // How a column's value domain (for data bars, and for hosts coloring cells) is derived:
 // - minmax (default): the full data range, so the extremes anchor it
@@ -312,9 +314,9 @@ export type DataTableProps<
     sort?: TableSort[]
     // Format passed to format_number for columns without their own `format`
     default_num_format?: string
-    // Numeric cells and summary values. Defaults to format_num: integers in full and other
-    // numbers to 3 significant digits, grouped from 5 digits on; pass e.g. a d3-format wrapper to honor
-    // `format` strings.
+    // Numeric cells and summary values. Defaults to format_num with a column's `format` spec,
+    // else format_locale: 3 significant digits, integers and large non-integers in full
+    // (12345.678 as 12,346), grouped from 5 digits on, e-notation below 1e-3 and from 1e15.
     format_number?: (num: number, format?: string) => string
     // Turns HTML-looking cells, labels and descriptions into markup for {@html}. Defaults to
     // escaped plain text: pass a sanitizer to render formatting (never the raw string).

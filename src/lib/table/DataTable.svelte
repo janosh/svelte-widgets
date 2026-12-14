@@ -61,14 +61,16 @@
     full_value_title,
     infer_datetime_kind,
     is_html_str,
-    is_invalid,
+    is_missing,
     MIDDLE_ELLIPSIS_MIN_LENGTH,
     middle_ellipsis_parts,
     parse_datetime_val,
     parse_numeric_val,
     sort_table_rows,
     text_matches_query,
+    value_text,
   } from './data'
+  import { is_absent } from './cells'
   import { table_to_json, table_to_text, tsv_cell } from './export'
   import { compile_filter } from './filter'
   import { COLUMN_PICKER_LABELS, DATA_TABLE_LABELS } from './labels'
@@ -89,9 +91,9 @@
     controls,
     sort = $bindable([]),
     default_num_format,
-    // a column's d3 spec when it has one, else locale-aware Intl
+    // e-notation bounds: 1e-300 printed as 302 characters
     format_number = (num, format) =>
-      format ? format_num(num, format) : format_locale(num),
+      format ? format_num(num, format) : format_locale(num, { sci_range: [1e-3, 1e15] }),
     render_html = escape_markup,
     column_color,
     menu_sections,
@@ -390,13 +392,16 @@
     mode: DateTimeFormatMode,
   ) {
     const timestamp = parse_datetime_val(val, col)
-    return timestamp === null ? null : format_datetime(timestamp, mode, relative_now_ms)
+    return timestamp === null
+      ? null
+      : format_datetime(timestamp, mode, relative_now_ms, msg.relative_time)
   }
 
   // Every column's cells read as numbers once per data change (NaN where a cell has none),
   // shared by alignment, column colors and the column statistics, which re-parsed every
-  // cell on each search keystroke (~290 ms at 50k x 30). `all_numeric`: every non-empty cell is
-  // numeric. Row-major: a column-at-a-time pass walks every row object per column, and those
+  // cell on each search keystroke (~290 ms at 50k x 30). `all_numeric`: every cell is numeric
+  // or missing (is_missing: n/a, —, blank, a bare icon), so a `timeout` cell makes it text.
+  // Row-major: a column-at-a-time pass walks every row object per column, and those
   // scattered loads cost ~8x the parsing (50k x 30: 155 -> 19 ms, mount 480 -> 250 ms).
   let parsed_columns = $derived.by(() => {
     const cols = [...new Set(columns.map(cell_key))].map((key) => ({
@@ -412,7 +417,7 @@
         const num = parse_numeric_val(val)
         col.nums[row_idx] = num ?? NaN
         if (num !== null) col.any_numeric = true
-        else if (!is_invalid(val) && val !== ``) col.all_numeric = false
+        else if (col.all_numeric && !is_missing(val)) col.all_numeric = false
       }
     }
     return new Map(cols.map((col) => [col.key, col]))
@@ -1393,27 +1398,32 @@
     const selected = data.filter(is_row_selected)
     return sort_criteria.length > 0 ? sort_table_rows(selected, sort_criteria) : selected
   })
-  // Visible cells as plain text: the single extraction every exporter builds on
-  const table_matrix = (): TableMatrix => ({
+  // Visible cells as plain text read by `read`: the single extraction every exporter builds on
+  const table_matrix = (read: (val: CellVal) => string): TableMatrix => ({
     headers: cols.map((view) => html_to_text(view.col.label)),
-    rows: export_rows.map((row) => cols.map((view) => cell_text(row[view.key]))),
+    rows: export_rows.map((row) => cols.map((view) => read(row[view.key]))),
     numeric: cols.map((view) => view.numeric),
   })
-  // The table as an image, and its rows as text: CSV/TSV/Markdown/LaTeX share the text
-  // matrix, JSON keeps raw values under stable column ids
+  // Presentation formats keep the visible text (`n/a`, `—`), falling back on the value of
+  // cells that show none (an icon with a data-sort-value)
+  const shown_text = (val: CellVal) => cell_text(val) || value_text(val)
+  // The table as an image, and its rows as text: CSV/TSV (data) write missing cells empty,
+  // Markdown/LaTeX (presentation) as shown. JSON keeps raw values under stable column ids.
   const export_sources: ExportSources = {
     ...figure_sources(() => container_el),
-    csv: () => table_to_text(table_matrix(), `csv`),
-    tsv: () => table_to_text(table_matrix(), `tsv`),
+    csv: () => table_to_text(table_matrix(value_text), `csv`),
+    tsv: () => table_to_text(table_matrix(value_text), `tsv`),
     json: () =>
       table_to_json(
         export_rows,
         cols.map((view) => ({ id: view.col.id, key: view.key })),
-        // numbers, dates and nested values are kept; string cells lose their markup
-        (val) => (typeof val === `string` ? html_to_text(val) : val),
+        // numbers, dates and nested values are kept, string cells as their value text and
+        // missing cells as null (as JSON.stringify writes ±Infinity numbers)
+        (val) =>
+          typeof val === `string` ? value_text(val) || null : is_absent(val) ? null : val,
       ),
-    md: () => table_to_text(table_matrix(), `md`),
-    tex: () => table_to_text(table_matrix(), `tex`),
+    md: () => table_to_text(table_matrix(shown_text), `md`),
+    tex: () => table_to_text(table_matrix(shown_text), `tex`),
   }
   const export_panel_sections = $derived(
     export_sections(export_sources, {
@@ -1912,7 +1922,9 @@ to the delegated tooltip (otherwise plain text, no extra node) -->
             {@const val = row[view.key]}
             <!-- num is parsed lazily: only colors, bars and best-cell rings read it -->
             {@const num = parse_numeric_val(val)}
-            {@const color = view.color ? view.color(num) : NULL_CELL_COLOR}
+            <!-- ±Infinity sort and filter as numbers but have no color or bar length -->
+            {@const finite = num !== null && Number.isFinite(num) ? num : null}
+            {@const color = view.color ? view.color(finite) : NULL_CELL_COLOR}
             {@const is_html = is_html_str(val)}
             {@const date_val = view.dt_mode
               ? format_datetime_cell(val, col, view.dt_mode)
@@ -1933,7 +1945,7 @@ to the delegated tooltip (otherwise plain text, no extra node) -->
               style={view.cell_style}
             >
               {#if view.bar}
-                {@const fraction = bar_fraction(num, view)}
+                {@const fraction = bar_fraction(finite, view)}
                 {#if fraction !== null}
                   <!-- behind the cell text. With `both` the cell is already color.bg, so the
                      bar uses the text color to stay visible. -->
@@ -1956,7 +1968,7 @@ to the delegated tooltip (otherwise plain text, no extra node) -->
                 {@render plain_text(date_val)}
               {:else if typeof val === `number` && !Number.isNaN(val)}
                 {@render num_text(val, col.format ?? default_num_format)}
-              {:else if is_invalid(val)}
+              {:else if is_absent(val)}
                 <!-- data-title feeds the delegated tooltip, so no per-cell attachment -->
                 <span data-title={msg.missing_title}>{msg.missing}</span>
               {:else if typeof val === `string` && !is_html}

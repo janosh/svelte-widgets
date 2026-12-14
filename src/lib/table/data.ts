@@ -1,14 +1,19 @@
 // Headless (DOM-free, unit-testable) row logic for DataTable: numeric cell reading,
 // sorting, search/filter predicates and date-time parsing/formatting.
-import {
-  DECIMAL_SRC,
-  escape_html,
-  HTML_ENTITY_SRC,
-  html_to_text,
-  HTML_TAG_SRC,
-} from '../utils'
+import { escape_html, HTML_ENTITY_SRC, html_to_text, HTML_TAG_SRC } from '../utils'
 import { fuzzy_match } from '../match'
-import { type CellReaders, default_is_missing } from './filter'
+import {
+  compare_sort_vals,
+  DATE_ONLY_RE,
+  is_absent,
+  key_text_sort_val,
+  MISSING_PLACEHOLDERS,
+  parse_datetime_text,
+  present_key,
+  read_number,
+  type SortVal,
+} from './cells'
+import type { CellReaders } from './filter'
 import type {
   CellVal,
   Column,
@@ -16,7 +21,9 @@ import type {
   RowData,
   SortDir,
   TableSort,
+  TimeUnit,
 } from './data-table'
+import { DATA_TABLE_LABELS, type DataTableLabels } from './labels'
 
 const grapheme_segmenter = new Intl.Segmenter(`en`, { granularity: `grapheme` })
 
@@ -47,10 +54,6 @@ export const middle_ellipsis_parts = (text: string): [string, string] => {
   return [start.replace(/ $/, `\u00A0`), end.replace(/^ /, `\u00A0`)]
 }
 
-// Missing values, NaN and invalid dates render as n/a, sort to the bottom and never match a
-// category filter: the table widgets' own missing-cell test
-export const is_invalid = default_is_missing
-
 // A number's significant digits as text shows them: the mantissa's digits less leading and
 // trailing zeros, so padding, grouping, sign, unit, percent and SI scaling all drop out
 const sig_digits = (text: string) =>
@@ -75,17 +78,17 @@ const HTML_MARKUP_RE = new RegExp(`${HTML_TAG_SRC}|${HTML_ENTITY_SRC}`, `i`)
 export const is_html_str = (val: unknown): val is string =>
   typeof val === `string` && HTML_MARKUP_RE.test(val)
 
-// A decimal number, optionally followed by an uncertainty ("1.23 ± 0.05", "2.890(8)")
-const NUMERIC_WITH_ERROR_RE = new RegExp(
-  String.raw`^\s*(?<numeric>${DECIMAL_SRC})\s*(?:(?:±|\+[-−]|\().*)?$`,
-  `s`,
-)
-// Either attribute quote: a single-quoted value was read as absent and sorted by the text
-const DATA_SORT_VALUE_RE = /data-sort-value=(?:"(?<double>[^"]*)"|'(?<single>[^']*)')/
+// The attribute as HTML parses it (and the sortable attachment reads it): double, single or
+// unquoted value, optional spaces around `=`. A raw-string scan, so `data-sort-value="9"` written
+// as text inside a <code> cell reads as an attribute too. Lowercase only, as markup renders it.
+const DATA_SORT_VALUE_RE =
+  /(?<![\w-])data-sort-value\s*=\s*(?:"(?<double>[^"]*)"|'(?<single>[^']*)'|(?<bare>[^\s"'=<>`]+))/
 
-// Plain text of a cell: markup stripped and decoded, dates as ISO, objects as JSON, invalid ``
+// Visible text of a cell, as it renders, searches and copies: markup stripped and decoded,
+// dates as ISO, objects as JSON, null/undefined/NaN/invalid dates ``. Placeholders such as
+// `n/a` keep their text here; value_text reads them as missing.
 export const cell_text = (val: CellVal): string => {
-  if (is_invalid(val)) return ``
+  if (is_absent(val)) return ``
   // a number's text has no markup or padding, so skip the decode (2x for numeric searches)
   if (typeof val === `number`) return String(val)
   if (val instanceof Date) return val.toISOString()
@@ -93,98 +96,86 @@ export const cell_text = (val: CellVal): string => {
   return html_to_text(String(val)).trim()
 }
 
-// undefined without a data-sort-value, null for a blank one (Number('') is 0, which would
-// sort and color the cell as zero)
+// A cell's trimmed data-sort-value: undefined without one, null for a blank or placeholder one
+// (Number('') is 0, which would sort and color the cell as zero)
 const get_data_sort_value = (val: string): string | null | undefined => {
+  // a substring scan skips the regex for the many cells without one (filter panels 1.25x)
+  if (!val.includes(`data-sort-value`)) return undefined
   const groups = DATA_SORT_VALUE_RE.exec(val)?.groups
-  const captured = groups?.double ?? groups?.single
-  return captured?.trim() === `` ? null : captured
+  const captured = groups?.double ?? groups?.single ?? groups?.bare
+  // entities decode as getAttribute decodes them: `&minus;3` is a number, `&mdash;` missing
+  if (captured === undefined) return undefined
+  return present_key((captured.includes(`&`) ? html_to_text(captured) : captured).trim())
 }
 
-// Finite reading of a regex's `numeric` group in plain text, else null
-const match_number = (regex: RegExp, text: string): number | null => {
-  const numeric_str = regex.exec(text)?.groups?.numeric
-  const num = numeric_str === undefined ? NaN : Number(numeric_str.replaceAll(`−`, `-`))
-  return Number.isFinite(num) ? num : null
-}
-
-// A string cell's sort key: its data-sort-value (null when blank, which has no fallback to the
-// text either), else its visible text decoded once
+// A string cell's key text: its data-sort-value when it has one, else its visible text decoded
+// once. null marks a missing cell: a blank or placeholder data-sort-value (no fallback to the
+// text), or no attribute and blank or placeholder text (`n/a`, `—`, a bare icon).
 const sort_text = (val: string): string | null => {
   const sort_attr = get_data_sort_value(val)
-  return sort_attr === undefined ? html_to_text(val).trim() : sort_attr
+  return sort_attr === undefined ? present_key(html_to_text(val).trim()) : sort_attr
+}
+
+// Whether a cell is missing, the one test sort, numeric detection, filters, summaries and data
+// exports share: null, undefined, NaN, invalid dates, and strings whose key text is missing
+// (blank, a placeholder such as `n/a` or `—`, or markup with a blank/placeholder or no
+// data-sort-value and no text). A usable data-sort-value makes any cell a value.
+export const is_missing = (val: CellVal): boolean =>
+  typeof val === `string` ? sort_text(val) === null : is_absent(val)
+
+// A cell's value as text, for filters and data exports: `` exactly when is_missing, else its
+// visible text, falling back on its data-sort-value when it shows none (an icon). Mirrors
+// sort_text's branches, inlined to decode once: keep in sync (pinned by an it.each).
+export const value_text = (val: CellVal): string => {
+  if (typeof val !== `string`) return cell_text(val)
+  const sort_attr = get_data_sort_value(val)
+  if (sort_attr === null) return ``
+  const text = html_to_text(val).trim()
+  if (sort_attr === undefined) return MISSING_PLACEHOLDERS.has(text) ? `` : text
+  return text || sort_attr
 }
 
 // The one numeric reading of a cell, shared by sorting, coloring, filters and summaries: an
 // explicit data-sort-value wins, then the visible text minus uncertainty ("1.23 ± 0.05").
+// ±Infinity count as numbers; colors, bars and summaries skip them.
 export function parse_numeric_val(val: CellVal): number | null {
-  if (typeof val === `number`) return Number.isFinite(val) ? val : null
+  if (typeof val === `number`) return Number.isNaN(val) ? null : val
   if (typeof val !== `string`) return null
   const text = sort_text(val)
-  return text === null ? null : match_number(NUMERIC_WITH_ERROR_RE, text)
+  return text === null ? null : read_number(text)
 }
 
-// A number with a unit or other suffix ("1.5 eV", "-3 GPa"), not a version, IP, thousands
-// separator (suffix starting `.`/`,`) or radix prefix (0x1f), which keep the text order
-const LEADING_NUMBER_RE = new RegExp(
-  String.raw`^\s*(?![-+−]?0[xXbBoO])(?<numeric>${DECIMAL_SRC})\s*[^\d\s.,]`,
-)
-
-// Sort key only ([number, full text]; colors and filters still read these cells as text): the
-// collator compared digit runs as integers, so 1.5 eV sorted after 1.25 eV, -1 GPa before -3 GPa
-const leading_number_key = (text: string): [number, string] | null => {
-  const num = match_number(LEADING_NUMBER_RE, text)
-  return num === null ? null : [num, text]
-}
-
-type SortVal = string | number | [number, string] | null
-
-// Sorts on the same rendered text search/filters/export use: raw values sorted `<b>Mango</b>`
-// under `<`, and booleans/objects broke the total order. A data-sort-value that isn't a number
-// still overrides the visible text. ISO date/time text sorts by its instant: as text, `T09:00`
-// and ` 10:00` or two UTC offsets ordered wrongly. null marks a missing sort key, as does
-// blank text: as `` it rose above every number in a descending numeric column.
+// Sorts on the key text filters and data exports read: raw values sorted `<b>Mango</b>` under
+// `<`, and booleans/objects broke the total order. A data-sort-value that isn't a number still
+// overrides the visible text. ISO date/time text sorts by its instant: as text, `T09:00` and
+// ` 10:00` or two UTC offsets ordered wrongly. null marks a missing cell (is_missing): as ``
+// or `n/a` it rose above every number in a descending numeric column.
 const get_sort_val = (val: CellVal): SortVal => {
-  if (is_invalid(val)) return null
+  if (is_absent(val)) return null
   if (val instanceof Date) return val.getTime()
   // ±Infinity sort as numbers at the ends: as text "-Infinity" landed after every number
   if (typeof val === `number`) return val
   // booleans and objects: parse_numeric_val reads only numbers and strings
   if (typeof val !== `string`) return cell_text(val)
   const text = sort_text(val)
-  if (!text) return null
-  return (
-    match_number(NUMERIC_WITH_ERROR_RE, text) ??
-    parse_datetime_text(text) ??
-    leading_number_key(text) ??
-    text
-  )
+  return text === null ? null : key_text_sort_val(text)
 }
 
-const sort_collator = new Intl.Collator(undefined, { numeric: true, sensitivity: `base` })
-
-// Comparator over one criterion's sort keys: missing sort keys sink to the bottom regardless
-// of direction, numbers sort before strings, strings compare natural-order and
-// case-insensitively. Unit-suffixed cells rank by their number, ties going to a bare number,
-// then their text. 0 lets the next criterion decide.
-function compare_sort_vals(sort_val1: SortVal, sort_val2: SortVal, dir: SortDir): number {
-  // both missing ranks them equally low, so let the next criterion break the tie
-  if (sort_val1 === null && sort_val2 === null) return 0
-  if (sort_val1 === null || sort_val2 === null) return sort_val1 === null ? 1 : -1
-  const modifier = dir === `asc` ? 1 : -1
-  const key1 = typeof sort_val1 === `object` ? sort_val1[0] : sort_val1
-  const key2 = typeof sort_val2 === `object` ? sort_val2[0] : sort_val2
-  if (typeof key1 === `string` && typeof key2 === `string`) {
-    return sort_collator.compare(key1, key2) * modifier
+// Each row's rank among a criterion's distinct sort keys, equal keys sharing one, so
+// comparisons subtract ints (50k rows of 50 distinct strings: 37 -> 8 ms). Null when keys
+// barely repeat or are numbers, which compare about as fast as ranks.
+const rank_sort_vals = (vals: SortVal[], dir: SortDir): Int32Array | null => {
+  if (vals.some((val) => typeof val === `number`)) return null
+  const distinct = [...new Set(vals)]
+  if (distinct.length * 2 > vals.length) return null
+  distinct.sort((val_a, val_b) => compare_sort_vals(val_a, val_b, dir))
+  const rank_of = new Map<SortVal, number>()
+  for (const [idx, val] of distinct.entries()) {
+    const prev = distinct[idx - 1]
+    const tie = idx > 0 && compare_sort_vals(prev, val, dir) === 0
+    rank_of.set(val, tie ? (rank_of.get(prev) ?? idx) : idx)
   }
-  if (typeof key1 !== typeof key2) {
-    // number<string is false both ways, breaking the comparator: numbers sort first
-    return (typeof key1 === `number` ? -1 : 1) * modifier
-  }
-  if (key1 !== key2) return key1 < key2 ? -modifier : modifier
-  const text1 = typeof sort_val1 === `object` ? sort_val1[1] : ``
-  const text2 = typeof sort_val2 === `object` ? sort_val2[1] : ``
-  return sort_collator.compare(text1, text2) * modifier
+  return Int32Array.from(vals, (val) => rank_of.get(val) ?? 0)
 }
 
 // Parse each distinct cell once per sort, not on every O(n log n) comparison, and read each
@@ -205,12 +196,17 @@ export function sort_table_rows<Row extends RowData>(
   const keyed = sort.map(({ column, dir }) => ({
     dir,
     vals: rows.map((row) => sort_value(row[column])),
+    ranks: undefined as Int32Array | null | undefined, // ranked on first use
   }))
   return rows
     .map((_, idx) => idx)
     .toSorted((idx_a, idx_b) => {
-      for (const { dir, vals } of keyed) {
-        const cmp = compare_sort_vals(vals[idx_a], vals[idx_b], dir)
+      for (const key of keyed) {
+        if (key.ranks === undefined) key.ranks = rank_sort_vals(key.vals, key.dir)
+        const { dir, vals, ranks } = key
+        const cmp = ranks
+          ? ranks[idx_a] - ranks[idx_b]
+          : compare_sort_vals(vals[idx_a], vals[idx_b], dir)
         if (cmp !== 0) return cmp
       }
       return 0
@@ -224,11 +220,11 @@ export function sort_table_rows<Row extends RowData>(
 export const text_matches_query = (text: string, query: string, fuzzy = false): boolean =>
   text.includes(query) || (fuzzy && fuzzy_match(query, text))
 
-// How filters (compile_filter and the column filter panel) read a cell: markup stripped,
-// numbers through the same parse that sorting and coloring use, so "1.23 ± 0.05" filters as
-// 1.23. Missing cells use the widgets' default, which is_invalid is.
+// How filters (compile_filter and the column filter panel) read a cell: its value text, so every
+// missing cell shares the `` checklist choice, and numbers through the same parse that sorting
+// and coloring use, so "1.23 ± 0.05" filters as 1.23
 export const cell_readers: CellReaders<CellVal> = {
-  to_text: cell_text,
+  to_text: value_text,
   to_number: parse_numeric_val,
 }
 
@@ -241,10 +237,6 @@ export const DATETIME_MODES_BY_KIND: Record<DateTimeColumnKind, DateTimeFormatMo
   datetime: [`date`, `time`, `datetime`, `iso`, `relative`],
 }
 
-const DATE_ONLY_RE = /^(?<year>\d{4})-(?<month>\d{2})-(?<day>\d{2})$/
-const DATE_TIME_RE =
-  /^\d{4}-\d{2}-\d{2}(?:[T\s]\d{2}:\d{2}(?::\d{2}(?:\.\d{1,9})?)?(?:Z|[+-]\d{2}:?\d{2})?)?$/
-
 // Epoch seconds (2001–2286) or milliseconds; anything else is not a timestamp
 const normalize_timestamp = (val: number): number | null => {
   if (!Number.isFinite(val)) return null
@@ -252,29 +244,6 @@ const normalize_timestamp = (val: number): number | null => {
   if (abs >= 1e12 && abs < 1e14) return val
   if (abs >= 1e9 && abs < 1e12) return val * 1000
   return null
-}
-
-// Epoch ms of decoded, trimmed ISO date/time text, else null
-const parse_datetime_text = (clean: string): number | null => {
-  if (!DATE_TIME_RE.test(clean)) return null
-  const [year, month, day] = clean.slice(0, 10).split(`-`).map(Number)
-  // Date constructors normalize impossible dates (February 30 becomes March 1) and the
-  // multi-argument form maps years 00–99 to 1900–1999. Validate the calendar date explicitly.
-  const calendar = new Date(0)
-  calendar.setFullYear(year, month - 1, day)
-  calendar.setHours(0, 0, 0, 0)
-  if (
-    calendar.getFullYear() !== year ||
-    calendar.getMonth() !== month - 1 ||
-    calendar.getDate() !== day
-  )
-    return null
-  // Bare dates denote local midnight; Date.parse would interpret them as UTC.
-  if (DATE_ONLY_RE.test(clean)) return calendar.getTime()
-  const parsed = Date.parse(
-    clean.replace(` `, `T`).replace(/\.(?<millis>\d{3})\d+/, `.$<millis>`),
-  )
-  return Number.isNaN(parsed) ? null : parsed
 }
 
 // Epoch milliseconds for a cell, or null when it isn't a date. Numbers and numeric strings
@@ -287,11 +256,11 @@ export const parse_datetime_val = (
   if (typeof val === `number`)
     return col.datetime_format ? normalize_timestamp(val) : null
   if (typeof val !== `string`) return null
-  const text = html_to_text(val).trim()
-  const parsed_text = parse_datetime_text(text)
-  if (parsed_text !== null) return parsed_text
-  if (!col.datetime_format) return null
-  return normalize_timestamp(Number(get_data_sort_value(val) ?? text))
+  if (get_data_sort_value(val) === null) return null // marked missing, whatever its text
+  const parsed_text = parse_datetime_text(html_to_text(val).trim())
+  if (parsed_text !== null || !col.datetime_format) return parsed_text
+  // a missing visible text (no data-sort-value) reads Number(null), 0: no timestamp
+  return normalize_timestamp(Number(sort_text(val)))
 }
 
 // A column's date/time kind from its config, else a sample: any value with a time of day
@@ -314,28 +283,36 @@ export function infer_datetime_kind(
 
 const pad2 = (val: number) => String(val).padStart(2, `0`)
 
-// "2h 5m ago" / "3d from now": up to three leading non-zero units, minute granularity
-function format_since(timestamp: number, now_ms: number): string {
+// Up to three leading non-zero units, minute granularity, as `relative_time` text
+// ("2h 5m ago"). Months cap at 11: twelve 30-day months are 360 days, so 360-364 days read
+// 12mo short of a year.
+const TIME_UNITS = [
+  [`y`, 365 * 24 * 60],
+  [`mo`, 30 * 24 * 60],
+  [`w`, 7 * 24 * 60],
+  [`d`, 24 * 60],
+  [`h`, 60],
+  [`m`, 1],
+] as const
+function format_since(
+  timestamp: number,
+  now_ms: number,
+  relative_time: DataTableLabels[`relative_time`],
+): string {
   const diff = now_ms - timestamp
   let remaining_minutes = Math.floor(Math.abs(diff) / 60_000)
-  const parts: string[] = []
-  const units = [
-    [`y`, 365 * 24 * 60],
-    [`mo`, 30 * 24 * 60],
-    [`w`, 7 * 24 * 60],
-    [`d`, 24 * 60],
-    [`h`, 60],
-    [`m`, 1],
-  ] as const
-  for (const [suffix, minutes_per_unit] of units) {
-    const value = Math.floor(remaining_minutes / minutes_per_unit)
+  const parts: [number, TimeUnit][] = []
+  for (const [unit, minutes_per_unit] of TIME_UNITS) {
+    const value = Math.min(
+      Math.floor(remaining_minutes / minutes_per_unit),
+      unit === `mo` ? 11 : Infinity,
+    )
     // the minutes term only fills in when no coarser unit rendered, so no trailing 0m
-    if (value > 0 || (suffix === `m` && parts.length === 0))
-      parts.push(`${value}${suffix}`)
+    if (value > 0 || (unit === `m` && parts.length === 0)) parts.push([value, unit])
     remaining_minutes -= value * minutes_per_unit
     if (parts.length >= 3) break
   }
-  return `${parts.join(` `)} ${diff >= 0 ? `ago` : `from now`}`
+  return relative_time(parts, diff < 0)
 }
 
 // Local-time rendering of an epoch timestamp in the given mode. Not toISOString() for the
@@ -344,8 +321,9 @@ export function format_datetime(
   timestamp: number,
   mode: DateTimeFormatMode,
   now_ms = Date.now(),
+  relative_time = DATA_TABLE_LABELS.relative_time,
 ): string {
-  if (mode === `relative`) return format_since(timestamp, now_ms)
+  if (mode === `relative`) return format_since(timestamp, now_ms, relative_time)
   const stamp = new Date(timestamp)
   if (mode === `iso`) return stamp.toISOString()
   const date = `${stamp.getFullYear()}-${pad2(stamp.getMonth() + 1)}-${pad2(stamp.getDate())}`

@@ -14,18 +14,18 @@ test(`default format: 4 significant digits, en-US grouping, scientific outside [
     [0, `0`],
     [-0, `0`],
     [1234, `1,234`],
-    [12345.6, `12,350`],
-    [-12345.67, `-12,350`],
+    [12345.6, `12,346`],
+    [-12345.67, `−12,346`],
     [999999.9, `1e6`],
     [1.23456, `1.235`],
     [0.001, `0.001`],
     [0.000999, `9.99e-4`],
     [999999, `999,999`],
     [1e6, `1e6`],
-    [-1e6, `-1e6`],
+    [-1e6, `−1e6`],
     [Number.NaN, `n/a`],
     [-Infinity, `n/a`],
-    [-0.12355, `-0.1236`], // ties round half away from zero on the decimal as written
+    [-0.12355, `−0.1236`], // ties round half away from zero on the decimal as written
     [1234500.4, `1.235e6`], // the same 4 significant digits as plain notation
   ] as const
   render(StatGrid, { items: cases.map(([value]) => ({ label: `x`, value })) })
@@ -69,7 +69,7 @@ test(`renders stats, units, hints and delta directions with reactive custom form
   )
   expect(
     tiles.map((tile) => tile.querySelector(`.stat-value`)?.textContent?.trim()),
-  ).toEqual([`-1,234eV`, `1.235`, `ready`, `n/a`])
+  ).toEqual([`−1,234eV`, `1.235`, `ready`, `n/a`])
   expect(tiles[0].querySelector(`.stat-unit`)?.textContent).toBe(`eV`)
   expect(tiles[0].querySelector(`.stat-hint`)?.textContent).toBe(`Per cell`)
   expect(tiles[1].querySelector(`.stat-unit, .stat-hint`)).toBeNull()

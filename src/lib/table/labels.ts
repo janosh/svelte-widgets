@@ -2,7 +2,7 @@
 
 import { plural } from '../internal/plural'
 import type { ExportPanelLabels } from '../labels'
-import type { DateTimeFormatMode, SummaryStat } from './data-table'
+import type { DateTimeFormatMode, SummaryStat, TimeUnit } from './data-table'
 
 export const COLUMN_PICKER_LABELS = {
   // text of the default trigger, and its aria-label when a `trigger` snippet replaces it
@@ -23,8 +23,9 @@ export const COLUMN_FILTER_LABELS = {
   min: `Min`,
   max: `Max`,
   contains: `Contains…`,
-  // checklist entry for empty-string values
-  blank: `(blank)`,
+  // checklist entry for missing cells (is_missing): null, NaN, blank text, placeholders like
+  // n/a, and markup whose data-sort-value is blank or a placeholder, or absent with no text
+  no_value: `(no value)`,
   clear: `Clear filter`,
 }
 export type ColumnFilterLabels = typeof COLUMN_FILTER_LABELS
@@ -91,6 +92,13 @@ export const DATA_TABLE_LABELS = {
       iso: `ISO`,
       relative: `Since now`,
     })[mode],
+  // a `relative` cell from its leading non-zero [count, unit] parts, coarsest first:
+  // [[2, `h`], [5, `m`]] reads "2h 5m ago", or "2h 5m from now" for a future time
+  relative_time: (
+    parts: readonly (readonly [number, TimeUnit])[],
+    future: boolean,
+  ): string =>
+    `${parts.map(([count, unit]) => `${count}${unit}`).join(` `)} ${future ? `from now` : `ago`}`,
   // handed to the built-in ColumnPicker (its trigger label also names the toolbar button)
   // and every header's ColumnFilter
   column_picker: {} as Partial<ColumnPickerLabels>,
