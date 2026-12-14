@@ -17,6 +17,7 @@
     next_option_index,
     option_disabled,
     option_matches,
+    option_row_mounted,
     option_window,
     reveal_option_row,
     validate_option_list_config,
@@ -96,19 +97,23 @@
     open: () => true,
     element: () => list,
     search_text: () => search_text,
-    matching_options: () => matching_options,
+    matching_options: () => matching,
     on_search: () => on_search,
   })
   $effect(() => {
     load_error = loader.error
   })
-  $effect.pre(() => {
+  // internal readers use the raw derived: the bindable copy proxies every option read
+  const matching = $derived.by((): Item[] => {
     const config = { filter_func, search_matches_groups, fuzzy }
     const local = options.filter((item) => matches_query(item, query, config))
-    matching_options = loader.config ? local.concat(loader.options) : local
+    return loader.config ? local.concat(loader.options) : local
+  })
+  $effect.pre(() => {
+    matching_options = matching
   })
   const groups = $derived(
-    group_options(matching_options, {
+    group_options(matching, {
       collapsed: collapsed_groups,
       sort: group_sort_order,
       ungrouped: ungrouped_position,
@@ -138,15 +143,25 @@
       scroll_top = reveal_option_row(list, rows, active_index, viewport, scroll_top)
   }
   const is_active_idx = create_key_selector(() => active_index)
+  // a virtual list unmounts rows scrolled out of its window: drop the active descendant
+  // with them while active_index survives, so Enter still runs it
+  const active_option_id = $derived(
+    option_row_mounted(rows, active_index, viewport)
+      ? `${base_id}-opt-${active_index}`
+      : undefined,
+  )
   let previous_index: number | null = untrack(() => active_index)
   let previous_option: Item | null = null
+  // a parent's bound $state proxies each written option anew, so rewrite only on a change
+  // of the raw row (or of the bound value), else every write would rerun this effect
+  let written_option: Item | null = null
   let previous_key: unknown
   let previous_options: Item[] | undefined
   $effect.pre(() => {
     const items = visible_options
     const requested_option = active_option
-    const option_changed =
-      requested_option !== null && requested_option !== previous_option
+    const parent_changed = requested_option !== previous_option
+    const option_changed = requested_option !== null && parent_changed
     // previous_key is only set once a run has recorded previous_options
     const items_changed = items !== previous_options && previous_key !== undefined
     if (active_index === previous_index && (option_changed || items_changed)) {
@@ -157,7 +172,9 @@
     const current = active_index === null ? undefined : items[active_index]
     if (current === undefined || option_disabled(current))
       active_index = auto_active_first_option ? next_option_index(items, null, 1) : null
-    active_option = active_index === null ? null : items[active_index]
+    const next_option = active_index === null ? null : items[active_index]
+    if (parent_changed || next_option !== written_option) active_option = next_option
+    written_option = next_option
     previous_option = active_option
     previous_index = active_index
     previous_key = active_option === null ? undefined : key(active_option)
@@ -230,9 +247,7 @@
     aria-haspopup="listbox"
     aria-expanded="true"
     aria-controls="{base_id}-listbox"
-    aria-activedescendant={active_index === null
-      ? undefined
-      : `${base_id}-opt-${active_index}`}
+    aria-activedescendant={active_option_id}
     aria-busy={loading || loader.pending}
     onkeydown={(event) => {
       void handle_keydown(event) // internal logic first, then the forwarded handler
@@ -349,7 +364,7 @@
         {/if}
       {/snippet}
     </OptionRows>
-    {#if !matching_options.length && !loading && !loader.pending && !loader.error && msg.no_matches}<li
+    {#if !matching.length && !loading && !loader.pending && !loader.error && msg.no_matches}<li
         class="user-msg"
         role="option"
         aria-selected="false"

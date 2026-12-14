@@ -183,6 +183,7 @@ describe(`load_options feature`, () => {
   })
 
   // fake timers + allow_user_options=append, then types `custom` and creates it with Enter
+  // on the create row (ArrowUp wraps there from the auto-activated first match)
   async function create_custom_option(
     load_options: LoadOptionsConfig<string>[`fetch`],
     extra_props: MultiSelectProps & { mode?: `multiple` } = {},
@@ -199,7 +200,7 @@ describe(`load_options feature`, () => {
     await vi.runAllTimersAsync()
     const input = await type_search_text(`custom`)
     await vi.runAllTimersAsync()
-    await press_sequence(input, `Enter`)
+    await press_sequence(input, `ArrowUp`, `Enter`)
     await vi.runAllTimersAsync()
     return props
   }

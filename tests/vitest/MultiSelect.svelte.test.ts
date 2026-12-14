@@ -1,4 +1,4 @@
-import { tick, type ComponentProps } from 'svelte'
+import { flushSync, tick, type ComponentProps } from 'svelte'
 import { beforeEach, describe, expect, test, vi } from 'vite-plus/test'
 import type { Option, OptionStyle } from '#lib'
 import { MULTI_SELECT_LABELS } from '#lib/labels.ts'
@@ -17,6 +17,7 @@ import {
   type Test2WayBindProps,
 } from './index'
 import Test2WayBind from './Test2WayBind.svelte'
+import TestMultiSelectBindActive from './TestMultiSelectBindActive.svelte'
 import TestMultiSelectSnippets from './TestMultiSelectSnippets.svelte'
 import {
   active_text,
@@ -204,6 +205,7 @@ test.each([
     const props = $state<MultiSelectProps>({
       options: [`Alpha`, `Beta`],
       active_index: 0,
+      open: true, // a closed list's active row never takes Enter
       on_max_reached,
       on_add,
       ...(mode === `single`
@@ -268,6 +270,24 @@ test.each<[string, Record<string, unknown>, string]>([
     `input display in multiple mode`,
     { selected_display: `input` },
     `selected_display="input" requires mode="single"`,
+  ],
+  [
+    `summary display in single mode`,
+    { selected_display: `summary`, mode: `single` },
+    `selected_display="summary" requires mode="multiple"`,
+  ],
+  [
+    `summary display with load_options`,
+    {
+      selected_display: `summary`,
+      load_options: async () => ({ options: [], has_more: false }),
+    },
+    `selected_display="summary" can't be combined with load_options`,
+  ],
+  [
+    `summary display with max_visible_chips`,
+    { selected_display: `summary`, max_visible_chips: 1 },
+    `selected_display="summary" renders no chips`,
   ],
   [
     `sorted draggable selections`,
@@ -481,6 +501,15 @@ describe(`selected_display=input`, () => {
     expect(user_msg_text()).toBeUndefined()
     expect(select.value).toBeNull()
 
+    // closing ends show-all: reopening without the caret filters by the draft again
+    press_key(input, `Escape`)
+    await tick()
+    press_key(input, `ArrowDown`)
+    await tick()
+    expect(option_texts()).toEqual([])
+    await click_expand_icon() // closes
+    await click_expand_icon() // reopens showing all
+
     await click(option_by_label(`Green`))
 
     expect(input.value).toBe(`Green`)
@@ -523,7 +552,8 @@ describe(`selected_display=input`, () => {
     expect(select.search_text).toBe(`Re`)
     expect(select.value).toBeNull()
     expect(document.querySelectorAll(`ul.selected > li.highlighted`)).toHaveLength(0)
-    expect(input.getAttribute(`aria-activedescendant`)).toBeNull()
+    // the draft activates its first match
+    expect(input.getAttribute(`aria-activedescendant`)).toBe(option_rows()[0].id)
   })
 
   test(`form submits visible text for draft and object-option values`, async () => {
@@ -668,17 +698,59 @@ test(`form_serialize customizes chip-mode form values`, async () => {
   expect(new FormData(form).get(`choices`)).toBe(`Red|Green`)
 })
 
-test(`toggling required after invalid form submission allows submitting`, async () => {
-  // https://github.com/janosh/svelte-widgets/issues/285
-  const form = make_form()
-  const props = $state({ options: [1, 2, 3], required: true })
-  mount_multiselect(props, form)
-  expect(form.checkValidity()).toBe(false)
+// validity follows the value, so a parent change after a failed submit revalidates
+// https://github.com/janosh/svelte-widgets/issues/285
+test.each([
+  {
+    desc: `dropping required`,
+    props: {},
+    change: (props: MultiSelectProps) => (props.required = false),
+    valid: true,
+  },
+  {
+    desc: `a parent value`,
+    props: {},
+    change: (props: MultiSelectProps) => {
+      props.value = [1]
+    },
+    valid: true,
+  },
+  {
+    desc: `a parent value with an empty custom message`,
+    props: { labels: { select_an_option: `` } },
+    change: (props: MultiSelectProps) => {
+      props.value = [1]
+    },
+    valid: true,
+  },
+  {
+    // an add clears the error styling while an unmet `required` stays invalid
+    desc: `adding one option short of required=3`,
+    props: { required: 3, value: [1] },
+    change: () => doc_query(`ul.options > li`).click(),
+    valid: false,
+  },
+])(
+  `after a failed submit, $desc revalidates`,
+  async ({ props: extra, change, valid }) => {
+    const form = make_form()
+    const props = $state<MultiSelectProps>({
+      options: [1, 2, 3],
+      required: true,
+      ...extra,
+    })
+    mount_multiselect(props, form)
+    await tick()
+    expect(form.checkValidity()).toBe(false)
+    flushSync()
+    expect(doc_query(`div.multiselect`).classList.contains(`invalid`)).toBe(true)
 
-  props.required = false
-  await tick()
-  expect(form.checkValidity()).toBe(true)
-})
+    change(props)
+    flushSync()
+    expect(form.checkValidity()).toBe(valid)
+    expect(doc_query(`div.multiselect`).classList.contains(`invalid`)).toBe(false)
+  },
+)
 
 // adding or removing (including every chip at once) clears the invalid state
 test.each([`ul.options > li`, `button.remove-all`])(
@@ -1242,6 +1314,42 @@ test.each([
   },
 )
 
+// typed text becomes a number only beside number options and only when canonical; a
+// loader's empty batch falls back to the selection to tell the option type
+const empty_loader = {
+  fetch: async () => ({ options: [], has_more: false }),
+  debounce_ms: 0,
+}
+type CoercionRow = [MultiSelectProps & { mode?: `multiple` }, string, string | number]
+test.each<CoercionRow>([
+  ...[`007`, `0x10`, `1e3`].map((text): CoercionRow => [{ options: [] }, text, text]),
+  [{ options: [1, 2] }, `42`, 42],
+  [{ options: [1, 2] }, ` 42 `, 42],
+  ...[`007`, `1e3`, `1.50`, `NaN`, `Infinity`, `-Infinity`].map((text): CoercionRow => [
+    { options: [1, 2] },
+    text,
+    text,
+  ]),
+  [{ load_options: empty_loader, value: [1] }, `42`, 42],
+])(`typed text over %j creates %j as %j`, async (extra, text, expected) => {
+  vi.useFakeTimers()
+  const props = $state<MultiSelectProps>({
+    value: [],
+    ...extra,
+    allow_user_options: true,
+  })
+  mount_multiselect(props)
+  const input = await focus_input()
+  await type_search_text(text, input)
+  await vi.runAllTimersAsync()
+  input.dispatchEvent(fresh_key(`Enter`))
+  await vi.runAllTimersAsync()
+  expect(props.value).toEqual([
+    ...(Array.isArray(extra.value) ? extra.value : []),
+    expected,
+  ])
+})
+
 test.each([[[1]], [[1, 2]], [[1, 2, 3]]])(
   `does not render remove buttons if selected.length <= min_select`,
   (selected) => {
@@ -1563,7 +1671,7 @@ test.each<{
 test(`typed text matching only an option's value becomes a user option`, async () => {
   const on_create = vi.fn()
   const props = $state<MultiSelectProps>({
-    options: [{ label: `Foo`, value: `foo` }],
+    options: [{ label: `Bar`, value: `foo` }],
     value: [],
     allow_user_options: true,
     on_create,
@@ -2084,8 +2192,8 @@ test(`close_dropdown_on_select='retain-focus' clears active create message after
     allow_user_options: true,
   })
   input_el.focus()
-  await type_search_text(`app`, input_el)
-  await press_sequence(input_el, `ArrowDown`, `ArrowDown`)
+  await type_search_text(`app`, input_el) // activates apple
+  await press_sequence(input_el, `ArrowDown`)
 
   expect(doc_query(`ul.options li.user-msg`).classList).toContain(`active`)
 
@@ -2376,9 +2484,21 @@ describe(`select_all_option feature`, () => {
     load_options: async () => ({ options: [`a`], has_more: false }),
   } satisfies MultiSelectProps
   test.each<[string, MultiSelectProps, boolean, string]>([
+    // selected options leave the dropdown by default, so there is nothing to deselect
     [
       `all selected`,
       { options: [`a`, `b`, `c`, `d`], value: [`a`, `b`, `c`, `d`] },
+      true,
+      `All options already selected`,
+    ],
+    [
+      `all selected and listed, but at the min_select floor`,
+      {
+        options: [`a`, `b`],
+        value: [`a`, `b`],
+        keep_selected_in_dropdown: `checkboxes`,
+        min_select: 2,
+      },
       true,
       `All options already selected`,
     ],
@@ -2432,8 +2552,17 @@ describe(`select_all_option feature`, () => {
       {
         options: [`Apple`, `apple`],
         value: [`Apple`],
+        // the case-insensitive twin counts as selected, so only min_select stops a deselect
+        min_select: 1,
         duplicates: `case-insensitive`,
       },
+      true,
+      `All options already selected`,
+    ],
+    // selected only by its case-insensitive label: no selected key to remove
+    [
+      `case-insensitive label twin selected`,
+      { options: [`Apple`], value: [`apple`], duplicates: `case-insensitive` },
       true,
       `All options already selected`,
     ],
@@ -2519,6 +2648,65 @@ describe(`select_all_option feature`, () => {
     await tick()
     expect(on_select_all).toHaveBeenCalledTimes(1)
   })
+
+  test.each<
+    [
+      string,
+      {
+        min_select?: number
+        select_all_option?: string
+        labels?: { deselect_all: string }
+      },
+      string,
+      string[],
+    ]
+  >([
+    [`removes every option`, {}, `Deselect all`, []],
+    [`keeps the min_select floor`, { min_select: 1 }, `Deselect all`, [`a`]],
+    [
+      `custom labels`,
+      { select_all_option: `Alles`, labels: { deselect_all: `Nichts` } },
+      `Nichts`,
+      [],
+    ],
+  ])(
+    `all selected turns the row into Deselect all: %s`,
+    async (_label, props, text, kept) => {
+      const [on_remove_all, on_change, on_select_all] = [vi.fn(), vi.fn(), vi.fn()]
+      const letters = [`a`, `b`, `c`]
+      mount_multiselect({
+        options: letters,
+        value: [...letters],
+        keep_selected_in_dropdown: `checkboxes`,
+        select_all_option: true,
+        on_remove_all,
+        on_change,
+        on_select_all,
+        ...props,
+      })
+      get_input().click()
+      await tick()
+      const row = doc_query<HTMLLIElement>(`ul.options > li.select-all`)
+      expect([row.textContent?.trim(), row.getAttribute(`aria-disabled`)]).toEqual([
+        text,
+        null,
+      ])
+      await click(row)
+      const removed = letters.filter((letter) => !kept.includes(letter))
+      expect(on_remove_all).toHaveBeenCalledExactlyOnceWith({ options: removed })
+      expect(on_change).toHaveBeenCalledExactlyOnceWith({
+        options: kept,
+        type: `remove_all`,
+      })
+      expect(on_select_all).not.toHaveBeenCalled()
+      // with options free again the row selects them all
+      const select_label =
+        typeof props.select_all_option === `string` ? `Alles` : `Select all`
+      expect(row.textContent?.trim()).toBe(select_label)
+      await click(row)
+      expect(on_select_all).toHaveBeenCalledTimes(1)
+    },
+  )
 })
 
 // https://github.com/janosh/svelte-widgets/issues/369
@@ -3084,6 +3272,43 @@ describe(`max_visible_chips`, () => {
   })
 })
 
+describe(`selected_display=summary`, () => {
+  const options = [`a`, `b`, `c`, `d`, `e`]
+  const summary = () => document.querySelector(`ul.selected > li.summary`)
+
+  // both counts are distinct keys; selections outside `options` join the total
+  test.each([
+    [`default label`, {}, `3 of 5 selected`],
+    [
+      `custom label`,
+      { labels: { selected_summary: (n: number, m: number) => `${n}/${m}` } },
+      `3/5`,
+    ],
+    [`user options`, { options: [`a`, `b`], value: [`a`, `x`, `y`] }, `3 of 4 selected`],
+    [`duplicates`, { duplicates: true, value: [`a`, `a`] }, `1 of 5 selected`],
+  ])(`replaces chips with one plain line (%s)`, async (_desc, props, text) => {
+    mount_multiselect({
+      options,
+      value: options.slice(0, 3),
+      selected_display: `summary`,
+      ...props,
+    })
+    expect(summary()?.textContent).toBe(text)
+    // nothing focusable or removable per option, no "+N more" toggle
+    expect(document.querySelectorAll(`ul.selected > li`)).toHaveLength(1)
+    expect(summary()?.querySelector(`button`)).toBeNull()
+    // Backspace and arrows don't act on invisible chips
+    await press_sequence(get_input(), `ArrowLeft`, `Backspace`)
+    expect(summary()?.textContent).toBe(text)
+  })
+
+  test(`renders nothing for an empty selection so the placeholder shows`, () => {
+    mount_multiselect({ options, selected_display: `summary`, placeholder: `Pick` })
+    expect(summary()).toBeNull()
+    expect(get_input().placeholder).toBe(`Pick`)
+  })
+})
+
 // every string MultiSelect renders itself must be overridable for i18n (issue #451)
 describe(`labels`, () => {
   const options = [`a`, `b`, `c`]
@@ -3234,6 +3459,8 @@ describe(`labels`, () => {
   ])(
     `form validity message for required=%s max_select=%s`,
     async (required, max_select, expected) => {
+      // happy-dom's validationMessage getter ignores setCustomValidity, so spy on the call
+      const set_validity = vi.spyOn(HTMLInputElement.prototype, `setCustomValidity`)
       mount_multiselect({
         options,
         required,
@@ -3245,12 +3472,8 @@ describe(`labels`, () => {
         },
       })
       await tick() // bind:this on the hidden form control lands in a post-mount effect
-
-      // happy-dom's validationMessage getter ignores setCustomValidity, so spy on the call
-      const form_control = doc_query<HTMLInputElement>(`input.form-control`)
-      const set_validity = vi.spyOn(form_control, `setCustomValidity`)
-      form_control.dispatchEvent(new Event(`invalid`))
-      expect(set_validity).toHaveBeenCalledWith(expected)
+      expect(set_validity).toHaveBeenLastCalledWith(expected)
+      set_validity.mockRestore()
     },
   )
 })
@@ -3284,4 +3507,35 @@ test(`sort_selected orders chips before clearing the accepted search`, async () 
   expect(search_seen_by_comparator).toBe(`b`)
   expect(props.search_text).toBe(``)
   expect(normalized_text(doc_query(`ul.selected`))).toBe(`c b a`)
+})
+
+// a closed list can't take focus, so Tab out of an open list never lands on its fading rows
+test.each([true, false])(`ul.options is inert iff closed (open=%s)`, (open) => {
+  mount_multiselect({ options: [`a`, `b`], open, select_all_option: true })
+  expect(doc_query(`ul.options`).hasAttribute(`inert`)).toBe(!open)
+})
+
+// a parent's bound $state proxies each written option anew, which must not re-trigger the
+// active-row bookkeeping forever
+test(`a bound active_option with object options settles and follows the arrow keys`, async () => {
+  const console_error = vi.spyOn(console, `error`).mockImplementation(() => {})
+  const errors: unknown[] = []
+  const on_error = (event: ErrorEvent) => errors.push(event.error)
+  globalThis.addEventListener(`error`, on_error)
+  try {
+    mount_test(TestMultiSelectBindActive, {
+      options: [{ label: `a` }, { label: `b` }],
+      open: true,
+      auto_active_first_option: true,
+    })
+    await tick()
+    expect(active_text()).toBe(`a`)
+    await press_sequence(get_input(), `ArrowDown`)
+    expect(active_text()).toBe(`b`)
+  } finally {
+    globalThis.removeEventListener(`error`, on_error)
+    console_error.mockRestore()
+  }
+  const reported = [...errors, ...console_error.mock.calls.flat()].map(String).join(`\n`)
+  expect(reported).not.toContain(`effect_update_depth_exceeded`)
 })

@@ -1,6 +1,6 @@
 import { highlight_matches } from '#lib/attachments/index.ts'
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
-import { stub_css_highlights } from '../index'
+import { range_text, stub_css_highlights } from '../index'
 
 describe(`highlight_matches`, () => {
   let node: HTMLElement
@@ -12,8 +12,9 @@ describe(`highlight_matches`, () => {
     ;({ registry, set_spy } = stub_css_highlights())
   })
 
-  const ranges = (): Range[] =>
-    (registry.get(`highlight-match`) as { ranges: Range[] } | undefined)?.ranges ?? []
+  const ranges = (): StaticRangeInit[] =>
+    (registry.get(`highlight-match`) as { ranges: StaticRangeInit[] } | undefined)
+      ?.ranges ?? []
   const offsets = () => ranges().map((range) => [range.startOffset, range.endOffset])
 
   it.each([
@@ -37,7 +38,7 @@ describe(`highlight_matches`, () => {
         ? NodeFilter.FILTER_REJECT
         : NodeFilter.FILTER_ACCEPT
     const cleanup = highlight_matches({ query, node_filter })(node)
-    expect(ranges().map(String)).toEqual(expected)
+    expect(ranges().map(range_text)).toEqual(expected)
     cleanup?.()
     expect(registry.has(`highlight-match`)).toBe(false)
   })
@@ -80,6 +81,22 @@ describe(`highlight_matches`, () => {
     expect(offsets()).toEqual(expected)
   })
 
+  // every live Range in a document slows each later DOM mutation, so neither search path
+  // may create one
+  it.each([
+    [`substring`, false],
+    [`fuzzy`, true],
+  ])(`%s highlighting creates no live Ranges`, (_desc, fuzzy) => {
+    node.textContent = `alpha beta`
+    const spy = vi.spyOn(document, `createRange`)
+    const cleanup = highlight_matches({ query: `alpha`, fuzzy })(node)
+    expect(spy).not.toHaveBeenCalled()
+    spy.mockRestore()
+    expect(ranges().map(range_text).join(``)).toBe(`alpha`)
+    for (const range of ranges()) expect(range).toBeInstanceOf(StaticRange)
+    cleanup?.()
+  })
+
   it.each([
     [`default scrolling`, undefined, [[{ behavior: `smooth`, block: `center` }]]],
     [`disabled scrolling`, false, []],
@@ -105,7 +122,13 @@ describe(`highlight_matches`, () => {
       expect(node.scrollIntoView).toHaveBeenCalledOnce()
       expect(on_highlight).toHaveBeenCalledExactlyOnceWith({
         node,
-        ranges: [expect.any(Range)],
+        ranges: [
+          expect.objectContaining({
+            startContainer: node.firstChild,
+            startOffset: 0,
+            endOffset: 10,
+          }),
+        ],
       })
       expect(set_spy).not.toHaveBeenCalled()
     },
@@ -120,7 +143,7 @@ describe(`highlight_matches`, () => {
 
     node.textContent = `PageSearch excerpt`
     await Promise.resolve() // MutationObserver records arrive in a microtask
-    expect(ranges().map(String)).toEqual([`PageSearch`])
+    expect(ranges().map(range_text)).toEqual([`PageSearch`])
     node.append(` and PageSearch again`)
     await Promise.resolve()
     expect(ranges()).toHaveLength(2)

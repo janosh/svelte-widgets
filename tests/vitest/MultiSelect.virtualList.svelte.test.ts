@@ -127,6 +127,29 @@ describe(`virtual_list`, () => {
     expect(scroll_into_view.mock.contexts.at(-1)).toBe(doc_query(`ul.options li.active`))
   })
 
+  // an option row scrolled out of the window unmounts, so aria-activedescendant must not
+  // name it; the create row sits outside the window and stays named
+  test.each([
+    [`an option row`, {}, `ArrowDown`, false],
+    [`the create row`, { allow_user_options: true }, `ArrowUp`, true],
+  ])(`scrolling away from %s`, async (_desc, extra, key, stays_named) => {
+    mount_multiselect({ ...virtual_props, ...extra })
+    const input = get_input()
+    await type_search_text(`option`, input) // activates option 0
+    await press_sequence(input, key)
+    const active_id = input.getAttribute(`aria-activedescendant`)
+    expect(active_id && document.querySelector(`#${active_id}`)).toBeInstanceOf(
+      HTMLLIElement,
+    )
+
+    await scroll_options(100 * item_height)
+    expect(input.getAttribute(`aria-activedescendant`)).toBe(
+      stays_named ? active_id : null,
+    )
+    await scroll_options(0)
+    expect(input.getAttribute(`aria-activedescendant`)).toBe(active_id)
+  })
+
   test(`fuzzy search filtering still works in virtual mode`, async () => {
     mount_multiselect({ ...virtual_props, auto_active_first_option: true })
     const list = await scroll_options(600)

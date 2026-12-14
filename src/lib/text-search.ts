@@ -1,5 +1,6 @@
 // Find across DOM node boundaries by matching concatenated text within block elements.
 import { DIACRITIC, DIACRITICS, splits_letter } from './internal/diacritics'
+import { sync_owned_highlight } from './internal/owned-highlight'
 import { lower_bound } from './utils'
 
 // Block elements define match segments regardless of nested inline markup.
@@ -30,8 +31,9 @@ export type TextSearchOptions = {
   segment_selector?: string
 }
 
-// One hit: its range and containing block element.
-export type TextMatch = { element: Element; range: Range }
+// One hit: its containing block element and range bounds. Bounds describe the DOM at search
+// time and do not follow later edits; build a Range (setStart/setEnd) for geometry.
+export type TextMatch = { element: Element; range: StaticRangeInit }
 
 type SegmentNode = { node: Text; start: number; end: number }
 type TextSegment = { element: Element; nodes: SegmentNode[]; text: string }
@@ -162,20 +164,23 @@ const node_reaching = (nodes: SegmentNode[], min_end: number): SegmentNode => {
   return found
 }
 
-// start and end are offsets into the segment's concatenated text
+// start and end are offsets into the segment's concatenated text. Plain bounds: live
+// Ranges slow every DOM mutation.
 const range_for_match = (
-  { element, nodes }: TextSegment,
+  nodes: SegmentNode[],
   start: number,
   end: number,
-): Range => {
+): StaticRangeInit => {
   // a match ending exactly on a node boundary stays in that node rather than
   // opening a zero-length tail in the next one
   const start_node = node_reaching(nodes, start + 1)
   const end_node = node_reaching(nodes, end)
-  const range = element.ownerDocument.createRange()
-  range.setStart(start_node.node, start - start_node.start)
-  range.setEnd(end_node.node, end - end_node.start)
-  return range
+  return {
+    startContainer: start_node.node,
+    startOffset: start - start_node.start,
+    endContainer: end_node.node,
+    endOffset: end - end_node.start,
+  }
 }
 
 // Non-overlapping hits. Fuzzy mode finds compact ordered subsequences: the forward pass
@@ -322,7 +327,7 @@ export const search_text = (
       const source = source_bounds(offsets, start, end)
       matches.push({
         element: segment.element,
-        range: range_for_match(segment, source.start, source.end),
+        range: range_for_match(segment.nodes, source.start, source.end),
       })
     }
   }
@@ -331,55 +336,11 @@ export const search_text = (
 
 export type HighlightRangesOptions = { css_class?: string; disabled?: boolean }
 
-type OwnedHighlight = {
-  owners: Map<symbol, readonly Range[]>
-  previous?: Highlight
-  installed?: Highlight
-}
-
-// Unions package-owned ranges by registry and name; releasing the last owner restores the
-// previous highlight, and outside writers keep ownership.
-const owned_highlights = new WeakMap<HighlightRegistry, Map<string, OwnedHighlight>>()
-
-// Callers handle feature detection; a missing Highlight constructor throws.
-export const sync_owned_highlight = (
-  registry: HighlightRegistry,
-  css_class: string,
-  owner: symbol,
-  ranges?: readonly Range[],
-): void => {
-  const classes = owned_highlights.get(registry) ?? new Map<string, OwnedHighlight>()
-  let highlight_entry = classes.get(css_class)
-  if (!highlight_entry) {
-    if (!ranges) return
-    highlight_entry = { owners: new Map(), previous: registry.get(css_class) }
-    classes.set(css_class, highlight_entry)
-    owned_highlights.set(registry, classes)
-  }
-  if (ranges) highlight_entry.owners.set(owner, ranges)
-  else highlight_entry.owners.delete(owner)
-  const current = registry.get(css_class)
-  if (highlight_entry.owners.size === 0) {
-    classes.delete(css_class)
-    if (current !== highlight_entry.installed) return
-    if (highlight_entry.previous) registry.set(css_class, highlight_entry.previous)
-    else registry.delete(css_class)
-    return
-  }
-  // yield to another writer, but reclaim a name merely cleared from the registry
-  if (highlight_entry.installed && current && current !== highlight_entry.installed)
-    return
-  // Spreading all hits into the constructor exceeds the engine argument limit on large pages.
-  highlight_entry.installed = new Highlight()
-  for (const owned of highlight_entry.owners.values())
-    for (const range of owned) highlight_entry.installed.add(range)
-  registry.set(css_class, highlight_entry.installed)
-}
-
-// Registers ranges and returns their release; same-name callers share the union. Returns
-// undefined where CSS Custom Highlights are unavailable.
+// Registers static snapshots of ranges and returns their release; same-name callers share
+// the union. Live Ranges passed in are copied and stop tracking edits, so re-register after
+// the text changes. Returns undefined where CSS Custom Highlights are unavailable.
 export const highlight_ranges = (
-  ranges: readonly Range[],
+  ranges: readonly StaticRangeInit[],
   options: HighlightRangesOptions = {},
 ): (() => void) | undefined => {
   const { css_class = `text-search-match`, disabled = false } = options

@@ -305,6 +305,10 @@ export const MULTI_SELECT_LABELS = {
   // chip overflow toggle rendered when max_visible_chips collapses selected chips
   more_chips: (hidden_count: number) => `+${hidden_count} more`,
   show_less: `show less`,
+  // selected_display="summary" text. Both count distinct keys: option_count is `options`
+  // plus selected entries outside them; with duplicates, a repeated option counts once
+  selected_summary: (selected_count: number, option_count: number) =>
+    `${selected_count} of ${option_count} selected`,
   // aria-label on the <ul> holding selected chips
   selected_options: `selected options`,
   // aria-label on the options listbox when the input has no aria-label(ledby) to share
@@ -329,8 +333,10 @@ export const MULTI_SELECT_LABELS = {
   expand_group: `Expand group`,
   group_count: (selected_count: number, total_count: number) =>
     selected_count > 0 ? `(${selected_count}/${total_count})` : `(${total_count})`,
-  // select-all row text when select_all_option is `true` rather than a string
+  // select-all row text when select_all_option is `true` rather than a string, and once
+  // every option is selected (the row then deselects them all)
   select_all: `Select all`,
+  deselect_all: `Deselect all`,
   group_select_all: `Select all`,
   group_deselect_all: `Deselect all`,
   // aria-label on the per-option checkbox in keep_selected_in_dropdown='checkboxes' mode
@@ -360,6 +366,9 @@ export const COMMAND_MENU_LABELS = {
   search: `Search commands`, // the search input's aria-label; an input_props one wins
   search_placeholder: `Type a command…`,
   no_matches: `No matching commands`,
+  pages: `Command pages`, // aria-label of the nested-page breadcrumb
+  root: `All commands`, // breadcrumb button back to the top level
+  opens_page: `opens a page`, // screen-reader cue on entries that open a nested page
 }
 export type CommandMenuLabels = typeof COMMAND_MENU_LABELS
 

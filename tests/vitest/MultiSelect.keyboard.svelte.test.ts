@@ -47,8 +47,8 @@ test(`arrow keys traverse matching options and the create-option row in both dir
   expect(normalized_text(doc_query(`ul.options`))).toBe(`bar baz ${create_msg}`)
 
   await focus_input()
+  expect(active_text()).toBe(`bar`) // typing activates the first match
   const steps = [
-    [`ArrowDown`, `bar`],
     [`ArrowDown`, `baz`],
     [`ArrowDown`, create_msg], // past the last match onto the create row
     [`ArrowDown`, `bar`], // wraps back to the top
@@ -63,10 +63,11 @@ test(`arrow keys traverse matching options and the create-option row in both dir
   }
 })
 
+// typing `a` (an input event, no keydown) matches every option
 test.each([
   [`ArrowDown`, `First enabled`],
   [`ArrowUp`, `Last enabled`],
-  [`a`, `First enabled`],
+  [`typing`, `First enabled`],
 ] as const)(
   `%s from no active option skips disabled options`,
   async (key_name, label) => {
@@ -82,7 +83,8 @@ test.each([
     })
     const input = get_input()
 
-    await press_sequence(input, key_name)
+    if (key_name === `typing`) await type_search_text(`a`, input)
+    else await press_sequence(input, key_name)
     expect(active_text()).toBe(label)
   },
 )
@@ -117,6 +119,152 @@ test(`Enter on a closed dropdown reopens it instead of selecting the auto-active
   expect(props.active_index).toBe(0)
 })
 
+test(`a parent's open toggle reports via programmatic and drops the active row`, async () => {
+  const [on_open, on_close] = [vi.fn(), vi.fn()]
+  const props = $state<MultiSelectProps>({
+    options: [`a`, `b`],
+    value: [],
+    open: false,
+    on_open,
+    on_close,
+  })
+  mount_multiselect(props)
+  const input = get_input()
+  props.open = true
+  await tick()
+  expect(on_open).toHaveBeenCalledExactlyOnceWith({ via: `programmatic` })
+  await press_sequence(input, `ArrowDown`)
+  expect(input.getAttribute(`aria-activedescendant`)).not.toBeNull()
+
+  props.open = false
+  await tick()
+  expect(input.getAttribute(`aria-activedescendant`)).toBeNull()
+  expect(on_close).toHaveBeenCalledExactlyOnceWith({ via: `programmatic` })
+
+  // nothing stays active, so Enter reopens instead of selecting
+  await press_sequence(input, `Enter`)
+  expect(props.value).toEqual([])
+  expect(on_open).toHaveBeenLastCalledWith({ via: `keyboard` })
+})
+
+test(`an active_index set while closed is neither announced nor selected by Enter`, async () => {
+  const props = $state<MultiSelectProps>({
+    options: [`a`, `b`],
+    value: [],
+    active_index: null,
+  })
+  mount_multiselect(props)
+  const input = get_input()
+  props.active_index = 0
+  await tick()
+  expect(input.getAttribute(`aria-activedescendant`)).toBeNull()
+
+  await press_sequence(input, `Enter`)
+  expect(props.value).toEqual([])
+})
+
+// only typed text activates the first match, never a bare modifier or shortcut chord
+test.each([
+  [`Shift`, {}],
+  [`c`, { metaKey: true }],
+])(`keydown %s %j activates nothing`, async (key, init) => {
+  const props = $state<MultiSelectProps>({
+    options: [`a`, `b`],
+    value: [],
+    auto_active_first_option: false,
+  })
+  mount_multiselect(props)
+  const input = await focus_input()
+  input.dispatchEvent(new KeyboardEvent(`keydown`, { key, bubbles: true, ...init }))
+  await tick()
+  expect(input.getAttribute(`aria-activedescendant`)).toBeNull()
+
+  await press_sequence(input, `Enter`)
+  expect(props.value).toEqual([])
+})
+
+test.each([
+  [`an Unidentified keydown (Android IME)`, `Unidentified`, {}, `a`, `aø`, false],
+  [`an Alt+ø chord`, `ø`, { altKey: true }, `ø`, `bø`, false],
+  [`an input event alone`, null, {}, `a`, `aø`, false],
+  [`default props`, null, {}, `a`, `aø`, undefined],
+])(
+  `typing after %s activates the first match, which Enter selects`,
+  async (_desc, key, init, text, first_match, auto_active_first_option) => {
+    const props = $state<MultiSelectProps>({
+      options: [`bø`, `aø`, `ab`],
+      value: [],
+      ...(auto_active_first_option === undefined ? {} : { auto_active_first_option }),
+    })
+    mount_multiselect(props)
+    const input = await focus_input()
+    if (key)
+      input.dispatchEvent(new KeyboardEvent(`keydown`, { key, bubbles: true, ...init }))
+    await type_search_text(text, input)
+    expect(active_text()).toBe(first_match)
+
+    await press_sequence(input, `Enter`)
+    expect(props.value).toEqual([first_match])
+  },
+)
+
+test(`a changed search restarts at its first match after arrowing away`, async () => {
+  mount_multiselect({ options: [`apple`, `apricot`, `avocado`], value: [] })
+  const input = await focus_input()
+  await type_search_text(`a`, input)
+  await press_sequence(input, `ArrowDown`)
+  expect(active_text()).toBe(`apricot`)
+  // apricot and avocado match: the kept index 1 would land on avocado
+  await type_search_text(`ao`, input)
+  expect(active_text()).toBe(`apricot`)
+})
+
+test(`clearing a search that matched nothing activates nothing`, async () => {
+  const props = $state<MultiSelectProps>({ options: [`a`, `b`], value: [] })
+  mount_multiselect(props)
+  const input = await focus_input()
+  await type_search_text(`zz`, input)
+  await type_search_text(``, input)
+  expect(input.getAttribute(`aria-activedescendant`)).toBeNull()
+
+  await press_sequence(input, `Enter`)
+  expect(props.value).toEqual([])
+})
+
+test(`a loader response arriving after typing activates its first match`, async () => {
+  vi.useFakeTimers()
+  const fetch = async ({ search }: { search: string }) => {
+    await new Promise((resolve) => {
+      setTimeout(resolve, 50)
+    })
+    return { options: [`${search}1`, `${search}2`], has_more: false }
+  }
+  const props = $state<MultiSelectProps>({
+    load_options: { fetch, debounce_ms: 0 },
+    value: [],
+  })
+  mount_multiselect(props)
+  const input = await focus_input()
+  await vi.runAllTimersAsync()
+  await type_search_text(`a`, input)
+  await vi.runAllTimersAsync()
+  expect(active_text()).toBe(`a1`)
+
+  await press_sequence(input, `Enter`)
+  expect(props.value).toEqual([`a1`])
+
+  // closing before the response lands (which cancels it) drops the pending activation, so
+  // the reload on reopen activates nothing: opening never does
+  await type_search_text(`b`, input)
+  props.open = false
+  await tick()
+  props.open = true
+  await vi.runAllTimersAsync()
+  expect(normalized_text(doc_query(`ul.options`))).toContain(`b1`)
+  expect(document.querySelector(`ul.options > li.active`)).toBeNull()
+  expect(input.getAttribute(`aria-activedescendant`)).toBeNull()
+})
+
 test(`closes dropdown on tab out and blur to external element`, async () => {
   const on_close = vi.fn()
   mount_multiselect({ options: [1, 2, 3], on_close })
@@ -148,9 +296,9 @@ test(`Enter key deselection preserves search_text (matching mouse behavior)`, as
     keep_selected_in_dropdown: `plain`, // Allow clicking on selected options to toggle them
   })
 
-  const input = await type_search_text(`1`)
+  const input = await type_search_text(`1`) // activates the only match
 
-  await press_sequence(input, `ArrowDown`, `Enter`)
+  await press_sequence(input, `Enter`)
 
   expect(input.value).toBe(`1`)
   expect(document.querySelectorAll(`ul.selected li`)).toHaveLength(1)
@@ -407,6 +555,22 @@ describe(`keyboard shortcuts`, () => {
     expect(props.value).toEqual([`a`, `b`, `c`])
   })
 
+  // like the select-all row, the hotkey deselects once every listed option is selected
+  test(`select_all toggles to deselect when all stay listed and selected`, async () => {
+    const { props, input } = await test_shortcut(
+      {
+        select_all_option: true,
+        shortcuts: { select_all: `ctrl+a` },
+        keep_selected_in_dropdown: `checkboxes`,
+      },
+      { key: `a`, ctrlKey: true },
+    )
+    expect(props.value).toEqual([`a`, `b`, `c`])
+    press_key(input, `a`, { ctrlKey: true })
+    await tick()
+    expect(props.value).toEqual([])
+  })
+
   test.each([
     [`unbound by default`, { select_all_option: true }, { ctrlKey: true }],
     [
@@ -450,6 +614,14 @@ describe(`keyboard shortcuts`, () => {
       { key: `Backspace`, ctrlKey: true },
     )
     expect(props.value).toHaveLength(1)
+  })
+
+  test(`clear_all works without chips in summary mode`, async () => {
+    const { props } = await test_shortcut(
+      { value: [`a`, `b`], selected_display: `summary` },
+      { key: `Backspace`, ctrlKey: true },
+    )
+    expect(props.value).toEqual([])
   })
 
   test(`clear_all skipped when search_text is non-empty`, async () => {

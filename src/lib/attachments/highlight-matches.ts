@@ -1,5 +1,6 @@
 import type { TextMutationOptions, TextSearchNodeFilter } from '../text-search'
-import { create_burst_debounce, search_text, sync_owned_highlight } from '../text-search'
+import { create_burst_debounce, search_text } from '../text-search'
+import { sync_owned_highlight } from '../internal/owned-highlight'
 import { fuzzy_match_indices } from '../match'
 
 export type HighlightOptions = {
@@ -11,11 +12,14 @@ export type HighlightOptions = {
   duration_ms?: number
   scroll_to_match?: false | ScrollIntoViewOptions
   // Runs after every highlight pass, also without the CSS Highlight API; a returned
-  // function runs before the next pass and on cleanup
-  on_highlight?: (context: { node: HTMLElement; ranges: Range[] }) => unknown
-  // Re-run on subtree changes: `true` on the mutation microtask, `false` freezes what the
-  // DOM held on attach, and an object coalesces bursts (`debounce_ms` after the last
-  // mutation, at most `max_wait_ms` after the burst's first)
+  // function runs before the next pass and on cleanup. ranges are static bounds: build a
+  // Range (setStart/setEnd) for geometry. DOM edits here aren't re-highlighted, so wrap
+  // matches (in reverse order) only where CSS.highlights is missing.
+  on_highlight?: (context: { node: HTMLElement; ranges: StaticRangeInit[] }) => unknown
+  // Re-run on subtree changes: `true` on the mutation microtask, before paint, and an
+  // object coalesces bursts (`debounce_ms` after the last mutation, at most `max_wait_ms`
+  // after the burst's first). Highlights are static bounds, so until a burst settles, or
+  // for good with `false`, edited text keeps highlights on stale offsets.
   observe_mutations?: boolean | TextMutationOptions
 }
 
@@ -34,7 +38,7 @@ export const highlight_matches = (ops: HighlightOptions) => (node: HTMLElement) 
   } = ops
 
   if (!query.trim() || disabled) return undefined // this instance owns no highlight
-  const fuzzy_search = query.trim().toLowerCase().replaceAll(/\s+/gu, ` `)
+  const fuzzy_search = query.trim()
   // both halves of the CSS Custom Highlight API: a registry without the constructor would
   // throw in sync_owned_highlight
   const highlight_registry =
@@ -44,29 +48,29 @@ export const highlight_matches = (ops: HighlightOptions) => (node: HTMLElement) 
 
   // One range per matched code point: fuzzy_match_indices returns source UTF-16 offsets, so
   // a low surrogate folds onto its pair and case-expanded chars (İ) collapse to one index
-  const fuzzy_ranges = (text_node: Text): Range[] => {
+  const fuzzy_ranges = (text_node: Text): StaticRangeInit[] => {
     const text = text_node.data
     const starts = new Set<number>()
     for (const idx of fuzzy_match_indices(fuzzy_search, text) ?? []) {
       const code_unit = text.codePointAt(idx) ?? 0
       starts.add(code_unit >= 0xdc00 && code_unit <= 0xdfff ? idx - 1 : idx)
     }
-    return Array.from(starts, (start) => {
-      const range = node.ownerDocument.createRange()
-      range.setStart(text_node, start)
-      range.setEnd(text_node, start + ((text.codePointAt(start) ?? 0) > 0xffff ? 2 : 1))
-      return range
-    })
+    return Array.from(starts, (start) => ({
+      startContainer: text_node,
+      startOffset: start,
+      endContainer: text_node,
+      endOffset: start + ((text.codePointAt(start) ?? 0) > 0xffff ? 2 : 1),
+    }))
   }
 
   // Substring matches share search_text with FindBar, so they span inline markup
   // (`fo<b>o</b>`) and fold case, Unicode normalization and whitespace the same way
-  const find_ranges = (): Range[] => {
+  const find_ranges = (): StaticRangeInit[] => {
     if (!fuzzy) return search_text(node, query, { node_filter }).map(({ range }) => range)
     const walker = node.ownerDocument.createTreeWalker(node, NodeFilter.SHOW_TEXT, {
       acceptNode: node_filter,
     })
-    const ranges: Range[] = []
+    const ranges: StaticRangeInit[] = []
     for (let text_node = walker.nextNode(); text_node; text_node = walker.nextNode())
       if (text_node instanceof Text) ranges.push(...fuzzy_ranges(text_node))
     return ranges

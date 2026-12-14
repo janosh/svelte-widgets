@@ -9,18 +9,18 @@ import {
   search_text,
 } from '#lib/text-search.ts'
 import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vite-plus/test'
-import { doc_query, stub_css_highlights } from './index'
+import { doc_query, range_text, stub_css_highlights } from './index'
 
 const render = (html: string): HTMLElement => {
   document.body.innerHTML = `<main>${html}</main>`
   return doc_query(`main`)
 }
-const ranges_of = (...args: Parameters<typeof search_text>): Range[] =>
+const ranges_of = (...args: Parameters<typeof search_text>): StaticRangeInit[] =>
   search_text(...args).map((match) => match.range)
 
-// Endpoints, not range.toString(): a cross-node range can stringify correctly while
+// Endpoints, not the range's text: a cross-node range can stringify correctly while
 // starting in the wrong node at a coincidentally equal offset.
-const range_bounds = (range: Range): [string, number, string, number] => [
+const range_bounds = (range: StaticRangeInit): [string, number, string, number] => [
   range.startContainer.textContent ?? ``,
   range.startOffset,
   range.endContainer.textContent ?? ``,
@@ -176,7 +176,7 @@ describe(`search_text`, () => {
     [`dakuten is part of the letter`, `<p>が</p>`, `か`, []],
     [`plain query keeps other marks`, `<p>がか</p>`, `か`, [`か`]],
   ])(`diacritics: %s`, (_desc, html, query, expected) => {
-    expect(ranges_of(render(html), query).map(String)).toEqual(expected)
+    expect(ranges_of(render(html), query).map(range_text)).toEqual(expected)
   })
 
   it(`reports every non-overlapping hit`, () => {
@@ -234,20 +234,26 @@ describe(`search_text`, () => {
 
   it(`fuzzy-matches the shortest non-overlapping ordered subsequences`, () => {
     const root = render(`<p>a----abc a-b-c</p><p>x<b>y</b>z</p>`)
-    expect(ranges_of(root, `abc`).map(String)).toEqual([`abc`])
-    expect(ranges_of(root, `abc`, { fuzzy: true }).map(String)).toEqual([`abc`, `a-b-c`])
+    expect(ranges_of(root, `abc`).map(range_text)).toEqual([`abc`])
+    expect(ranges_of(root, `abc`, { fuzzy: true }).map(range_text)).toEqual([
+      `abc`,
+      `a-b-c`,
+    ])
     // a fuzzy char can't be the base of a marked letter (か is not が)
     expect(
-      ranges_of(render(`<p>がき かき</p>`), `かき`, { fuzzy: true }).map(String),
+      ranges_of(render(`<p>がき かき</p>`), `かき`, { fuzzy: true }).map(range_text),
     ).toEqual([`かき`])
     // fuzzy spans run on the same segments, so they cross inline markup too
-    expect(ranges_of(root, `xz`, { fuzzy: true }).map(String)).toEqual([`xyz`])
+    expect(ranges_of(root, `xz`, { fuzzy: true }).map(range_text)).toEqual([`xyz`])
   })
 
-  it(`creates ranges from the root's own document`, () => {
+  // live Ranges slow every later DOM mutation, so searching must create none
+  it(`returns ranges from the root's own document without creating live Ranges`, () => {
     const other_doc = document.implementation.createHTMLDocument(`other`)
     other_doc.body.innerHTML = `<p>Hello <b>wo</b>rld</p>`
+    const spies = [document, other_doc].map((doc) => vi.spyOn(doc, `createRange`))
     const ranges = ranges_of(other_doc.body, `world`)
+    for (const spy of spies) expect(spy).not.toHaveBeenCalled()
     expect(ranges).toHaveLength(1)
     expect(ranges[0].startContainer.ownerDocument).toBe(other_doc)
   })
@@ -261,15 +267,19 @@ describe(`highlight_ranges`, () => {
     ;({ registry, set_spy, delete_spy } = stub_css_highlights())
   })
 
-  const installed_ranges = (css_class = `text-search-match`): Range[] => {
+  // installed entries are StaticRange snapshots; toEqual compares them to plain bounds
+  const installed_ranges = (css_class = `text-search-match`): StaticRangeInit[] => {
     const highlight = registry.get(css_class)
     if (!(highlight instanceof globalThis.Highlight)) {
       throw new TypeError(`no highlight installed for ${css_class}, got ${highlight}`)
     }
-    return (highlight as unknown as { ranges: Range[] }).ranges
+    const { ranges } = highlight as unknown as { ranges: StaticRangeInit[] }
+    expect(ranges.every((range) => range instanceof StaticRange)).toBe(true)
+    return ranges
   }
 
-  const search = (html: string, query: string): Range[] => ranges_of(render(html), query)
+  const search = (html: string, query: string): StaticRangeInit[] =>
+    ranges_of(render(html), query)
 
   it(`installs matched ranges and removes them on release`, () => {
     const ranges = search(`<p>Hello <b>wo</b>rld</p>`, `world`)
@@ -288,8 +298,16 @@ describe(`highlight_ranges`, () => {
 
   it(`registers more hits than a constructor argument list can hold`, () => {
     const [first, last] = search(`<p>aa</p>`, `a`)
-    const release = highlight_ranges([...Array<Range>(150_000).fill(first), last])
-    expect(installed_ranges()).toEqual([first, last])
+    const release = highlight_ranges([
+      ...Array<StaticRangeInit>(150_000).fill(first),
+      last,
+    ])
+    const installed = installed_ranges()
+    expect([installed.length, installed[0], installed.at(-1)]).toEqual([
+      150_001,
+      first,
+      last,
+    ])
     release?.()
   })
 

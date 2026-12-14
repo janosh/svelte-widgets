@@ -66,12 +66,12 @@ export type ObjectOption = {
   [key: string]: unknown // allow any other keys users might want
 }
 
-export type CmdAction = {
-  // Non-empty string, unique across the menu, including sections and loaded pages.
-  // Whitespace-only IDs are invalid. Labels may repeat.
+// Fields shared by CommandMenu actions and pages
+export type CmdBase = {
+  // Non-empty string, unique across the menu, including sections, nested pages and loaded
+  // pages. Whitespace-only IDs are invalid. Labels may repeat.
   id: string
   label: string
-  action: (label: string) => void
   badge?: string
   description?: string
   disabled?: boolean
@@ -80,6 +80,14 @@ export type CmdAction = {
   metadata?: string | string[]
   shortcut?: string
 } & Record<string, unknown>
+
+export type CmdAction = CmdBase & { action: (label: string) => void }
+
+// A CommandMenu entry that opens a nested page of its children instead of running
+export type CmdPage<Action extends CmdAction = CmdAction> = CmdBase & {
+  children: CmdEntry<Action>[]
+}
+export type CmdEntry<Action extends CmdAction = CmdAction> = Action | CmdPage<Action>
 
 // A titled group of actions; selected makes it a radio group, with null for no selection.
 export type CmdSection<Action extends CmdAction = CmdAction> = {
@@ -125,7 +133,8 @@ export interface OptionListEvents<T extends Option = Option> {
 }
 
 // What closed the dropdown: `select` covers close_dropdown_on_select and reaching max_select,
-// `pointer` a press outside, `trigger` the expand icon, `shortcut` the `close` hotkey
+// `pointer` a press outside, `trigger` the expand icon, `shortcut` the `close` hotkey,
+// `programmatic` a parent setting `open`
 export type MultiSelectCloseVia =
   | `escape`
   | `tab`
@@ -135,10 +144,12 @@ export type MultiSelectCloseVia =
   | `pointer`
   | `trigger`
   | `disabled`
+  | `programmatic`
 
 // What opened the dropdown: `pointer` a click on the already focused input or the component
 // outside it, `trigger` the expand icon, `focus` focusing the input (also
-// programmatically), `keyboard` Enter or an arrow key, `input` typing, `shortcut` the `open` hotkey
+// programmatically), `keyboard` Enter or an arrow key, `input` typing, `shortcut` the `open` hotkey,
+// `programmatic` a parent setting `open`
 export type MultiSelectOpenVia =
   | `pointer`
   | `trigger`
@@ -146,6 +157,7 @@ export type MultiSelectOpenVia =
   | `keyboard`
   | `input`
   | `shortcut`
+  | `programmatic`
 
 export interface MultiSelectEvents<
   T extends Option = Option,
@@ -296,6 +308,9 @@ export interface OptionListProps<T extends Option = Option>
     Omit<HTMLAttributes<HTMLDivElement>, `children` | `placeholder`> {
   active_index?: number | null
   active_option?: T | null
+  // false (MultiSelect default): a typed non-empty search activates its first enabled match
+  // once rendered (late loader results too); true: also on open, on empty text and when the
+  // active option disappears
   auto_active_first_option?: boolean
   autocomplete?: HTMLInputAttributes[`autocomplete`]
   auto_scroll?: boolean
@@ -389,7 +404,7 @@ interface MultiSelectBaseProps<T extends Option = Option>
   max_select_msg?: ((current: number, max: number) => string) | null
   max_select_msg_props?: ElementProps<HTMLSpanElement>
   // Chips rendered before the rest collapse into a "+N more" toggle; null (default) renders
-  // all. Ignored for selected_display="input"; keyboard chip navigation auto-expands.
+  // all. Ignored unless selected_display="chips"; keyboard chip navigation auto-expands.
   max_visible_chips?: number | null
   min_select?: number | null // null means there is no lower limit for selected.length
   parse_paste?: (text: string) => T[]
@@ -420,7 +435,8 @@ export type MultiSelectProps<T extends Option = Option> = MultiSelectBaseProps<T
         mode?: `multiple`
         value?: T[]
         max_select?: number | null
-        selected_display?: `chips`
+        // summary: one plain "N of M selected" line instead of chips, for long selections
+        selected_display?: `chips` | `summary`
       }
   )
 

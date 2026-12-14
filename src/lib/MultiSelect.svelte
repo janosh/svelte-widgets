@@ -13,12 +13,14 @@
     next_option_index,
     option_disabled as is_disabled,
     option_matches,
+    option_row_mounted,
     option_window,
     reveal_option_row,
     validate_option_list_config,
   } from './internal/option-list'
   import { create_key_selector } from './internal/key-selector.svelte.ts'
   import { create_option_loader } from './internal/option-loader.svelte.ts'
+  import { track_open } from './internal/open-state.svelte.ts'
   import { tick, untrack } from 'svelte'
   import { flip } from 'svelte/animate'
   import type { FocusEventHandler } from 'svelte/elements'
@@ -189,11 +191,11 @@
   const write_value = (items: Option[]) => {
     value = mode === `single` ? (items[0] ?? null) : items
   }
-  // adding or removing resolves a prior "required" violation; reordering (write_value) can't
+  // any add or remove clears the error styling (reordering via write_value can't); real
+  // validity comes from validity_msg, so an unmet `required` re-flags on the next submit
   const set_selection = (items: Option[]) => {
     write_value(items)
     invalid = false
-    form_input?.setCustomValidity(``)
   }
 
   // every string this component renders on its own, overridable key by key for i18n
@@ -225,6 +227,15 @@
       )
     if (selected_display === `input` && mode !== `single`)
       invalid_config(`selected_display="input" requires mode="single"`)
+    if (selected_display === `summary` && mode === `single`)
+      invalid_config(`selected_display="summary" requires mode="multiple"`)
+    // the summary counts the `options` prop, which remote batches don't fill
+    if (selected_display === `summary` && load_options)
+      invalid_config(`selected_display="summary" can't be combined with load_options`)
+    if (selected_display === `summary` && max_visible_chips !== null)
+      invalid_config(
+        `selected_display="summary" renders no chips, drop max_visible_chips`,
+      )
     if (allow_user_options && !create_option_msg && create_option_msg !== null)
       invalid_config(
         `allow_user_options=${allow_user_options} requires a non-empty create_option_msg or explicit null, got ${create_option_msg}`,
@@ -260,6 +271,7 @@
     input_props[`aria-label`] || rest[`aria-label`] || msg.options,
   )
   const input_display = $derived(selected_display === `input`)
+  const chip_display = $derived(selected_display === `chips`)
   const multi_select = $derived(mode === `multiple`)
 
   const effective_shortcuts = $derived({ clear_all: `mod+backspace`, ...shortcuts })
@@ -270,7 +282,7 @@
     open: () => open,
     element: () => options_list_el,
     search_text: () => search_text,
-    matching_options: () => matching_options,
+    matching_options: () => matching,
     on_search: () => on_search,
   })
   $effect(() => {
@@ -279,9 +291,9 @@
 
   const max_wiggle = create_wiggle({ angle: 20 }) // shakes when the user tries to exceed max_select
   let highlighted_idx: number | null = $state(null) // chip index for arrow-key navigation
-  // range_select anchor. Plain (non-$state) since only event handlers read it. The anchor
-  // can't be matched by reference — matching_options is $bindable, so its elements are
-  // re-proxied — hence is_same_option comparing key + label; idx is a relocation hint.
+  // range_select anchor. Plain (non-$state) since only event handlers read it. Matched by
+  // key + label (is_same_option) rather than reference, so it survives option refreshes
+  // that replace objects; idx is a relocation hint.
   let range_anchor: { option: Option; idx: number | null } | null = null
 
   // max_visible_chips: chips beyond the limit collapse into a "+N more" toggle.
@@ -351,11 +363,43 @@
       ...loader.options.filter((opt) => !local_keys.has(key(opt))),
     ]
   })
+  // when loading remotely effective_options is already filtered (locals by matches_query,
+  // batches by the server)
+  const searched_options = $derived(loader.config ? effective_options : local_matches)
+
+  // Only read the selection when it filters rows, so toggling options in keep-selected mode
+  // doesn't rebuild every group and row. Internal readers use this raw derived: reading the
+  // bindable copy goes through a proxy trap per option per keystroke.
+  const matching = $derived.by((): Option[] => {
+    const keep_selected =
+      Boolean(duplicates) || Boolean(keep_selected_in_dropdown) || input_text_is_committed
+    return keep_selected
+      ? searched_options
+      : searched_options.filter((opt) => !selected_keys_set.has(key(opt)))
+  })
+
   let form_value = $derived.by(() => {
     // input mode deliberately submits the visible text, committed or draft: the free-text
     // combobox contract, pinned by tests
     if (input_display) return has_search_text ? search_text : null
     return selected.length >= Number(required) ? form_serialize(selected) : null
+  })
+  // validity follows form_value, so a programmatic value or `required` change revalidates
+  const is_valid = $derived(!required || form_value !== null)
+  const validity_msg = $derived.by(() => {
+    if (is_valid) return ``
+    const min_required = Number(required)
+    if (max_select && max_select > 1 && min_required > 1)
+      return msg.select_between(min_required, max_select)
+    return min_required > 1 ? msg.select_at_least(min_required) : msg.select_an_option
+  })
+  // keyed on the boolean, so an empty custom label still clears; only a false-to-true
+  // transition clears, so a parent's invalid=true at mount survives
+  let prev_valid: boolean | undefined
+  $effect(() => {
+    form_input?.setCustomValidity(validity_msg)
+    if (is_valid && prev_valid === false) invalid = false
+    prev_valid = is_valid
   })
   let prev_input_committed_label: string | null = null
   // keeps search_text in sync with committed selections, external value changes included.
@@ -377,6 +421,9 @@
   // plain Sets for O(1) lookups: these deriveds are rebuilt wholesale, never mutated in
   // place, so reactive collections would buy nothing
   let selected_keys_set = $derived(new Set(selected.map((opt) => key(opt))))
+  // summary counts distinct keys: selected entries outside `options` (user-created ones)
+  // join the total, so it never reads "3 of 2 selected"
+  const summary_total = $derived(new Set([...options, ...selected].map(key)).size)
   // duplicate detection: labels as strings (so 123 matches "123"), lowercased when
   // duplicates='case-insensitive'
   const lower_dupes = $derived(duplicates === `case-insensitive`)
@@ -429,7 +476,7 @@
       sort: group_sort_order,
       ungrouped: ungrouped_position,
     })
-  let grouped_options = $derived(group_options(matching_options))
+  let grouped_options = $derived(group_options(matching))
   const rendered_options = $derived(
     list_navigable(grouped_options, collapsible_groups, max_options),
   )
@@ -439,7 +486,7 @@
   )
   const select_all_candidates = $derived(
     (select_all_scope === `matching` && !load_options
-      ? matching_options
+      ? matching
       : rendered_options
     ).filter((option_item) => !is_disabled(option_item)),
   )
@@ -557,7 +604,7 @@
           search_text,
           selected,
           options: effective_options,
-          matching_options,
+          matching_options: matching,
         }) || null
       : create_option_msg,
   )
@@ -565,18 +612,9 @@
   // active state of the user-message <li> (dupe / create / no-match)
   let is_user_message_active = $state(false)
 
-  // when loading remotely effective_options is already filtered (locals by matches_query,
-  // batches by the server)
-  const searched_options = $derived(loader.config ? effective_options : local_matches)
-
-  // Only read the selection when it filters rows, so toggling options in keep-selected mode
-  // doesn't rebuild every group and row.
+  // the bindable copy; pre-effect so a parent reading it sees this flush's matches
   $effect.pre(() => {
-    const keep_selected =
-      Boolean(duplicates) || Boolean(keep_selected_in_dropdown) || input_text_is_committed
-    matching_options = keep_selected
-      ? [...searched_options]
-      : searched_options.filter((opt) => !selected_keys_set.has(key(opt)))
+    matching_options = matching
   })
 
   // Range selection includes a selected anchor that has left matching_options, while
@@ -588,8 +626,15 @@
   // plain (non-reactive) trackers: the effect below compares against the previous run
   let previous_active_index = active_index
   let previous_active_option = active_option
+  // A parent's bound $state proxies each written option anew, so the read-back never equals
+  // the raw row: track what this effect wrote, compare against it, and rewrite only on a
+  // real change, else every write would rerun the effect forever.
+  let written_active_option = active_option
   // svelte-ignore state_referenced_locally
   let previous_filter_text = effective_filter_text
+  // a non-empty search asks for its first match to become active, held until matches render
+  // (e.g. a loader response arriving after typing); cleared once any option is active
+  let pending_first_match = false
 
   // Keep active state valid and preserve option identity across regrouping/refreshes.
   $effect(() => {
@@ -605,8 +650,12 @@
     const index_changed = active_index !== previous_active_index
     const option_changed = active_option !== previous_active_option
     const filter_changed = effective_filter_text !== previous_filter_text
-    if (!index_changed && (!filter_changed || option_changed) && active_option !== null) {
-      const previous_option = active_option
+    const previous_option = option_changed ? active_option : written_active_option
+    if (
+      !index_changed &&
+      (!filter_changed || option_changed) &&
+      previous_option !== null
+    ) {
       let preserved_idx =
         active_index !== null &&
         Object.is(rendered_options[active_index], previous_option) &&
@@ -626,6 +675,17 @@
       }
       active_index = preserved_idx === -1 ? null : preserved_idx
     }
+    if (filter_changed) {
+      pending_first_match = effective_filter_text !== ``
+      // a new search restarts at its first match, even after arrowing away
+      if (
+        pending_first_match &&
+        !index_changed &&
+        !option_changed &&
+        !is_user_message_active
+      )
+        active_index = null
+    }
     const current_option = rendered_options[active_index ?? -1]
     const should_auto_activate =
       active_index === null ||
@@ -634,13 +694,22 @@
       (filter_changed && !option_changed)
     // only while open: a collapsed combobox with an active option would select it on
     // Enter instead of reopening, and point aria-activedescendant at a hidden row
-    if (auto_active_first_option && open && should_auto_activate) {
+    if (
+      open &&
+      (auto_active_first_option
+        ? should_auto_activate
+        : pending_first_match && active_index === null)
+    ) {
       active_index = next_option_index(rendered_options, null, 1)
       if (active_index !== null) is_user_message_active = false
     }
-    active_option = is_user_message_active
+    if (active_index !== null) pending_first_match = false
+    const next_option = is_user_message_active
       ? null
       : (rendered_options[active_index ?? -1] ?? null)
+    if (option_changed || next_option !== written_active_option)
+      active_option = next_option
+    written_active_option = next_option
     if (filter_changed && auto_scroll) untrack(reveal_active_row)
     previous_active_index = active_index
     previous_active_option = active_option
@@ -651,12 +720,17 @@
   const user_message_id = $derived(`${base_id}-user-msg`)
   // per-key, so an arrow key re-runs only the two option rows it moves between
   const is_active_idx = create_key_selector(() => active_index)
+  // A virtual list unmounts rows scrolled out of its window, so the active descendant goes
+  // too while active_index survives: Enter still selects it and the next arrow key reveals
+  // it. The user-message row sits outside `rows` and is always mounted.
   const active_option_id = $derived(
-    is_user_message_active
-      ? user_message_id
-      : rendered_options[active_index ?? -1] !== undefined
-        ? `${base_id}-opt-${active_index}`
-        : undefined,
+    !open
+      ? null
+      : is_user_message_active
+        ? user_message_id
+        : option_row_mounted(rows, active_index, viewport)
+          ? `${base_id}-opt-${active_index}`
+          : null,
   )
 
   // false once removing would drop selected below min_select
@@ -759,12 +833,19 @@
     if (is_user_option) {
       if (!(from_paste && typeof option_to_add === `object`)) {
         const label_text = from_paste ? label_of(option_to_add) : search_text
-        const option_type = typeof effective_options[0]
+        // text becomes a number only beside number options and only when canonical
+        // ('42', not '007', '1e3' or 'NaN'); on_create can parse anything else
+        const sample = effective_options[0] ?? options[0] ?? selected[0]
+        const trimmed = label_text.trim()
+        const num = Number(trimmed)
         option_to_add = (
-          option_type === `object`
+          is_object(sample)
             ? { label: label_text }
-            : [`number`, `undefined`].includes(option_type) && is_numeric(label_text)
-              ? Number(label_text)
+            : typeof sample === `number` &&
+                trimmed !== `` &&
+                Number.isFinite(num) &&
+                String(num) === trimmed
+              ? num
               : label_text
         ) as Option
       }
@@ -876,12 +957,9 @@
       if (input_display) show_all_input_options = true
     }
     if (open) return
-    open = true
-    if (focus_input && !(event instanceof FocusEvent)) {
-      // skipped for FocusEvents, which already focused the input
-      input?.focus()
-    }
-    on_open?.({ via: clicked_expand_icon ? `trigger` : via })
+    change_open(true, clicked_expand_icon ? `trigger` : via)
+    // skipped for FocusEvents, which already focused the input
+    if (focus_input && !(event instanceof FocusEvent)) input?.focus()
   }
 
   let suppress_next_focus_open = false
@@ -910,19 +988,18 @@
     }
   }
 
+  // change_open's on_close hook resets the active row in the next flush
   function close_dropdown(via: MultiSelectCloseVia, retain_focus = false) {
     if (!open) return
-    const focus_before_onclose = deep_active_element()
-    open = false
-    show_all_input_options = false
+    change_open(false, via)
     if (!retain_focus) input?.blur()
-    active_index = null
-    is_user_message_active = false
-    on_close?.({ via })
-    // skip when on_close moved focus itself
-    if (retain_focus && deep_active_element() === focus_before_onclose) {
+    else {
       focus_input_without_open()
-      tick().then(() => focus_input_without_open(true))
+      // a second pass once on_close ran in the flush, unless it moved focus itself
+      const focused = deep_active_element()
+      void tick().then(() => {
+        if (deep_active_element() === focused) focus_input_without_open(true)
+      })
     }
   }
 
@@ -940,23 +1017,27 @@
   $effect(() => {
     if (disabled && open) open = false
   })
+  // Created after the two effects above: effects run in creation order, so the disabled
+  // shut-off settles `open` before this one compares it, and stays silent.
+  const change_open = track_open<MultiSelectOpenVia, MultiSelectCloseVia>(
+    () => open,
+    (is_open) => (open = is_open),
+    () => on_open,
+    // Any close, a parent's open=false included, drops the active row: a closed combobox
+    // must neither point aria-activedescendant at a hidden row nor select it on Enter
+    () => (detail) => {
+      active_index = null
+      is_user_message_active = false
+      show_all_input_options = false
+      pending_first_match = false
+      on_close?.(detail)
+    },
+  )
 
   // close dropdown and (in chip mode) clear the search draft — Escape/Tab + close shortcut
   function close_and_clear(via: MultiSelectCloseVia) {
     close_dropdown(via)
     if (!input_display) search_text = ``
-  }
-
-  function handle_invalid() {
-    invalid = true
-    const min_required = Number(required)
-    const validity_msg =
-      max_select && max_select > 1 && min_required > 1
-        ? msg.select_between(min_required, max_select)
-        : min_required > 1
-          ? msg.select_at_least(min_required)
-          : msg.select_an_option
-    form_input?.setCustomValidity(validity_msg)
   }
 
   function handle_dropdown_after_select() {
@@ -987,9 +1068,9 @@
         return { type: `create`, msg: resolved_create_msg }
       }
       // an empty list gets the message even without a query (e.g. a faceted filter whose
-      // loader returns nothing), once external `loading` settles too. matching_options, not
+      // loader returns nothing), once external `loading` settles too. matching, not
       // rendered_options: matches hidden in collapsed groups still exist.
-      return !load_error && !loading && matching_options.length === 0 && msg.no_matches
+      return !load_error && !loading && matching.length === 0 && msg.no_matches
         ? { type: `no-match`, msg: msg.no_matches }
         : null
     },
@@ -1059,7 +1140,9 @@
     // during an IME composition Enter confirms the composition and arrows move the
     // candidate window, so acting on them would hijack CJK text input
     if (is_composing(event)) return
-    const chip_navigation_enabled = !input_display && selected.length > 0 && !search_text
+    // clear_all also works in summary mode, chip navigation needs visible chips
+    const clear_enabled = !input_display && selected.length > 0 && !search_text
+    const chip_navigation_enabled = chip_display && clear_enabled
 
     if (
       run_hotkeys(
@@ -1076,7 +1159,7 @@
           },
           {
             keys: effective_shortcuts.clear_all ?? [],
-            disabled: !chip_navigation_enabled,
+            disabled: !clear_enabled,
             handler: remove_all,
           },
           {
@@ -1119,7 +1202,7 @@
       event.preventDefault() // prevent enter key from triggering form submission
 
       // != null (not truthiness) so a falsy numeric option like 0 can be selected via Enter
-      if (active_option != null) {
+      if (open && active_option != null) {
         if (is_disabled(active_option)) return
         handle_option_interact(active_option, event, active_index)
       } else if (allow_user_options && has_search_text && !loader.pending) {
@@ -1152,10 +1235,6 @@
             selected.length === 0 ? null : Math.min(prev_highlighted, selected.length - 1)
         }
       }
-    } else if (open && rendered_options.length > 0 && active_index === null) {
-      // any other keypress while open activates the first matching option
-      // no stopPropagation/preventDefault here, normal character input must go through
-      active_index = next_option_index(rendered_options, null, 1)
     }
   }
 
@@ -1172,7 +1251,7 @@
     commit_bulk_removal(selected.slice(0, keep_count), removed_options)
   }
 
-  // shared by remove_all and deselecting a whole group
+  // shared by remove_all and toggle_selection
   function commit_bulk_removal(kept: Option[], removed: Option[]) {
     set_selection(kept)
     announce(msg.options_removed(removed.length))
@@ -1238,10 +1317,20 @@
     })
   }
 
-  function select_all(event: Event) {
-    event.stopPropagation()
-    batch_add_options(select_all_candidates, select_all_scope)
-  }
+  const all_candidates_selected = $derived(
+    select_all_candidates.every(is_option_selected),
+  )
+  // once everything is selected the row (and hotkey) deselects it all, unless min_select
+  // leaves nothing to remove: exactly when toggle_selection would remove something, as
+  // candidates selected only by a case-insensitive label match no selected key
+  const select_all_deselects = $derived(
+    all_candidates_selected &&
+      !matching_scope_unavailable &&
+      can_remove &&
+      select_all_candidates.some(has_selected_option),
+  )
+  const select_all = (event: Event) =>
+    toggle_selection(select_all_candidates, select_all_deselects, event, select_all_scope)
 
   function get_select_all_disabled_title(
     max_reached: boolean,
@@ -1270,40 +1359,41 @@
       : (select_all_disabled_title ?? default_title)
   }
 
-  // works even when the group is collapsed
-  function toggle_group_selection(
-    selectable: Option[],
-    all_selected: boolean,
+  // Select-all row and group headers (which work even when collapsed): add the options, or
+  // remove them once all are selected, never dropping below min_select and, like
+  // remove_all, keeping the earliest selections
+  function toggle_selection(
+    targets: Option[],
+    deselect: boolean,
     event: Event,
+    scope?: SelectAllScope,
   ) {
     event.stopPropagation()
-    if (!all_selected) return batch_add_options(selectable)
-    // never drop below min_select, matching remove_all and per-chip removal
-    const keys_to_remove = new Set(selectable.map((opt) => key(opt)))
-    const identities_to_remove = duplicates === true ? count_options(selectable) : null
+    if (!deselect) return batch_add_options(targets, scope)
+    const keys_to_remove = new Set(targets.map((opt) => key(opt)))
+    const identities_to_remove = duplicates === true ? count_options(targets) : null
+    const is_match = (opt: Option) =>
+      duplicates === true
+        ? (identities_to_remove?.get(key(opt))?.has(get_label(opt)) ?? false)
+        : keys_to_remove.has(key(opt))
     const max_removals =
       min_select === null ? Infinity : Math.max(0, selected.length - min_select)
+    let n_protected = Math.max(0, selected.filter(is_match).length - max_removals)
     const removed: Option[] = []
     const kept: Option[] = []
     for (const opt of selected) {
-      const matches =
-        duplicates === true
-          ? (identities_to_remove?.get(key(opt))?.has(get_label(opt)) ?? false)
-          : keys_to_remove.has(key(opt))
-      if (matches && removed.length < max_removals) removed.push(opt)
-      else kept.push(opt)
+      if (!is_match(opt)) kept.push(opt)
+      else if (n_protected > 0) {
+        n_protected -= 1
+        kept.push(opt)
+      } else removed.push(opt)
     }
-    if (removed.length === 0) return
-    commit_bulk_removal(kept, removed)
+    if (removed.length > 0) commit_bulk_removal(kept, removed)
   }
 
   const is_non_empty_option = (
     candidate: Option | null | undefined,
   ): candidate is Option => candidate != null && candidate !== ``
-  // numbers and number-like strings, excluding the blank strings Number() maps to 0
-  const is_numeric = (candidate: unknown): boolean =>
-    !isNaN(Number(candidate)) &&
-    (typeof candidate !== `string` || candidate.trim() !== ``)
 
   const if_enter_or_space =
     (handler: (event: KeyboardEvent) => void) => (event: KeyboardEvent) => {
@@ -1541,13 +1631,6 @@
       search_text = ``
     on_parsed_paste?.({ added, rejected, overflow, raw_text: text })
   }
-
-  // reset form validation when required prop changes
-  // https://github.com/janosh/svelte-widgets/issues/285
-  $effect.pre(() => {
-    void required // register as dependency
-    form_input?.setCustomValidity(``)
-  })
 </script>
 
 {#snippet render_label(opt: Option, idx: number, type: `selected` | `option`)}
@@ -1626,7 +1709,7 @@
     aria-hidden="true"
     class="form-control"
     bind:this={form_input}
-    oninvalid={handle_invalid}
+    oninvalid={() => (invalid = true)}
   />
   {#if expand_icon_position === `left`}
     {@render render_expand_icon()}
@@ -1637,7 +1720,11 @@
     aria-label={msg.selected_options}
   >
     {@render before_input?.(input_snippet_props)}
-    {#if !input_display}
+    {#if selected_display === `summary` && selected.length > 0}
+      <li class="summary">
+        {msg.selected_summary(selected_keys_set.size, summary_total)}
+      </li>
+    {:else if chip_display}
       {#each visible_chips as option, idx (chip_render_keys[idx])}
         <!-- svelte-ignore a11y_no_noninteractive_element_interactions -- selected chips stay plain list items; nested buttons handle removal -->
         <li
@@ -1811,6 +1898,7 @@
       id={listbox_id}
       class={[`options`, ul_options_props.class, { hidden: !open }]}
       hidden={portal_params.active && (!open || !outer_div)}
+      inert={!open}
       role="listbox"
       aria-multiselectable={multi_select}
       aria-disabled={disabled ? `true` : null}
@@ -1824,25 +1912,27 @@
     >
       {#if select_all_option && effective_options.length > 0 && multi_select}
         {@const max_reached = max_select !== null && selected.length >= max_select}
-        {@const all_selectable_selected = select_all_candidates.every(is_option_selected)}
-        {@const all_selected =
-          max_reached || matching_scope_unavailable || all_selectable_selected}
-        {@const disabled_title = get_select_all_disabled_title(
-          max_reached,
-          all_selectable_selected,
-        )}
+        {@const row_disabled =
+          !select_all_deselects &&
+          (max_reached || matching_scope_unavailable || all_candidates_selected)}
         <li
           {...li_select_all_props}
-          class={[`select-all`, li_select_all_props.class, { disabled: all_selected }]}
-          onclick={all_selected ? undefined : select_all}
-          onkeydown={all_selected ? undefined : if_enter_or_space(select_all)}
+          class={[`select-all`, li_select_all_props.class, { disabled: row_disabled }]}
+          onclick={row_disabled ? undefined : select_all}
+          onkeydown={row_disabled ? undefined : if_enter_or_space(select_all)}
           role="option"
-          aria-selected={selected.length > 0 && all_selectable_selected}
-          aria-disabled={all_selected || undefined}
-          title={all_selected ? disabled_title : null}
-          tabindex={all_selected ? -1 : 0}
+          aria-selected={selected.length > 0 && all_candidates_selected}
+          aria-disabled={row_disabled || undefined}
+          title={row_disabled
+            ? get_select_all_disabled_title(max_reached, all_candidates_selected)
+            : null}
+          tabindex={row_disabled ? -1 : 0}
         >
-          {typeof select_all_option === `string` ? select_all_option : msg.select_all}
+          {select_all_deselects
+            ? msg.deselect_all
+            : typeof select_all_option === `string`
+              ? select_all_option
+              : msg.select_all}
         </li>
       {/if}
       <!-- option <li> shared by the virtual and non-virtual render paths. flat_idx comes in
@@ -1952,8 +2042,7 @@
                 type="button"
                 class={[`group-select-all`, { deselect: all_selected }]}
                 disabled={group_blocked}
-                onclick={(event) =>
-                  toggle_group_selection(selectable, all_selected, event)}
+                onclick={(event) => toggle_selection(selectable, all_selected, event)}
               >
                 {all_selected ? msg.group_deselect_all : msg.group_select_all}
               </button>
@@ -2041,7 +2130,7 @@
     {#if last_announcement}
       {#key last_announcement.id}{last_announcement.text}{/key}
     {:else if open}
-      {msg.options_available(matching_options.length)}
+      {msg.options_available(matching.length)}
     {/if}
   </LiveMessage>
 </div>
@@ -2106,6 +2195,11 @@
     );
     padding: var(--sms-selected-li-padding, 0 2pt 0 5pt);
     color: var(--sms-selected-text-color, var(--sms-text-color, light-dark(#222, #eee)));
+  }
+  /* summary text reads as the field's value, not a chip */
+  :where(div.multiselect > ul.selected > li.summary) {
+    background: none;
+    padding: 0;
   }
   :where(div.multiselect > ul.selected > li[draggable='true']) {
     cursor: grab;
