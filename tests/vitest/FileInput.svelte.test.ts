@@ -28,15 +28,19 @@ const drop = async (items: object[], files: File[] = []) => {
 }
 const json = (name = `ok.json`, size = 2) => new File([`x`.repeat(size)], name)
 
-test(`file picker validates, cancels superseded work, removes files and permits reselection`, async () => {
-  const signals: AbortSignal[] = []
-  const reject_loads: ((reason: Error) => void)[] = []
+// an on_files whose runs stay pending until the test settles them
+const pending_runs = () => {
+  const runs: (PromiseWithResolvers<undefined> & { signal: AbortSignal })[] = []
   const on_files = vi.fn((_files: File[], signal: AbortSignal) => {
-    signals.push(signal)
-    return new Promise<void>((_resolve, reject) => {
-      reject_loads.push(reject)
-    })
+    const run = { ...Promise.withResolvers<undefined>(), signal }
+    runs.push(run)
+    return run.promise
   })
+  return { on_files, runs }
+}
+
+test(`file picker validates, cancels superseded work, removes files and permits reselection`, async () => {
+  const { on_files, runs } = pending_runs()
   const on_reject = vi.fn()
   const props = $state({
     accept: `.json`,
@@ -47,13 +51,8 @@ test(`file picker validates, cancels superseded work, removes files and permits 
     on_reject,
   })
   const { target, select, destroy } = render(props)
-  const good = new File([`{}`], `ok.json`)
-  await select([
-    new File([`x`], `bad.txt`),
-    new File([`x`.repeat(11)], `large.json`),
-    good,
-    good,
-  ])
+  const good = json()
+  await select([json(`bad.txt`), json(`large.json`, 11), good, good])
   expect(
     on_reject.mock.calls[0][0].map(({ reason }: { reason: string }) => reason),
   ).toEqual([`type`, `size`, `count`])
@@ -61,19 +60,19 @@ test(`file picker validates, cancels superseded work, removes files and permits 
   await select([good])
   // a clean batch reports no rejections
   expect(on_reject).toHaveBeenCalledOnce()
-  expect(signals[0].aborted).toBe(true)
+  expect(runs[0].signal.aborted).toBe(true)
   expect(on_files).toHaveBeenCalledTimes(2)
-  reject_loads[0](new Error(`Superseded failure`))
+  runs[0].reject(new Error(`Superseded failure`))
   await tick()
   expect(target.textContent).not.toContain(`Superseded failure`)
   expect(target.textContent).toContain(`Processing files`)
-  await select([new File([`x`], `bad.txt`)])
-  expect(signals[1].aborted).toBe(false)
+  await select([json(`bad.txt`)])
+  expect(runs[1].signal.aborted).toBe(false)
   await click(`button[aria-label="Remove ok.json"]`)
-  expect(signals[1].aborted).toBe(true)
+  expect(runs[1].signal.aborted).toBe(true)
   expect(target.querySelector(`ul`)).toBeNull() // no empty list left behind
   await select([good])
-  reject_loads[2](new Error(`Retry this file`))
+  runs[2].reject(new Error(`Retry this file`))
   await tick()
   expect(target.textContent).toContain(`Retry this file`)
   await click(
@@ -82,12 +81,12 @@ test(`file picker validates, cancels superseded work, removes files and permits 
   expect(on_files).toHaveBeenCalledTimes(4)
   props.accept = `.txt`
   await tick()
-  const text_file = new File([`x`], `accepted.txt`)
+  const text_file = json(`accepted.txt`)
   await select([good, text_file])
   expect(on_files.mock.lastCall?.[0]).toEqual([text_file])
   expect(on_reject.mock.lastCall?.[0]).toEqual([{ file: good, reason: `type` }])
   await destroy()
-  expect(signals.at(-1)?.aborted).toBe(true)
+  expect(runs.at(-1)?.signal.aborted).toBe(true)
 })
 
 test.each([
@@ -123,20 +122,16 @@ test(`an empty selection is ignored`, async () => {
 })
 
 test(`disabled blocks input and disabling aborts in-flight work`, async () => {
-  let signal: AbortSignal | undefined
-  const on_files = vi.fn((_files: File[], next_signal: AbortSignal) => {
-    signal = next_signal
-    return new Promise<void>(() => {})
-  })
+  const { on_files, runs } = pending_runs()
   const props = $state({ disabled: false, on_files })
   const { target, input, select } = render(props)
   expect(doc_query(`.file-input`).getAttribute(`aria-disabled`)).toBe(`false`)
   await select([json()])
-  expect(signal?.aborted).toBe(false)
+  expect(runs[0].signal.aborted).toBe(false)
 
   props.disabled = true
   flushSync()
-  expect(signal?.aborted).toBe(true)
+  expect(runs[0].signal.aborted).toBe(true)
   expect(input.disabled).toBe(true)
   expect(doc_query(`.file-input`).getAttribute(`aria-disabled`)).toBe(`true`)
   expect(target.querySelector<HTMLButtonElement>(`li button`)?.disabled).toBe(true)
@@ -171,6 +166,7 @@ test.each([
       `Remove a.json`,
       `Processing files`,
       `Cancel`,
+      `c.json: Too many files`,
     ],
   ],
   [
@@ -188,12 +184,13 @@ test.each([
       `a.json entfernen`,
       `Verarbeite Dateien`,
       `Abbrechen`,
+      `c.json: Zu viele Dateien`,
     ],
   ],
 ])(
   `labels %j name the picker, remove buttons, status and rejections`,
   async (labels, expected) => {
-    const [choose, remove, remove_name, processing, cancel] = expected
+    const [choose, remove, remove_name, processing, cancel, rejected] = expected
     const { target, select } = render({
       multiple: true,
       max_files: 2,
@@ -209,9 +206,7 @@ test.each([
     ])
     expect(target.textContent).toContain(processing)
     expect(doc_query(`.task-status button`).textContent).toBe(cancel)
-    expect(doc_query(`[role="status"]`).textContent?.trim()).toBe(
-      `c.json: ${`rejected_count` in labels ? labels.rejected_count : `Too many files`}`,
-    )
+    expect(doc_query(`[role="status"]`).textContent?.trim()).toBe(rejected)
   },
 )
 
@@ -234,33 +229,26 @@ test(`labels name type and size rejections and the retry button of a failed run`
 
 // only the batch's last file aborts: the other files must still finish processing
 test(`removing one of several files mid-run keeps the run going and reports the file`, async () => {
-  const signals: AbortSignal[] = []
-  const finish: (() => void)[] = []
-  const on_files = vi.fn((_files: File[], signal: AbortSignal) => {
-    signals.push(signal)
-    return new Promise<void>((resolve) => {
-      finish.push(resolve)
-    })
-  })
+  const { on_files, runs } = pending_runs()
   const on_remove = vi.fn()
   const { target, select } = render({ multiple: true, on_files, on_remove })
   const [first, second, third] = [json(`a.json`), json(`b.json`), json(`c.json`)]
   await select([first, second, third])
   await click(`button[aria-label="Remove a.json"]`)
   expect(on_remove).toHaveBeenCalledExactlyOnceWith(first)
-  expect(signals[0].aborted).toBe(false)
+  expect(runs[0].signal.aborted).toBe(false)
   expect(target.textContent).toContain(`Processing files`)
   expect(
     [...target.querySelectorAll(`li`)].map((li) => li.firstChild?.textContent?.trim()),
   ).toEqual([second.name, third.name])
   await click(`button[aria-label="Remove b.json"]`)
-  expect(signals[0].aborted).toBe(false)
+  expect(runs[0].signal.aborted).toBe(false)
   // the last remaining file takes the run with it
   await click(`button[aria-label="Remove c.json"]`)
-  expect(signals[0].aborted).toBe(true)
+  expect(runs[0].signal.aborted).toBe(true)
   expect(target.textContent).not.toContain(`Processing files`)
   expect(on_files).toHaveBeenCalledOnce()
-  finish[0]()
+  runs[0].resolve(undefined)
 })
 
 test(`dropped files go through the same validation, and a failed drop shows its error`, async () => {

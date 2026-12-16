@@ -66,14 +66,10 @@ it(`a while_focused layer stays below a layer a descendant claims on its own foc
     release_child?.()
     release_child = escape_layer(close_child, { consume: true })
   })
-  const detach = escape_layer(close_container, {
-    consume: true,
-    while_focused: container,
-  })
-  onTestFinished(() => {
-    detach()
-    release_child?.()
-  })
+  onTestFinished(
+    escape_layer(close_container, { consume: true, while_focused: container }),
+  )
+  onTestFinished(() => release_child?.())
   child.focus()
   dispatch_key(child, `Escape`)
   expect(close_child).toHaveBeenCalledOnce()
@@ -88,16 +84,12 @@ it.each([true, false])(
   `a while_focused layer (consume=%s) lets Escape through once focus left without a focusout`,
   (consume) => {
     const outer = vi.fn(() => true)
-    const unregister_outer = escape_layer(outer)
+    onTestFinished(escape_layer(outer))
     const container = create_element()
     const child = document.createElement(`button`)
     container.append(child)
     const inner = vi.fn(() => true)
-    const detach = escape_layer(inner, { consume, while_focused: container })
-    onTestFinished(() => {
-      detach()
-      unregister_outer()
-    })
+    onTestFinished(escape_layer(inner, { consume, while_focused: container }))
     child.focus()
     // detached first, so no focusout can reach the container (like a display: none hide)
     child.remove()

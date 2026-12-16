@@ -8,7 +8,6 @@ const attach_root = (attachment: (node: HTMLElement) => () => void) => {
   const input = document.createElement(`input`)
   root.append(button, input)
   onTestFinished(attachment(root))
-  onTestFinished(() => root.remove())
   return { root, button, input }
 }
 const hover = (node: Element) => node.dispatchEvent(new PointerEvent(`pointerenter`))
@@ -79,7 +78,6 @@ describe(`viewer_keydown`, () => {
   test(`cleanup detaches both the focus and the hover listeners`, () => {
     const handle = vi.fn(() => true)
     const root = create_element()
-    onTestFinished(() => root.remove())
     const detach = viewer_keydown(handle)(root)
     hover(root)
     detach()

@@ -32,18 +32,28 @@ test(`default format: 4 significant digits, en-US grouping, scientific outside [
   expect(texts(`.stat-value`)).toEqual(cases.map(([, text]) => text))
 })
 
-test(`formats deltas visually and accessibly`, () => {
+test(`formats deltas visually and accessibly, unavailable ones without direction or tone`, () => {
   const cases = [
-    [12.345, `▲ 12.35`, `change up 12.35`],
-    [-12.345, `▼ 12.35`, `change down 12.35`],
-    [0, `▸ 0`, `change flat 0`],
-    [-0, `▸ 0`, `change flat 0`],
-    [NaN, `n/a`, `change unavailable`],
-    [-Infinity, `n/a`, `change unavailable`],
+    [12.345, `▲ 12.35`, `change up 12.35`, `up`],
+    [-12.345, `▼ 12.35`, `change down 12.35`, `down`],
+    [0, `▸ 0`, `change flat 0`, `flat`],
+    [-0, `▸ 0`, `change flat 0`, `flat`],
+    [NaN, `n/a`, `change unavailable`, null],
+    [Infinity, `n/a`, `change unavailable`, null],
+    [-Infinity, `n/a`, `change unavailable`, null],
   ] as const
-  render(StatGrid, { items: cases.map(([delta]) => ({ label: `x`, value: 0, delta })) })
-  expect(texts(`.stat-delta`)).toEqual(cases.map(([, visual]) => visual))
-  expect(texts(`.stat-delta`, `aria-label`)).toEqual(cases.map(([, , label]) => label))
+  for (const delta_tone of [`positive`, `negative`] as const) {
+    document.body.innerHTML = ``
+    const items = cases.map(([delta]) => ({ label: `x`, value: 0, delta, delta_tone }))
+    render(StatGrid, { items })
+    expect(texts(`.stat-delta`)).toEqual(cases.map(([, visual]) => visual))
+    expect(texts(`.stat-delta`, `aria-label`)).toEqual(cases.map(([, , label]) => label))
+    expect(
+      [...document.querySelectorAll(`.stat-delta`)].map((delta) =>
+        delta.className.match(/\b(?:up|down|flat|positive|negative)\b/g),
+      ),
+    ).toEqual(cases.map(([, , , direction]) => direction && [direction, delta_tone]))
+  }
 })
 
 test(`renders stats, units, hints and delta directions with reactive custom formatting`, async () => {
@@ -76,12 +86,8 @@ test(`renders stats, units, hints and delta directions with reactive custom form
   expect(
     tiles.map((tile) => tile.querySelector(`.stat-delta`)?.getAttribute(`aria-label`)),
   ).toEqual([`change up 2`, `change down 3`, `change flat 0`, undefined])
-  // direction classes: up, down or flat, none for a missing change
-  expect(
-    tiles.map((tile) =>
-      tile.querySelector(`.stat-delta`)?.className.match(/\b(?:up|down|flat)\b/g),
-    ),
-  ).toEqual([[`up`], [`down`], [`flat`], undefined])
+  // without a delta_tone the direction class stays, for callers' own styling
+  expect(tiles[0].querySelector(`.stat-delta.up`)).not.toBeNull()
   expect(document.querySelectorAll(`.stat-delta.positive`)).toHaveLength(1)
   expect(tiles[1].querySelector(`.stat-delta`)?.classList.contains(`positive`)).toBe(true)
   expect(tiles[0].hasAttribute(`title`)).toBe(false)
@@ -93,26 +99,10 @@ test(`renders stats, units, hints and delta directions with reactive custom form
   expect(tiles[0].querySelector(`.stat-value`)?.textContent?.trim()).toBe(
     `custom -1234eV`,
   )
-  props.items = [NaN, Infinity, -Infinity].map((delta, idx) => ({
-    label: `Unavailable`,
-    value: 0,
-    delta,
-    delta_tone: idx % 2 ? `positive` : `negative`,
-  }))
-  await tick()
-  const invalid_deltas = [...document.querySelectorAll(`.stat-delta`)]
-  expect(
-    invalid_deltas.map((delta) => [
-      delta.textContent?.trim(),
-      delta.getAttribute(`aria-label`),
-    ]),
-  ).toEqual(Array.from({ length: 3 }, () => [`n/a`, `change unavailable`]))
-  expect(document.querySelector(`.stat-delta:is(.up, .down, .flat)`)).toBeNull()
-  expect(document.querySelector(`.stat-delta.positive, .stat-delta.negative`)).toBeNull()
-  expect(document.querySelector(`.stat-hint, [title]`)).toBeNull()
   props.items = [{ label: `Cost`, value: 20, delta: 5, delta_tone: `negative` }]
   await tick()
   expect(document.querySelector(`.stat-delta.up.negative`)).not.toBeNull()
+  expect(document.querySelector(`.stat-hint, [title]`)).toBeNull()
   props.items = []
   await tick()
   expect(document.querySelectorAll(`[role=listitem]`)).toHaveLength(0)

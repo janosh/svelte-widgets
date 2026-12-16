@@ -74,9 +74,7 @@ describe(`forward_window_keydown`, () => {
     const shadow_input = document.createElement(`input`)
     node.attachShadow({ mode: `open` }).append(shadow_input)
     shadow_input.focus()
-    shadow_input.dispatchEvent(
-      new KeyboardEvent(`keydown`, { key: `f`, bubbles: true, composed: true }),
-    )
+    dispatch_key(shadow_input, `f`, { composed: true })
     expect(handle).not.toHaveBeenCalled()
 
     node.tabIndex = 0

@@ -6,18 +6,17 @@ import {
   TOKEN_CLASS_NAMES,
 } from '#lib/code-editor/index.ts'
 import type {
-  DiffHunk,
+  DiffBackend,
   DiffLine,
   DiffResult,
   DiffRow,
-  DiffTextArgs,
   DiffViewOptions,
   RowKind,
   SpanList,
   TokenClassName,
 } from '#lib/code-editor/index.ts'
 import type { DiffViewLabels } from '#lib/labels.ts'
-import { flushSync } from 'svelte'
+import { type ComponentProps, flushSync } from 'svelte'
 import { describe, expect, onTestFinished, test, vi } from 'vite-plus/test'
 import { doc_query as query_element, render } from './index'
 
@@ -26,6 +25,7 @@ const DEFAULT_OPTIONS: DiffViewOptions = {
   context_lines: 3,
   layout: `side-by-side`,
 }
+const UNIFIED: DiffViewOptions = { ...DEFAULT_OPTIONS, layout: `unified` }
 const ROW_HEIGHT = editor_line_height(DEFAULT_OPTIONS.font_size)
 
 const packed = (class_name: TokenClassName, emphasized = false): number =>
@@ -42,14 +42,10 @@ const diff_row = (
   old: DiffLine | null,
   new_line: DiffLine | null,
 ): DiffRow => ({ kind, old, new: new_line })
-
-const hunk_of = (rows: DiffRow[], overrides: Partial<DiffHunk> = {}): DiffHunk => ({
-  old_start: rows.find((row) => row.old)?.old?.line_no ?? 1,
-  new_start: rows.find((row) => row.new)?.new?.line_no ?? 1,
-  skipped_before: 0,
-  rows,
-  ...overrides,
-})
+const insert = (line_no: number, text: string) =>
+  diff_row(`insert`, null, diff_line(line_no, text))
+const replace = (line_no: number, old_text: string, new_text: string) =>
+  diff_row(`replace`, diff_line(line_no, old_text), diff_line(line_no, new_text))
 
 const diff_result = (overrides: Partial<DiffResult> = {}): DiffResult => ({
   hunks: [],
@@ -65,31 +61,29 @@ const diff_result = (overrides: Partial<DiffResult> = {}): DiffResult => ({
   ...overrides,
 })
 
-const rows_result = (rows: DiffRow[], overrides: Partial<DiffResult> = {}): DiffResult =>
-  diff_result({
-    hunks: [hunk_of(rows)],
-    old_line_count: 1,
-    new_line_count: 1,
+// one hunk between two elided runs, with the line numbers and counts its rows imply
+const rows_result = (
+  rows: DiffRow[],
+  {
+    skipped_before = 0,
+    skipped_after = 0,
+    ...overrides
+  }: Partial<DiffResult> & { skipped_before?: number } = {},
+): DiffResult => {
+  const line_nos = (side: `old` | `new`) =>
+    rows.flatMap((row) => row[side]?.line_no ?? [])
+  const [old_nos, new_nos] = [line_nos(`old`), line_nos(`new`)]
+  return diff_result({
+    hunks: [
+      { old_start: old_nos[0] ?? 1, new_start: new_nos[0] ?? 1, skipped_before, rows },
+    ],
+    old_line_count: (old_nos.at(-1) ?? 0) + skipped_after,
+    new_line_count: (new_nos.at(-1) ?? 0) + skipped_after,
+    skipped_after,
     ...overrides,
   })
-
-const simple_change = diff_row(`replace`, diff_line(1, `a`), diff_line(1, `a-changed`))
-
-interface MountOptions {
-  old_text?: string
-  new_text?: string
-  options?: DiffViewOptions
-  single_col?: boolean
-  on_error?: (message: string) => void
-  use_default_backend?: boolean
-  rejects_with?: unknown
-  no_backend?: boolean
-  labels?: Partial<DiffViewLabels>
-  // replaces the backend that resolves `result` (or rejects with `rejects_with`)
-  diff_text?: (args: DiffTextArgs) => Promise<DiffResult>
-  // selector awaited after mounting, e.g. a busy view while a diff is pending
-  ready?: string
 }
+
 const BUSY = `.diff-view[aria-busy='true']`
 
 const flush_async = async (
@@ -103,39 +97,30 @@ const flush_async = async (
   flushSync()
 }
 
+// `diff_text` replaces the backend that resolves `result`; `ready` is the selector awaited
+// after mounting, e.g. a busy view while a diff is pending
 const mount_diff = async (
   result: DiffResult,
   {
-    use_default_backend = false,
-    no_backend = false,
-    rejects_with,
-    options = DEFAULT_OPTIONS,
-    diff_text = vi.fn(async (_args: DiffTextArgs) => {
-      // oxlint-disable-next-line typescript/only-throw-error
-      if (rejects_with !== undefined) throw rejects_with
-      return result
-    }),
+    diff_text = vi.fn(async () => result),
     ready,
     ...rest
-  }: MountOptions = {},
+  }: Partial<ComponentProps<typeof DiffView>> & {
+    diff_text?: DiffBackend[`diff_text`]
+    ready?: string
+  } = {},
 ) => {
-  if (use_default_backend) {
-    set_diff_backend({ diff_text })
-    onTestFinished(() => {
-      set_diff_backend(null)
-    })
-  }
   const props = $state({
     old_text: ``,
     new_text: ``,
     filename: `main.rs`,
-    options,
-    ...(use_default_backend || no_backend ? {} : { backend: { diff_text } }),
+    options: DEFAULT_OPTIONS,
+    backend: { diff_text },
     ...rest,
   })
   const unmount_diff = render(DiffView, props)
   await flush_async(ready)
-  return { diff_text, props, unmount_diff }
+  return { props, unmount_diff }
 }
 
 const text_of = (element: Element | null): string => element?.textContent ?? ``
@@ -143,8 +128,9 @@ const text_of = (element: Element | null): string => element?.textContent ?? ``
 const side_text = (root: ParentNode, side: string): string =>
   text_of(root.querySelector(`.code[data-side='${side}']`))
 
-const code_texts = (): string[] =>
-  [...document.querySelectorAll(`.code[data-side]`)].map((cell) => text_of(cell))
+const texts_of = (selector: string, root: ParentNode = document): string[] =>
+  [...root.querySelectorAll(selector)].map(text_of)
+const code_texts = (): string[] => texts_of(`.code[data-side]`)
 
 const click = async (element: Element): Promise<void> => {
   ;(element as HTMLElement).click()
@@ -169,17 +155,10 @@ describe(`rows and layouts`, () => {
         diff_line(2, `  gamma beta`, spans),
       ),
       diff_row(`delete`, diff_line(5, `removed`), null),
-      diff_row(`insert`, null, diff_line(3, `added`)),
+      insert(3, `added`),
     ]
     await mount_diff(
-      rows_result(rows, {
-        added: 2,
-        removed: 2,
-        language: `Python`,
-        old_line_count: 5,
-        new_line_count: 3,
-        truncated: true,
-      }),
+      rows_result(rows, { added: 2, removed: 2, language: `Python`, truncated: true }),
     )
 
     const summary = query_element(`.panel-summary`)
@@ -189,10 +168,7 @@ describe(`rows and layouts`, () => {
     expect(query_element(`[data-note='truncated']`).textContent).toContain(`still exact`)
     const visual_rows = [...document.querySelectorAll(`.diff-row.pair`)]
     expect(visual_rows).toHaveLength(4)
-    expect([...visual_rows[1].querySelectorAll(`.gutter`)].map(text_of)).toEqual([
-      `4`,
-      `2`,
-    ])
+    expect(texts_of(`.gutter`, visual_rows[1])).toEqual([`4`, `2`])
     expect(side_text(visual_rows[1], `old`)).toBe(`  alpha beta`)
     expect(side_text(visual_rows[1], `new`)).toBe(`  gamma beta`)
     expect(text_of(query_element(`.diff-row-delete .tok-emph`))).toBe(`alpha`)
@@ -204,13 +180,13 @@ describe(`rows and layouts`, () => {
   test(`toggles between unified and split without duplicating context`, async () => {
     const rows = [
       diff_row(`equal`, diff_line(1, `keep me`), diff_line(1, `keep me`)),
-      diff_row(`replace`, diff_line(2, `was here`), diff_line(2, `is here`)),
+      replace(2, `was here`, `is here`),
       diff_row(`delete`, diff_line(3, `dropped`), null),
-      diff_row(`insert`, null, diff_line(3, `arrived`)),
+      insert(3, `arrived`),
     ]
     const expected = new Set([`keep me`, `was here`, `is here`, `dropped`, `arrived`])
-    await mount_diff(rows_result(rows, { old_line_count: 3, new_line_count: 3 }), {
-      options: { ...DEFAULT_OPTIONS, layout: `unified` },
+    await mount_diff(rows_result(rows), {
+      options: UNIFIED,
     })
 
     expect(document.querySelectorAll(`.diff-row.unified`)).toHaveLength(5)
@@ -226,22 +202,12 @@ describe(`rows and layouts`, () => {
   })
 
   test(`renders created files as one untoned column`, async () => {
-    const created = [
-      diff_row(`insert`, null, diff_line(1, `first line`)),
-      diff_row(`insert`, null, diff_line(2, `second line`)),
-    ]
     await mount_diff(
-      rows_result(created, {
-        added: 2,
-        new_line_count: 2,
+      rows_result([insert(1, `first line`), insert(2, `second line`)], {
         old_ends_with_newline: false,
         new_ends_with_newline: false,
       }),
-      {
-        single_col: true,
-        new_text: `first line\nsecond line`,
-        labels: { no_newline: `\\ Keine neue Zeile am Dateiende` },
-      },
+      { single_col: true, labels: { no_newline: `\\ Keine neue Zeile am Dateiende` } },
     )
     expect(code_texts()).toEqual([`first line`, `second line`])
     expect(document.querySelectorAll(`.diff-row.solo`)).toHaveLength(3)
@@ -267,19 +233,9 @@ test.each([4, 150_000])(
   `%i elided lines expand and keep gaps independent`,
   async (count) => {
     const context = `one\ntwo\nthree\nfour\n`.repeat(count / 4)
-    const row = diff_row(
-      `replace`,
-      diff_line(count + 1, `old five`),
-      diff_line(count + 1, `new five`),
-    )
-    const hunk = hunk_of([row], { skipped_before: count })
     await mount_diff(
-      diff_result({
-        hunks: [hunk],
-        added: 1,
-        removed: 1,
-        old_line_count: count + 2,
-        new_line_count: count + 2,
+      rows_result([replace(count + 1, `old five`, `new five`)], {
+        skipped_before: count,
         skipped_after: 1,
       }),
       {
@@ -297,80 +253,46 @@ test.each([4, 150_000])(
     await click(gaps[0])
     const expanded = query_element(`.diff-row.pair:nth-child(3)`)
     expect(side_text(expanded, `old`)).toBe(`three`)
-    expect([...expanded.querySelectorAll(`.gutter`)].map(text_of)).toEqual([`3`, `3`])
+    expect(texts_of(`.gutter`, expanded)).toEqual([`3`, `3`])
     await scroll_to_row(count)
     expect(document.querySelectorAll(`.diff-gap`)).toHaveLength(1)
   },
 )
 
-test(`gap lines missing a side stay context instead of reading as edits`, async () => {
-  // Four rows yield new-only `a`–`c`, then old `only one` paired with new `d`;
-  // unified equal rows prefer `row.old`, so offset reconstruction omits `d`.
-  const row = diff_row(`replace`, diff_line(2, `old two`), diff_line(5, `new five`))
-  const hunk = hunk_of([row], { old_start: 2, new_start: 5, skipped_before: 4 })
-  await mount_diff(
-    diff_result({
-      hunks: [hunk],
-      added: 1,
-      removed: 1,
-      old_line_count: 2,
-      new_line_count: 5,
-    }),
-    {
-      old_text: `only one\nold two`,
-      new_text: `a\nb\nc\nd\nnew five`,
-      options: { ...DEFAULT_OPTIONS, layout: `unified` },
-    },
-  )
-
-  await click(query_element(`.diff-gap`))
-  const signs_by_text = [...document.querySelectorAll(`.diff-row.unified`)].map(
-    (diff_row_element) => [
-      text_of(diff_row_element.querySelector(`.code`)),
-      text_of(diff_row_element.querySelector(`.sign`)).trim(),
+const uneven = diff_row(`replace`, diff_line(2, `old two`), diff_line(5, `new five`))
+test.each<[string, DiffResult, string, string, string[][]]>([
+  [
+    // unified equal rows prefer `row.old`, so `d`, paired with `only one`, is omitted
+    `unequal sides shows lines missing one as context, not edits`,
+    rows_result([uneven], { skipped_before: 4 }),
+    `only one\nold two`,
+    `a\nb\nc\nd\nnew five`,
+    [
+      [``, `1`, ` `, `a`],
+      [``, `2`, ` `, `b`],
+      [``, `3`, ` `, `c`],
+      [`1`, `4`, ` `, `only one`],
+      [`2`, ``, `-`, `old two`],
+      [``, `5`, `+`, `new five`],
     ],
-  )
-  expect(signs_by_text).toEqual([
-    [`a`, ``],
-    [`b`, ``],
-    [`c`, ``],
-    [`only one`, ``],
-    [`old two`, `-`],
-    [`new five`, `+`],
-  ])
-})
-
-// backend counts overshooting the texts: a gap line one side lacks stays context, and
-// lines past both texts are dropped
-test(`expanding a gap past the diffed texts keeps only lines one side has`, async () => {
-  const row = diff_row(`replace`, diff_line(1, `a`), diff_line(1, `A`))
-  await mount_diff(
-    diff_result({
-      hunks: [hunk_of([row])],
-      added: 1,
-      removed: 1,
-      old_line_count: 4,
-      new_line_count: 4,
-      skipped_after: 3,
-    }),
-    {
-      old_text: `a\nb\nc`,
-      new_text: `A\nb`,
-      options: { ...DEFAULT_OPTIONS, layout: `unified` },
-    },
-  )
+  ],
+  [
+    `backend counts past the texts drops lines neither side has`,
+    rows_result([replace(1, `a`, `A`)], { skipped_after: 3 }),
+    `a\nb\nc`,
+    `A\nb`,
+    [
+      [`1`, ``, `-`, `a`],
+      [``, `1`, `+`, `A`],
+      [`2`, `2`, ` `, `b`],
+      [`3`, ``, ` `, `c`],
+    ],
+  ],
+])(`expanding a gap with %s`, async (_case, result, old_text, new_text, expected) => {
+  await mount_diff(result, { old_text, new_text, options: UNIFIED })
   await click(query_element(`.diff-gap`))
-  const rows = [...document.querySelectorAll(`.diff-row.unified`)].map((element) => [
-    ...[...element.querySelectorAll(`.gutter`)].map(text_of),
-    text_of(element.querySelector(`.sign`)),
-    text_of(element.querySelector(`.code`)),
-  ])
-  expect(rows).toEqual([
-    [`1`, ``, `-`, `a`],
-    [``, `1`, `+`, `A`],
-    [`2`, `2`, ` `, `b`],
-    [`3`, ``, ` `, `c`],
-  ])
+  const rows = [...document.querySelectorAll(`.diff-row.unified`)]
+  expect(rows.map((row) => texts_of(`.gutter, .sign, .code`, row))).toEqual(expected)
 })
 
 test.each([
@@ -383,7 +305,7 @@ test.each([
   `%s layout with old/new final newlines %s/%s marks rows %j`,
   async (layout, old_ends, new_ends, marked_rows) => {
     await mount_diff(
-      rows_result([simple_change], {
+      rows_result([replace(1, `a`, `a-changed`)], {
         old_ends_with_newline: old_ends,
         new_ends_with_newline: new_ends,
       }),
@@ -438,17 +360,23 @@ describe(`states and backend wiring`, () => {
     },
   )
 
-  test.each([
-    [`an Error`, { rejects_with: new Error(`backend exploded`) }, `backend exploded`],
-    [`a non-Error rejection`, { rejects_with: `string failure` }, `string failure`],
-    [`no backend at all`, { no_backend: true }, `No DiffBackend available`],
+  test.each<[string, Parameters<typeof mount_diff>[1], string]>([
+    [
+      `an Error`,
+      { diff_text: vi.fn().mockRejectedValue(new Error(`backend exploded`)) },
+      `backend exploded`,
+    ],
+    [
+      `a non-Error rejection`,
+      { diff_text: vi.fn().mockRejectedValue(`string failure`) },
+      `string failure`,
+    ],
+    [`no backend at all`, { backend: undefined }, `No DiffBackend available`],
   ])(`reports %s inline and through on_error`, async (_case, failure, message) => {
     // A handler that reads and writes host state must not re-trigger the diff effect
     const errors = $state<string[]>([])
-    await mount_diff(diff_result(), {
-      ...failure,
-      on_error: (error) => void errors.push(error),
-    })
+    const on_error = (error: string) => void errors.push(error)
+    await mount_diff(diff_result(), { ...failure, on_error })
 
     expect(query_element(`[role='alert']`).textContent).toContain(message)
     expect(errors).toEqual([expect.stringContaining(message)])
@@ -458,8 +386,7 @@ describe(`states and backend wiring`, () => {
   test(`a slow first diff cannot overwrite the result of a later one`, async () => {
     const resolvers: ((result: DiffResult) => void)[] = []
     const diff_text = vi.fn(
-      (_args: DiffTextArgs) =>
-        new Promise<DiffResult>((resolve) => void resolvers.push(resolve)),
+      () => new Promise<DiffResult>((resolve) => void resolvers.push(resolve)),
     )
     const { props } = await mount_diff(diff_result(), {
       old_text: `a`,
@@ -472,11 +399,9 @@ describe(`states and backend wiring`, () => {
     flushSync()
     await vi.waitFor(() => expect(resolvers).toHaveLength(2))
 
-    const line_result = (text: string) =>
-      rows_result([diff_row(`insert`, null, diff_line(1, text))], { new_line_count: 1 })
-    resolvers[1](line_result(`fresh`)) // newer request answers first
+    resolvers[1](rows_result([insert(1, `fresh`)])) // newer request answers first
     await flush_async()
-    resolvers[0](line_result(`stale`))
+    resolvers[0](rows_result([insert(1, `stale`)]))
     await flush_async()
 
     expect(code_texts()).toEqual([`fresh`])
@@ -484,14 +409,9 @@ describe(`states and backend wiring`, () => {
 
   test(`expanded gaps keep the diffed text while newer props are re-diffed`, async () => {
     const pending = Promise.withResolvers<DiffResult>()
-    const row = diff_row(`replace`, diff_line(2, `old`), diff_line(2, `new`))
-    const first = diff_result({
-      hunks: [hunk_of([row], { skipped_before: 1 })],
-      old_line_count: 2,
-      new_line_count: 2,
-    })
+    const first = rows_result([replace(2, `old`, `new`)], { skipped_before: 1 })
     const diff_text = vi
-      .fn<(args: DiffTextArgs) => Promise<DiffResult>>()
+      .fn<DiffBackend[`diff_text`]>()
       .mockResolvedValueOnce(first)
       .mockReturnValue(pending.promise)
     const { props } = await mount_diff(first, {
@@ -528,15 +448,15 @@ describe(`states and backend wiring`, () => {
   })
 
   test(`uses the registered backend and forwards diff arguments once`, async () => {
-    const { diff_text } = await mount_diff(
-      diff_result({ old_line_count: 1, new_line_count: 1 }),
-      {
-        old_text: `left`,
-        new_text: `right`,
-        options: { ...DEFAULT_OPTIONS, context_lines: 5 },
-        use_default_backend: true,
-      },
-    )
+    const diff_text = vi.fn(async () => diff_result())
+    set_diff_backend({ diff_text })
+    onTestFinished(() => set_diff_backend(null))
+    await mount_diff(diff_result(), {
+      old_text: `left`,
+      new_text: `right`,
+      options: { ...DEFAULT_OPTIONS, context_lines: 5 },
+      backend: undefined,
+    })
     // The load effect must not refire on its own writes and double-diff large docs.
     expect(diff_text).toHaveBeenCalledExactlyOnceWith({
       old_text: `left`,
@@ -564,12 +484,12 @@ describe(`states and backend wiring`, () => {
 describe(`virtualization`, () => {
   const large_result = (row_count: number): DiffResult => {
     const rows = Array.from({ length: row_count }, (_unused, idx) => {
-      const line = (prefix: string) => diff_line(idx + 1, `${prefix} ${idx}`)
+      const line = diff_line(idx + 1, `line ${idx}`)
       return idx % 100 === 0
-        ? diff_row(`replace`, line(`old`), line(`new`))
-        : diff_row(`equal`, line(`line`), line(`line`))
+        ? replace(idx + 1, `old ${idx}`, `new ${idx}`)
+        : diff_row(`equal`, line, line)
     })
-    return rows_result(rows, { old_line_count: row_count, new_line_count: row_count })
+    return rows_result(rows)
   }
 
   test(`renders a bounded window and navigates to the next change`, async () => {
@@ -620,14 +540,10 @@ describe(`virtualization`, () => {
 
   test(`keeps rows rendered when switching to a shorter layout while scrolled`, async () => {
     const rows = Array.from({ length: 100 }, (_unused, idx) =>
-      diff_row(
-        `replace`,
-        diff_line(idx + 1, `old ${idx}`),
-        diff_line(idx + 1, `new ${idx}`),
-      ),
+      replace(idx + 1, `old ${idx}`, `new ${idx}`),
     )
-    await mount_diff(rows_result(rows, { old_line_count: 100, new_line_count: 100 }), {
-      options: { ...DEFAULT_OPTIONS, layout: `unified` },
+    await mount_diff(rows_result(rows), {
+      options: UNIFIED,
     })
     await scroll_to_row(150)
     expect(code_texts()).toContain(`new 75`)

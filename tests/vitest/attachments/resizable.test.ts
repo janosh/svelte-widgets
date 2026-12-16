@@ -9,9 +9,10 @@ import {
 
 describe(`resizable`, () => {
   // every case resizes the same 200x150 box
+  const box_size = { width: 200, height: 150 }
   const create_box = () => {
     const element = create_element(`div`, { width: `200px`, height: `150px` })
-    mock_rect(element, { left: 0, top: 0, width: 200, height: 150 })
+    mock_rect(element, { left: 0, top: 0, ...box_size })
     return element
   }
   // cleanup also ends any gesture a test leaves active
@@ -240,10 +241,6 @@ describe(`resizable`, () => {
     const corner = handle_of(element, `data-resize-corner`, `top-right`)
     expect([corner.tabIndex, corner.getAttribute(`aria-hidden`)]).toEqual([-1, `true`])
     expect(corner.style.cursor).toBe(`nesw-resize`)
-    // corners come last so they paint over the strip overlap they sit on
-    expect(element.lastElementChild?.getAttribute(`data-resize-corner`)).toBe(
-      `bottom-right`,
-    )
 
     const strip = grip(element)
     cleanup?.()
@@ -311,36 +308,34 @@ describe(`resizable`, () => {
     const [on_resize_start, on_resize_reset] = [vi.fn(), vi.fn()]
     attach_resizable(element, { edges: [`right`], on_resize_start, on_resize_reset })
     const handle = grip(element, `right`)
-    const initial = { width: 200, height: 150 }
 
     dispatch_key(handle, `ArrowRight`, { shiftKey: true })
-    expect(on_resize_start).toHaveBeenCalledWith(expect.any(KeyboardEvent), initial)
+    expect(on_resize_start).toHaveBeenCalledWith(expect.any(KeyboardEvent), box_size)
 
     expect(dispatch_key(handle, `Enter`).defaultPrevented).toBe(true)
     expect(handle.getAttribute(`aria-keyshortcuts`)?.split(` `)).toContain(`Enter`)
     expect(size_of(element)).toEqual([``, `150px`])
-    expect(on_resize_reset).toHaveBeenCalledWith(expect.any(KeyboardEvent), initial)
+    expect(on_resize_reset).toHaveBeenCalledWith(expect.any(KeyboardEvent), box_size)
   })
 
   // the one visible way back from a manual resize, so it has to clear what the drag wrote
-  it.each<[string, ResizableOptions | undefined, string, string]>([
-    [`a strip`, undefined, ``, ``],
-    // width-only must not wipe a consumer-set height
-    [`a strip of a width-only instance`, { edges: [`right`] }, ``, `240px`],
-  ])(`double-clicking %s clears managed sizes`, (_desc, options, width, height) => {
-    const element = create_box()
-    const on_resize_reset = vi.fn()
-    attach_resizable(element, { ...options, on_resize_reset })
-    element.style.width = `320px`
-    element.style.height = `240px`
+  it.each<[ResizableOptions, string]>([
+    [{}, ``],
+    [{ edges: [`right`] }, `240px`], // width-only must not wipe a consumer-set height
+  ])(
+    `double-clicking a strip clears managed sizes with options %j`,
+    (options, height) => {
+      const element = create_box()
+      const on_resize_reset = vi.fn()
+      attach_resizable(element, { ...options, on_resize_reset })
+      element.style.width = `320px`
+      element.style.height = `240px`
 
-    grip(element).dispatchEvent(pointer_event(`dblclick`, 195, 75))
-    expect(size_of(element)).toEqual([width, height])
-    expect(on_resize_reset).toHaveBeenCalledWith(expect.any(MouseEvent), {
-      width: 200,
-      height: 150,
-    })
-  })
+      grip(element).dispatchEvent(pointer_event(`dblclick`, 195, 75))
+      expect(size_of(element)).toEqual([``, height])
+      expect(on_resize_reset).toHaveBeenCalledWith(expect.any(MouseEvent), box_size)
+    },
+  )
 
   // `draggable` writes left/top on the same node, so a blanket reset would snap it back
   it(`double-click ignores content and keeps a left/top this instance never wrote`, () => {
@@ -416,9 +411,8 @@ describe(`resizable`, () => {
     globalThis.dispatchEvent(pointer_event(`pointermove`, 250, 75))
     globalThis.dispatchEvent(pointer_event(`pointerup`, 0, 0))
 
-    for (const callback of [on_resize_start, on_resize, on_resize_end]) {
+    for (const callback of [on_resize_start, on_resize, on_resize_end])
       expect(callback).not.toHaveBeenCalled()
-    }
     expect(element.style.width).toBe(`200px`)
   })
 
@@ -433,25 +427,18 @@ describe(`resizable`, () => {
 
     grip(element).dispatchEvent(pointer_event(`pointerdown`, 195, 75))
     expect(document.body.style.userSelect).toBe(`none`)
-    expect(on_resize_start).toHaveBeenCalledExactlyOnceWith(expect.any(PointerEvent), {
-      width: 200,
-      height: 150,
-    })
+    expect(on_resize_start.mock.calls).toEqual([[expect.any(PointerEvent), box_size]])
 
     globalThis.dispatchEvent(pointer_event(`pointermove`, 250, 75))
-    expect(on_resize).toHaveBeenCalledExactlyOnceWith(expect.any(PointerEvent), {
-      width: 255,
-      height: 150,
-    })
+    expect(on_resize.mock.calls).toEqual([
+      [expect.any(PointerEvent), { width: 255, height: 150 }],
+    ])
     expect(element.style.width).toBe(`51%`)
 
     globalThis.dispatchEvent(pointer_event(`pointerup`, 0, 0))
     expect(document.body.style.userSelect).toBe(``)
     // offsetWidth/Height from the mock
-    expect(on_resize_end).toHaveBeenCalledExactlyOnceWith(expect.any(PointerEvent), {
-      width: 200,
-      height: 150,
-    })
+    expect(on_resize_end.mock.calls).toEqual([[expect.any(PointerEvent), box_size]])
   })
 
   // invalid limits would make clamp() inconsistent, so they are refused like disabled

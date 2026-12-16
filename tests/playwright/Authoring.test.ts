@@ -15,7 +15,7 @@ test(`standalone example buttons keep their natural width across demos`, async (
   page,
 }) => {
   for (const route of [`/authoring/hot-reload`, `/toast`, `/attachments/tooltip`]) {
-    await goto(page, route, { waitUntil: `networkidle` })
+    await goto(page, route)
     const buttons = page.locator(`.code-example > button`)
     expect(
       await buttons.count(),
@@ -72,8 +72,12 @@ for (const width of [390, 1440]) {
     await goto(page, `/authoring`)
     const sidebar = page.locator(`aside.toc`)
     const mobile = width < 1100
+    const open_toc = async () => {
+      if (mobile)
+        await sidebar.getByRole(`button`, { name: `Open table of contents` }).click()
+    }
+    await open_toc()
     if (mobile) {
-      await sidebar.getByRole(`button`, { name: `Open table of contents` }).click()
       await expect(sidebar.locator(`nav`)).toHaveCSS(
         `background-color`,
         `rgb(34, 34, 38)`,
@@ -161,8 +165,7 @@ for (const width of [390, 1440]) {
       (node) => getComputedStyle(node).animationName,
     )
     expect(flash_animation).toContain(`toc-flash`)
-    if (mobile)
-      await sidebar.getByRole(`button`, { name: `Open table of contents` }).click()
+    await open_toc()
     const equation_link = equations.getByRole(`link`, {
       name: `2 · Hooke's law`,
       exact: true,
@@ -188,8 +191,7 @@ for (const width of [390, 1440]) {
     await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(figure_scroll)
     await reload(page)
     await expect(first_figure).toBeInViewport()
-    if (mobile)
-      await sidebar.getByRole(`button`, { name: `Open table of contents` }).click()
+    await open_toc()
     const heading = page.locator(`#checked-examples`)
     const original_color = await heading.evaluate((node) => getComputedStyle(node).color)
     await sidebar

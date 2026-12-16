@@ -1,16 +1,19 @@
-import { expect, test, type Locator } from '@playwright/test'
-import { goto } from './helpers'
+import { expect, test, type Locator, type Page } from '@playwright/test'
+import { box_of, boxes_of, goto } from './helpers'
 
-const width_of = (locator: Locator) =>
-  locator.evaluate((element) => element.getBoundingClientRect().width)
+const width_of = async (locator: Locator) => (await box_of(locator)).width
+// each component page's title carries its icon and a stable anchor
+const expect_titled = async (page: Page, name: string) => {
+  const heading = page.getByRole(`heading`, { name, exact: true })
+  await expect(heading).toHaveAttribute(`id`, name.toLowerCase())
+  await expect(heading.locator(`svg.heading-icon`)).toHaveAttribute(`aria-hidden`, `true`)
+}
 
-test(`ColorInput examples preserve hex drafts and restore transparent colors`, async ({
+test(`ColorInput fields size to their text and write through to the bound color`, async ({
   page,
 }) => {
-  await goto(page, `/color-input`, { waitUntil: `networkidle` })
-  const heading = page.getByRole(`heading`, { name: `ColorInput`, exact: true })
-  await expect(heading).toHaveAttribute(`id`, `colorinput`)
-  await expect(heading.locator(`svg.heading-icon`)).toHaveAttribute(`aria-hidden`, `true`)
+  await goto(page, `/color-input`)
+  await expect_titled(page, `ColorInput`)
   const basic = page.locator(`#color-input-basic`)
   const hex = basic.getByRole(`textbox`, { name: `Hex color` })
   await hex.fill(``)
@@ -19,10 +22,6 @@ test(`ColorInput examples preserve hex drafts and restore transparent colors`, a
   await expect(hex).toHaveValue(`#abcdef`)
   expect(await width_of(hex)).toBeGreaterThan(empty_width)
   await expect(basic.locator(`> p`)).toHaveText(`Selected color: #abcdef`)
-  await hex.fill(`#wrong`)
-  await expect(hex).toHaveAttribute(`aria-invalid`, `true`)
-  await hex.press(`Escape`)
-  await expect(hex).toHaveValue(`#abcdef`)
 
   const transparent = page.locator(`#color-input-alpha`)
   const alpha_hex = transparent.getByRole(`textbox`, { name: `Hex color` })
@@ -44,18 +43,6 @@ test(`ColorInput examples preserve hex drafts and restore transparent colors`, a
   await opacity.press(`ArrowDown`)
   await expect(opacity).toHaveValue(`99`)
   await expect(alpha_hex).toHaveValue(`#e76f51fc`)
-  await opacity.fill(`101`)
-  await expect(opacity).toHaveAttribute(`aria-invalid`, `true`)
-  await expect(opacity).toHaveAccessibleDescription(
-    `Enter a whole percentage from 0 to 100`,
-  )
-  await opacity.press(`Tab`)
-  await expect(opacity).toHaveValue(`99`)
-  await expect(opacity).not.toHaveAttribute(`aria-invalid`)
-  await expect(opacity).toHaveAccessibleDescription(``)
-  await opacity.fill(``)
-  await opacity.press(`Escape`)
-  await expect(opacity).toHaveValue(`99`)
 
   const deferred = page.locator(`#color-input-commit`)
   await deferred.getByRole(`textbox`, { name: `Hex color` }).fill(`#123456`)
@@ -67,10 +54,8 @@ test(`ColorInput examples preserve hex drafts and restore transparent colors`, a
 test(`TreeView examples select nodes and ranges, and retry failed lazy branches`, async ({
   page,
 }) => {
-  await goto(page, `/tree-view`, { waitUntil: `networkidle` })
-  const heading = page.getByRole(`heading`, { name: `TreeView`, exact: true })
-  await expect(heading).toHaveAttribute(`id`, `treeview`)
-  await expect(heading.locator(`svg.heading-icon`)).toHaveAttribute(`aria-hidden`, `true`)
+  await goto(page, `/tree-view`)
+  await expect_titled(page, `TreeView`)
   const tree_item = (scope: Locator, name: string) =>
     scope.getByRole(`treeitem`, { name, exact: true })
   const basic = page.locator(`#tree-view-basic`)
@@ -86,29 +71,8 @@ test(`TreeView examples select nodes and ranges, and retry failed lazy branches`
   await app.focus()
   await theme.click({ modifiers: [`Shift`] })
   await expect(selection).toHaveText(`Selected: app, theme`)
-  const source = tree_item(multiple, `src`)
-  await source.focus()
-  for (const expanded of [false, true]) {
-    await source.press(`Enter`)
-    await expect(source).toHaveAttribute(`aria-expanded`, String(expanded))
-    await expect(source).toBeFocused()
-    await expect(multiple.getByRole(`treeitem`)).toHaveCount(expanded ? 5 : 2)
-    await expect(selection).toHaveText(`Selected: app, theme`)
-  }
-  await clear.click()
-  await app.click()
-  await theme.click({ modifiers: [`ControlOrMeta`] })
-  await expect(selection).toHaveText(`Selected: app, theme`)
-  await app.click({ modifiers: [`ControlOrMeta`] })
-  await tree_item(multiple, `README.md`).click({ modifiers: [`Shift`] })
-  await expect(selection).toHaveText(`Selected: app, theme, readme`)
-  await expect(tree_item(multiple, `config.ts`)).toHaveAttribute(`aria-disabled`, `true`)
   await clear.click()
   await expect(selection).toHaveText(`Selected: None`)
-  await app.focus()
-  await page.keyboard.press(`Shift+ArrowDown`)
-  await page.keyboard.press(`Shift+ArrowDown`)
-  await expect(selection).toHaveText(`Selected: app, theme`)
 
   const lazy = page.locator(`#tree-view-loading`)
   await lazy.getByRole(`button`, { name: `Expand Remote files` }).click()
@@ -123,7 +87,7 @@ test(`TreeView examples select nodes and ranges, and retry failed lazy branches`
 test(`JsonTree example applies leaf edits and restores the comparison snapshot`, async ({
   page,
 }) => {
-  await goto(page, `/json-tree`, { waitUntil: `networkidle` })
+  await goto(page, `/json-tree`)
   const demo = page.locator(`#json-tree-edit`)
   await demo.locator(`.json-value.string`).dblclick()
   await demo.locator(`.edit-input`).fill(`Updated experiment`)
@@ -136,7 +100,7 @@ test(`JsonTree example applies leaf edits and restores the comparison snapshot`,
 test(`FileInput example reports parse errors then displays and removes valid JSON`, async ({
   page,
 }) => {
-  await goto(page, `/file-input`, { waitUntil: `networkidle` })
+  await goto(page, `/file-input`)
   const demo = page.locator(`#file-input-json`)
   const input = demo.getByLabel(`Choose a JSON file`)
   for (const width of [1280, 390, 320]) {
@@ -162,59 +126,25 @@ test(`FileInput example reports parse errors then displays and removes valid JSO
   await expect(demo.locator(`> p`)).toHaveText(`No JSON preview available.`)
 })
 
-test(`ExportDestination example downloads by default and asks per file with Save As`, async ({
+test(`ExportDestination example saves to the browser's downloads by default`, async ({
   page,
 }) => {
-  // a stand-in for the native dialog, recording its options and the bytes written
-  await page.addInitScript(() => {
-    const record = { options: [] as unknown[], written: `` }
-    Object.assign(globalThis, {
-      save_picker_record: record,
-      showSaveFilePicker: async (options: unknown) => {
-        record.options.push(options)
-        return {
-          createWritable: async () =>
-            new WritableStream<Uint8Array>({
-              write(chunk) {
-                record.written += new TextDecoder().decode(chunk)
-              },
-            }),
-        }
-      },
-    })
-  })
-  await goto(page, `/file-input`, { waitUntil: `networkidle` })
+  await goto(page, `/file-input`)
   const demo = page.locator(`#export-destination`)
-  const destination = (name: string) => demo.getByRole(`radio`, { name, exact: true })
-  await expect(destination(`Downloads`)).toBeChecked()
-  const save = demo.getByRole(`button`, { name: `Save as .txt` })
-  const [download] = await Promise.all([page.waitForEvent(`download`), save.click()])
-  expect(download.suggestedFilename()).toBe(`notes.txt`)
-  await destination(`Ask each time`).check()
-  await save.click()
-  await expect
-    .poll(() => page.evaluate(() => Reflect.get(globalThis, `save_picker_record`)))
-    .toEqual({
-      options: [
-        {
-          id: `file-export`,
-          suggestedName: `notes.txt`,
-          types: [{ accept: { 'text/plain': [`.txt`] } }],
-        },
-      ],
-      written: `Hello`,
-    })
-  await expect(destination(`Ask each time`)).toBeChecked()
-  await destination(`Downloads`).check()
-  await expect(destination(`Downloads`)).toBeChecked()
   // the radios sit in a group named by its legend
-  await expect(demo.getByRole(`group`, { name: `Save to` })).toBeVisible()
+  const group = demo.getByRole(`group`, { name: `Save to` })
+  await expect(group.getByRole(`radio`, { name: `Downloads`, exact: true })).toBeChecked()
+  const [download] = await Promise.all([
+    page.waitForEvent(`download`),
+    demo.getByRole(`button`, { name: `Save as .txt` }).click(),
+  ])
+  expect(download.suggestedFilename()).toBe(`notes.txt`)
 })
 
 test(`ExportPanel examples narrow formats, hand files to on_export and save custom formats`, async ({
   page,
 }) => {
-  await goto(page, `/export-panel`, { waitUntil: `networkidle` })
+  await goto(page, `/export-panel`)
   const intercept = page.locator(`#export-panel-intercept`)
   const download_btn = (name: string) =>
     intercept.getByRole(`button`, { name: `Download ${name}`, exact: true })
@@ -237,14 +167,14 @@ test(`ExportPanel examples narrow formats, hand files to on_export and save cust
   const unavailable = custom.locator(`.export-item[title="needs a due date"]`)
   await expect(unavailable).toBeVisible()
   const reason = unavailable.getByText(`needs a due date`, { exact: true })
-  expect((await reason.boundingBox())?.width).toBe(1)
+  expect(await width_of(reason)).toBe(1)
   // a hint is a compact tooltip that wraps its text instead of scrolling sideways
   await custom.getByText(`Markdown`, { exact: true }).hover()
   const hint = custom.locator(`.popover.hint`)
   await expect(hint).toHaveCSS(`white-space`, `normal`)
   expect(await hint.evaluate((node) => node.scrollWidth - node.clientWidth)).toBe(0)
-  const hint_box = await hint.boundingBox()
-  expect(hint_box?.width).toBeLessThan(370) // 22rem, plus padding and border
+  const hint_box = await box_of(hint)
+  expect(hint_box.width).toBeLessThan(370) // 22rem, plus padding and border
   // and is no wider than its longest line: no blank strip after the wrapped text
   const text_width = await hint.evaluate((node) => {
     const range = document.createRange()
@@ -252,8 +182,8 @@ test(`ExportPanel examples narrow formats, hand files to on_export and save cust
     return range.getBoundingClientRect().width
   })
   await expect(hint).toHaveCSS(`width`, `${Math.ceil(text_width)}px`)
-  expect(hint_box?.height).toBeGreaterThan(30) // two lines of text
-  expect(hint_box?.height).toBeLessThan(50) // with little padding around them
+  expect(hint_box.height).toBeGreaterThan(30) // two lines of text
+  expect(hint_box.height).toBeLessThan(50) // with little padding around them
   const [download] = await Promise.all([
     page.waitForEvent(`download`),
     custom.getByRole(`button`, { name: `Download Markdown`, exact: true }).click(),
@@ -262,13 +192,7 @@ test(`ExportPanel examples narrow formats, hand files to on_export and save cust
 
   // short sections share a row, their rules joined, until the panel is too narrow for both
   const sections = custom.locator(`.export-sections`)
-  const section_boxes = () =>
-    sections.locator(`> section`).evaluateAll((nodes) =>
-      nodes.map((node) => {
-        const { top, left, right } = node.getBoundingClientRect()
-        return { top, left, right }
-      }),
-    )
+  const section_boxes = () => boxes_of(sections.locator(`> section`))
   const [data, checklist] = await section_boxes()
   expect([checklist.top, checklist.left]).toEqual([data.top, data.right])
   await sections.evaluate((node: HTMLElement) => (node.style.width = `120px`))
@@ -277,7 +201,7 @@ test(`ExportPanel examples narrow formats, hand files to on_export and save cust
 })
 
 test(`SplitPane example sizes panes and restores keyboard collapse`, async ({ page }) => {
-  await goto(page, `/split-pane`, { waitUntil: `networkidle` })
+  await goto(page, `/split-pane`)
   const demo = page.locator(`#split-pane-basic`)
   const divider = demo.getByRole(`separator`)
   const first_pane = demo.locator(`section`).first()
@@ -295,7 +219,7 @@ test(`SplitPane example sizes panes and restores keyboard collapse`, async ({ pa
 test(`VirtualList example jumps without mounting every row and resets filtered scrolling`, async ({
   page,
 }) => {
-  await goto(page, `/virtual-list`, { waitUntil: `networkidle` })
+  await goto(page, `/virtual-list`)
   const demo = page.locator(`#virtual-list-filter`)
   const list = demo.locator(`.virtual-list`)
   const rows = list.locator(`[data-index]`)

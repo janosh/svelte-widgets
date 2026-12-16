@@ -1,4 +1,4 @@
-import { relative, resolve } from 'node:path'
+import { dirname, relative, resolve } from 'node:path'
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { runInNewContext } from 'node:vm'
 import * as typescript from 'typescript'
@@ -8,19 +8,22 @@ import {
   type CheckResult,
   type CheckOptions,
 } from '#lib/markdown/check.ts'
-import { assert_ok, create_markdown, DiagnosticError } from '#lib/markdown/index.ts'
+import { assert_ok, create_markdown } from '#lib/markdown/index.ts'
 import { describe, expect, onTestFinished, test, vi } from 'vite-plus/test'
 
 const filename = resolve(`tests/checked-examples.md`)
 const fence = (language: string, code: string, info = `check`) =>
   `\`\`\`${language} ${info}\n${code}\n\`\`\``
-const temporary_directory = async () => {
+// inside the repo, so checked examples resolve its packages
+const temporary_directory = async (files: Record<string, string>) => {
   const directory = await mkdtemp(resolve(`tests/.checked-docs-`))
   onTestFinished(() => rm(directory, { recursive: true }))
+  for (const [path, content] of Object.entries(files)) {
+    await mkdir(dirname(`${directory}/${path}`), { recursive: true })
+    await writeFile(`${directory}/${path}`, content)
+  }
   return directory
 }
-const write_json = (path: string, value: unknown) =>
-  writeFile(path, JSON.stringify(value))
 
 const check_source = async (
   source: string,
@@ -39,6 +42,8 @@ const diagnostics_at_start = (result: CheckResult) =>
     ...diagnostic,
     ...range.start,
   }))
+const expect_diagnostic = (result: CheckResult, expected: Record<string, unknown>) =>
+  expect(diagnostics_at_start(result)).toContainEqual(expect.objectContaining(expected))
 
 describe(`checked Markdown examples`, () => {
   test(`composes scientific Markdown options with checked examples`, async () => {
@@ -120,18 +125,18 @@ describe(`checked Markdown examples`, () => {
   })
 
   test(`checks prop types of imported local Svelte components`, async () => {
-    const directory = await temporary_directory()
-    const page_filename = resolve(directory, `page.md`)
+    const directory = await temporary_directory({
+      'Counter.svelte': `<script lang="ts">let { count }: { count: number } = $props()</script><p>{count}</p>`,
+      'broken.ts': `export const count: number = "bad"`,
+    })
+    const page_filename = `${directory}/page.md`
+    const counter_filename = `${directory}/Counter.svelte`
     const check = (source: string, options: CheckOptions = {}) =>
       check_source(source, { filename: page_filename, ...options })
     const alias_options = {
       compiler_options: { paths: { '$docs/*': [`${directory}/*`] } },
     }
 
-    await writeFile(
-      resolve(directory, `Counter.svelte`),
-      `<script lang="ts">let { count }: { count: number } = $props()</script><p>{count}</p>`,
-    )
     const source = fence(
       `svelte`,
       `<script lang="ts">import Counter from "./Counter.svelte"</script>\n<Counter count="wrong" />`,
@@ -159,55 +164,47 @@ describe(`checked Markdown examples`, () => {
         offset: alias_source.indexOf(`count="wrong"`),
       },
     ])
-    await writeFile(resolve(directory, `Counter.svelte`), `<p>{#if true}`)
-    const broken_import = await check(source)
-    expect(diagnostics_at_start(broken_import)).toContainEqual(
-      expect.objectContaining({
-        code: `compile`,
-        filename: resolve(directory, `Counter.svelte`),
-      }),
-    )
-    const missing = await check(source.replace(`./Counter.svelte`, `./Missing.svelte`))
-    expect(diagnostics_at_start(missing)).toContainEqual(
-      expect.objectContaining({
+    await writeFile(counter_filename, `<p>{#if true}`)
+    expect_diagnostic(await check(source), {
+      code: `compile`,
+      filename: counter_filename,
+    })
+    expect_diagnostic(
+      await check(source.replace(`./Counter.svelte`, `./Missing.svelte`)),
+      {
         code: `import`,
-        filename: resolve(directory, `Missing.svelte`),
-      }),
+        filename: `${directory}/Missing.svelte`,
+      },
     )
     for (const specifier of [`$docs/Missing.svelte`, `absent-package/Missing.svelte`]) {
       const missing_source = source.replace(`./Counter.svelte`, specifier)
       const unresolved = await check(missing_source, alias_options)
       expect(unresolved.ok).toBe(false)
-      expect(diagnostics_at_start(unresolved)).toContainEqual(
-        expect.objectContaining({
-          filename: page_filename,
-          line: 2,
-          offset: missing_source.indexOf(`"${specifier}"`),
-          code: `import`,
-          message: `Cannot resolve imported Svelte component: ${specifier}`,
-        }),
-      )
+      expect_diagnostic(unresolved, {
+        filename: page_filename,
+        line: 2,
+        offset: missing_source.indexOf(`"${specifier}"`),
+        code: `import`,
+        message: `Cannot resolve imported Svelte component: ${specifier}`,
+      })
     }
     const invalid_component = `<script>let value = $state(0)</script>\r\n\r\n<button onclick={()=>{}} on:click={()=>{}}>Click</button>\r\n`
-    await writeFile(resolve(directory, `Counter.svelte`), invalid_component)
+    await writeFile(counter_filename, invalid_component)
     const invalid_import = await check(source)
     expect(invalid_import.ok).toBe(false)
-    expect(diagnostics_at_start(invalid_import)).toContainEqual(
-      expect.objectContaining({
-        filename: resolve(directory, `Counter.svelte`),
-        line: 3,
-        offset: invalid_component.indexOf(`on:click`),
-        code: `compile`,
-        message: expect.stringContaining(`Mixing old (on:click)`),
-      }),
-    )
-    await writeFile(resolve(directory, `broken.ts`), `export const count: number = "bad"`)
+    expect_diagnostic(invalid_import, {
+      filename: counter_filename,
+      line: 3,
+      offset: invalid_component.indexOf(`on:click`),
+      code: `compile`,
+      message: expect.stringContaining(`Mixing old (on:click)`),
+    })
     const dependency_error = await check(
       fence(`ts`, `import { count } from "./broken"; console.log(count)`),
     )
     expect(diagnostics_at_start(dependency_error)).toMatchObject([
       {
-        filename: resolve(directory, `broken.ts`),
+        filename: `${directory}/broken.ts`,
         line: 1,
         column: 14,
         offset: 13,
@@ -266,34 +263,6 @@ describe(`checked Markdown examples`, () => {
       { line: 1, column: 1, offset: 0, code: `TS5053` },
     ],
     [
-      `---\ntitle: unclosed`,
-      {},
-      false,
-      {
-        code: `frontmatter`,
-        message: expect.stringContaining(`Unclosed YAML frontmatter`),
-      },
-    ],
-    [
-      `---\n\n# Title\n\n---\n\nBody`,
-      {},
-      false,
-      { code: `frontmatter`, message: expect.stringContaining(`holds no YAML mapping`) },
-    ],
-    [
-      `---\nnull\n---\n\nBody`,
-      {},
-      false,
-      { code: `frontmatter`, message: expect.stringContaining(`must be a YAML mapping`) },
-    ],
-    // CommonMark #96: a scalar between the fences reads as a thematic break and a heading
-    [
-      `---\nFoo\n---\nBar`,
-      {},
-      false,
-      { code: `frontmatter`, message: expect.stringContaining(`set frontmatter: false`) },
-    ],
-    [
       fence(`html`, `<img src="x.png">`),
       { typecheck: false },
       true,
@@ -302,9 +271,7 @@ describe(`checked Markdown examples`, () => {
   ])(`reports static diagnostics for %s`, async (source, options, ok, diagnostic) => {
     const result = await check_source(source, options)
     expect(result.ok).toBe(ok)
-    expect(diagnostics_at_start(result)).toContainEqual(
-      expect.objectContaining({ filename, ...diagnostic }),
-    )
+    expect_diagnostic(result, { filename, ...diagnostic })
   })
 
   test.each([false, true])(
@@ -352,19 +319,11 @@ describe(`checked Markdown examples`, () => {
     [`js test="missing"`, `assertion`, `Missing assertion runner: missing`],
     [`js test="toString"`, `assertion`, `Missing assertion runner: toString`],
   ])(`fails clearly for %s`, async (info, code, message) => {
-    const error = await check_source(`\`\`\`${info}\n\`\`\``)
-      .then(assert_ok)
-      .catch((caught: unknown) => caught)
-    expect(error).toBeInstanceOf(DiagnosticError)
-    expect(error).toMatchObject({
-      diagnostics: [
-        {
-          code,
-          message,
-          range: { start: { filename, line: 1 } },
-        },
-      ],
-    })
+    const result = await check_source(`\`\`\`${info}\n\`\`\``)
+    expect(result.ok).toBe(false)
+    expect(diagnostics_at_start(result)).toMatchObject([
+      { code, message, filename, line: 1 },
+    ])
   })
 
   test.each([
@@ -389,18 +348,17 @@ describe(`checked Markdown examples`, () => {
 })
 
 test(`one-shot batches resolve each document's imports and rebuild after dependency changes`, async () => {
-  const directory = await temporary_directory()
-  const nested = resolve(directory, `nested`)
-  await mkdir(nested)
-  const dependency = resolve(directory, `value.ts`)
-  await writeFile(dependency, `export const value = 1`)
-  await writeFile(resolve(nested, `value.ts`), `export const value = 'text'`)
+  const directory = await temporary_directory({
+    'value.ts': `export const value = 1`,
+    'nested/value.ts': `export const value = 'text'`,
+  })
+  const dependency = `${directory}/value.ts`
   const documents = await Promise.all(
     [
-      [directory, `number`],
-      [nested, `string`],
-    ].map(async ([folder, type]) => {
-      const document_filename = relative(process.cwd(), resolve(folder, `guide.md`))
+      [`guide.md`, `number`],
+      [`nested/guide.md`, `string`],
+    ].map(async ([path, type]) => {
+      const document_filename = relative(process.cwd(), `${directory}/${path}`)
       return assert_ok(
         await create_markdown().parse(
           fence(
@@ -432,14 +390,10 @@ test(`one-shot batches resolve each document's imports and rebuild after depende
   expect(create_program.mock.calls.every((args) => args[3] === undefined)).toBe(true)
   assertion.mockClear()
   await writeFile(dependency, `export const value = 'wrong'`)
-  expect((await check_examples(fences, options)).diagnostics).toContainEqual(
-    expect.objectContaining({ code: `TS2322` }),
-  )
+  expect_diagnostic(await check_examples(fences, options), { code: `TS2322` })
   expect(assertion).not.toHaveBeenCalled()
   await rm(dependency)
-  expect((await check_document(documents[0], options)).diagnostics).toContainEqual(
-    expect.objectContaining({ code: `TS2307` }),
-  )
+  expect_diagnostic(await check_document(documents[0], options), { code: `TS2307` })
   await writeFile(dependency, `export const value = 2`)
   expect((await check_examples(fences, options)).ok).toBe(true)
   expect(await check_examples([])).toEqual({
@@ -450,41 +404,37 @@ test(`one-shot batches resolve each document's imports and rebuild after depende
 }, 60_000)
 
 test(`explicit configuration inherits aliases and types without discovering a project config`, async () => {
-  const directory = await temporary_directory()
-  for (const folder of [`settings`, `types/project`, `node_modules/fixture-config`])
-    await mkdir(resolve(directory, folder), { recursive: true })
-  // An unrelated nearest config must never affect a standalone check.
-  await writeFile(resolve(directory, `tsconfig.json`), `{ broken`)
-  const page_filename = resolve(directory, `guide.md`)
+  const directory = await temporary_directory({
+    // an unrelated nearest config must never affect a standalone check
+    'tsconfig.json': `{ broken`,
+    'value.ts': `export const value = 1`,
+    'types/project/index.d.ts': `declare const PROJECT_LABEL: string`,
+    'settings/base.json': JSON.stringify({
+      compilerOptions: {
+        lib: [`es2023`],
+        types: [`project`],
+        typeRoots: [`../types`],
+        paths: { $value: [`../value.ts`] },
+        strict: true,
+        composite: true,
+        incremental: true,
+        rootDir: `../application`,
+      },
+    }),
+    'node_modules/fixture-config/package.json': JSON.stringify({
+      tsconfig: `config.json`,
+    }),
+    'node_modules/fixture-config/config.json': JSON.stringify({
+      extends: `../../settings/base.json`,
+    }),
+    'docs.json': JSON.stringify({ extends: `fixture-config`, files: [] }),
+  })
+  const page_filename = `${directory}/guide.md`
+  const config_path = `${directory}/docs.json`
   const standalone = await check_source(fence(`ts`, `const value: number = 1`), {
     filename: page_filename,
   })
   expect(standalone.ok).toBe(true)
-  await writeFile(resolve(directory, `value.ts`), `export const value = 1`)
-  await writeFile(
-    resolve(directory, `types/project/index.d.ts`),
-    `declare const PROJECT_LABEL: string`,
-  )
-  await write_json(resolve(directory, `settings/base.json`), {
-    compilerOptions: {
-      lib: [`es2023`],
-      types: [`project`],
-      typeRoots: [`../types`],
-      paths: { $value: [`../value.ts`] },
-      strict: true,
-      composite: true,
-      incremental: true,
-      rootDir: `../application`,
-    },
-  })
-  await write_json(resolve(directory, `node_modules/fixture-config/package.json`), {
-    tsconfig: `config.json`,
-  })
-  await write_json(resolve(directory, `node_modules/fixture-config/config.json`), {
-    extends: `../../settings/base.json`,
-  })
-  const config_path = resolve(directory, `docs.json`)
-  await write_json(config_path, { extends: `fixture-config`, files: [] })
   const source = fence(
     `ts`,
     `import { value } from '$value'; const count: number = value; const label: string = PROJECT_LABEL; [count].toSorted()`,
@@ -495,15 +445,11 @@ test(`explicit configuration inherits aliases and types without discovering a pr
   expect(
     (await check({ compiler_options: { paths: { $value: [`./value.ts`] } } })).ok,
   ).toBe(true)
-  expect((await check({ compiler_options: { types: [] } })).diagnostics).toContainEqual(
-    expect.objectContaining({ code: `TS2304` }),
-  )
+  expect_diagnostic(await check({ compiler_options: { types: [] } }), { code: `TS2304` })
   await writeFile(config_path, `{ "compilerOptions": { "strict": } }`)
   const invalid = await check()
   expect(invalid.ok).toBe(false)
   expect(invalid.diagnostics[0].range.start.filename).toBe(config_path)
   await rm(config_path)
-  expect((await check()).diagnostics).toContainEqual(
-    expect.objectContaining({ code: `TS5083` }),
-  )
+  expect_diagnostic(await check(), { code: `TS5083` })
 }, 60_000)

@@ -99,6 +99,9 @@ const backdrop_rules = (root: Document | ShadowRoot): string[] =>
     .flatMap((sheet) => [...sheet.cssRules].map((rule) => rule.cssText))
     .filter((text) => text.includes(`::backdrop`))
 
+const backdrop_color = (wrapper: HTMLElement) =>
+  wrapper.style.getPropertyValue(`--fullscreen-bg`)
+
 const icon_path = (button: HTMLElement): string | null =>
   button.querySelector(`svg path`)?.getAttribute(`d`) ?? null
 
@@ -211,15 +214,7 @@ describe(`hotkey`, () => {
   )
 })
 
-describe(`per-wrapper isolation`, () => {
-  test(`an unrelated element going fullscreen flips no flag`, async () => {
-    const [first, second] = [mount_button(), mount_button()]
-    await outsider_goes_fullscreen()
-    expect(get(first.flag)).toBe(false)
-    expect(get(second.flag)).toBe(false)
-    expect(request_calls).toEqual([])
-  })
-
+describe(`flag <-> browser sync`, () => {
   test(`exiting one wrapper does not clear a second wrapper that took over`, async () => {
     const [first_change, second_change] = [vi.fn(), vi.fn()]
     const first = mount_button({ on_change: first_change })
@@ -227,22 +222,17 @@ describe(`per-wrapper isolation`, () => {
 
     await toggle(first.button)
     expect(document.fullscreenElement).toBe(first.wrapper)
-    expect(get(first.flag)).toBe(true)
-    expect(get(second.flag)).toBe(false)
+    expect([get(first.flag), get(second.flag)]).toEqual([true, false])
     expect(request_calls).toEqual([first.wrapper])
 
     await toggle(second.button)
-
     expect(document.fullscreenElement).toBe(second.wrapper)
-    expect(get(first.flag)).toBe(false)
-    expect(get(second.flag)).toBe(true)
+    expect([get(first.flag), get(second.flag)]).toEqual([false, true])
     // the handoff is a transition of both wrappers
     expect(first_change.mock.calls).toEqual([[true], [false]])
     expect(second_change.mock.calls).toEqual([[true]])
   })
-})
 
-describe(`flag <-> browser sync`, () => {
   test(`clicks and outside flag writes drive the browser; clicks call onclick`, async () => {
     const onclick = vi.fn()
     const { button, flag, wrapper } = mount_button({ onclick })
@@ -336,13 +326,15 @@ describe(`flag <-> browser sync`, () => {
     expect(button.getAttribute(`aria-pressed`)).toBe(`false`)
     expect(on_change.mock.calls).toEqual([[true], [false]])
     // the settled entry no longer counts as pending, so the same request goes out again
-    await click(button)
-    await settle()
+    await toggle(button)
     expect(document.fullscreenElement).toBe(wrapper)
 
     flag.set(false) // an outside flag write
     await settle()
-    await outsider_goes_fullscreen() // never this wrapper's transition
+    // another element's fullscreen is never this wrapper's transition
+    await outsider_goes_fullscreen()
+    expect(get(flag)).toBe(false)
+    expect(request_calls).toEqual([wrapper, wrapper])
     expect(on_change.mock.calls).toEqual([[true], [false], [true], [false]])
   })
 
@@ -356,8 +348,7 @@ describe(`flag <-> browser sync`, () => {
       set_element(this) // entered, but the fullscreenchange is still to come
       return Promise.resolve()
     })
-    await click(button)
-    await settle()
+    await toggle(button)
     set_element(null) // exited before either event was delivered
     document.dispatchEvent(new Event(`fullscreenchange`)) // the entry's, now reading "out"
     document.dispatchEvent(new Event(`fullscreenchange`)) // the exit's
@@ -365,8 +356,7 @@ describe(`flag <-> browser sync`, () => {
     expect(get(flag)).toBe(false)
     expect(on_change).not.toHaveBeenCalled() // no event ever saw the wrapper fullscreen
 
-    await click(button)
-    await settle()
+    await toggle(button)
     expect(request_calls).toEqual([wrapper, wrapper])
     expect(get(flag)).toBe(true)
   })
@@ -378,16 +368,14 @@ describe(`flag <-> browser sync`, () => {
       const on_request_error = vi.fn()
       const on_change = vi.fn()
       const { button, flag, wrapper } = mount_button({ on_request_error, on_change })
-      if (exiting) await click(button)
-      await settle()
+      if (exiting) await toggle(button)
       on_change.mockClear()
       const error = new Error(`fullscreen denied`)
       const request = vi.fn(() => Promise.reject(error))
       if (exiting) document.exitFullscreen = request
       else Element.prototype.requestFullscreen = request
 
-      await click(button)
-      await settle()
+      await toggle(button)
       expect(on_request_error).toHaveBeenCalledExactlyOnceWith(error)
       expect(console_error).toHaveBeenCalledOnce()
       expect(document.fullscreenElement).toBe(exiting ? wrapper : null)
@@ -396,8 +384,7 @@ describe(`flag <-> browser sync`, () => {
       expect(button.getAttribute(`aria-pressed`)).toBe(String(exiting))
       expect(on_change).not.toHaveBeenCalled()
 
-      await click(button)
-      await settle()
+      await toggle(button)
       expect(request).toHaveBeenCalledTimes(2)
     },
   )
@@ -408,7 +395,7 @@ describe(`flag <-> browser sync`, () => {
 
     await toggle(button)
     const exit_request = Promise.withResolvers<undefined>()
-    document.exitFullscreen = vi.fn(() => exit_request.promise.then(() => undefined))
+    document.exitFullscreen = vi.fn(() => exit_request.promise)
 
     await click(button)
     expect(document.exitFullscreen).toHaveBeenCalledOnce()
@@ -422,25 +409,21 @@ describe(`flag <-> browser sync`, () => {
     expect(request_calls).toEqual([wrapper])
   })
 
-  test(`unmounting stops tracking fullscreenchange`, async () => {
+  test(`a flag bound true at mount enters, reports that entry and cleans up on unmount`, async () => {
+    document.body.style.backgroundColor = `rgb(7, 8, 9)`
     const on_change = vi.fn()
-    const { unmount_button, flag, wrapper } = mount_button({ on_change })
-
-    await unmount_button()
-    await set_fullscreen_element(wrapper)
-    await settle()
-
-    expect(get(flag)).toBe(false)
-    expect(on_change).not.toHaveBeenCalled()
-  })
-
-  test(`a flag bound true at mount enters and reports that entry`, async () => {
-    const on_change = vi.fn()
-    const { wrapper } = mount_button({ fullscreen: true, on_change })
+    const { wrapper, unmount_button } = mount_button({ fullscreen: true, on_change })
     await settle()
     expect(document.fullscreenElement).toBe(wrapper)
     // read before the mount's own request lands, so its entry counts as a transition
     expect(on_change.mock.calls).toEqual([[true]])
+    expect(backdrop_color(wrapper)).toBe(`rgb(7, 8, 9)`)
+
+    await unmount_button() // mid-fullscreen
+    expect(backdrop_color(wrapper)).toBe(``)
+    for (const element of [null, wrapper]) await set_fullscreen_element(element)
+    await settle()
+    expect(on_change).toHaveBeenCalledOnce() // fullscreenchange is no longer tracked
   })
 
   // the swap tears down the old wrapper's listener, which used to also drop the new
@@ -452,14 +435,10 @@ describe(`flag <-> browser sync`, () => {
       const second = create_element()
       const on_change = vi.fn()
       const on_request_error = vi.fn()
-      const {
-        wrapper: first,
-        target,
-        flag,
-      } = mount_button({ on_change, on_request_error })
+      const { wrapper, target, flag } = mount_button({ on_change, on_request_error })
       flag.set(true)
       await settle()
-      expect(document.fullscreenElement).toBe(first)
+      expect(document.fullscreenElement).toBe(wrapper)
       const error = new Error(`fullscreen denied`)
       if (rejected) second.requestFullscreen = vi.fn(() => Promise.reject(error))
 
@@ -519,11 +498,11 @@ describe(`fullscreen background`, () => {
     document.body.style.backgroundColor = `rgb(7, 8, 9)`
     const { button, wrapper } = mount_button()
 
-    expect(wrapper.style.getPropertyValue(`--fullscreen-bg`)).toBe(``)
+    expect(backdrop_color(wrapper)).toBe(``)
     expect(backdrop_rules(document)).toEqual([])
     await toggle(button)
 
-    expect(wrapper.style.getPropertyValue(`--fullscreen-bg`)).toBe(`rgb(7, 8, 9)`)
+    expect(backdrop_color(wrapper)).toBe(`rgb(7, 8, 9)`)
     // ::backdrop takes no inline style: one shared sheet paints it from the var, so hosts
     // need no CSS of their own for a page-colored backdrop
     const [rule, ...others] = backdrop_rules(document)
@@ -533,7 +512,7 @@ describe(`fullscreen background`, () => {
 
     // dropped on the way out, else it keeps a pre-switch color across a theme change
     await toggle(button)
-    expect(wrapper.style.getPropertyValue(`--fullscreen-bg`)).toBe(``)
+    expect(backdrop_color(wrapper)).toBe(``)
     // re-entering adopts no second copy
     await toggle(button)
     expect(backdrop_rules(document)).toHaveLength(1)
@@ -554,10 +533,10 @@ describe(`fullscreen background`, () => {
       document.body.style.backgroundColor = toggled_bg
       await settle() // the theme watcher's MutationObserver delivers off a microtask
       expect(wrapper.style.colorScheme).toBe(toggled_scheme)
-      expect(wrapper.style.getPropertyValue(`--fullscreen-bg`)).toBe(toggled_bg)
+      expect(backdrop_color(wrapper)).toBe(toggled_bg)
       await toggle(button)
       expect(wrapper.style.colorScheme).toBe(`normal`)
-      expect(wrapper.style.getPropertyValue(`--fullscreen-bg`)).toBe(`pink`)
+      expect(backdrop_color(wrapper)).toBe(`pink`)
       expect(wrapper.style.getPropertyPriority(`--fullscreen-bg`)).toBe(`important`)
       // Host edits survive exit, even if only the priority changed.
       await toggle(button)
@@ -565,7 +544,7 @@ describe(`fullscreen background`, () => {
       wrapper.style.setProperty(`--fullscreen-bg`, toggled_bg)
       await toggle(button)
       expect(wrapper.style.colorScheme).toBe(`only light`)
-      expect(wrapper.style.getPropertyValue(`--fullscreen-bg`)).toBe(toggled_bg)
+      expect(backdrop_color(wrapper)).toBe(toggled_bg)
       expect(wrapper.style.getPropertyPriority(`--fullscreen-bg`)).toBe(``)
     },
   )
@@ -579,7 +558,7 @@ describe(`fullscreen background`, () => {
     expect(document.fullscreenElement).not.toBe(wrapper)
     expect(get(flag)).toBe(true)
     expect(change.mock.calls).toEqual([[true]])
-    expect(wrapper.style.getPropertyValue(`--fullscreen-bg`)).toBe(`rgb(7, 8, 9)`)
+    expect(backdrop_color(wrapper)).toBe(`rgb(7, 8, 9)`)
     // document-level CSS doesn't reach into the shadow root: the sheet goes there instead
     const root = wrapper.getRootNode()
     assert(root instanceof ShadowRoot)
@@ -588,18 +567,8 @@ describe(`fullscreen background`, () => {
     await toggle(button)
     expect(get(flag)).toBe(false)
     expect(change.mock.calls).toEqual([[true], [false]])
-    expect(wrapper.style.getPropertyValue(`--fullscreen-bg`)).toBe(``)
+    expect(backdrop_color(wrapper)).toBe(``)
   })
-})
-
-test(`unmounting mid-fullscreen leaves no stale var`, async () => {
-  document.body.style.backgroundColor = `rgb(7, 8, 9)`
-  const { wrapper, unmount_button } = mount_button({ fullscreen: true })
-  await settle()
-  expect(wrapper.style.getPropertyValue(`--fullscreen-bg`)).toBe(`rgb(7, 8, 9)`)
-
-  await unmount_button()
-  expect(wrapper.style.getPropertyValue(`--fullscreen-bg`)).toBe(``)
 })
 
 describe(`button rendering`, () => {

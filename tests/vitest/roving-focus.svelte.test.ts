@@ -25,6 +25,7 @@ const setup = (
   configure?.(initial_marks)
   let marks = $state.raw(initial_marks)
   let handled = false
+  let runs = 0 // re-runs of any mark's tab stop
   onTestFinished(
     $effect.root(() => {
       $effect(() => {
@@ -38,13 +39,12 @@ const setup = (
       container.addEventListener(`keydown`, (event) => {
         handled = focus.handle_keydown(event as KeyboardEvent)
       })
-      $effect(() => {
-        for (const mark of marks)
-          mark.setAttribute(
-            `tabindex`,
-            `${focus.tabindex(mark.getAttribute(ROVING_ATTR) ?? ``)}`,
-          )
-      })
+      for (const mark of initial_marks)
+        $effect(() => {
+          runs++
+          const tab_index = focus.tabindex(mark.getAttribute(ROVING_ATTR) ?? ``)
+          mark.setAttribute(`tabindex`, `${tab_index}`)
+        })
     }),
   )
   flushSync()
@@ -66,6 +66,11 @@ const setup = (
       return marks
     },
     press,
+    take_runs: () => {
+      const taken = runs
+      runs = 0
+      return taken
+    },
     reorder: (next_marks: typeof marks) => {
       marks = next_marks
       flushSync()
@@ -74,23 +79,28 @@ const setup = (
   }
 }
 
+// MutationObserver callbacks, then the re-measure they schedule
+const settle_dom = async () => {
+  await next_task()
+  flushSync()
+}
+
 test.each([false, true])(
   `HTML/SVG svg=%s follows DOM order, wraps and tracks focused keys`,
   (svg) => {
     const { container, marks, press, tabstops } = setup(svg)
     expect(tabstops()).toEqual([`0`, `-1`, `-1`])
-    for (const key of [
-      `ArrowLeft`,
-      `ArrowUp`,
-      `End`,
-      `ArrowRight`,
-      `ArrowDown`,
-      `Home`,
-    ]) {
+    // keys on the container itself start from an end
+    for (const [key, index] of [
+      [`ArrowLeft`, 2],
+      [`ArrowRight`, 0],
+      [`ArrowUp`, 2],
+      [`ArrowDown`, 0],
+      [`End`, 2],
+      [`Home`, 0],
+    ] as const) {
       expect(press(container, key)).toEqual({ handled: true, prevented: true })
-      expect(document.activeElement).toBe(
-        marks[[`ArrowLeft`, `ArrowUp`, `End`].includes(key) ? 2 : 0],
-      )
+      expect(document.activeElement).toBe(marks[index])
     }
     marks[0].focus()
     for (const [key, index] of [
@@ -225,15 +235,11 @@ test.each([`disabled`, `hidden`, `inert`, `display`, `visibility`, `type`])(
     expect(press(kind === `type` ? container : marks[1], `ArrowLeft`).handled).toBe(true)
     expect(document.activeElement).toBe(marks[2])
     hide(marks[2])
-    await vi.waitFor(() => {
-      flushSync()
-      expect(tabstops()).toEqual([`-1`, `0`, `-1`])
-    })
+    await settle_dom()
+    expect(tabstops()).toEqual([`-1`, `0`, `-1`])
     hide(marks[1])
-    await vi.waitFor(() => {
-      flushSync()
-      expect(tabstops()).toEqual([`-1`, `-1`, `-1`])
-    })
+    await settle_dom()
+    expect(tabstops()).toEqual([`-1`, `-1`, `-1`])
     expect(press(marks[1], `Home`).handled).toBe(false)
   },
 )
@@ -255,10 +261,8 @@ test.each([`display`, `details`, `fieldset`, `shadow`])(
     parent.style.display = `block`
     parent.removeAttribute(`disabled`)
     parent.setAttribute(`open`, ``)
-    await vi.waitFor(() => {
-      flushSync()
-      expect(tabstops()).toEqual([`0`, `-1`, `-1`])
-    })
+    await settle_dom()
+    expect(tabstops()).toEqual([`0`, `-1`, `-1`])
   },
 )
 
@@ -277,59 +281,27 @@ test(`nested groups with duplicate keys keep independent tab stops and navigatio
   expect(outer.tabstops()).toEqual([`-1`, `0`, `-1`])
 })
 
-// A chart restyles thousands of nodes per update: only mutations a mark is part of re-check
-// eligibility, whose computed-style walk forces a style recalc mid-update
-// more marks than a move touches, so re-running every mark's tab stop would show
 test(`a focus move re-runs only the tab stops of the two marks it moves between`, async () => {
-  const container = document.createElement(`div`)
-  const marks = Array.from({ length: 8 }, (_, idx) => {
-    const mark = document.createElement(`button`)
-    mark.setAttribute(ROVING_ATTR, `key ${idx}`)
-    return mark
-  })
-  container.append(...marks)
-  document.body.append(container)
-  onTestFinished(() => container.remove())
-  let runs = 0
-  onTestFinished(
-    $effect.root(() => {
-      const focus = create_roving_focus({
-        container: () => container,
-        items: () => marks,
-      })
-      container.addEventListener(`focusin`, focus.focusin as EventListener)
-      container.addEventListener(`keydown`, (event) => {
-        focus.handle_keydown(event)
-      })
-      for (const mark of marks)
-        $effect(() => {
-          runs++
-          mark.tabIndex = focus.tabindex(mark.getAttribute(ROVING_ATTR) ?? ``)
-        })
-    }),
-  )
-  flushSync()
+  const { marks, press, reorder, tabstops, take_runs } = setup()
+  // a changed item list over the same marks re-runs none
+  take_runs()
+  reorder([...marks])
+  expect(take_runs()).toBe(0)
   marks[0].focus()
   flushSync()
-  runs = 0
-  press_key(marks[0], `ArrowRight`)
-  flushSync()
+  take_runs()
+  press(marks[0], `ArrowRight`)
   expect(document.activeElement).toBe(marks[1])
-  expect(marks.map((mark) => mark.tabIndex)).toEqual([-1, 0, -1, -1, -1, -1, -1, -1])
-  expect(runs).toBe(2)
-  // a new first focusable mark changes the fallback, not the focused tab stop: no mark re-runs
-  runs = 0
-  marks[0].disabled = true
+  expect(tabstops()).toEqual([`-1`, `0`, `-1`])
+  expect(take_runs()).toBe(2) // of three
+  // a new first focusable mark changes the fallback, not the focused tab stop
+  marks[0].setAttribute(`disabled`, ``)
   await settle_dom()
-  expect(runs).toBe(0)
+  expect(take_runs()).toBe(0)
 })
 
-// MutationObserver callbacks, then the re-measure they schedule
-const settle_dom = async () => {
-  await next_task()
-  flushSync()
-}
-
+// A chart restyles thousands of nodes per update: only mutations a mark is part of re-check
+// eligibility, whose computed-style walk forces a style recalc mid-update
 test(`restyling nodes with no mark nearby leaves the tab stops unchecked`, async () => {
   const { container, marks, tabstops } = setup()
   // a chart axis: its own group, no mark among its nodes or their siblings
@@ -341,7 +313,6 @@ test(`restyling nodes with no mark nearby leaves the tab stops unchecked`, async
   marks[0].before(sibling)
   await settle_dom()
   const computed_style = vi.spyOn(window, `getComputedStyle`)
-  onTestFinished(() => computed_style.mockRestore())
   tick_label.classList.add(`restyled`)
   tick_label.style.color = `red`
   await settle_dom()
@@ -364,54 +335,15 @@ test(`restyling nodes with no mark nearby leaves the tab stops unchecked`, async
 // a disabled fieldset's first legend stays enabled, so inserting one changes which nested
 // marks can take focus without any mark being added or restyled
 test(`a legend inserted into a fieldset holding marks re-checks the tab stops`, async () => {
-  const container = document.createElement(`div`)
+  const { container, marks } = setup()
   const fieldset = document.createElement(`fieldset`)
   const group = document.createElement(`div`)
-  const mark = document.createElement(`button`)
-  mark.setAttribute(ROVING_ATTR, `alpha`)
-  group.append(mark)
   fieldset.append(group)
   container.append(fieldset)
-  document.body.append(container)
-  onTestFinished(() => container.remove())
-  onTestFinished(
-    $effect.root(() => {
-      const focus = create_roving_focus({ container: () => container, items: () => 1 })
-      $effect(() => void focus.tabindex(`alpha`))
-    }),
-  )
+  group.append(...marks)
   await settle_dom()
   const computed_style = vi.spyOn(window, `getComputedStyle`)
-  onTestFinished(() => computed_style.mockRestore())
   fieldset.prepend(document.createElement(`legend`))
   await settle_dom()
   expect(computed_style).toHaveBeenCalled()
-})
-
-test(`a changed item list re-runs no measured tab stop`, () => {
-  const container = document.createElement(`div`)
-  const mark = document.createElement(`button`)
-  mark.setAttribute(ROVING_ATTR, `alpha`)
-  container.append(mark)
-  document.body.append(container)
-  let revision = $state(0)
-  let runs = 0
-  onTestFinished(
-    $effect.root(() => {
-      const focus = create_roving_focus({
-        container: () => container,
-        items: () => revision,
-      })
-      $effect(() => {
-        runs++
-        mark.tabIndex = focus.tabindex(`alpha`)
-      })
-    }),
-  )
-  flushSync()
-  const measured_runs = runs
-  revision++
-  flushSync()
-  expect(runs).toBe(measured_runs)
-  expect(mark.tabIndex).toBe(0)
 })

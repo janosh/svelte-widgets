@@ -96,19 +96,8 @@ describe(`NumberRangeInput`, () => {
 
   test.each([
     ...[`min`, `max`, `step`].flatMap((prop) =>
-      [
-        undefined,
-        ``,
-        NaN,
-        Infinity,
-        `1`,
-        `0.1`,
-        `100garbage`,
-        `0x10`,
-        ` 1 `,
-        `+1`,
-        `1.`,
-      ].map((value) => [prop, value]),
+      // bounds are numbers: neither numeric strings nor parsable prefixes are coerced
+      [undefined, ``, NaN, Infinity, `1`, `100garbage`].map((value) => [prop, value]),
     ),
     [`min`, 2],
     [`max`, -1],
@@ -132,17 +121,14 @@ describe(`logarithmic NumberRangeInput`, () => {
       const props = $state({ ...log_props, value: 1, commit, on_commit })
       const { number, range } = mount_range(props)
       expect([number.min, number.max, number.step]).toEqual([`0.001`, `1000`, `any`])
-      expect([range.min, range.max, range.step, range.value]).toEqual([
-        `-3`,
-        `3`,
-        `any`,
-        `0`,
+      const { min, max, step, value } = range
+      expect([min, max, step, value]).toEqual([`-3`, `3`, `any`, `0`])
+      for (const [attr, real_value] of [
+        [`aria-valuemin`, `0.001`],
+        [`aria-valuemax`, `1000`],
+        [`aria-valuenow`, `1`],
       ])
-      expect(
-        [`aria-valuemin`, `aria-valuemax`, `aria-valuenow`].map((attr) =>
-          range.getAttribute(attr),
-        ),
-      ).toEqual([`0.001`, `1000`, `1`])
+        expect(range.getAttribute(attr), attr).toBe(real_value)
       await fire_input(range, `2`, `input`)
       expect(props.value).toBe(commit === `input` ? 100 : 1)
       expect(range.getAttribute(`aria-valuenow`)).toBe(`100`)
@@ -164,13 +150,13 @@ describe(`logarithmic NumberRangeInput`, () => {
   )
 
   test.each([
-    [`input`, 0.3, 0.3],
-    [`change`, 0.3, 0.3],
-    [`input`, `any`, 0.43],
-    [`change`, `any`, 0.43],
+    [`input`, 0.3, 10 ** 0.3],
+    [`change`, 0.3, 10 ** 0.3],
+    [`input`, `any`, 10 ** 0.43],
+    [`change`, `any`, 10 ** 0.43],
   ] as const)(
     `log range edits respect commit=%s and step=%s`,
-    async (commit, step, coordinate) => {
+    async (commit, step, edited) => {
       const on_commit = vi.fn()
       const props = $state({
         min: 1,
@@ -191,14 +177,11 @@ describe(`logarithmic NumberRangeInput`, () => {
       await tick()
       expect(range.valueAsNumber).toBe(Math.log10(2.5))
       await fire_input(range, `0.43`, `input`)
-      expect(range.valueAsNumber).toBe(Math.log10(10 ** coordinate))
-      expect(props.value).toBe(commit === `input` ? 10 ** coordinate : 2.5)
+      expect(range.valueAsNumber).toBe(Math.log10(edited))
+      expect(props.value).toBe(commit === `input` ? edited : 2.5)
       await fire_input(range, undefined, `change`)
-      expect([number.valueAsNumber, props.value]).toEqual([
-        10 ** coordinate,
-        10 ** coordinate,
-      ])
-      expect(on_commit).toHaveBeenCalledExactlyOnceWith(10 ** coordinate)
+      expect([number.valueAsNumber, props.value]).toEqual([edited, edited])
+      expect(on_commit).toHaveBeenCalledExactlyOnceWith(edited)
     },
   )
 

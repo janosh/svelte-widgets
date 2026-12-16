@@ -1,69 +1,38 @@
 <script lang="ts">
   import { SettingsSection } from '#lib'
 
-  const defaults = { radius: 1, diameter: 2, palette: `warm` }
-  let current_values = $state({ ...defaults })
-  const changed_keys = $derived(
-    Object.keys(defaults).filter(
-      (key) => Reflect.get(current_values, key) !== Reflect.get(defaults, key),
-    ),
-  )
-  let [generation, input_generation] = $state([0, 0])
-  let row_key = $state<`radius` | `diameter`>(`radius`)
-  let radius_visible = $state(true)
-
-  const reset_key = (key: string): void => {
-    Reflect.set(current_values, key, Reflect.get(defaults, key))
-  }
+  type Values = { radius: number; diameter: number }
+  let {
+    values = $bindable(),
+    row_key,
+    row_generation,
+    input_generation,
+    row_visible,
+  }: {
+    values: Values
+    row_key: keyof Values
+    row_generation: number
+    input_generation: number
+    row_visible: boolean
+  } = $props()
+  const defaults: Values = { radius: 1, diameter: 2 }
+  const keys = [`radius`, `diameter`] as const
+  const changed_keys = $derived(keys.filter((key) => values[key] !== defaults[key]))
 </script>
 
-<button
-  type="button"
-  data-testid="change-radius"
-  onclick={() => {
-    current_values.radius = 2
-    current_values.diameter = 3
-  }}
+<SettingsSection
+  title="Atoms"
+  {changed_keys}
+  on_reset_key={(key) => (values = { ...values, [key]: Reflect.get(defaults, key) })}
 >
-  Change dimensions
-</button>
-<button type="button" data-testid="replace-radius" onclick={() => (generation += 1)}>
-  Replace radius row
-</button>
-<button type="button" data-testid="replace-input" onclick={() => (input_generation += 1)}>
-  Replace input
-</button>
-<button
-  type="button"
-  data-testid="change-key"
-  onclick={() => (row_key = row_key === `radius` ? `diameter` : `radius`)}
->
-  Change key
-</button>
-<button
-  type="button"
-  data-testid="toggle-radius"
-  onclick={() => (radius_visible = !radius_visible)}
->
-  Toggle radius row
-</button>
-
-<SettingsSection title="Atoms" {changed_keys} on_reset_key={reset_key} layout="grid">
-  {#if radius_visible}
-    {#key generation}
-      <label data-key={row_key} data-generation={generation}>
+  {#if row_visible}
+    {#key row_generation}
+      <label data-key={row_key}>
         <span>Radius</span>
         {#key input_generation}
-          <input type="range" bind:value={current_values.radius} />
+          <input type="range" bind:value={values.radius} />
         {/key}
       </label>
     {/key}
   {/if}
-  <label data-key="palette">
-    <span>Palette</span>
-    <select bind:value={current_values.palette}>
-      <option value="warm">Warm</option>
-      <option value="cool">Cool</option>
-    </select>
-  </label>
 </SettingsSection>

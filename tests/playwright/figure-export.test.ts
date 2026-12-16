@@ -1,43 +1,29 @@
 // Real-browser coverage for figure export: computed stylesheet values and laid-out overlays
 import { expect, test, type Page } from '@playwright/test'
-import process from 'node:process'
-import { build } from 'vite'
 import type * as FigureExport from '../../src/lib/figure-export'
+import { bundle_module } from './helpers'
 
-// The module bundled for the page (see attachments.test.ts for why NODE_ENV is restored)
-let bundle: string | undefined
+type Module = { figure_export: typeof FigureExport }
+
+let bundle: Promise<string> | undefined
 const load_figure_export = async (page: Page, html: string): Promise<void> => {
-  if (!bundle) {
-    const node_env = process.env.NODE_ENV
-    const result = await build({
-      configFile: false,
-      logLevel: `silent`,
-      build: {
-        write: false,
-        minify: false,
-        lib: {
-          entry: `${process.cwd()}/src/lib/figure-export.ts`,
-          formats: [`iife`],
-          name: `figure_export`,
-        },
-      },
-    }).finally(() => {
-      if (node_env === undefined) delete process.env.NODE_ENV
-      else process.env.NODE_ENV = node_env
-    })
-    const [output] = Array.isArray(result) ? result : [result]
-    if (!output || !(`output` in output)) throw new Error(`expected one bundle`)
-    bundle = output.output[0].code
-  }
+  bundle ??= bundle_module(`figure-export.ts`, `figure_export`)
   // a real http document, so computed url() values resolve as they would on a site
   await page.route(`https://figure.test/`, (route) =>
     route.fulfill({ contentType: `text/html`, body: `<!doctype html>${html}` }),
   )
   await page.goto(`https://figure.test/`)
-  await page.addScriptTag({ content: bundle })
+  await page.addScriptTag({ content: await bundle })
 }
-
-type Module = { figure_export: typeof FigureExport }
+// exports the matching figure and returns a handle to the file's parsed <svg>
+const export_svg = (page: Page, selector: string) =>
+  page.evaluateHandle(async (figure_selector) => {
+    const { export_figure } = (globalThis as unknown as Module).figure_export
+    const figure = document.querySelector<HTMLElement | SVGSVGElement>(figure_selector)
+    if (!figure) throw new Error(`missing ${figure_selector}`)
+    const markup = await (await export_figure(figure, { format: `svg` })).text()
+    return new DOMParser().parseFromString(markup, `image/svg+xml`).documentElement
+  }, selector)
 
 test(`exports a stylesheet clip-path with its reference renamed alongside the clipPath`, async ({
   page,
@@ -52,24 +38,18 @@ test(`exports a stylesheet clip-path with its reference renamed alongside the cl
       <g clip-path="url(#authored-clip)"><rect width="100" height="100" fill="blue"/></g>
     </svg>`,
   )
-  const clips = await page.evaluate(async () => {
-    const { export_figure } = (globalThis as unknown as Module).figure_export
-    const svg = document.querySelector(`svg`)
-    if (!svg) throw new Error(`missing svg`)
-    const exported = new DOMParser().parseFromString(
-      await (await export_figure(svg, { format: `svg` })).text(),
-      `image/svg+xml`,
-    ).documentElement
+  const exported = await export_svg(page, `svg`)
+  const clips = await exported.evaluate((svg_root) =>
     // each group's clip-path must name a clipPath in the file, with the expected rect
-    return [...exported.querySelectorAll(`g`)].map((group) => {
+    [...svg_root.querySelectorAll(`g`)].map((group) => {
       const ref = /url\(["']?#(?<id>[^"')]+)["']?\)/.exec(
         group.getAttribute(`clip-path`) ?? ``,
       )?.groups?.id
       return (
-        ref && exported.querySelector(`clipPath[id="${ref}"] rect`)?.getAttribute(`width`)
+        ref && svg_root.querySelector(`clipPath[id="${ref}"] rect`)?.getAttribute(`width`)
       )
-    })
-  })
+    }),
+  )
   expect(clips).toEqual([`50`, `20`])
 })
 
@@ -93,29 +73,23 @@ for (const [viewbox, size] of [
         </div>
       </div></body>`,
     )
-    const boxes = await page.evaluate(async (style) => {
-      const { export_figure } = (globalThis as unknown as Module).figure_export
-      const svg = document.querySelector(`svg`)
-      if (!svg) throw new Error(`missing svg`)
-      const live = [...document.querySelectorAll(`[data-export-overlay], span`)]
-      const exported = new DOMParser().parseFromString(
-        await (await export_figure(svg, { format: `svg` })).text(),
-        `image/svg+xml`,
-      ).documentElement
-      exported.setAttribute(`style`, `display: block; ${style}`)
+    const exported = await export_svg(page, `svg`)
+    const boxes = await exported.evaluate((svg_root, style) => {
+      const [svg, ...live] = document.querySelectorAll(`svg, [data-export-overlay], span`)
+      svg_root.setAttribute(`style`, `display: block; ${style}`)
       const host = document.createElement(`div`)
       host.style.cssText = `position: absolute; left: 0; top: 0`
-      host.append(exported)
+      host.append(svg_root)
       document.body.append(host)
       const relative = (rect: DOMRect, origin: DOMRect) =>
         [rect.x - origin.x, rect.y - origin.y, rect.width, rect.height].map(Math.round)
       return {
-        transform: exported.querySelector(`g`)?.getAttribute(`transform`) ?? null,
+        transform: svg_root.querySelector(`g`)?.getAttribute(`transform`) ?? null,
         live: live.map((el) =>
           relative(el.getBoundingClientRect(), svg.getBoundingClientRect()),
         ),
-        exported: [...exported.querySelectorAll(`rect`)].map((rect) =>
-          relative(rect.getBoundingClientRect(), exported.getBoundingClientRect()),
+        exported: [...svg_root.querySelectorAll(`rect`)].map((rect) =>
+          relative(rect.getBoundingClientRect(), svg_root.getBoundingClientRect()),
         ),
       }
     }, size)
@@ -280,27 +254,21 @@ test(`HTML figures keep wrapped text on its lines and draw borders`, async ({ pa
       <p style="margin: 0; height: 20px; border-bottom: 4px solid rgb(0, 0, 255)">flat</p>
     </div></body>`,
   )
-  const drawn = await page.evaluate(async () => {
-    const { export_figure } = (globalThis as unknown as Module).figure_export
-    const figure = document.querySelector<HTMLElement>(`.figure`)
-    if (!figure) throw new Error(`missing figure`)
-    const exported = new DOMParser().parseFromString(
-      await (await export_figure(figure, { format: `svg` })).text(),
-      `image/svg+xml`,
-    ).documentElement
+  const exported = await export_svg(page, `.figure`)
+  const drawn = await exported.evaluate((svg_root) => {
     const attrs = (element: Element, names: string[]) =>
       names.map((name) => element.getAttribute(name)).join(` `)
     return {
-      text: [...exported.querySelectorAll(`text`)].map(
+      text: [...svg_root.querySelectorAll(`text`)].map(
         (text) => `${text.textContent} @ ${text.getAttribute(`x`)}`,
       ),
-      text_y: [...exported.querySelectorAll(`text`)].map((text) =>
+      text_y: [...svg_root.querySelectorAll(`text`)].map((text) =>
         Number(text.getAttribute(`y`)),
       ),
-      box: [...exported.querySelectorAll(`rect`)].map((rect) =>
+      box: [...svg_root.querySelectorAll(`rect`)].map((rect) =>
         attrs(rect, [`x`, `y`, `width`, `height`, `rx`, `stroke`, `stroke-width`]),
       ),
-      line: [...exported.querySelectorAll(`line`)].map((line) =>
+      line: [...svg_root.querySelectorAll(`line`)].map((line) =>
         attrs(line, [`x1`, `y1`, `x2`, `y2`, `stroke`, `stroke-width`]),
       ),
     }
@@ -337,34 +305,27 @@ test(`HTML figures clip what a box scrolls or hides out of view`, async ({ page 
       </div>
     </div></body>`,
   )
-  const drawn = await page.evaluate(async () => {
-    const { export_figure } = (globalThis as unknown as Module).figure_export
-    const figure = document.querySelector<HTMLElement>(`.figure`)
-    const scroller = document.querySelector(`.scroller`)
-    if (!figure || !scroller) throw new Error(`missing figure`)
-    scroller.scrollLeft = 50
-    const exported = new DOMParser().parseFromString(
-      await (await export_figure(figure, { format: `svg` })).text(),
-      `image/svg+xml`,
-    ).documentElement
+  await page.locator(`.scroller`).evaluate((scroller) => (scroller.scrollLeft = 50))
+  const exported = await export_svg(page, `.figure`)
+  const drawn = await exported.evaluate((svg_root) => {
     const attrs = (element: Element | null | undefined, names: string[]) =>
       names.map((name) => element?.getAttribute(name)).join(` `)
-    const clips = [...exported.querySelectorAll(`clipPath`)]
+    const clips = [...svg_root.querySelectorAll(`clipPath`)]
     return {
-      view_box: exported.getAttribute(`viewBox`),
+      view_box: svg_root.getAttribute(`viewBox`),
       clips: clips.map((clip) =>
         attrs(clip.querySelector(`rect`), [`x`, `y`, `width`, `height`, `rx`]),
       ),
       clipped: clips.map((clip) =>
-        [...(exported.querySelector(`g[clip-path="url(#${clip.id})"]`)?.children ?? [])]
+        [...(svg_root.querySelector(`g[clip-path="url(#${clip.id})"]`)?.children ?? [])]
           .map((child) => attrs(child, [`x`, `y`, `width`, `height`, `fill`]))
           .join(`, `),
       ),
       // the color-mix computes to color(srgb …), which only browsers read
-      fills: [...exported.querySelectorAll(`rect`)]
+      fills: [...svg_root.querySelectorAll(`rect`)]
         .filter((rect) => !rect.closest(`clipPath`))
         .map((rect) => rect.getAttribute(`fill`)),
-      text: exported.querySelectorAll(`text`).length,
+      text: svg_root.querySelectorAll(`text`).length,
     }
   })
   expect(drawn).toEqual({
@@ -402,20 +363,14 @@ test(`HTML figures paint positioned elements in stacking order`, async ({ page }
       </table>
     </div></body>`,
   )
-  const drawn = await page.evaluate(async () => {
-    const { export_figure } = (globalThis as unknown as Module).figure_export
-    const figure = document.querySelector<HTMLElement>(`.figure`)
-    if (!figure) throw new Error(`missing figure`)
-    figure.scrollTop = 30
-    const exported = new DOMParser().parseFromString(
-      await (await export_figure(figure, { format: `svg` })).text(),
-      `image/svg+xml`,
-    ).documentElement
-    return [...exported.querySelectorAll(`rect:not(clipPath rect), text`)].map(
+  await page.locator(`.figure`).evaluate((figure) => (figure.scrollTop = 30))
+  const exported = await export_svg(page, `.figure`)
+  const drawn = await exported.evaluate((svg_root) =>
+    [...svg_root.querySelectorAll(`rect:not(clipPath rect), text`)].map(
       (node) =>
         node.textContent || `${node.getAttribute(`fill`)} @ ${node.getAttribute(`y`)}`,
-    )
-  })
+    ),
+  )
   // rows 1 to 4 show (the first under the header, the last cut off), rows 5 and 6 don't
   expect(drawn).toEqual([
     ...[1, 2, 3, 4].flatMap((row) => [`rgb(255, 0, 0) @ ${20 * row - 30}`, `row ${row}`]),
@@ -451,16 +406,10 @@ for (const [box_style, fills] of [
         <p style="margin: 0; height: 20px; background: ${GREEN}"></p>
       </div></body>`,
     )
-    const painted = await page.evaluate(async () => {
-      const { export_figure } = (globalThis as unknown as Module).figure_export
-      const figure = document.querySelector<HTMLElement>(`.figure`)
-      if (!figure) throw new Error(`missing figure`)
-      const markup = await (await export_figure(figure, { format: `svg` })).text()
-      const exported = new DOMParser().parseFromString(markup, `image/svg+xml`)
-      return [...exported.querySelectorAll(`rect`)].map((rect) =>
-        rect.getAttribute(`fill`),
-      )
-    })
+    const exported = await export_svg(page, `.figure`)
+    const painted = await exported.evaluate((svg_root) =>
+      [...svg_root.querySelectorAll(`rect`)].map((rect) => rect.getAttribute(`fill`)),
+    )
     expect(painted).toEqual(fills)
   })
 }
@@ -498,16 +447,8 @@ for (const [name, shape, viewbox] of [
         ${shape}
       </svg></body>`,
     )
-    const exported = await page.evaluate(async () => {
-      const { export_figure } = (globalThis as unknown as Module).figure_export
-      const svg = document.querySelector(`svg`)
-      if (!svg) throw new Error(`missing svg`)
-      const file = await (await export_figure(svg, { format: `svg` })).text()
-      return new DOMParser()
-        .parseFromString(file, `image/svg+xml`)
-        .documentElement.getAttribute(`viewBox`)
-    })
-    expect(exported).toBe(viewbox)
+    const exported = await export_svg(page, `svg`)
+    expect(await exported.evaluate((svg) => svg.getAttribute(`viewBox`))).toBe(viewbox)
   })
 }
 
@@ -518,12 +459,8 @@ test(`an exported SVG keeps its natural size in an <img> and fills the window on
     page,
     `<svg viewBox="0 0 400 100"><rect width="400" height="100" fill="teal"/></svg>`,
   )
-  const markup = await page.evaluate(async () => {
-    const { figure_export } = globalThis as unknown as Module
-    const svg = document.querySelector(`svg`)
-    if (!svg) throw new Error(`no svg`)
-    return (await figure_export.export_figure(svg, { format: `svg` })).text()
-  })
+  const exported = await export_svg(page, `svg`)
+  const markup = await exported.evaluate((svg) => svg.outerHTML)
   // an <img> in a shrink-to-fit box sizes to the width/height attributes (a 100% width
   // alone collapsed it to 0)
   const img_widths = await page.evaluate(async (text) => {

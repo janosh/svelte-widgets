@@ -77,14 +77,9 @@ describe(`toast queue reducer`, () => {
     const first = add(create_toast_queue(), `a`, { visible_duration_ms: 1000 }).queue
     expect(first.active_toast?.expires_at_ms).toBe(1000)
 
-    const interrupted = add(
-      first,
-      `b`,
-      { priority: `error`, visible_duration_ms: 500 },
-      200,
-    ).queue
-    expect(interrupted.active_toast?.message).toBe(`b`)
-    expect(interrupted.active_toast?.expires_at_ms).toBe(700)
+    const demoting = { priority: `error`, visible_duration_ms: 500 } as const
+    const interrupted = add(first, `b`, demoting, 200).queue
+    expect(interrupted.active_toast).toMatchObject({ message: `b`, expires_at_ms: 700 })
     // paused: no deadline runs while the toast is off screen
     expect(interrupted.pending[0].expires_at_ms).toBeNull()
     expect(interrupted.pending[0].visible_duration_ms).toBe(800)
@@ -93,8 +88,11 @@ describe(`toast queue reducer`, () => {
     expect(resumed.effects).toEqual([
       { reason: `timeout`, toast: interrupted.active_toast },
     ])
-    expect(resumed.queue.active_toast?.message).toBe(`a`)
-    expect(resumed.queue.active_toast?.expires_at_ms).toBe(1500) // 700 + the banked 800
+    // 700 + the banked 800
+    expect(resumed.queue.active_toast).toMatchObject({
+      message: `a`,
+      expires_at_ms: 1500,
+    })
   })
 
   test.each([
@@ -172,48 +170,45 @@ describe(`toast queue reducer`, () => {
 
     // what a repeat does to its match turns on the two priorities; every case starts from
     // this `warning` toast and varies only the repeat's priority and `supplies`
-    const original = {
-      priority: `warning`,
-      dedupe_key: `job`,
-      action: undo,
-      visible_duration_ms: 900,
-    } as const
+    const kept = { priority: `warning`, action: undo, visible_duration_ms: 900 } as const
+    const original = { ...kept, dedupe_key: `job` } as const
     const retry = { label: `Retry` }
 
     test.each([
-      // [repeat's priority, what it does, what it supplies, priority/action/budget/deadline after]
-      [`lower`, `refreshes the text only`, {}, [`warning`, undo, 900, 900]],
+      // [repeat's priority, what it does, what it supplies, the toast after]
+      [`info`, `refreshes the text only`, {}, { ...kept, expires_at_ms: 900 }],
       // omitting a field is not an instruction to clear it: dropping the budget here
       // left the toast on screen for good
-      [`equal`, `keeps what it leaves out`, {}, [`warning`, undo, 900, 1000]],
-      [`higher`, `clears what it leaves out`, {}, [`error`, undefined, undefined, null]],
+      [`warning`, `keeps what it leaves out`, {}, { ...kept, expires_at_ms: 1000 }],
       [
-        `higher`,
+        `error`,
+        `clears what it leaves out`,
+        {},
+        {
+          priority: `error`,
+          action: undefined,
+          visible_duration_ms: undefined,
+          expires_at_ms: null,
+        },
+      ],
+      [
+        `error`,
         `installs what it supplies`,
         { action: retry, visible_duration_ms: 500 },
-        [`error`, retry, 500, 600],
+        {
+          priority: `error`,
+          action: retry,
+          visible_duration_ms: 500,
+          expires_at_ms: 600,
+        },
       ],
-    ] as const)(
-      `%s-priority repeat %s`,
-      (relation, _desc, supplies, [rank, action, budget, deadline]) => {
-        const priority = ({ lower: `info`, equal: `warning`, higher: `error` } as const)[
-          relation
-        ]
-        const first = add(create_toast_queue(), `first text`, original).queue
-        const { queue } = add(
-          first,
-          `second text`,
-          { priority, dedupe_key: `job`, ...supplies },
-          100,
-        )
+    ] as const)(`%s repeat of a warning %s`, (priority, _desc, supplies, expected) => {
+      const first = add(create_toast_queue(), `first text`, original).queue
+      const repeat = { priority, dedupe_key: `job`, ...supplies }
+      const { active_toast } = add(first, `second text`, repeat, 100).queue
 
-        expect(queue.active_toast?.message).toBe(`second text`)
-        expect(queue.active_toast?.priority).toBe(rank)
-        expect(queue.active_toast?.action).toEqual(action)
-        expect(queue.active_toast?.visible_duration_ms).toBe(budget)
-        expect(queue.active_toast?.expires_at_ms).toBe(deadline)
-      },
-    )
+      expect(active_toast).toMatchObject({ message: `second text`, ...expected })
+    })
   })
 
   test.each([
@@ -226,24 +221,12 @@ describe(`toast queue reducer`, () => {
     const first = repeat
       ? add(create_toast_queue(), `a`, { visible_duration_ms: initial_budget }).queue
       : create_toast_queue()
-    const { queue, effects } = add(
-      first,
-      `a`,
-      { expires_at_ms: -1, visible_duration_ms: new_budget },
-      100,
-    )
+    const expired = { expires_at_ms: -1, visible_duration_ms: new_budget }
+    const { queue, effects } = add(first, `a`, expired, 100)
     const budget = new_budget ?? initial_budget
     expect(queue.active_toast?.expires_at_ms ?? null).toBe(budget ? 400 : null)
     expect(effects.map((effect) => effect.reason)).toEqual(budget ? [] : [`timeout`])
     expect(queue.next_id).toBe(2) // repeats reuse the id; expired new requests spend it
-  })
-
-  test(`dismissing an unknown id changes nothing`, () => {
-    const queue = add(create_toast_queue(), `a`).queue
-    const transition = dismiss_toast(queue, `toast-404`, 0)
-
-    expect(transition.queue).toEqual(queue)
-    expect(transition.effects).toEqual([])
   })
 
   test(`activating an action removes the toast and reports it first`, () => {
@@ -262,10 +245,9 @@ describe(`toast queue reducer`, () => {
 
     // without an action the id is inert — dismiss is the only way out
     const plain = add(create_toast_queue(), `plain`).queue
-    expect(activate_toast_action(plain, `toast-1`, 0)).toEqual({
-      queue: plain,
-      effects: [],
-    })
+    const unchanged = { queue: plain, effects: [] }
+    expect(activate_toast_action(plain, `toast-1`, 0)).toEqual(unchanged)
+    expect(dismiss_toast(plain, `toast-404`, 0)).toEqual(unchanged) // unknown id
   })
 
   describe(`custom priority ladder`, () => {
@@ -342,8 +324,7 @@ describe(`ToastStore`, () => {
     store.show(`b`)
     store.show(`c`)
 
-    expect(store.active_toast?.id).toBe(first_id)
-    expect(store.active_toast?.seq).toBe(1)
+    expect(store.active_toast).toMatchObject({ id: first_id, seq: 1 })
     expect(messages(store.pending)).toEqual([`b`, `c`])
     expect(messages(store.items)).toEqual([`a`, `b`, `c`])
 
@@ -503,11 +484,14 @@ describe(`<Toast />`, () => {
 
     // a region created together with its first message goes unannounced in several
     // screen readers, so neither may be conditional on there being a toast
-    expect(polite().getAttribute(`role`)).toBe(`status`)
-    expect(assertive().getAttribute(`role`)).toBe(`alert`)
-    // the whole toast is read, not just the changed word
-    expect(polite().getAttribute(`aria-atomic`)).toBe(`true`)
-    expect(assertive().getAttribute(`aria-atomic`)).toBe(`true`)
+    for (const [region, role] of [
+      [polite(), `status`],
+      [assertive(), `alert`],
+    ] as const) {
+      expect(region.getAttribute(`role`)).toBe(role)
+      // the whole toast is read, not just the changed word
+      expect(region.getAttribute(`aria-atomic`)).toBe(`true`)
+    }
     expect(polite().textContent?.trim()).toBe(``)
     expect(document.querySelector(`.toast`)).toBeNull()
   })
@@ -652,51 +636,30 @@ describe(`<Toast />`, () => {
   // on its own; hover is policy (`pause_on_hover`) applied on top of pointer state.
   test.each([
     [
-      `hovering the stack suspends the countdown`,
+      `hovering the stack`,
       {},
-      `pointerenter`,
-      `pointerleave`,
-      true,
+      new PointerEvent(`pointerenter`),
+      new PointerEvent(`pointerleave`),
     ],
     [
-      `focus suspends even with pause_on_hover off`,
+      `focus, even with pause_on_hover off,`,
       { pause_on_hover: false },
-      `focusin`,
-      `focusout`,
-      true,
+      new FocusEvent(`focusin`, { bubbles: true }),
+      new FocusEvent(`focusout`, { bubbles: true }),
     ],
-    [
-      `hovering with pause_on_hover off leaves the clock running`,
-      { pause_on_hover: false },
-      `pointerenter`,
-      `pointerleave`,
-      false,
-    ],
-  ] as const)(`%s`, async (_desc, props, suspend, release, suspends) => {
+  ] as const)(`%s suspends the countdown`, async (_desc, props, suspend, release) => {
     fake_clock()
     const store = render(props)
     store.show(`a`, { duration_ms: 1000, action: { label: `Undo` } })
     await tick()
-
     const stack = doc_query(`.toast-stack`)
-    const fire = (type: string) =>
-      stack.dispatchEvent(
-        type.startsWith(`focus`)
-          ? new FocusEvent(type, { bubbles: true })
-          : new PointerEvent(type),
-      )
 
     vi.advanceTimersByTime(400)
-    fire(suspend)
-    if (!suspends) {
-      vi.advanceTimersByTime(600)
-      expect(store.active_toast).toBeNull()
-      return
-    }
+    stack.dispatchEvent(suspend)
     vi.advanceTimersByTime(5000)
     expect(store.active_toast?.message).toBe(`a`)
 
-    fire(release)
+    stack.dispatchEvent(release)
     vi.advanceTimersByTime(599)
     expect(store.active_toast?.message).toBe(`a`) // 600 ms was left, not a fresh 1000
     vi.advanceTimersByTime(1)
@@ -873,8 +836,9 @@ describe(`<Toast />`, () => {
     mount_body(Toast, props)
     store.show(`a`, { duration_ms: 1000 })
     await tick()
-    vi.advanceTimersByTime(400)
+    vi.advanceTimersByTime(100)
     doc_query(`.toast-stack`).dispatchEvent(new PointerEvent(`pointerenter`))
+    vi.advanceTimersByTime(300) // with the flag off, hovering leaves the clock running
 
     props.pause_on_hover = true
     await tick()

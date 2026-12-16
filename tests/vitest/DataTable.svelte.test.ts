@@ -47,6 +47,7 @@ import {
   hover,
   pointer_event,
   press_key,
+  raw_snippet,
   render,
   resize_observers,
   stub_prop,
@@ -61,8 +62,7 @@ Object.defineProperties(HTMLElement.prototype, {
   clientHeight: { get: () => 600, configurable: true },
 })
 
-// report a useful initial size on observe; tests call resize_observers.resize() for later
-// measurements after changing an observed element's dimensions
+// report a size on observe; tests call resize_observers.resize() for later measurements
 beforeEach(() => {
   stub_resize_observer((target, observer) =>
     queueMicrotask(() => {
@@ -76,14 +76,18 @@ afterAll(stub_prop(navigator, `clipboard`, { writeText: write_clipboard }))
 
 // === Helpers ===
 
-// Dispatch an event on a node and flush the update. Throws on a missing target so a stale
-// selector cannot pass as a no-op
+// Throws on a missing target so a stale selector cannot pass as a no-op
 const fire = async (
   target: EventTarget | null | undefined,
   event: Event,
 ): Promise<void> => {
   if (!target) throw new Error(`event target for ${event.type} not found`)
   target.dispatchEvent(event)
+  await tick()
+}
+// Assigns reactive props, then flushes the update
+const update = async <State extends object>(state: State, changes: Partial<State>) => {
+  Object.assign(state, changes)
   await tick()
 }
 // press_key, then flush the update; returns the (cancelable) event
@@ -96,26 +100,6 @@ const press = async (
   await tick()
   return event
 }
-
-// Expose `state`'s keys on `props` as live accessors, so a mounted component's bindable
-// props write back into a test-owned $state object
-const bind_props = <P extends object, S extends Record<string, unknown>>(
-  props: P,
-  state: S,
-): P & S =>
-  Object.defineProperties(
-    props,
-    Object.fromEntries(
-      Object.keys(state).map((key) => [
-        key,
-        {
-          get: () => state[key],
-          set: (value: unknown) => ((state as Record<string, unknown>)[key] = value),
-          enumerable: true,
-        },
-      ]),
-    ),
-  ) as P & S
 
 // Counts how often Svelte re-reads each element's attribute cache, i.e. re-applies its
 // attributes, from now on
@@ -157,13 +141,30 @@ type TableProps<Row extends object = RowData> = Omit<
 }
 // Test markup is trusted, so it renders as written (hosts pass a sanitizer instead)
 const trusted_html = (html: string): string => html
-// Unmounts when the test ends (clearing the body alone leaves open menus' document-level
-// Escape layers registered, swallowing later tests' keys); returns an early unmount
-const mount_table = (props: TableProps): (() => Promise<void>) =>
-  render(
-    DataTable as Component<TableProps>,
-    Object.assign(props, { render_html: props.render_html ?? trusted_html }),
+// Mounts with plain `props` plus live accessors for `state`'s keys, so the table's bindable
+// props write back into a test-owned $state object. Unmounts when the test ends (clearing the
+// body alone leaves open menus' document-level Escape layers registered, swallowing later
+// tests' keys); returns an early unmount.
+const mount_table = (
+  props: Partial<TableProps>,
+  state: Partial<TableProps> = {},
+): (() => Promise<void>) => {
+  const live_props = Object.keys(state).map((key) => [
+    key,
+    {
+      get: () => Reflect.get(state, key),
+      set: (value: unknown) => Reflect.set(state, key, value),
+      enumerable: true,
+    },
+  ])
+  return render(
+    DataTable as Component<Partial<TableProps>>,
+    Object.defineProperties(
+      Object.assign(props, { render_html: props.render_html ?? trusted_html }),
+      Object.fromEntries(live_props),
+    ),
   )
+}
 
 // A cell held outside the row's enumerable fields, invisible to Object.keys/values.
 class GetterRow {
@@ -195,11 +196,18 @@ const texts = (selector: string): (string | undefined)[] =>
     elem.textContent?.replaceAll(/\s+/g, ` `).trim(),
   )
 const col_values = (col_name: string) => texts(`td[data-col="${col_name}"]`)
+// the column's cell in the first row
+const col_cell = (col_name: string) => doc_query(`td[data-col="${col_name}"]`)
 const cell_at = (row_idx: number, col_idx: number) =>
   doc_query<HTMLTableCellElement>(
     `td[data-row-idx="${row_idx}"][data-col-idx="${col_idx}"]`,
   )
 const n_selected = () => document.querySelectorAll(`td.cell-selected`).length
+const row_at = (row_idx: number) => doc_query(`tbody tr[data-row-idx="${row_idx}"]`)
+const header_of = (col_id: string) => doc_query(`th[data-col-id="${col_id}"]`)
+const summary_cells = () => texts(`tfoot .summary-row td`)
+const select_boxes = () =>
+  document.querySelectorAll<HTMLInputElement>(`td.select-col input`)
 // Right-click a header or cell, then pick the context-menu item whose text matches
 const open_context_menu = (target: Element | null) =>
   fire(target, pointer_event(`contextmenu`, 0, 0, { button: 2 }))
@@ -236,13 +244,9 @@ describe(`DataTable`, () => {
     expectTypeOf<{ id: `display`; key: `score`; label: `Score` }>().toExtend<
       Column<Measurement>
     >()
-    const columns: Column<Measurement>[] = [
-      { id: `value`, key: `score`, label: `Score`, cell },
-    ]
-    const data: Measurement[] = [{ id: 1, score: 42 }]
     render(DataTable as Component<TableProps<Measurement>>, {
-      data,
-      columns,
+      data: [{ id: 1, score: 42 }],
+      columns: [{ id: `value`, key: `score`, label: `Score`, cell }],
       row_key: `id`,
     })
     expect(col_values(`Score`)).toEqual([`42`])
@@ -260,26 +264,23 @@ describe(`DataTable`, () => {
     { id: `Value`, label: `Value`, better: `lower` },
   ]
 
-  const mount_sample = (props: Partial<TableProps> = {}) =>
-    mount_table(bind_props({ data: sample_data, columns: sample_columns }, props))
+  const mount_sample = (
+    props: Partial<TableProps> = {},
+    state: Partial<TableProps> = {},
+  ) => mount_table({ data: sample_data, columns: sample_columns, ...props }, state)
 
-  // the default format_number applies a column's d3 spec, else locale-aware Intl digits
-  it.each([
-    [`.1%`, [`95.0%`, `85.0%`, `75.0%`]],
-    [undefined, [`0.95`, `0.85`, `0.75`]],
-  ])(`default format_number with column format %s`, (format, expected) => {
-    mount_table({ data: sample_data, columns: [{ id: `Score`, label: `Score`, format }] })
-    expect(col_values(`Score`)).toEqual(expected)
-  })
-
-  // wiring of the default format_number (format_locale with sci_range [1e-3, 1e15], pinned in
-  // format.test.ts): 1e-300 printed as 302 characters
-  it(`default format_number goes scientific outside [1e-3, 1e15)`, () => {
+  // an unformatted number goes through format_locale with sci_range [1e-3, 1e15), pinned in
+  // format.test.ts: 1e-300 printed as 302 characters
+  it(`default format_number applies d3 specs, else locale or scientific digits`, () => {
     mount_table({
-      data: value_rows([1e-300, -12345.678]),
-      columns: plain_columns(`Value`),
+      data: value_rows([0.95, 0.85, 1e-300, -12345.678]),
+      columns: [
+        ...plain_columns(`Value`),
+        { id: `Percent`, key: `Value`, label: `Percent`, format: `.1%` },
+      ],
     })
-    expect(col_values(`Value`)).toEqual([`1e-300`, `−12,346`])
+    expect(col_values(`Value`)).toEqual([`0.95`, `0.85`, `1e-300`, `−12,346`])
+    expect(col_values(`Percent`).slice(0, 2)).toEqual([`95.0%`, `85.0%`])
   })
 
   // the delegated tooltip's data-title gives a number cell's full value where the format
@@ -293,7 +294,7 @@ describe(`DataTable`, () => {
         { Plain: NaN, Fixed: null },
       ],
       columns: [
-        { id: `Plain`, label: `Plain` },
+        ...plain_columns(`Plain`),
         { id: `Fixed`, label: `Fixed`, format: `.2f` },
       ],
       summary: true,
@@ -321,15 +322,13 @@ describe(`DataTable`, () => {
     ])
   })
 
-  const heatmap_col: Column = { id: `Value`, label: `Value` }
   // A stand-in host coloring: each value gets its own fill, so tests can tell cells apart
   const value_color = (): ((num: number | null) => CellColor) => (num) => ({
     bg: num === null ? null : `rgb(${num} 0 0)`,
     text: num === null ? null : `white`,
   })
 
-  // 50-row dataset shared by the Pagination tests.
-  // Scores are deterministic but shuffled (37 is coprime to 50).
+  // Scores are deterministic but shuffled (37 is coprime to 50)
   const large_data = Array.from({ length: 50 }, (_, idx) => ({
     Model: `Model ${idx + 1}`,
     Score: ((idx * 37) % 50) / 50,
@@ -337,8 +336,6 @@ describe(`DataTable`, () => {
   }))
 
   const toggle_export_pane = () => click(`button[aria-label="Export"]`)
-  const export_button = (label: string) =>
-    doc_query<HTMLButtonElement>(`[aria-label="Download ${label}"]`)
 
   it.each([false, true])(
     `renders table structure, hidden columns and row numbers=%s`,
@@ -356,16 +353,16 @@ describe(`DataTable`, () => {
       const model_cols = [`Model`, `Score`, `Value`]
       expect(texts(`th`)).toEqual(show_row_numbers ? [`#`, ...model_cols] : model_cols)
       expect(document.querySelectorAll(`tbody tr`)).toHaveLength(3)
-      expect(document.querySelector(`tbody tr[tabindex]`)).toBeNull() // no on_row_click
-      expect(document.querySelectorAll(`td[data-col="Hidden"]`)).toHaveLength(0)
       expect(texts(`td.row-num-col`)).toEqual(show_row_numbers ? [`1`, `2`, `3`] : [])
-      expect(document.querySelector(`tfoot`)).toBeNull() // no footer snippet -> no tfoot
-      expect(document.querySelector(`.empty-row`)).toBeNull() // data present -> no empty row
-      expect(document.querySelector(`.sort-hint`)).toBeNull()
-      // export is the one toolbar pane a table shows unasked
-      expect(
-        document.querySelectorAll(`.pane-toggle:not([aria-label="Export"])`),
-      ).toHaveLength(0)
+      for (const absent of [
+        `tbody tr[tabindex]`, // no on_row_click
+        `td[data-col="Hidden"]`,
+        `tfoot`,
+        `.empty-row`,
+        `.sort-hint`,
+        `.pane-toggle:not([aria-label="Export"])`, // export is the one pane shown unasked
+      ])
+        expect(document.querySelector(absent), absent).toBeNull()
       expect(document.querySelector(`button[aria-label="Export"]`)).not.toBeNull()
     },
   )
@@ -388,28 +385,29 @@ describe(`DataTable`, () => {
       data: [row],
       columns: plain_columns(`ID`, `Unicode`, `Symbols`, `Short`, `Rich`, `Linked`),
     })
-    await tick()
 
-    const id_cell = doc_query(`td[data-col="ID"]`)
+    const id_cell = col_cell(`ID`)
     const visual = doc_query(`td[data-col="ID"] .middle-ellipsis-visual`)
     expect(id_cell.textContent?.trim()).toBe(identifier)
-    expect(visual.dataset.start).toBe(`prefix-middl`)
-    expect(visual.dataset.end).toBe(`e-suffix`)
+    expect([visual.dataset.start, visual.dataset.end]).toEqual([
+      `prefix-middl`,
+      `e-suffix`,
+    ])
     expect(visual.getAttribute(`aria-hidden`)).toBe(`true`)
     const unicode_visual = doc_query(`td[data-col="Unicode"] .middle-ellipsis-visual`)
-    expect(`${unicode_visual.dataset.start}${unicode_visual.dataset.end}`).toBe(
-      unicode_id,
-    )
-    expect(unicode_visual.dataset.end).toBe(`🇩🇪1234567`)
-    const symbols_cell = doc_query(`td[data-col="Symbols"]`)
+    expect([unicode_visual.dataset.start, unicode_visual.dataset.end]).toEqual([
+      `long-prefix-value`,
+      `🇩🇪1234567`,
+    ])
+    const symbols_cell = col_cell(`Symbols`)
     expect(symbols_cell.textContent?.trim()).toBe(symbols)
     expect(symbols_cell.querySelector(`.middle-ellipsis`)).not.toBeNull()
     // Short strings stay as one text node, avoiding needless wrappers and grapheme splitting.
-    expect(doc_query(`td[data-col="Short"]`).querySelector(`.middle-ellipsis`)).toBeNull()
+    expect(col_cell(`Short`).querySelector(`.middle-ellipsis`)).toBeNull()
     // Rich cells retain their sanitized markup instead of being flattened for truncation.
     const rich = doc_query(`td[data-col="Rich"] strong`)
     expect([rich.textContent, rich.dataset.sortValue]).toEqual([`rich-markup`, `7`])
-    const linked_cell = doc_query(`td[data-col="Linked"]`)
+    const linked_cell = col_cell(`Linked`)
     // cells carry no data-sort-value of their own: sorting reads the row values, and only
     // markup the host wrote (the Rich and Linked wrappers) keeps one
     for (const cell of [id_cell, rich.closest(`td`), linked_cell])
@@ -433,10 +431,10 @@ describe(`DataTable`, () => {
     Object.defineProperty(clipped.children[1], `scrollWidth`, { value: 50 })
     Object.defineProperty(linked_cell, `offsetWidth`, { value: linked_cell.clientWidth })
     await fire(
-      doc_query(`th[data-col-id="Linked"] .resize-handle`),
+      header_of(`Linked`).querySelector(`.resize-handle`),
       pointer_event(`dblclick`, 0, 0),
     )
-    expect(doc_query(`th[data-col-id="Linked"]`).style.width).toBe(`308px`)
+    expect(header_of(`Linked`).style.width).toBe(`308px`)
     row.Linked = `<strong>short update</strong>`
     await tick()
     expect(linked_cell.querySelector(`.middle-ellipsis-html`)).toBeNull()
@@ -447,28 +445,21 @@ describe(`DataTable`, () => {
   // Rows were skipped unless some column's key held a value, so cell-snippet columns (whose
   // id is no row field) showed "No data", and sparse rows vanished from counts and export
   it.each([
-    [
-      `only cell-snippet columns`,
-      [{ id: `summary`, label: `Summary` }],
-      [{ a: 1 }, { a: 2 }],
-    ],
+    [`only cell-snippet columns`, [], [{ a: 1 }, { a: 2 }]],
     [
       `a row with no value in any plain column`,
-      [
-        { id: `Model`, label: `Model` },
-        { id: `summary`, label: `Summary` },
-      ],
+      [`Model`],
       [{ Model: `A` }, { other: 1 }],
     ],
-  ])(`keeps every row with %s`, async (_desc, columns, data) => {
+  ])(`keeps every row with %s`, (_desc, plain, data) => {
     const cell = createRawSnippet((args: () => CellSnippetArgs) => ({
       render: () => `<span class="snippet">${JSON.stringify(args().row)}</span>`,
     }))
-    const with_snippet = columns.map((col) =>
-      col.id === `summary` ? { ...col, cell } : col,
-    )
-    mount_table({ data, columns: with_snippet, pagination: true })
-    await tick()
+    const columns = [
+      ...plain_columns(...plain),
+      { id: `summary`, label: `Summary`, cell },
+    ]
+    mount_table({ data, columns, pagination: true })
     expect(document.querySelector(`.empty-row`)).toBeNull()
     expect(document.querySelectorAll(`tbody tr[data-row-idx]`)).toHaveLength(data.length)
     expect(texts(`.snippet`)).toEqual(data.map((row) => JSON.stringify(row)))
@@ -477,9 +468,8 @@ describe(`DataTable`, () => {
   // The component never writes data or show_row_numbers, so neither is bindable
   it(`declares exactly the props it writes as bindable`, () => {
     const bindable = data_table_source.matchAll(/(?<prop>\w+)(?:: \w+)? = \$bindable\(/g)
-    const props = [...bindable].map(({ groups }) => groups?.prop ?? ``)
-    expect(props.toSorted((prop_a, prop_b) => prop_a.localeCompare(prop_b))).toEqual(
-      [
+    expect(new Set([...bindable].map(({ groups }) => groups?.prop))).toEqual(
+      new Set([
         `column_order`,
         `column_prefs`,
         `container_el`,
@@ -488,21 +478,17 @@ describe(`DataTable`, () => {
         `selected_ids`,
         `sort`,
         `visible_rows`,
-      ].toSorted(),
+      ]),
     )
   })
 
-  it.each([`escape_markup`, `full_value_title`])(
-    `keeps the internal helper %s out of the public table module`,
-    (name) => {
-      expect(name in table_index).toBe(false)
-      expect(name in table_data).toBe(true) // still there for DataTable itself
-    },
-  )
+  it(`keeps DataTable's internal helpers out of the public table module`, () => {
+    for (const name of [`escape_markup`, `full_value_title`])
+      expect([name in table_data, name in table_index], name).toEqual([true, false])
+  })
 
-  it(`does not loop when data rows carry no discoverable column keys`, async () => {
+  it(`does not loop when data rows carry no discoverable column keys`, () => {
     mount_table({ data: [{ style: `color: red` }, {}], columns: [] })
-    await tick()
     expect(document.querySelectorAll(`thead th`)).toHaveLength(0)
   })
 
@@ -516,9 +502,7 @@ describe(`DataTable`, () => {
         Score: `<span title="${unsafe_title}">2</span>`,
       },
     ])
-    const columns = plain_columns(`Model`, `Score`)
-    mount_table({ data: rows, columns })
-    await tick()
+    mount_table({ data: rows, columns: plain_columns(`Model`, `Score`) })
 
     const unsafe_cell = doc_query(`td[data-col="Score"] span[title]`)
     unsafe_cell.dispatchEvent(new FocusEvent(`focusin`, { bubbles: true }))
@@ -587,10 +571,11 @@ describe(`DataTable`, () => {
 
     it(`maintains sort state on data updates`, async () => {
       const state = $state({ data: sample_data })
-      mount_sample(state)
+      mount_sample({}, state)
       await click(document.querySelectorAll<HTMLElement>(`th`)[1]) // sort by Score
-      state.data = [{ Model: `D`, Score: 0.65, Value: 400 }, ...sample_data]
-      await tick()
+      await update(state, {
+        data: [{ Model: `D`, Score: 0.65, Value: 400 }, ...sample_data],
+      })
       expect(col_values(`Score`)).toEqual([`0.95`, `0.85`, `0.75`, `0.65`])
       state.data[0].Score = 0.99
       await tick()
@@ -602,22 +587,14 @@ describe(`DataTable`, () => {
     // (every td reads it for data-col): stable column views keep other columns' cells idle.
     it(`updates one cell in place, repainting its column only when the color range moves`, () => {
       const label_reads: Record<string, number> = {}
-      type Extra = Pick<Column, `better` | `highlight_best`>
-      const counted = (id: string, label: string, extra: Extra = {}): Column => ({
+      const columns = [`name`, `count`, `energy`, `phase`].map((id): Column => ({
         id,
-        ...extra,
         get label() {
           label_reads[id] = (label_reads[id] ?? 0) + 1
-          return label
+          return id
         },
-      })
-      const columns = [
-        counted(`name`, `Name`),
-        counted(`count`, `Count`),
-        counted(`energy`, `Energy`, { better: `higher`, highlight_best: true }),
-        counted(`phase`, `Phase`),
-      ]
-      const phases = [`solid`, `liquid`, `gas`]
+        ...(id === `energy` && { better: `higher`, highlight_best: true }),
+      }))
       // A plain host hook, returning a new function per call: the table calls it again only
       // when the column's color stats change. Count stays unpainted.
       const color_calls: string[] = []
@@ -625,10 +602,7 @@ describe(`DataTable`, () => {
         color_calls.push(col.id)
         if (col.id === `count`) return undefined
         return (num: number | null): CellColor => ({
-          bg:
-            num === null
-              ? null
-              : `rgb(${Math.round((255 * (num - lo)) / (hi - lo || 1))} 0 0)`,
+          bg: `rgb(${num} ${lo} ${hi})`,
           text: null,
         })
       }
@@ -637,7 +611,7 @@ describe(`DataTable`, () => {
           name: `row ${idx}`,
           count: idx * 3,
           energy: idx / 4,
-          phase: phases[idx % 3],
+          phase: [`solid`, `liquid`, `gas`][idx % 3],
         })),
       )
       mount_table({
@@ -684,7 +658,7 @@ describe(`DataTable`, () => {
       const repainted = update_energy(7, 99)
       expect(label_reads).toEqual({ name: 0, count: 0, energy: 20, phase: 0 })
       expect(cell_at(7, 2).textContent?.trim()).toBe(`99`)
-      expect(repainted.every((cell) => cell.dataset.col === `Energy`)).toBe(true)
+      expect(repainted.every((cell) => cell.dataset.col === `energy`)).toBe(true)
       expect(repainted).toContain(cell_at(7, 2))
       expect(repainted).toContain(cell_at(19, 2))
       expect(best_row()).toBe(`7`)
@@ -754,11 +728,12 @@ describe(`DataTable`, () => {
         },
       ]
       const columns: Column[] = [
-        { id: `Observed`, label: `Observed` },
+        ...plain_columns(`Observed`),
         { id: `Start Time`, label: `Start &amp; <i>Time</i>`, datetime_format: `time` },
-        { id: `Created`, label: `Created`, datetime_format: `datetime` },
-        { id: `Ancient`, label: `Ancient`, datetime_format: `datetime` },
-        { id: `Unix`, label: `Unix`, datetime_format: `datetime` },
+        ...plain_columns(`Created`, `Ancient`, `Unix`).map((col) => ({
+          ...col,
+          datetime_format: `datetime` as const,
+        })),
       ]
       // a stale pref the column's kind doesn't offer falls back to its first mode
       mount_table({
@@ -797,9 +772,9 @@ describe(`DataTable`, () => {
       expect(options(await open_select(0))).toEqual([`date`, `relative`])
       expect(options(await open_select(1))).toEqual([`time`])
       const all_modes = [`date`, `time`, `datetime`, `iso`, `relative`]
-      expect(options(await open_select(2))).toEqual(all_modes)
-      const active_select = await open_select(2)
-      await click(active_select)
+      const datetime_select = await open_select(2)
+      expect(options(datetime_select)).toEqual(all_modes)
+      await click(datetime_select)
       expect(document.querySelector(`.datetime-format-select`)).toBeNull()
       await select_mode(2, `relative`)
       expect(document.querySelector(`.datetime-format-select`)).toBeNull()
@@ -808,8 +783,7 @@ describe(`DataTable`, () => {
       await select_mode(3, `relative`)
       expect(cells()[3]).toBe(`6y 5mo 2w ago`)
       await select_mode(2, `time`)
-      expect(cells()[2]).toBe(`03:04`)
-      expect(cells()[1]).toBe(`03:04`)
+      expect(cells().slice(1, 3)).toEqual([`03:04`, `03:04`])
     })
 
     // The menu sits in a sortable, draggable header, which must not react to any of its events
@@ -858,9 +832,11 @@ describe(`DataTable`, () => {
     it.each<[string, string[], string[], boolean]>([
       [
         `data-sort-value over the visible text`,
-        [`1,000`, `50`, `10,000`].map(
-          (txt) => `<span data-sort-value="${txt.replace(`,`, ``)}">${txt}</span>`,
-        ),
+        [
+          `<b data-sort-value="1000">1,000</b>`,
+          `50`,
+          `<b data-sort-value="10000">10,000</b>`,
+        ],
         [`50`, `1,000`, `10,000`],
         true,
       ],
@@ -875,13 +851,10 @@ describe(`DataTable`, () => {
         // visible text nor the unparsed string could produce this order
         `by a non-numeric data-sort-value`,
         [
-          [`c`, `1`, `Alpha`],
-          [`b`, `2`, `Mike`],
-          [`a`, `3`, `Zulu`],
-        ].map(
-          ([key, title, name]) =>
-            `<span title="${title}" data-sort-value="${key}">${name}</span>`,
-        ),
+          `<b title="1" data-sort-value="c">Alpha</b>`,
+          `<b title="2" data-sort-value="b">Mike</b>`,
+          `<b title="3" data-sort-value="a">Zulu</b>`,
+        ],
         [`Zulu`, `Mike`, `Alpha`],
         false,
       ],
@@ -891,11 +864,8 @@ describe(`DataTable`, () => {
         columns: plain_columns(`Col`),
         sort: [{ column: `Col`, dir: `asc` }],
       })
-      await tick()
       expect(col_values(`Col`)).toEqual(expected)
-      expect(doc_query(`td[data-col="Col"]`).classList.contains(`numeric-col`)).toBe(
-        numeric,
-      )
+      expect(col_cell(`Col`).classList.contains(`numeric-col`)).toBe(numeric)
       await click(`th`) // clears to the data's order
       expect(col_values(`Col`)).toEqual(values.map((val) => html_to_text(val)))
       await click(`th`) // descending
@@ -903,115 +873,68 @@ describe(`DataTable`, () => {
     })
 
     it(`respects unsortable columns`, async () => {
-      mount_table({
-        data: value_rows([100, 200, 300]),
+      mount_sample({
         columns: [
-          { id: `Name`, label: `Name`, sortable: false },
-          { id: `Value`, label: `Value` },
+          ...plain_columns(`Value`),
+          { id: `Model`, label: `Model`, sortable: false },
         ],
       })
-      const headers = document.querySelectorAll(`th`)
-      await click(headers[0]) // unsortable: no effect
-      expect(col_values(`Name`)).toEqual([`A`, `B`, `C`])
-      await click(headers[1]) // sortable: first click sorts descending
-      expect(col_values(`Name`)).toEqual([`C`, `B`, `A`])
+      await click(header_of(`Model`))
+      expect(col_values(`Value`)).toEqual([`100`, `200`, `300`])
+      await click(header_of(`Value`)) // sortable: first click sorts descending
+      expect(col_values(`Value`)).toEqual([`300`, `200`, `100`])
     })
 
-    // Uncertainty strings sort and colour by their primary value (parse_numeric_val covers the
-    // notations one by one in index.test.ts; this checks the table wires sorting through it)
-    it(`sorts and colours cells with mixed uncertainty notation by the primary value`, async () => {
-      const input = [`1.5 ± 0.2`, `0.8`, `2.3(5)`, `-1.0 +- 0.1`, `5.0e-4 ± 1e-4`]
+    // value_color's fill holds the number each cell was read as. Strings never get one,
+    // negatives must not be filtered as invalid, ±Infinity are numbers without a color, and
+    // uncertainty notation counts by its primary value.
+    it(`colors only cells holding a finite number, unless the host declines`, () => {
+      // column -> cell values, then the numbers they are colored by
+      // oxfmt-ignore
+      const cases: Record<string, [RowData[string][], (number | null)[]]> = {
+        text: [[`hello`, `world`], [null, null]],
+        mixed: [[10, `not a number`, 100], [10, null, 100]],
+        negative: [[-100, 0, 100], [-100, 0, 100]],
+        infinite: [[1, Infinity, 3], [1, null, 3]],
+        uncertain: [[`1.5 ± 0.2`, `2.3(5)`, `-1.0 +- 0.1`], [1.5, 2.3, -1]],
+        declined: [[0, 50, 100], [null, null, null]],
+      }
+      const entries = Object.entries(cases)
       mount_table({
-        data: value_rows(input),
-        columns: [
-          { id: `Name`, label: `Name` },
-          { ...heatmap_col, better: `lower` },
-        ],
-        column_color: value_color,
+        data: [0, 1, 2].map((idx) =>
+          Object.fromEntries(entries.map(([id, [values]]) => [id, values[idx] ?? null])),
+        ),
+        columns: plain_columns(...Object.keys(cases)),
+        column_color: (col) => (col.id === `declined` ? undefined : value_color()),
       })
-      const style_attrs = () =>
-        [...document.querySelectorAll(`td[data-col="Value"]`)].map(
-          (cell) => cell.getAttribute(`style`) ?? ``,
+      for (const [idx, [id, [, nums]]] of entries.entries()) {
+        const fills = nums.map((_num, row) =>
+          cell_at(row, idx).style.getPropertyValue(`--cell-bg`),
         )
-      // every cell is numeric, so every cell gets a (distinct) heatmap background
-      expect(style_attrs().every((style) => style.includes(`--cell-bg:`))).toBe(true)
-      expect(new Set(style_attrs()).size).toBe(input.length)
-      await click(document.querySelectorAll(`th`)[1])
-      const sorted = [`-1.0 +- 0.1`, `5.0e-4 ± 1e-4`, `0.8`, `1.5 ± 0.2`, `2.3(5)`]
-      expect(col_values(`Value`)).toEqual(sorted)
-    })
-
-    // Per-cell guard: only numeric cells get --cell-bg, strings never do. Negatives must still
-    // enter the linear scale domain rather than be filtered as invalid.
-    it.each<{
-      desc: string
-      values: RowData[string][]
-      colored: boolean[]
-      props?: Partial<TableProps>
-    }>([
-      {
-        desc: `non-numeric strings`,
-        values: [`hello`, `world`],
-        colored: [false, false],
-      },
-      {
-        desc: `mixed values`,
-        values: [10, `not a number`, 100],
-        colored: [true, false, true],
-      },
-      { desc: `negative values`, values: [-100, 0, 100], colored: [true, true, true] },
-      {
-        desc: `a host returning no color function`,
-        values: [0, 50, 100],
-        colored: [false, false, false],
-        props: { column_color: () => undefined },
-      },
-    ])(`colors only numeric cells with $desc`, ({ values, colored, props }) => {
-      mount_table({
-        data: value_rows(values),
-        columns: [{ id: `Name`, label: `Name` }, heatmap_col],
-        column_color: value_color,
-        ...props,
-      })
-      const has_bg = [...document.querySelectorAll(`td[data-col="Value"]`)].map((cell) =>
-        (cell.getAttribute(`style`) ?? ``).includes(`--cell-bg:`),
-      )
-      expect(has_bg).toEqual(colored)
+        expect(fills, id).toEqual(
+          nums.map((num) => (num === null ? `` : `rgb(${num} 0 0)`)),
+        )
+      }
     })
   })
 
   // format strings mean whatever the host's format_number makes of them
   it(`hands column format strings to format_number`, () => {
-    mount_table({
-      data: [
-        { Num: 0.123, Plain: 1.5 },
-        { Num: 1.234, Plain: 2 },
-      ],
-      columns: [
-        { id: `Num`, label: `Num`, format: `.1%` },
-        { id: `Plain`, label: `Plain` },
-      ],
-      default_num_format: `.2f`,
+    mount_sample({
+      default_num_format: `.3f`,
       format_number: (num: number, format?: string) => `${num}|${format}`,
     })
-    expect(col_values(`Num`)).toEqual([`0.123|.1%`, `1.234|.1%`])
-    expect(col_values(`Plain`)).toEqual([`1.5|.2f`, `2|.2f`])
+    expect(col_values(`Score`)).toEqual([`0.95|.2f`, `0.85|.2f`, `0.75|.2f`])
+    expect(col_values(`Value`)).toEqual([`100|.3f`, `200|.3f`, `300|.3f`])
   })
 
   // a tap focuses after touch input, which the table's shared tooltip ignores
   it.each([`keyboard`, `touch`])(
     `explains described columns on %s focus`,
     async (pointerType) => {
-      mount_table({
-        data: sample_data,
-        columns: [
-          {
-            id: `Col`,
-            label: `Col`,
-            description: `<b>Description</b> text`,
-            pin: `left`,
-          },
-        ],
+      const description = `<b>Description</b> text`
+      mount_sample({
+        columns: [{ id: `Model`, label: `Model`, description, pin: `left` }],
       })
       const header = doc_query(`th`)
       const button = doc_query(`th button`)
@@ -1023,48 +946,27 @@ describe(`DataTable`, () => {
         button.click()
       } else button.dispatchEvent(new FocusEvent(`focusin`, { bubbles: true }))
       await vi.waitFor(() =>
-        expect(document.querySelector(`.tooltip-content`)?.textContent).toBe(
-          `Description text`,
-        ),
+        expect(texts(`.tooltip-content`)).toEqual([`Description text`]),
       )
       expect(header.classList.contains(`pinned`)).toBe(true)
       expect(header.querySelector(`.popover`)).toBeNull()
     },
   )
 
-  // Missing values displayed as 'n/a', never as literal 'NaN' or 'undefined'. A row whose
-  // values are all undefined still shows, as all n/a: silently dropping it hid it from row
-  // counts, export and selection.
-  it.each([
-    {
-      desc: `undefined values`,
+  // never as literal 'NaN' or 'undefined'. A row whose values are all undefined still shows:
+  // silently dropping it hid it from row counts, export and selection.
+  it(`displays undefined and NaN values as 'n/a'`, () => {
+    mount_sample({
       data: [
         { Model: undefined, Score: undefined },
         { Model: `Empty Model`, Score: undefined, Value: undefined },
-      ],
-      present: [`Empty Model`],
-      n_rows: 2,
-      n_missing: 5,
-    },
-    {
-      desc: `NaN values`,
-      data: [
         { Model: `Model A`, Score: 1.5, Value: NaN },
         { Model: `Model B`, Score: NaN, Value: 2.7 },
       ],
-      present: [`Model A`, `1.5`, `2.7`],
-      n_rows: 2,
-      n_missing: 2,
-    },
-  ])(`displays $desc as 'n/a'`, ({ data, present, n_rows, n_missing }) => {
-    mount_table({ data, columns: sample_columns })
-    const all_text = texts(`td`)
-    expect(document.querySelectorAll(`tbody tr`)).toHaveLength(n_rows)
-    expect(all_text.filter((text) => text === `n/a`)).toHaveLength(n_missing)
-    expect(all_text).not.toContain(`NaN`)
-    expect(all_text).not.toContain(`undefined`)
-    for (const value of present)
-      expect(all_text.some((text) => text?.includes(value))).toBe(true)
+    })
+    expect(col_values(`Model`)).toEqual([`n/a`, `Empty Model`, `Model A`, `Model B`])
+    expect(col_values(`Score`)).toEqual([`n/a`, `n/a`, `1.50`, `n/a`])
+    expect(col_values(`Value`)).toEqual([`n/a`, `n/a`, `n/a`, `2.7`])
   })
 
   describe(`Column grouping`, () => {
@@ -1074,9 +976,9 @@ describe(`DataTable`, () => {
       }))
       const state = $state({
         columns: [
-          { id: `name`, label: `Name` },
+          ...plain_columns(`name`),
           { id: `score`, label: `Old score`, group: `Old group`, cell },
-          { id: `other`, label: `Other` },
+          ...plain_columns(`other`),
         ] as Column[],
         column_order: [`score`, `name`, `other`],
         column_prefs: {
@@ -1089,19 +991,18 @@ describe(`DataTable`, () => {
         name,
         score: idx + 1,
       }))
-      mount_table(bind_props({ data }, state))
-      await tick()
+      mount_table({ data }, state)
       state.columns = state.columns.map((col) =>
         col.id === `score` ? { ...col, label: `Renamed score`, group: `New group` } : col,
       )
       await tick()
-      expect(col_values(`Name`)).toEqual([`high`, `middle`])
+      expect(col_values(`name`)).toEqual([`high`, `middle`])
       expect(col_values(`Renamed score`)).toEqual([`score=3`, `score=2`])
       expect(document.body.textContent).toContain(`New group`)
       expect(document.body.textContent).not.toContain(`Old group`)
       expect(state.column_order).toEqual([`score`, `name`, `other`])
       expect(state.hidden_columns).toEqual([`other`])
-      expect(doc_query(`th[data-col-id="score"]`).style.width).toBe(`180px`)
+      expect(header_of(`score`).style.width).toBe(`180px`)
       expect(state.sort).toEqual([{ column: `score`, dir: `desc` }])
     })
 
@@ -1112,12 +1013,12 @@ describe(`DataTable`, () => {
         `grouped, repeated and interleaved ungrouped`,
         [
           { id: `Name`, label: `Name`, pin: `left` },
-          { id: `Regular`, label: `Regular` },
+          ...plain_columns(`Regular`),
           { ...grouped(`Value 1`, `Values`), description: `V1 only` },
           grouped(`Value 2`, `Values`),
           grouped(`Metric 1`, `Metrics`, `Metric 1`),
           grouped(`Metric 2`, `Metrics`, `Metric 2`),
-          { id: `Another`, label: `Another` },
+          ...plain_columns(`Another`),
           grouped(`Value 1`, `Second Values`),
           grouped(`Value 2`, `Second Values`),
         ],
@@ -1126,7 +1027,7 @@ describe(`DataTable`, () => {
       ],
       [
         `non-contiguously listed group`,
-        [grouped(`A`, `g1`, `A`), { id: `B`, label: `B` }, grouped(`C`, `g1`, `C`)],
+        [grouped(`A`, `g1`, `A`), ...plain_columns(`B`), grouped(`C`, `g1`, `C`)],
         [`g1/2`, `/1`],
         [`A`, `C`, `B`],
       ],
@@ -1156,7 +1057,7 @@ describe(`DataTable`, () => {
       ],
       columns: [
         { id: `Col1`, label: `Col1`, style: `color: red; font-weight: lighter;` },
-        { id: `Col2`, label: `Col2` },
+        ...plain_columns(`Col2`),
       ],
       density: `compact`,
       style: `color: red; flex: 1`,
@@ -1180,46 +1081,18 @@ describe(`DataTable`, () => {
       `0 4pt`,
     )
 
-    const header_style = document.querySelector(`th`)?.getAttribute(`style`) ?? ``
-    expect(header_style).toContain(`color: red`)
-    expect(header_style).toContain(`font-weight: lighter`)
-    expect(
-      document.querySelector(`td[data-col="Col1"]`)?.getAttribute(`style`),
-    ).toContain(`font-weight: lighter`)
-    expect(document.querySelector(`tbody tr`)?.getAttribute(`style`)).toContain(
-      `background-color: yellow`,
-    )
+    const { color, fontWeight } = header_of(`Col1`).style
+    expect([color, fontWeight]).toEqual([`red`, `lighter`])
+    expect(col_cell(`Col1`).style.fontWeight).toBe(`lighter`)
+    expect(row_at(0).style.backgroundColor).toBe(`yellow`)
     const rows = document.querySelectorAll(`tbody tr`)
     expect(rows[0].classList.contains(`custom-row`)).toBe(true)
     for (const row of rows) expect(row.getAttribute(`class`)).not.toContain(`undefined`)
   })
 
   describe(`Search and Filter`, () => {
-    it.each([
-      {
-        desc: `search.placeholder is applied to the input expanded on toggle click`,
-        search: { placeholder: `Search materials...` },
-        click: true,
-        placeholder: `Search materials...`,
-      },
-      {
-        desc: `search.expanded auto-expands without clicking`,
-        search: { expanded: true },
-        click: false,
-      },
-    ])(`$desc`, async ({ search, click: open_search, placeholder }) => {
-      mount_sample({ search })
-
-      expect(document.querySelector(`.control-buttons .icon-btn`)).not.toBeNull()
-      if (open_search) await click(`.control-buttons .icon-btn`)
-
-      const search_input = doc_query<HTMLInputElement>(`input[type="search"]`)
-      if (placeholder) expect(search_input.placeholder).toBe(placeholder)
-    })
-
     // Filtering is tested through the bindable search_query prop (simulating typing
     // via bind:value needs native input events that happy-dom doesn't support).
-
     const search_rows = [
       { Model: `Model A`, Note: `great`, style: `background: gold` },
       { Model: `Model B`, Note: `model a lookalike` },
@@ -1234,27 +1107,16 @@ describe(`DataTable`, () => {
       [`non-column keys like row style are not searched`, true, `gold`, []],
       [`entities decode before matching`, true, `c & co`, [`C`]],
       [`placeholder cells search as shown`, true, `n/a`, [`C`]],
-      [
-        `keys restricts matching to the given columns`,
-        { keys: [`Model`] },
-        `model a`,
-        [`A`],
-      ],
+      [`keys restricts matching`, { keys: [`Model`] }, `model a`, [`A`]],
       [`no keys searches every column`, {}, `model a`, [`A`, `B`]],
-      [
-        `fuzzy matches an in-order subsequence`,
-        { keys: [`Model`], fuzzy: true },
-        `mdla`,
-        [`A`],
-      ],
+      [`fuzzy matches a subsequence`, { keys: [`Model`], fuzzy: true }, `mdla`, [`A`]],
       [`fuzzy=false requires a substring`, { keys: [`Model`], fuzzy: false }, `mdla`, []],
     ])(`filters rows by search_query: %s`, async (_desc, search, query, expected) => {
       vi.useFakeTimers()
       const state = $state({ search_query: `` })
       const columns = plain_columns(`Model`, `Note`)
-      mount_table(bind_props({ data: search_rows, columns, search }, state))
-      state.search_query = query
-      await tick()
+      mount_table({ data: search_rows, columns, search }, state)
+      await update(state, { search_query: query })
       if (query.trim()) expect(col_values(`Model`)).toHaveLength(3) // debounced, not yet applied
       await settle_search(state, query)
       expect(col_values(`Model`)).toEqual(expected.map((letter) => shown_models[letter]))
@@ -1273,7 +1135,7 @@ describe(`DataTable`, () => {
           { Model: `Beta`, Note: { value: `new` }, When: null },
         ],
       })
-      mount_table(bind_props({ columns: plain_columns(`Model`, `When`) }, state))
+      mount_table({ columns: plain_columns(`Model`, `When`) }, state)
       await settle_search(state, `alpha`)
       expect(col_values(`Model`)).toEqual([`Alpha`])
       state.data[1].Model = `<b>Alpha</b>`
@@ -1300,8 +1162,7 @@ describe(`DataTable`, () => {
       when.setFullYear(2026)
       await settle_search(state, `2026`)
       expect(col_values(`Model`)).toHaveLength(0)
-      state.column_prefs = {}
-      await tick()
+      await update(state, { column_prefs: {} })
       expect(col_values(`Model`)).toHaveLength(1)
       state.search.keys[0] = `Model`
       await tick()
@@ -1323,15 +1184,14 @@ describe(`DataTable`, () => {
       const state = $state({ search_query: ``, column_prefs })
       // raw, as the data prop asks: a deep proxy re-wraps every row object on reassignment
       let data = $state.raw<RowData[]>(rows)
-      const columns = plain_columns(`Model`, `Score`)
       const props = {
         get data() {
           return data
         },
-        columns,
+        columns: plain_columns(`Model`, `Score`),
         search: true,
       }
-      mount_table(bind_props(props, state))
+      mount_table(props, state)
       await settle_search(state, `z`)
       expect(text_spy).toHaveBeenCalledTimes(6) // every searched cell once
       text_spy.mockClear()
@@ -1339,8 +1199,9 @@ describe(`DataTable`, () => {
       await tick()
       expect(text_spy.mock.calls.map(([val]) => val)).toEqual([`Z`]) // matched, Score unread
       expect(col_values(`Model`)).toEqual([`Z`])
-      state.column_prefs = { Score: { filter: { kind: `numeric`, min: 2 } } }
-      await tick()
+      await update(state, {
+        column_prefs: { Score: { filter: { kind: `numeric`, min: 2 } } },
+      })
       expect(col_values(`Model`)).toEqual([]) // Z scores 1
       // a numeric filter reads the parsed column, so a keystroke re-parses no cell
       to_number_spy.mockClear()
@@ -1349,10 +1210,9 @@ describe(`DataTable`, () => {
       expect(to_number_spy).not.toHaveBeenCalled()
     })
 
-    it(`clear button resets bound search_query`, async () => {
+    it(`clears search_query by button and folds an empty search box on blur`, async () => {
       const state = $state({ search_query: `model b` })
-      mount_sample(bind_props({ search: true }, state))
-      await tick()
+      mount_sample({ search: { placeholder: `Search materials...` } }, state)
       expect(col_values(`Model`)).toEqual([`Model B`])
 
       // input is rendered (non-empty query implies expanded); clear button follows it
@@ -1365,22 +1225,19 @@ describe(`DataTable`, () => {
       const search_shown = () => document.querySelector(`.search-input`) !== null
       for (const query of [``, `model`]) {
         await click(`.control-buttons .icon-btn`)
-        state.search_query = query
-        await tick()
-        await fire(doc_query(`.search-input`), new FocusEvent(`blur`))
-        state.search_query = ``
-        await tick()
+        const input = doc_query<HTMLInputElement>(`.search-input`)
+        expect(input.placeholder).toBe(`Search materials...`)
+        await update(state, { search_query: query })
+        await fire(input, new FocusEvent(`blur`))
+        await update(state, { search_query: `` })
         expect(search_shown()).toBe(query !== ``)
       }
     })
   })
 
   describe(`Column Visibility Toggle`, () => {
-    const menu_boxes = () => [
-      ...document.querySelectorAll<HTMLInputElement>(
-        `.column-menu input[type="checkbox"]`,
-      ),
-    ]
+    const menu_boxes = () =>
+      document.querySelectorAll<HTMLInputElement>(`.column-menu input[type="checkbox"]`)
     // The menu is ColumnPicker, whose dropdown portals to <body>, so query from document.
     // `visible: false` columns start hidden (while hidden_columns is undefined) without
     // counting as a change, the picker can show them, and Reset hides them again
@@ -1389,15 +1246,13 @@ describe(`DataTable`, () => {
       const columns = sample_columns.map((col) =>
         col.id === `Value` ? { ...col, visible: false } : col,
       )
-      mount_sample(bind_props({ columns, show_column_toggle: true }, state))
-      await tick()
+      mount_sample({ columns, show_column_toggle: true }, state)
       expect(texts(`th`)).toEqual([`Model`, `Score`])
       expect(state.hidden_columns).toBeUndefined()
       expect(document.querySelector(`.column-picker > .reset-btn`)).toBeNull()
       await click(`.column-picker > button`)
-      await click(
-        menu_boxes().find((box) => box.closest(`label`)?.textContent?.includes(`Value`)),
-      )
+      expect(texts(`.column-menu label`)[2]).toContain(`Value`)
+      await click(menu_boxes()[2])
       expect(state.hidden_columns).toEqual([])
       expect(texts(`th`)).toEqual([`Model`, `Score`, `Value`])
       await click(`.column-picker > .reset-btn`)
@@ -1413,14 +1268,13 @@ describe(`DataTable`, () => {
         ],
         show_column_toggle: true,
       })
-      mount_sample(state)
-      await tick()
+      mount_sample({}, state)
       expect(document.querySelectorAll(`th`)).toHaveLength(2)
 
       await click(`.column-picker > button`)
       const boxes = menu_boxes()
       expect(boxes).toHaveLength(4)
-      expect(boxes.at(-1)?.disabled).toBe(true)
+      expect(boxes[3].disabled).toBe(true)
 
       // The menu sits in the top layer, outside the table's box; moving into it must not
       // dismiss it.
@@ -1428,9 +1282,7 @@ describe(`DataTable`, () => {
         new MouseEvent(`mouseleave`, { relatedTarget: boxes[0] }),
       )
       await tick()
-      expect(doc_query(`.column-picker > button`).getAttribute(`aria-expanded`)).toBe(
-        `true`,
-      )
+      expect(menu_boxes()).toHaveLength(4)
 
       await click(boxes[0])
       expect(state.hidden_columns).toEqual([`Value`, `Static`, `Model`])
@@ -1448,12 +1300,11 @@ describe(`DataTable`, () => {
         { id: `ungrouped`, key: `Value (Group A)`, label: `Qualified value` },
       ]
       const data = [{ 'Value (Group A)': 1 }]
-      mount_table(bind_props({ data, columns, show_column_toggle: true }, state))
-      await tick()
+      mount_table({ data, columns, show_column_toggle: true }, state)
 
       await click(`.column-picker > button`)
-      for (const box of document.querySelectorAll(`.column-menu.grouped input`))
-        await click(box)
+      expect(document.querySelector(`.column-menu.grouped`)).not.toBeNull()
+      for (const box of menu_boxes()) await click(box)
       expect(state.hidden_columns).toEqual([`grouped`, `ungrouped`])
 
       await click(`.column-picker > .reset-btn`)
@@ -1462,35 +1313,28 @@ describe(`DataTable`, () => {
 
     // The two menus overlap, so only one may be open. ColumnPicker owns its own open state,
     // so each side closes the other when it opens.
-    it.each([[`columns`], [`export`]] as const)(
-      `opening the %s menu closes the other`,
-      async (first) => {
-        mount_sample({ show_column_toggle: true })
-        const columns_btn = () => doc_query(`.column-picker > button`)
-        const export_btn = () =>
-          doc_query<HTMLButtonElement>(`button[aria-label="Export"]`)
-        const open_menus = () =>
-          [
-            document.querySelector(`.column-menu`),
-            document.querySelector(`.export-pane.pane-open`),
-          ].filter(Boolean).length
-
-        await click(first === `columns` ? columns_btn() : export_btn())
-        expect(open_menus()).toBe(1)
-        await click(first === `columns` ? export_btn() : columns_btn())
-        expect(open_menus()).toBe(1)
-      },
-    )
+    it(`opening the columns or export menu closes the other`, async () => {
+      mount_sample({ show_column_toggle: true })
+      const open_menus = () =>
+        [`.column-menu`, `.export-pane.pane-open`].map(
+          (selector) => document.querySelector(selector) !== null,
+        )
+      for (const [button, expected] of [
+        [`.column-picker > button`, [true, false]],
+        [`button[aria-label="Export"]`, [false, true]],
+        [`.column-picker > button`, [true, false]],
+      ] as const) {
+        await click(button)
+        expect(open_menus()).toEqual(expected)
+      }
+    })
   })
 
-  it(`row selection preserves IDs across row replacement, tracks full selection, then clears it`, async () => {
+  it(`row selection skips on_row_click, preserves IDs across row replacement, tracks full selection, then clears it`, async () => {
     const state = $state({ data: sample_data, selected_ids: [] as string[] })
-    mount_sample(bind_props({ show_row_select: true, row_key: `Model` }, state))
-    const checkboxes = [
-      ...document.querySelectorAll<HTMLInputElement>(
-        `td.select-col input[type="checkbox"]`,
-      ),
-    ]
+    const on_row_click = vi.fn()
+    mount_sample({ show_row_select: true, row_key: `Model`, on_row_click }, state)
+    const checkboxes = [...select_boxes()]
     // every checkbox is named: a bare one reads as "checkbox" to a screen reader
     const label = (box: HTMLInputElement) => box.getAttribute(`aria-label`)
     expect(checkboxes.map(label)).toEqual([1, 2, 3].map((num) => `Select row ${num}`))
@@ -1502,20 +1346,20 @@ describe(`DataTable`, () => {
       false,
       `Select all on this page`,
     ])
-    state.data = sample_data.map((row) => ({ ...row, Score: row.Score + 1 }))
-    await tick()
+    await update(state, {
+      data: sample_data.map((row) => ({ ...row, Score: row.Score + 1 })),
+    })
     expect(checkboxes[0].checked).toBe(true)
     expect(document.querySelectorAll(`tr.selected`)).toHaveLength(1)
     expect(col_values(`Score`)[0]).toBe(`1.95`)
-    expect(document.querySelector(`.selection-badge .badge`)?.textContent).toBe(`1`)
+    expect(texts(`.selection-badge .badge`)).toEqual([`1`])
 
     for (const checkbox of checkboxes.slice(1)) await click(checkbox)
 
     expect(checkboxes.every((checkbox) => checkbox.checked)).toBe(true)
     expect([select_all.checked, label(select_all)]).toEqual([true, `Deselect all`])
     expect(state.selected_ids).toEqual([`Model A`, `Model B`, `Model C`])
-    const badge = document.querySelector<HTMLElement>(`.selection-badge .badge`)
-    expect(badge?.textContent).toBe(`3`)
+    expect(texts(`.selection-badge .badge`)).toEqual([`3`])
     // named by its action, not the bare count it shows
     expect(doc_query(`.selection-badge`).getAttribute(`aria-label`)).toBe(
       `Clear 3 selected rows`,
@@ -1533,20 +1377,19 @@ describe(`DataTable`, () => {
       false,
     ])
 
-    await click(doc_query<HTMLButtonElement>(`.selection-badge`))
+    await click(`.selection-badge`)
     expect(state.selected_ids).toEqual([])
     expect(document.querySelectorAll(`tr.selected`)).toHaveLength(0)
+    // the clicks and keys a checkbox bubbles into its row must not fire on_row_click too, or
+    // a toggling row action undoes the checkbox
+    await press(checkboxes[0], ` `)
+    expect(on_row_click).not.toHaveBeenCalled()
   })
 
   it(`Shift+click adds and removes sort keys and a plain click replaces them`, async () => {
-    const state = $state({
-      data: sample_data.map((row) => ({
-        ...row,
-        Score: row.Model === `Model C` ? 0.85 : row.Score,
-      })),
-      sort: [] as TableSort[],
-    })
-    mount_sample(state)
+    const state = $state({ sort: [] as TableSort[] })
+    const data = sample_data.with(2, { ...sample_data[2], Score: 0.85 }) // ties with Model B
+    mount_sample({ data }, state)
     const headers = document.querySelectorAll(`th`)
     const shift_click = (idx: number) =>
       fire(headers[idx], pointer_event(`click`, 0, 0, { shiftKey: true }))
@@ -1582,18 +1425,17 @@ describe(`DataTable`, () => {
     expect(state.sort).toEqual([{ column: `Value`, dir: `desc` }])
 
     // Restored keys apply in priority order: the second resolves tied scores
-    state.sort = [
-      { column: `Score`, dir: `asc` },
-      { column: `Value`, dir: `desc` },
-    ]
-    await tick()
+    await update(state, {
+      sort: [
+        { column: `Score`, dir: `asc` },
+        { column: `Value`, dir: `desc` },
+      ],
+    })
     expect(col_values(`Model`)).toEqual([`Model C`, `Model B`, `Model A`])
     expect(marks()).toEqual([` none`, `1↕ ascending`, `2↕ none`])
-    state.sort = [{ column: `Score`, dir: `asc` }]
-    await tick()
+    await update(state, { sort: [{ column: `Score`, dir: `asc` }] })
     expect(marks()).toEqual([` none`, `↕ ascending`, ` none`])
-    state.sort = []
-    await tick()
+    await update(state, { sort: [] })
     expect(col_values(`Model`)).toEqual([`Model A`, `Model B`, `Model C`])
     expect(marks()).toEqual([` none`, ` none`, ` none`])
   })
@@ -1601,16 +1443,11 @@ describe(`DataTable`, () => {
   describe(`Pagination`, () => {
     it(`renders controls, caps rows at page_size, and disables prev/first on page 1`, async () => {
       const state = $state({ selected_ids: [] as RowId[] })
-      const props = { data: large_data, columns: sample_columns, row_key: `Model` }
-      mount_table(
-        bind_props(
-          { ...props, pagination: { page_size: 10 }, show_row_select: true },
-          state,
-        ),
+      const pagination = { page_size: 10 }
+      mount_sample(
+        { data: large_data, pagination, row_key: `Model`, show_row_select: true },
+        state,
       )
-
-      expect(document.querySelector(`.pagination`)).not.toBeNull()
-      // Check page input value (not textContent since it's in an input)
       const page_input = doc_query<HTMLInputElement>(`.page-input`)
       expect(page_input.value).toBe(`1`)
       expect(document.querySelector(`.page-info`)?.textContent).toContain(`of 5`)
@@ -1647,9 +1484,7 @@ describe(`DataTable`, () => {
 
     it(`keeps the current page across same-length data refreshes, resets on row count change`, async () => {
       const state = $state({ data: large_data.map((row) => ({ ...row })) })
-      mount_table(
-        bind_props({ columns: sample_columns, pagination: { page_size: 10 } }, state),
-      )
+      mount_table({ columns: sample_columns, pagination: { page_size: 10 } }, state)
       const page_input = doc_query<HTMLInputElement>(`.page-input`)
       const next_btn = document.querySelectorAll<HTMLButtonElement>(`.page-btn`)[2]
       await click(next_btn)
@@ -1658,74 +1493,69 @@ describe(`DataTable`, () => {
       state.data[0].Value = 999 // live cell update
       await tick()
       expect(page_input.value).toBe(`2`)
-      state.data = state.data.map((row) => ({ ...row })) // same-length replacement
-      await tick()
+      await update(state, { data: state.data.map((row) => ({ ...row })) }) // same length
       expect(page_input.value).toBe(`2`)
 
       const footer = () => doc_query(`.pagination`).textContent?.replaceAll(/\s+/g, ` `)
       expect(footer()).toContain(`of 5 (${large_data.length} rows)`)
-      state.data = state.data.slice(0, 30) // row count changed
-      await tick()
+      await update(state, { data: state.data.slice(0, 30) }) // row count changed
       expect(page_input.value).toBe(`1`)
       expect(footer()).toContain(`of 3 (30 rows)`)
-      state.data = state.data.slice(0, 3) // fits on one page: no pagination bar
-      await tick()
+      await update(state, { data: state.data.slice(0, 3) }) // fits on one page: no pagination bar
       expect(document.querySelector(`.pagination`)).toBeNull()
     })
 
     // a default page size missing from page_sizes showed as the first option instead
-    it(`lists the current page size among page_sizes and names both controls`, () => {
-      mount_sample({ data: large_data, pagination: { page_sizes: [10, 50] } })
+    it(`names its controls and applies page sizes picked or set by the parent`, async () => {
+      const on_page_size_change = vi.fn()
+      const page_sizes = [10, 50]
+      const state = $state<Partial<TableProps>>({
+        data: large_data,
+        pagination: { page_sizes, on_page_size_change },
+      })
+      mount_sample({}, state)
       const select = doc_query<HTMLSelectElement>(`.page-size-select`)
-      expect([...select.options].map((option) => option.value)).toEqual([
-        `10`,
-        `25`,
-        `50`,
+      expect(texts(`.page-size-select option`)).toEqual([
+        `10 / page`,
+        `25 / page`,
+        `50 / page`,
       ])
-      expect(select.value).toBe(`25`)
       const names = [`.page-input`, `.page-size-select`].map((selector) =>
         doc_query(selector).getAttribute(`aria-label`),
       )
       expect(names).toEqual([`Page`, `Rows per page`])
       expect(audit_a11y(doc_query(`.pagination`), { rules: [`name`] })).toEqual([])
-    })
 
-    it.each([`parent`, `select`])(`applies page-size changes from %s`, async (origin) => {
-      const on_page_size_change = vi.fn()
-      const state = $state({
-        data: large_data,
-        pagination: { page_size: 10, page_sizes: [10, 25, 50], on_page_size_change },
+      const shown_size = () => [
+        select.value,
+        document.querySelectorAll(`tbody tr`).length,
+        document.querySelector(`.page-btn`) !== null,
+      ]
+      expect(shown_size()).toEqual([`25`, 25, true])
+      await update(state, {
+        pagination: { page_sizes, on_page_size_change, page_size: 10 },
       })
-      mount_sample(state)
-      const select = doc_query<HTMLSelectElement>(`.page-size-select`)
-      expect([...select.options].map((option) => option.textContent?.trim())).toEqual([
-        `10 / page`,
-        `25 / page`,
-        `50 / page`,
-      ])
-      expect(document.querySelectorAll(`tbody tr`)).toHaveLength(10)
-      const pick_size = async (size: string) => {
-        select.value = size
-        await fire(select, new Event(`change`, { bubbles: true }))
-      }
-      if (origin === `parent`) {
-        state.pagination = { ...state.pagination, page_size: 25 }
-        await tick()
-      } else {
-        await pick_size(`25`)
-        expect(on_page_size_change).toHaveBeenCalledWith(25)
-      }
-      expect(select.value).toBe(`25`)
-      expect(document.querySelectorAll(`tbody tr`)).toHaveLength(25)
+      expect(shown_size()).toEqual([`10`, 10, true])
+      expect(on_page_size_change).not.toHaveBeenCalled()
       // a page size that fits all rows hides the page buttons but keeps the picker
-      await pick_size(`50`)
-      expect(document.querySelectorAll(`tbody tr`)).toHaveLength(50)
-      expect(document.querySelector(`.page-btn`)).toBeNull()
-      await pick_size(`10`)
-      expect(document.querySelectorAll(`tbody tr`)).toHaveLength(10)
+      for (const [size, has_page_btns] of [
+        [50, false],
+        [10, true],
+      ] as const) {
+        select.value = `${size}`
+        await fire(select, new Event(`change`, { bubbles: true }))
+        expect(on_page_size_change).toHaveBeenLastCalledWith(size)
+        expect(shown_size()).toEqual([`${size}`, size, has_page_btns])
+      }
+      // the parent still wins after a pick, also with a size that page_sizes lacks
+      for (const page_size of [50, 20]) {
+        await update(state, {
+          pagination: { page_sizes, on_page_size_change, page_size },
+        })
+        expect(shown_size()).toEqual([`${page_size}`, page_size, page_size < 50])
+      }
       // fewer rows than the smallest size: no pick would change paging, so no picker or bar
-      state.data = large_data.slice(0, 5)
-      await tick()
+      await update(state, { data: large_data.slice(0, 5) })
       expect(document.querySelector(`.pagination`)).toBeNull()
     })
   })
@@ -1739,7 +1569,7 @@ describe(`DataTable`, () => {
       min_width: 80,
       max_width: 160,
     })
-    mount_sample(bind_props({ columns }, state))
+    mount_sample({ columns }, state)
 
     const resize_handles = document.querySelectorAll<HTMLElement>(`.resize-handle`)
     expect(resize_handles).toHaveLength(3) // One per column
@@ -1760,7 +1590,7 @@ describe(`DataTable`, () => {
     pointer(`pointermove`, 220)
     await tick()
     expect(state.column_prefs.Score?.width).toBe(120)
-    expect(doc_query(`th[data-col-id="Score"]`).style.width).toBe(`120px`)
+    expect(header_of(`Score`).style.width).toBe(`120px`)
     expect(resize_handles[1].getAttribute(`aria-valuenow`)).toBe(`120`)
     pointer(`pointermove`, 900)
     expect(state.column_prefs.Score?.width).toBe(500)
@@ -1770,13 +1600,13 @@ describe(`DataTable`, () => {
     expect(state.column_prefs.Model).toBeUndefined()
     // the click that follows the release lands on the handle inside the sortable header
     await click(handle)
-    expect(doc_query(`th[data-col-id="Score"]`).getAttribute(`aria-sort`)).toBe(`none`)
+    expect(header_of(`Score`).getAttribute(`aria-sort`)).toBe(`none`)
     // keyboard: a named tab stop whose arrows step the width and whose Enter doesn't sort
     expect(handle.getAttribute(`aria-label`)).toBe(`Resize Score column`)
     expect(handle.tabIndex).toBe(0)
     for (const key of [`ArrowRight`, `ArrowLeft`, `Enter`]) press_key(handle, key)
     expect(state.column_prefs.Score?.width).toBe(490) // 500 is the cap: ArrowRight stays there
-    expect(doc_query(`th[data-col-id="Score"]`).getAttribute(`aria-sort`)).toBe(`none`)
+    expect(header_of(`Score`).getAttribute(`aria-sort`)).toBe(`none`)
     for (const [client_x, width] of [
       [100, undefined],
       [400, 160],
@@ -1794,7 +1624,7 @@ describe(`DataTable`, () => {
     // the first arrow step starts from the rendered width
     await fire(resize_handles[0], pointer_event(`dblclick`, 0, 0))
     expect(state.column_prefs.Model).toBeUndefined()
-    const model_header = doc_query(`th[data-col-id="Model"]`)
+    const model_header = header_of(`Model`)
     Object.defineProperty(model_header, `offsetWidth`, { value: 120 })
     press_key(resize_handles[0], `ArrowRight`)
     expect(state.column_prefs.Model?.width).toBe(130)
@@ -1808,7 +1638,7 @@ describe(`DataTable`, () => {
         { title: `Host`, actions: [{ id: `x`, label: `Inspect ${col.id}`, action }] },
       ],
     })
-    await open_context_menu(doc_query(`th[data-col-id="Score"]`))
+    await open_context_menu(header_of(`Score`))
     expect(menu_item(`Pin left`)).toBeUndefined()
     await click(menu_item(`Inspect Score`))
     expect(action).toHaveBeenCalledOnce()
@@ -1830,59 +1660,58 @@ describe(`DataTable`, () => {
     const cell = cell_at(0, 0)
     expect(cell.querySelector(`b, img`)).toBeNull()
     expect(texts(`tbody td`)).toEqual([`bold`, `true`, `{"el":"Fe"}`])
-    expect(doc_query(`th[data-col-id="Rich"]`).querySelector(`i`)).toBeNull()
+    expect(header_of(`Rich`).querySelector(`i`)).toBeNull()
   })
 
   describe(`Regression tests for bug fixes`, () => {
-    it.each([
-      [`sub-pixel rounding`, 601, false],
-      [`content that fits`, 600, false],
-      [`real overflow`, 900, true],
-    ])(
-      `scrolls vertically only on real overflow: %s`,
-      async (_desc, scroll_height, scrolls) => {
-        mount_table({
-          data: value_rows([1, 2, 3]),
-          columns: plain_columns(`Name`, `Value`),
-        })
-        await tick()
-        const scroller = doc_query<HTMLDivElement>(`.table-scroll`)
-        Object.defineProperty(scroller, `scrollHeight`, { value: scroll_height })
-        resize_observers.resize(scroller) // clientHeight is mocked to 600
+    it(`scrolls vertically only on real overflow, not on sub-pixel rounding`, async () => {
+      mount_sample()
+      const scroller = doc_query<HTMLDivElement>(`.table-scroll`)
+      for (const [scroll_height, scrolls] of [
+        [601, false], // clientHeight is mocked to 600
+        [900, true],
+        [600, false],
+      ] as const) {
+        const scrollHeight = { value: scroll_height, configurable: true }
+        Object.defineProperty(scroller, `scrollHeight`, scrollHeight)
+        resize_observers.resize(scroller)
         await tick()
         expect(scroller.classList.contains(`no-y-overflow`)).toBe(!scrolls)
-      },
-    )
-    it.each<[TableProps[`sort_hint`], string, boolean, `top` | `bottom`]>([
-      [`Click to sort`, `Click to sort`, false, `bottom`],
-      [
-        {
+      }
+    })
+
+    it(`renders sort_hint text below the table, or styled and permanent above it`, async () => {
+      const hint_place = () => {
+        const hint = doc_query(`.sort-hint`)
+        const place = hint.compareDocumentPosition(doc_query(`.table-scroll`))
+        return [hint.textContent, hint.classList.contains(`permanent`), place]
+      }
+      const unmount = mount_sample({ sort_hint: `Click to sort` })
+      expect(hint_place()).toEqual([
+        `Click to sort`,
+        false,
+        Node.DOCUMENT_POSITION_PRECEDING,
+      ])
+      await unmount()
+      mount_sample({
+        sort_hint: {
           text: `Full config hint`,
           position: `top`,
           permanent: true,
           style: `font-weight: bold; color: red;`,
           class: `custom-hint-class another-class`,
         },
+      })
+      expect(hint_place()).toEqual([
         `Full config hint`,
         true,
-        `top`,
-      ],
-    ])(`renders sort_hint %j`, (sort_hint, text, permanent, position) => {
-      mount_sample({ sort_hint })
-      const hint = doc_query(`.sort-hint`)
-      expect(hint.textContent).toBe(text)
-      expect(hint.classList.contains(`permanent`)).toBe(permanent)
-      if (typeof sort_hint === `object`) {
-        expect(hint.classList.contains(`custom-hint-class`)).toBe(true)
-        expect(hint.classList.contains(`another-class`)).toBe(true)
-        expect(hint.style.fontWeight).toBe(`bold`)
-        expect(hint.style.color).toBe(`red`)
-      }
-      expect(hint.compareDocumentPosition(doc_query(`.table-scroll`))).toBe(
-        position === `top`
-          ? Node.DOCUMENT_POSITION_FOLLOWING
-          : Node.DOCUMENT_POSITION_PRECEDING,
+        Node.DOCUMENT_POSITION_FOLLOWING,
+      ])
+      const { classList, style } = doc_query(`.sort-hint`)
+      expect([...classList]).toEqual(
+        expect.arrayContaining([`custom-hint-class`, `another-class`]),
       )
+      expect([style.fontWeight, style.color]).toEqual([`bold`, `red`])
     })
 
     // one object listed twice was a duplicate each-block key, which crashed the table
@@ -1911,7 +1740,7 @@ describe(`DataTable`, () => {
         { Name: `Item 2`, 'Value (Group A)': 20, 'Value (Group B)': 50.25 },
         { Name: `Item 3`, 'Value (Group A)': 5, 'Value (Group B)': 75 },
       ]
-      mount_table({ data, columns: [{ id: `Name`, label: `Name` }, ...group_cols] })
+      mount_table({ data, columns: [...plain_columns(`Name`), ...group_cols] })
       expect(texts(`td[data-col-idx="2"]`)).toEqual([`100`, `50.3`, `75`])
       await click(document.querySelectorAll(`thead tr:last-child th`)[2])
       expect(col_values(`Name`)).toEqual([`Item 1`, `Item 3`, `Item 2`])
@@ -1923,80 +1752,43 @@ describe(`DataTable`, () => {
       )
       mount_table({
         data,
-        columns: [{ id: `Name`, label: `Name` }, grouped(`Mass`, `Physical`)],
+        columns: [...plain_columns(`Name`), grouped(`Mass`, `Physical`)],
       })
       expect(col_values(`Mass`).at(-1)).toBe(`55.9`)
     })
 
-    // Right-aligned digits are what make a column scannable; text and dates stay left. Every
-    // row is scanned: sampling the leading 50 right-aligned Late, whose only text is row 60's.
+    // Right-aligned digits are what make a column scannable; text and dates stay left. Missing
+    // cells (placeholders, blank or placeholder data-sort-values, bare icons) are gaps in a
+    // numeric column, ±Infinity are numbers, other text makes the column text.
     it(`right-aligns only all-numeric columns`, () => {
-      const late_rows = Array.from({ length: 58 }, (_, idx) => ({
-        Name: `row-${idx}`,
-        Late: idx === 57 ? `unknown` : idx,
-      }))
-      mount_table({
-        data: [
-          { Name: `A`, Mass: 55.85, Mixed: 1, When: `2026-06-21`, Marked: `<b>1.5</b>` },
-          {
-            Name: `B`,
-            Mass: 16,
-            Mixed: `n/a-ish text`,
-            When: `2026-06-22`,
-            Marked: `<b data-sort-value="2.5">2.5 eV</b>`,
-          },
-          ...late_rows,
-        ],
-        columns: plain_columns(`Name`, `Mass`, `Mixed`, `When`, `Marked`, `Late`),
-      })
-      // Text, mixed columns and dates stay left; numeric markup aligns with numbers.
-      for (const selector of [`tbody tr:first-child td`, `thead th`]) {
-        expect(
-          [...document.querySelectorAll(selector)].map((cell) =>
-            cell.classList.contains(`numeric-col`),
-          ),
-        ).toEqual([false, true, false, false, true, false])
+      const numeric_cols: Record<string, RowData[string][]> = {
+        number: [55.85, 16],
+        markup: [`<b>1.5</b>`, `<b data-sort-value="2.5">2.5 eV</b>`],
+        placeholder: [1, `n/a`, 2],
+        blank_key: [1, 2, `<span data-sort-value="">42</span>`],
+        icon: [1, `<svg></svg>`],
+        placeholder_key: [1, `<span data-sort-value="NaN">—</span>`, ` – `],
+        infinite: [1, `<span data-sort-value="-Infinity">x</span>`],
       }
-    })
-
-    // missing cells (placeholders, blank or placeholder data-sort-values, bare icons) are gaps
-    // in a numeric column, ±Infinity are numbers, other text makes the column text
-    it.each<[RowData[string][], boolean]>([
-      [[1, `n/a`, 2], true],
-      [[1, 2, `<span data-sort-value="">42</span>`], true],
-      [[1, `<svg></svg>`], true],
-      [[1, `<span data-sort-value="NaN">—</span>`, ` – `], true],
-      [[1, `<span data-sort-value="-Infinity">x</span>`], true],
-      [[1, `timeout`], false],
-    ])(`numeric-col for %j: %s`, (values, numeric) => {
-      mount_table({ data: value_rows(values), columns: plain_columns(`Value`) })
-      expect(doc_query(`td[data-col="Value"]`).classList.contains(`numeric-col`)).toBe(
-        numeric,
+      const text_cols: Record<string, RowData[string][]> = {
+        text: [`A`, `B`],
+        mixed: [1, `n/a-ish text`],
+        date: [`2026-06-21`, `2026-06-22`],
+        // every row is scanned: sampling the leading 50 right-aligned this one
+        late_text: [...Array.from({ length: 59 }, (_, idx) => idx), `unknown`],
+      }
+      const entries = Object.entries({ ...numeric_cols, ...text_cols })
+      const data = text_cols.late_text.map((_val, row_idx) =>
+        Object.fromEntries(entries.map(([id, values]) => [id, values[row_idx]])),
       )
-    })
-
-    it(`gives ±Infinity cells no color or bar and leaves them out of summaries`, () => {
-      mount_table({
-        data: value_rows([1, Infinity, 3]),
-        columns: [
-          ...plain_columns(`Name`),
-          { id: `Value`, label: `Value`, render_as: `both` },
-        ],
-        column_color: value_color,
-        summary: true,
-      })
-      const cells = [...document.querySelectorAll<HTMLElement>(`td[data-col="Value"]`)]
-      expect(cells.map((td) => td.style.getPropertyValue(`--cell-bg`))).toEqual([
-        `rgb(1 0 0)`,
-        ``,
-        `rgb(3 0 0)`,
-      ])
-      expect(cells.map((td) => td.querySelector(`.data-bar`) !== null)).toEqual([
-        true,
-        false,
-        true,
-      ])
-      expect(texts(`tfoot .summary-row td`)).toEqual([`mean`, `2`])
+      mount_table({ data, columns: plain_columns(...entries.map(([id]) => id)) })
+      for (const selector of [`tbody tr:first-child td`, `thead th`]) {
+        const cells = [...document.querySelectorAll(selector)]
+        const right_aligned = entries
+          .filter((_entry, idx) => cells[idx].classList.contains(`numeric-col`))
+          .map(([id]) => id)
+        expect(right_aligned, selector).toEqual(Object.keys(numeric_cols))
+      }
     })
 
     // The dragging class follows the drag state reactively rather than being poked onto the
@@ -2006,38 +1798,33 @@ describe(`DataTable`, () => {
     // so group headers stay contiguous.
     it(`drags headers to reorder within a group, marking the grab and landing side`, async () => {
       const state = $state({ column_order: [] as string[], sort: [] as TableSort[] })
-      const columns = [
-        { id: `A`, label: `A` },
-        ...[`B`, `C`, `D`].map((id) => ({ id, label: id, group: `G` })),
-      ]
-      mount_table(bind_props({ data: [{ A: 1, B: 2, C: 3, D: 4 }], columns }, state))
-      await tick()
-      const header = (id: string) => doc_query(`th[data-col-id="${id}"]`)
+      const ids = [`A`, `B`, `C`, `D`]
+      const columns = ids.map((id) => ({ id, label: id, group: id === `A` ? `` : `G` }))
+      mount_table({ data: [{ A: 1, B: 2, C: 3, D: 4 }], columns }, state)
       const transfer = { effectAllowed: ``, dropEffect: ``, setData: vi.fn() }
       const drag = async (type: string, id: string) => {
         const event = drag_event(type, transfer as unknown as DataTransfer)
-        await fire(header(id), event)
+        await fire(header_of(id), event)
         return event
       }
-      const sides = () => [`A`, `B`, `C`, `D`].map((id) => header(id).dataset.dragSide)
+      const sides = () => ids.map((id) => header_of(id).dataset.dragSide)
       const no_sides = Array(4).fill(undefined)
 
       // a file drag isn't a header drag: left to any file_drop zone around the table
       for (const type of [`dragover`, `drop`])
         expect((await drag(type, `B`)).defaultPrevented, type).toBe(false)
       expect(sides()).toEqual(no_sides)
-      const dragging = () =>
-        [`A`, `B`, `C`, `D`].filter((id) => header(id).matches(`.dragging`))
+      const dragging = () => ids.filter((id) => header_of(id).matches(`.dragging`))
       expect(dragging()).toEqual([])
       await drag(`dragstart`, `B`)
       expect(dragging()).toEqual([`B`])
       for (const attr of [`aria-grabbed`, `aria-dropeffect`])
-        expect(header(`B`).hasAttribute(attr), attr).toBe(false)
+        expect(header_of(`B`).hasAttribute(attr), attr).toBe(false)
       expect([transfer.effectAllowed, transfer.setData.mock.calls]).toEqual([
         `move`,
         [[`text/html`, ``]],
       ])
-      await click(header(`B`)) // a click mid-drag must not sort
+      await click(header_of(`B`)) // a click mid-drag must not sort
       expect(state.sort).toEqual([])
 
       expect((await drag(`dragover`, `A`)).defaultPrevented).toBe(true)
@@ -2050,7 +1837,7 @@ describe(`DataTable`, () => {
       await drag(`dragleave`, `D`)
       expect(sides()).toEqual(no_sides)
       await drag(`drop`, `A`) // another group: refused, and the drag is over
-      expect(state.column_order).toEqual([`A`, `B`, `C`, `D`])
+      expect(state.column_order).toEqual(ids)
       expect(dragging()).toEqual([])
 
       await drag(`dragstart`, `D`)
@@ -2099,83 +1886,68 @@ describe(`DataTable`, () => {
       })
       const data = [{ Name: `x`, A: 1, B: 2 }]
       mount_table(
-        bind_props(
-          {
-            data,
-            columns: [
-              { id: `Name`, label: `Name` },
-              { id: `A`, label: `Model A`, label_angle: 45 },
-              { id: `B`, label: `Model B`, label_angle: 30 },
-            ],
-          },
-          state,
-        ),
+        {
+          data,
+          columns: [
+            ...plain_columns(`Name`),
+            { id: `A`, label: `Model A`, label_angle: 45 },
+            { id: `B`, label: `Model B`, label_angle: 30 },
+          ],
+        },
+        state,
       )
-      await tick()
-      const head = (col_id: string) => doc_query(`thead th[data-col-id="${col_id}"]`)
-      expect(head(`Name`).querySelector(`.angled-label`)).toBeNull()
-      expect(head(`A`).classList.contains(`angled`)).toBe(true)
+      expect(header_of(`Name`).querySelector(`.angled-label`)).toBeNull()
+      expect(header_of(`A`).classList.contains(`angled`)).toBe(true)
       expect(doc_query(`th[data-col-id="A"] .angled-label`).style.rotate).toBe(`-45deg`)
       // the row takes the taller rise: A at 45° (120 cos 45°) over B at 30° (100/2 + 20 cos 30°)
       const rise_of = (col_id: string) =>
-        Number(/calc\((?<rise>[\d.]+)px/.exec(head(col_id).style.height)?.groups?.rise)
+        Number(
+          /calc\((?<rise>[\d.]+)px/.exec(header_of(col_id).style.height)?.groups?.rise,
+        )
       expect(rise_of(`B`)).toBeCloseTo(120 * Math.SQRT1_2, 6)
-      expect(head(`Name`).style.height).toBe(``)
+      expect(header_of(`Name`).style.height).toBe(``)
       // B's label reaches from its center (80 + 20) by 100 cos 30° past the table's 120 px
-      const overhang = () =>
-        Number(doc_query(`table`).style.marginRight.replace(`px`, ``))
+      const { style } = doc_query(`table`)
+      const overhang = () => Number(style.marginRight.replace(`px`, ``))
       expect(overhang()).toBeCloseTo(100 + 100 * Math.cos(Math.PI / 6) - 120, 6)
       // swapping the equal-width A and B moves both labels but resizes nothing: A now ends the
       // row and reaches 80 + 20 + 100 cos 45° past 120 px
       ;[sizes.A.left, sizes.B.left] = [80, 40]
-      state.column_order = [`Name`, `B`, `A`]
-      await tick()
+      await update(state, { column_order: [`Name`, `B`, `A`] })
       expect(overhang()).toBeCloseTo(100 + 100 * Math.SQRT1_2 - 120, 6)
       // no label swings back past the table's left edge yet
-      expect(doc_query(`table`).style.marginLeft).toBe(``)
+      expect(style.marginLeft).toBe(``)
       // A first and 20 px wide: its 20 px tall label leans back 20 sin 45° from its center at
       // 10, past the left edge, which the table reserves
       sizes.A = { left: 0, width: 20 }
-      state.column_order = [`A`, `Name`, `B`]
-      await tick()
-      expect(Number(doc_query(`table`).style.marginLeft.replace(`px`, ``))).toBeCloseTo(
-        20 * Math.SQRT1_2 - 10,
-        6,
-      )
+      await update(state, { column_order: [`A`, `Name`, `B`] })
+      const underhang = Number(style.marginLeft.replace(`px`, ``))
+      expect(underhang).toBeCloseTo(20 * Math.SQRT1_2 - 10, 6)
       sizes.A = { left: 40, width: 40 }
       sizes.B.left = 80
-      state.column_order = [`Name`, `A`, `B`]
-      await tick()
-      expect(doc_query(`table`).style.marginLeft).toBe(``)
+      await update(state, { column_order: [`Name`, `A`, `B`] })
+      expect(style.marginLeft).toBe(``)
       // hiding B drops its measurement: A alone reaches 40 + 20 + 100 cos 45° past 120 px
-      state.hidden_columns = [`B`]
-      await tick()
+      await update(state, { hidden_columns: [`B`] })
       expect(overhang()).toBeCloseTo(60 + 100 * Math.SQRT1_2 - 120, 6)
       expect(rise_of(`A`)).toBeCloseTo(120 * Math.SQRT1_2, 6)
-      state.hidden_columns = [`A`, `B`]
-      await tick()
-      expect(doc_query(`table`).style.marginRight).toBe(``)
+      await update(state, { hidden_columns: [`A`, `B`] })
+      expect(style.marginRight).toBe(``)
     })
 
-    const one_row = (props: Partial<TableProps>): TableProps => ({
-      data: [{ A: 1 }],
-      ...props,
-    })
-    it.each<[string, TableProps, string]>([
-      ...[0, -45, 120, Number.NaN].map((label_angle): [string, TableProps, string] => [
-        `label_angle ${label_angle}`,
-        one_row({ columns: [{ id: `A`, label: `A`, label_angle }] }),
-        `Column A: label_angle must be in (0, 90], got ${label_angle}`,
-      ]),
-      [
-        `empty column id`,
-        one_row({ columns: plain_columns(``) }),
-        `nonempty and unique: `,
-      ],
-      [`repeated column id`, one_row({ columns: plain_columns(`A`, `A`) }), `unique: A`],
+    it.each<[string, Partial<TableProps>, string]>([
+      ...[0, -45, 120, Number.NaN].map(
+        (label_angle): [string, Partial<TableProps>, string] => [
+          `label_angle ${label_angle}`,
+          { columns: [{ id: `A`, label: `A`, label_angle }] },
+          `Column A: label_angle must be in (0, 90], got ${label_angle}`,
+        ],
+      ),
+      [`empty column id`, { columns: plain_columns(``) }, `nonempty and unique: `],
+      [`repeated column id`, { columns: plain_columns(`A`, `A`) }, `unique: A`],
       [
         `row selection without row_key`,
-        one_row({ show_row_select: true }),
+        { show_row_select: true },
         `row_key is required with show_row_select or highlighted_row_id`,
       ],
       [
@@ -2189,7 +1961,7 @@ describe(`DataTable`, () => {
         `row_key must return a string or finite number; received null`,
       ],
     ])(`rejects %s`, (_desc, props, message) => {
-      expect(() => mount_table(props)).toThrow(message)
+      expect(() => mount_table({ data: [{ A: 1 }], ...props })).toThrow(message)
     })
 
     // Pinned columns stick to one edge, so any after the first clears the ones before it (by
@@ -2208,13 +1980,12 @@ describe(`DataTable`, () => {
       })
       const columns: Column[] = [
         { id: `Name`, label: `Name`, pin: `left` },
-        { id: `Tag`, label: `Tag` },
+        ...plain_columns(`Tag`),
         { id: `Value`, label: `Value`, pin: `right`, group: `Numbers` },
         { id: `Note`, label: `Note`, pin: `right` },
       ]
       const data = [{ Name: `A`, Tag: `x`, Value: 1, Note: `n` }]
-      mount_table(bind_props({ data, columns, summary: true }, state))
-      await tick()
+      mount_table({ data, columns, summary: true }, state)
       // group-header spacers and summary cells pin with their column too
       const [name_spacer] = document.querySelectorAll<HTMLElement>(`tr.group-header th`)
       expect([name_spacer.className.includes(`pinned`), name_spacer.style.left]).toEqual([
@@ -2225,37 +1996,32 @@ describe(`DataTable`, () => {
         document.querySelectorAll<HTMLElement>(`tfoot td`)
       expect([value_mean.style.right, note_mean.style.right]).toEqual([`80px`, `0px`])
       expect(note_mean.classList.contains(`pinned-right`)).toBe(true)
-      const head = (col_id: string) => doc_query(`thead th[data-col-id="${col_id}"]`)
-      const cell_style = (col: string) => doc_query(`td[data-col="${col}"]`).style
       const edges = (col_id: string) => {
-        const { left, right } = head(col_id).style
-        return {
-          left,
-          right,
-          pinned_right: head(col_id).classList.contains(`pinned-right`),
-        }
+        const { classList, style } = header_of(col_id)
+        const pinned_right = classList.contains(`pinned-right`)
+        return { left: style.left, right: style.right, pinned_right }
       }
       expect(edges(`Name`)).toEqual({ left: `0px`, right: ``, pinned_right: false })
       expect(edges(`Note`)).toEqual({ left: ``, right: `0px`, pinned_right: true })
       expect(edges(`Value`)).toEqual({ left: ``, right: `80px`, pinned_right: true })
-      expect(cell_style(`Value`).right).toBe(`80px`)
-      expect(cell_style(`Tag`).left).toBe(``)
+      expect(col_cell(`Value`).style.right).toBe(`80px`)
+      expect(col_cell(`Tag`).style.left).toBe(``)
 
       const pick = async (col_id: string, label: string) => {
-        await open_context_menu(head(col_id))
+        await open_context_menu(header_of(col_id))
         await click(menu_item(label))
       }
       await pick(`Tag`, `Pin left`)
       expect(state.column_prefs.Tag?.pinned).toBe(`left`)
-      expect([edges(`Tag`).left, cell_style(`Tag`).left]).toEqual([`80px`, `80px`]) // after Name
+      expect([edges(`Tag`).left, col_cell(`Tag`).style.left]).toEqual([`80px`, `80px`]) // after Name
       // the first header grows (a manual resize, longer label): every pin after it shifts
       name_width = 120
-      resize_observers.resize(head(`Name`))
+      resize_observers.resize(header_of(`Name`))
       await tick()
-      expect([edges(`Tag`).left, cell_style(`Tag`).left]).toEqual([`120px`, `120px`])
+      expect([edges(`Tag`).left, col_cell(`Tag`).style.left]).toEqual([`120px`, `120px`])
       await pick(`Name`, `Pin left`) // re-picking the current side unpins, over its config
       expect(state.column_prefs.Name?.pinned).toBeNull()
-      expect(head(`Name`).classList.contains(`pinned`)).toBe(false)
+      expect(header_of(`Name`).classList.contains(`pinned`)).toBe(false)
       expect(edges(`Tag`).left).toBe(`0px`)
       await pick(`Note`, `Pin left`)
       expect(edges(`Value`).right).toBe(`0px`) // Note left the right edge
@@ -2264,13 +2030,11 @@ describe(`DataTable`, () => {
     it(`clears the grouped-header offset when the final group is hidden`, async () => {
       vi.spyOn(HTMLElement.prototype, `clientHeight`, `get`).mockReturnValue(24)
       const state = $state({ hidden_columns: [] as string[] })
-      const columns = [{ id: `Name`, label: `Name` }, grouped(`Mass`, `Physical`, `Mass`)]
-      mount_table(bind_props({ data: [{ Name: `Fe`, Mass: 55.85 }], columns }, state))
-      await tick()
+      const columns = [...plain_columns(`Name`), grouped(`Mass`, `Physical`, `Mass`)]
+      mount_table({ data: [{ Name: `Fe`, Mass: 55.85 }], columns }, state)
       const table = doc_query(`table`)
       expect(table.getAttribute(`style`)).toContain(`--group-header-height: 24px`)
-      state.hidden_columns = [`Mass (Physical)`]
-      await tick()
+      await update(state, { hidden_columns: [`Mass (Physical)`] })
       expect(table.getAttribute(`style`)).toContain(`--group-header-height: 0px`)
     })
   })
@@ -2286,13 +2050,8 @@ describe(`DataTable`, () => {
   })
 
   it(`shows an empty row with colspan over every column, select and row-number`, () => {
-    mount_table({
-      data: [],
-      columns: sample_columns,
-      show_row_select: true,
-      row_key: `Model`,
-      show_row_numbers: true,
-    })
+    const leading = { show_row_select: true, row_key: `Model`, show_row_numbers: true }
+    mount_sample({ data: [], ...leading })
     const cell = doc_query(`.empty-row td`)
     expect(cell.textContent?.trim()).toBe(`No data`)
     expect(cell.getAttribute(`colspan`)).toBe(`5`) // 3 data + select + row number
@@ -2310,10 +2069,7 @@ describe(`DataTable`, () => {
         { A: 1, B: 2 },
         { A: 3, B: 4 },
       ],
-      columns: [
-        { id: `A`, label: `A` },
-        { id: `B`, label: `B`, group: `G` },
-      ],
+      columns: [...plain_columns(`A`), { id: `B`, label: `B`, group: `G` }],
       summary: true,
       row_key: `A`,
       ...flags,
@@ -2330,11 +2086,11 @@ describe(`DataTable`, () => {
       [``, `G`],
     ])
     const summary_pad = leading.slice(1).map(() => ``)
-    expect(texts(`tfoot .summary-row td`)).toEqual([...summary_pad, `mean`, `2`, `3`])
+    expect(summary_cells()).toEqual([...summary_pad, `mean`, `2`, `3`])
   })
 
   describe(`Keyboard Navigation`, () => {
-    it.each([`Enter`, ` `])(`focusable rows trigger on_row_click on %j`, async (key) => {
+    it(`focusable rows trigger on_row_click on Enter and Space`, async () => {
       const on_row_click = vi.fn()
       mount_sample({ on_row_click })
 
@@ -2342,9 +2098,11 @@ describe(`DataTable`, () => {
       // one tab stop for the table (roving), not one per row
       const tab_stops = [...rows].map((row) => row.getAttribute(`tabindex`))
       expect(tab_stops).toEqual([`0`, `-1`, `-1`])
-      await press(rows[0], key)
-
-      expect(on_row_click.mock.calls.map((call) => call[1])).toEqual([sample_data[0]])
+      await press(rows[0], `Enter`)
+      await press(rows[1], ` `)
+      expect(on_row_click.mock.calls.map((call) => call[1])).toEqual(
+        sample_data.slice(0, 2),
+      )
       // a focused row takes the tab stop, re-applying only the two changed rows' attributes
       const attribute_updates = count_attribute_updates([...rows])
       rows[1].focus()
@@ -2353,36 +2111,44 @@ describe(`DataTable`, () => {
       expect(attribute_updates.map(Boolean)).toEqual([true, true, false])
     })
 
-    // Row actions are delegated to <tbody> and resolve their row from the DOM, so a table
-    // rendered inside a cell snippet (whose own <tr>s carry no index) and a row whose data
-    // columns are all hidden must still map back to the right row object
-    it(`resolves row actions through nested tables and rows without data cells`, async () => {
-      const on_row_click = vi.fn()
-      const on_row_double_click = vi.fn()
-      const data = [{ A: 1 }, { A: 2 }]
-      const cell = createRawSnippet((_args: () => CellSnippetArgs) => ({
-        render: () => `<table><tbody><tr><td class="inner">x</td></tr></tbody></table>`,
-      }))
-      const state = $state({ hidden_columns: [] as string[] })
-      const props = { data, columns: plain_columns(`A`), cell, show_row_select: true }
-      mount_table(
-        bind_props({ ...props, on_row_click, on_row_double_click, row_key: `A` }, state),
+    // Row actions are delegated to <tbody> and resolve their row from the DOM. A DataTable
+    // nested in a cell (a per-row mini table) carries its own data-row-idx / data-col-idx, so
+    // lookups must stop at their own <tbody>, and a row whose data columns are all hidden must
+    // still map back to its row object.
+    it(`resolves rows and cells through nested tables and rows without data cells`, async () => {
+      const [on_row_click, on_row_double_click] = [vi.fn(), vi.fn()]
+      const data = [{ A: 1 }, { A: 2 }, { A: 3 }]
+      const cell = raw_snippet(
+        `<table><tbody><tr data-row-idx="0"><td data-row-idx="0" data-col-idx="0" class="inner">x</td></tr></tbody></table>`,
       )
-      await tick()
-      const inner = document.querySelectorAll<HTMLElement>(`td.inner`)[1]
+      const state = $state({ hidden_columns: [] as string[], keyboard_cells: false })
+      const props = { data, columns: plain_columns(`A`), cell, show_row_select: true }
+      mount_table({ ...props, on_row_click, on_row_double_click, row_key: `A` }, state)
+      const inner = document.querySelectorAll<HTMLElement>(`td.inner`)[2]
       inner.click()
       inner.dispatchEvent(pointer_event(`dblclick`, 0, 0))
       press_key(inner, `Enter`)
-      expect(on_row_click.mock.calls.map((call) => call[1])).toEqual([data[1], data[1]])
-      expect(on_row_double_click.mock.calls.map((call) => call[1])).toEqual([data[1]])
+      const rows_of = ({ mock }: typeof on_row_click) => mock.calls.map((call) => call[1])
+      expect(rows_of(on_row_click)).toEqual([data[2], data[2]])
+      expect(rows_of(on_row_double_click)).toEqual([data[2]])
+
+      // a drag started in the inner cell selects the outer cell it sits in, not (0, 0)
+      await update(state, { keyboard_cells: true })
+      inner.dispatchEvent(pointer_event(`pointerdown`, 0, 0, { button: 0 }))
+      await fire(globalThis, pointer_event(`pointerup`, 0, 0))
+      const outer_cell = inner.closest(`table`)?.closest(`td`)
+      expect([...document.querySelectorAll(`td.cell-selected`)]).toEqual([outer_cell])
+      outer_cell?.focus()
+      await press(cell_at(2, 0), `ArrowUp`)
+      expect(document.activeElement).toBe(
+        row_at(1).querySelector(`:scope > [data-col-idx]`),
+      )
 
       on_row_click.mockClear()
-      state.hidden_columns = [`A`]
-      await tick()
-      const last_row = doc_query(`tbody tr[data-row-idx="1"]`)
-      expect(last_row.querySelector(`td[data-row-idx]`)).toBeNull()
-      last_row.click()
-      expect(on_row_click.mock.calls.map((call) => call[1])).toEqual([data[1]])
+      await update(state, { hidden_columns: [`A`] })
+      expect(row_at(1).querySelector(`td[data-row-idx]`)).toBeNull()
+      row_at(1).click()
+      expect(rows_of(on_row_click)).toEqual([data[1]])
     })
 
     // A live refresh (a trajectory frame) hands over fresh rows: those equal to the shown ones
@@ -2396,32 +2162,24 @@ describe(`DataTable`, () => {
         ],
       })
       const [first] = state.data
-      mount_table(
-        bind_props(
-          { columns: plain_columns(`A`, `B`), row_key: `A`, on_row_click },
-          state,
-        ),
-      )
-      await tick()
-      state.data = [
-        { A: 1, B: 1 },
-        { A: 2, B: 0 }, // signed zero is visible to custom formatters
-      ]
-      await tick()
-      for (const idx of [0, 1]) doc_query(`tbody tr[data-row-idx="${idx}"]`).click()
+      mount_table({ columns: plain_columns(`A`, `B`), row_key: `A`, on_row_click }, state)
+      await update(state, {
+        data: [
+          { A: 1, B: 1 },
+          { A: 2, B: 0 }, // signed zero is visible to custom formatters
+        ],
+      })
+      for (const idx of [0, 1]) row_at(idx).click()
       const [[, kept], [, changed]] = on_row_click.mock.calls
       expect(kept).toBe(first)
       expect(changed).toBe(state.data[1])
       // a class row's getter is no own value, so equal own fields don't vouch for its cell
       const scored = (score: number) => Object.assign(new GetterRow(score), { A: 1 })
-      state.data = [scored(1)]
-      await tick()
-      state.data = [scored(5)]
-      await tick()
+      await update(state, { data: [scored(1)] })
+      await update(state, { data: [scored(5)] })
       expect(cell_at(0, 1).textContent?.trim()).toBe(`5`)
       // A plain replacement has the same own keys but no inherited B.
-      state.data = [{ A: 1 }]
-      await tick()
+      await update(state, { data: [{ A: 1 }] })
       expect(cell_at(0, 1).textContent?.trim()).toBe(`n/a`)
       // a refresh repeating an id names it (not the keyed each's generic error), rows kept
       expect(() => {
@@ -2434,52 +2192,13 @@ describe(`DataTable`, () => {
       expect(texts(`tbody td`)).toEqual([`1`, `n/a`])
     })
 
-    // A DataTable nested in a cell (a per-row mini table) carries its own data-row-idx /
-    // data-col-idx attributes, so the outer lookups must stop at their own <tbody> instead of
-    // resolving the inner table's coordinates against the outer rows
-    it(`ignores the indices of a nested DataTable when resolving rows and cells`, async () => {
-      const on_row_click = vi.fn()
-      const data = [{ A: 1 }, { A: 2 }, { A: 3 }]
-      // the inner markup mirrors what a nested DataTable renders for its own first row
-      const cell = createRawSnippet((_args: () => CellSnippetArgs) => ({
-        render: () =>
-          `<table><tbody><tr data-row-idx="0"><td data-row-idx="0" data-col-idx="0" class="inner">x</td></tr></tbody></table>`,
-      }))
-      mount_table({
-        data,
-        columns: plain_columns(`A`),
-        on_row_click,
-        cell,
-        keyboard_cells: true,
-      })
-      await tick()
-      const inner = document.querySelectorAll<HTMLElement>(`td.inner`)[2]
-      inner.click()
-      expect(on_row_click.mock.calls.map((call) => call[1])).toEqual([data[2]])
-
-      // a drag started in the inner cell selects the outer cell it sits in, not (0, 0)
-      inner.dispatchEvent(pointer_event(`pointerdown`, 0, 0, { button: 0 }))
-      await fire(globalThis, pointer_event(`pointerup`, 0, 0))
-      const selected = [...document.querySelectorAll<HTMLElement>(`td.cell-selected`)]
-      expect(selected.map((selected_cell) => selected_cell.dataset.rowIdx)).toEqual([`2`])
-      expect(selected[0].classList.contains(`inner`)).toBe(false)
-
-      // keyboard: ArrowUp from the outer row 2 cell lands on the outer row 1 cell
-      cell_at(2, 0).focus()
-      await press(cell_at(2, 0), `ArrowUp`)
-      expect(document.activeElement).toBe(cell_at(1, 0))
-    })
-
     // Focus, keys and right-clicks on a link in a cell stay the link's: no tab stop move,
     // cell step, row action or column menu. Keys a row doesn't use pass through it too.
     it(`leaves focus, keys and right-clicks on a link in a cell to the link`, async () => {
       const on_row_click = vi.fn()
-      const cell = createRawSnippet((_args: () => CellSnippetArgs) => ({
-        render: () => `<a href="#row">link</a>`,
-      }))
+      const cell = raw_snippet(`<a href="#row">link</a>`)
       const props = { data: [{ A: 1 }, { A: 2 }], columns: plain_columns(`A`), cell }
       mount_table({ ...props, on_row_click, keyboard_cells: true })
-      await tick()
       const link = doc_query<HTMLAnchorElement>(`tbody tr[data-row-idx="1"] a`)
       link.focus()
       await tick()
@@ -2495,26 +2214,7 @@ describe(`DataTable`, () => {
       ]).toEqual([false, false, false])
       expect([document.activeElement, n_selected()]).toEqual([link, 0])
       expect(document.querySelector(`.action-menu`)).toBeNull()
-      expect(key(doc_query(`tbody tr[data-row-idx="0"]`), `x`)).toBe(false)
-      expect(on_row_click).not.toHaveBeenCalled()
-    })
-
-    // A row-select checkbox toggles its row itself; the click or key it bubbles into the row
-    // must not fire on_row_click too, or a toggling row action undoes the checkbox
-    it(`row-select checkbox clicks and keys skip on_row_click`, async () => {
-      const on_row_click = vi.fn()
-      const state = $state({ selected_ids: [] as RowId[] })
-      const props = {
-        data: [{ A: 1 }, { A: 2 }],
-        columns: plain_columns(`A`),
-        on_row_click,
-      }
-      mount_table(bind_props({ ...props, show_row_select: true, row_key: `A` }, state))
-      await tick()
-      const checkbox = doc_query<HTMLInputElement>(`tbody tr[data-row-idx="1"] input`)
-      checkbox.click()
-      await press(checkbox, ` `)
-      expect(state.selected_ids).toEqual([2])
+      expect(key(row_at(0), `x`)).toBe(false)
       expect(on_row_click).not.toHaveBeenCalled()
     })
   })
@@ -2525,23 +2225,17 @@ describe(`DataTable`, () => {
   it(`on_row_hover follows data changes under the pointer and clears on unmount`, async () => {
     const on_row_hover = vi.fn()
     const state = $state({ data: [{ A: 1 }, { A: 2 }] })
-    const unmount = mount_table(
-      bind_props({ columns: plain_columns(`A`), on_row_hover }, state),
-    )
-    await tick()
-    const over = (row_idx: number) =>
-      hover(doc_query(`tbody tr[data-row-idx="${row_idx}"] td`))
+    const unmount = mount_table({ columns: plain_columns(`A`), on_row_hover }, state)
+    const over = (row_idx: number) => hover(cell_at(row_idx, 0))
     over(1)
     over(1) // still the same row: not re-reported
-    state.data = [...state.data] // nor while new data keeps the same row under the pointer
-    await tick()
+    // nor while new data keeps the same row under the pointer
+    await update(state, { data: [...state.data] })
     expect(on_row_hover.mock.calls).toEqual([[{ A: 2 }]])
-    state.data = [{ A: 3 }, { A: 4 }]
-    await tick()
+    await update(state, { data: [{ A: 3 }, { A: 4 }] })
     expect(on_row_hover.mock.lastCall).toEqual([{ A: 4 }])
     // the row is gone: nothing is under the pointer any more
-    state.data = [{ A: 5 }]
-    await tick()
+    await update(state, { data: [{ A: 5 }] })
     expect(on_row_hover.mock.lastCall).toEqual([null])
     over(0)
     // leaving the body clears the hover once
@@ -2569,8 +2263,7 @@ describe(`DataTable`, () => {
     }
     const data = [{ id: 1 }, { id: 2 }, { id: 3 }, offscreen_row]
     const props = { data, columns: plain_columns(`id`), pagination: { page_size: 3 } }
-    mount_table(bind_props({ ...props, row_key: `id` }, state))
-    await tick()
+    mount_table({ ...props, row_key: `id` }, state)
     const shaded = () =>
       [...document.querySelectorAll(`tbody tr[data-row-idx]`)].map((row) =>
         row.classList.contains(`hovered`),
@@ -2585,8 +2278,7 @@ describe(`DataTable`, () => {
       [1, [true, false, false]],
       [null, [false, false, false]],
     ] as const) {
-      state.highlighted_row_id = row_id
-      await tick()
+      await update(state, { highlighted_row_id: row_id })
       expect(shaded()).toEqual(expected)
     }
     expect(offscreen_reads).toBe(0)
@@ -2611,21 +2303,18 @@ describe(`DataTable`, () => {
       return rect(100 * Number(this.getAttribute(`data-row-idx`)) - 20, 50)
     })
     const props = { data, columns: plain_columns(`id`), on_row_hover: () => {} }
-    mount_table(bind_props({ ...props, row_key: `id` }, state))
-    await tick()
+    mount_table({ ...props, row_key: `id` }, state)
     const scroller = doc_query<HTMLDivElement>(`.table-scroll`)
     for (const [row_id, scroll_top] of [
       [3, 130], // bottom 330 sinks 130px below the view
       [1, 130], // inside the view
       [0, 80], // top -20 hides 50px under the header
     ]) {
-      state.highlighted_row_id = row_id
-      await tick()
+      await update(state, { highlighted_row_id: row_id })
       expect(scroller.scrollTop).toBe(scroll_top)
     }
-    hover(doc_query(`tbody tr[data-row-idx="2"] td`))
-    state.highlighted_row_id = 2
-    await tick()
+    hover(cell_at(2, 0))
+    await update(state, { highlighted_row_id: 2 })
     expect(scroller.scrollTop).toBe(80)
   })
 
@@ -2638,7 +2327,7 @@ describe(`DataTable`, () => {
     ]
     const rendered_models = () => col_values(`Model`)
 
-    it(`binds visible_rows to the filtered rows in sort order across all pages`, async () => {
+    it(`binds visible_rows to the filtered rows in sort order across all pages`, () => {
       const state = $state({ visible_rows: [] as RowData[] })
       const filter = { kind: `category` as const, values: [`alpha`] }
       const props = {
@@ -2647,8 +2336,7 @@ describe(`DataTable`, () => {
         column_prefs: { Tier: { filter } },
       }
       const sort = [{ column: `Score`, dir: `desc` as const }]
-      mount_table(bind_props({ ...props, sort, pagination: { page_size: 1 } }, state))
-      await tick()
+      mount_table({ ...props, sort, pagination: { page_size: 1 } }, state)
       expect(state.visible_rows.map((row) => row.Model)).toEqual([`C`, `A`])
       expect(rendered_models()).toEqual([`C`]) // one page rendered, all rows reported
     })
@@ -2662,19 +2350,28 @@ describe(`DataTable`, () => {
         summary: [`mean`, `median`, `count`] as SummaryStat[],
         column_prefs: {} satisfies Record<string, ColumnPrefs>,
       })
-      mount_table(props)
-      const summary_cells = () => texts(`tfoot .summary-row td`)
+      mount_table({}, props)
       const all_rows = [`mean`, `20`, ``, `median`, `20`, ``, `count`, `3`, ``]
       expect(summary_cells()).toEqual(all_rows)
       // a range filter, even an open one, drops cells without a number
       expect(rendered_models()).toEqual([`A`, `B`, `C`, `D`])
-      props.column_prefs = { Score: { filter: { kind: `numeric` } } }
-      await tick()
+      await update(props, { column_prefs: { Score: { filter: { kind: `numeric` } } } })
       expect(rendered_models()).toEqual([`A`, `B`, `C`])
-      props.column_prefs = { Score: { filter: { kind: `numeric`, min: 20 } } }
-      await tick()
+      await update(props, {
+        column_prefs: { Score: { filter: { kind: `numeric`, min: 20 } } },
+      })
       const filtered = [`mean`, `25`, ``, `median`, `25`, ``, `count`, `2`, ``]
       expect(summary_cells()).toEqual(filtered)
+      // JSON writes -Infinity and Infinity alike (null), which kept the old filter cached
+      for (const [max, shown] of [
+        [-Infinity, []],
+        [Infinity, [`A`, `B`, `C`]],
+      ] as const) {
+        await update(props, {
+          column_prefs: { Score: { filter: { kind: `numeric`, max } } },
+        })
+        expect(rendered_models()).toEqual(shown)
+      }
     })
 
     // parsed text is reused per row index across data updates, so a cell that changed, moved or
@@ -2691,7 +2388,7 @@ describe(`DataTable`, () => {
         summary: [`mean`, `count`] as SummaryStat[],
         column_prefs,
       })
-      mount_table(props)
+      mount_table({}, props)
       for (const [scores, shown, mean] of [
         [[`1 ± 0.1`, `2 ± 0.1`, `30 ± 0.1`], [`2 ± 0.1`, `30 ± 0.1`], `16`],
         [[`1 ± 0.1`, `8 ± 0.1`, `30 ± 0.1`], [`8 ± 0.1`, `30 ± 0.1`], `19`], // same index, new text
@@ -2700,10 +2397,9 @@ describe(`DataTable`, () => {
         [[`6 ± 0.1`], [`6 ± 0.1`], `6`], // missing to number, shorter
         [[`6 ± 0.1`, `1 ± 0.1`, `10 ± 0.1`], [`6 ± 0.1`, `10 ± 0.1`], `8`], // a dropped row's index returns
       ] as const) {
-        props.data = score_rows(...scores)
-        await tick()
+        await update(props, { data: score_rows(...scores) })
         expect(col_values(`Score`), scores.join(`, `)).toEqual(shown)
-        expect(texts(`tfoot .summary-row td`), scores.join(`, `)).toEqual([
+        expect(summary_cells(), scores.join(`, `)).toEqual([
           `mean`,
           mean,
           `count`,
@@ -2711,25 +2407,9 @@ describe(`DataTable`, () => {
         ])
       }
       // one word makes the column text: no statistics, left-aligned
-      props.column_prefs = {}
-      props.data = score_rows(`6 ± 0.1`, `word`)
-      await tick()
-      expect(texts(`tfoot .summary-row td`)).toEqual([`mean`, ``, `count`, ``])
+      await update(props, { column_prefs: {}, data: score_rows(`6 ± 0.1`, `word`) })
+      expect(summary_cells()).toEqual([`mean`, ``, `count`, ``])
       expect(cell_at(0, 1).classList.contains(`numeric-col`)).toBe(false)
-    })
-
-    // JSON writes -Infinity and Infinity alike (null), which kept the old filter cached
-    it(`re-filters when a bound swaps between -Infinity and Infinity`, async () => {
-      const props = $state({
-        data: metric_rows,
-        columns: metrics,
-        column_prefs: { Score: { filter: { kind: `numeric` as const, max: -Infinity } } },
-      })
-      mount_table(props)
-      expect(rendered_models()).toEqual([])
-      props.column_prefs = { Score: { filter: { kind: `numeric`, max: Infinity } } }
-      await tick()
-      expect(rendered_models()).toEqual([`A`, `B`, `C`])
     })
 
     it(`normalizes columns independently and enables median summaries on demand`, async () => {
@@ -2741,23 +2421,22 @@ describe(`DataTable`, () => {
           Linear: value,
         })),
         columns: [
-          { id: `Name`, label: `Name` },
+          ...plain_columns(`Name`),
           { id: `Quantile`, label: `Quantile`, normalize: `quantile`, render_as: `bar` },
           { id: `Linear`, label: `Linear`, render_as: `bar` },
         ] as Column[],
         summary: [] as SummaryStat[],
       })
-      mount_table(props)
+      mount_table({}, props)
       // the data bar's length is the value's place in the column's domain
       const fill = (row_idx: number, col_idx: number) =>
         cell_at(row_idx, col_idx).querySelector<HTMLElement>(`.data-bar`)?.style.width
       expect(fill(19, 1)).toBe(fill(20, 1)) // 95 and the outlier saturate above q95
       expect(fill(19, 2)).not.toBe(fill(20, 2)) // minmax keeps the full domain
       props.columns[1].normalize = `minmax`
-      props.summary = [`median`]
-      await tick()
+      await update(props, { summary: [`median`] })
       expect(fill(19, 1)).toBe(fill(19, 2))
-      expect(texts(`tfoot .summary-row td`)).toEqual([`median`, `50`, `50`])
+      expect(summary_cells()).toEqual([`median`, `50`, `50`])
       // A later column widens the shared domain of columns already processed.
       props.columns[1].domain_group = `values`
       props.columns[2].domain_group = `values`
@@ -2775,6 +2454,7 @@ describe(`DataTable`, () => {
       [`lower`, [10, 20, 30], [`100%`, `50%`, `0%`], `10`, `bar`],
       [undefined, [10, 20, 30], [`0%`, `50%`, `100%`], undefined, `both`],
       [`higher`, [10, null, 30], [`0%`, `100%`], `30`, `bar`],
+      [`higher`, [10, Infinity, 30], [`0%`, `100%`], `30`, `bar`], // no end of the domain
       // equal values span no range: every bar is full, even where lower is better
       [`lower`, [5, 5, 5], [`100%`, `100%`, `100%`], `5`, `bar`],
     ] as const)(
@@ -2783,7 +2463,7 @@ describe(`DataTable`, () => {
         mount_table({
           data: metric_rows.map((row, idx) => ({ ...row, Score: scores[idx] })),
           columns: [
-            { id: `Model`, label: `Model` },
+            ...plain_columns(`Model`),
             { id: `Score`, label: `Score`, better, render_as, highlight_best: true },
           ],
         })
@@ -2804,68 +2484,31 @@ describe(`DataTable`, () => {
       },
     )
 
-    const unsorted_rows = [
-      { Model: `A`, Score: 20, Tier: `alpha` },
-      { Model: `B`, Score: 10, Tier: `beta` },
-      { Model: `C`, Score: 30, Tier: `alpha` },
-    ]
-    it.each([
-      {
-        desc: `clears the sort on the third click`,
-        data: unsorted_rows,
-        columns: metrics,
-        sort: [],
-        initial: [`A`, `B`, `C`],
-        states: [
-          [[`C`, `A`, `B`], `↑`],
-          [[`B`, `A`, `C`], `↓`],
-          [[`A`, `B`, `C`], ``],
-        ] as const,
-      },
-      {
-        // The gradient-direction pref (context menu) overrides the column config for sorting
+    it.each<[string, Partial<TableProps>, string[]]>([
+      [`clears the sort on the third click`, {}, [`ABC`, `CAB ↑`, `BAC ↓`, `ABC`]],
+      [
+        // the gradient-direction pref (context menu) overrides the column config for sorting
         // too, not just for the colors
-        desc: `starts ascending when column_prefs marks lower as better`,
-        data: unsorted_rows,
-        columns: metrics,
-        column_prefs: { Score: { better: `lower` as const } },
-        sort: [],
-        initial: [`A`, `B`, `C`],
-        states: [
-          [[`B`, `A`, `C`], `↓`],
-          [[`C`, `A`, `B`], `↑`],
-          [[`A`, `B`, `C`], ``],
-        ] as const,
-      },
-      {
-        // An initial sort cycles like a clicked one, back to the data's order on the second
-        // click. Data arrives ascending, so the initial order proves it sorts desc.
-        desc: `cycles an initial sort through to the data's order`,
-        data: [
-          { Model: `B`, Score: 10 },
-          { Model: `A`, Score: 20 },
-        ],
-        columns: plain_columns(`Model`, `Score`),
-        sort: [{ column: `Score`, dir: `desc` as const }],
-        initial: [`A`, `B`],
-        states: [
-          [[`B`, `A`], `↓`],
-          [[`B`, `A`], ``],
-          [[`A`, `B`], `↑`],
-        ] as const,
-      },
-    ])(`$desc`, async ({ desc: _desc, initial, states, ...props }) => {
-      mount_table(props)
-      const header = doc_query(`th[data-col-id="Score"]`)
-      expect(rendered_models()).toEqual(initial)
-      expect(/[↑↓]/.exec(header.textContent ?? ``)?.[0] ?? ``).toBe(
-        props.sort.length ? `↑` : ``,
-      )
-      for (const [expected, arrow] of states) {
-        await click(header)
-        expect(rendered_models()).toEqual(expected)
-        expect(/[↑↓]/.exec(header.textContent ?? ``)?.[0] ?? ``).toBe(arrow)
+        `starts ascending when column_prefs mark lower as better`,
+        { column_prefs: { Score: { better: `lower` } } },
+        [`ABC`, `BAC ↓`, `CAB ↑`, `ABC`],
+      ],
+      [
+        `cycles an initial sort like a clicked one, through to the data's order`,
+        { sort: [{ column: `Score`, dir: `desc` }] },
+        [`CAB ↑`, `BAC ↓`, `ABC`, `CAB ↑`],
+      ],
+    ])(`%s`, async (_desc, props, states) => {
+      const data = [20, 10, 30].map((Score, idx) => ({ Model: `ABC`[idx], Score }))
+      mount_table({ data, columns: plain_columns(`Model`, `Score`), ...props })
+      const header = header_of(`Score`)
+      const shown: string[] = []
+      for (const idx of states.keys()) {
+        if (idx > 0) await click(header)
+        const arrow = /[↑↓]/.exec(header.textContent ?? ``)?.[0] ?? ``
+        shown.push(`${rendered_models().join(``)} ${arrow}`.trim())
       }
+      expect(shown).toEqual(states)
     })
 
     // column_prefs holds widths and colors as well as filters, so a resize must not look
@@ -2894,35 +2537,28 @@ describe(`DataTable`, () => {
         summary: true,
         column_prefs: {} satisfies Record<string, ColumnPrefs>,
       })
-      mount_table(props)
-      await tick()
+      mount_table({}, props)
       const cell = cell_at(1, 1)
       await fire(cell, pointer_event(`pointerdown`, 0, 0, { button: 0 }))
       expect(n_selected()).toBe(1)
 
       offscreen_reads = 0
-      props.column_prefs = { Score: { width: 180 } } // a resize, not a filter
-      await tick()
+      await update(props, { column_prefs: { Score: { width: 180 } } }) // a resize, not a filter
       expect(n_selected()).toBe(1)
       expect(cell.style.width).toBe(`180px`)
-      props.column_prefs = {
-        Score: { width: 180, better: `lower`, color_scale: `interpolatePlasma` },
-      }
-      await tick()
+      await update(props, {
+        column_prefs: {
+          Score: { width: 180, better: `lower`, color_scale: `interpolatePlasma` },
+        },
+      })
       expect(offscreen_reads).toBe(0)
       expect(search_reads).toBe(0) // an empty query never reads search-only keys
       expect(n_selected()).toBe(1)
-      expect(
-        document.querySelector(`td.best-cell[data-col="Score"]`)?.textContent?.trim(),
-      ).toBe(`10`)
-      expect(document.querySelector(`tfoot td:nth-child(2)`)?.textContent?.trim()).toBe(
-        `25`,
-      )
+      expect(doc_query(`td.best-cell[data-col="Score"]`).textContent?.trim()).toBe(`10`)
+      expect(summary_cells()[1]).toBe(`25`)
       props.data[3] = { Model: `D`, Score: 80, Hidden: `updated` }
       await tick()
-      expect(document.querySelector(`tfoot td:nth-child(2)`)?.textContent?.trim()).toBe(
-        `35`,
-      )
+      expect(summary_cells()[1]).toBe(`35`)
     })
 
     // ColumnFilter's scoped rules outrank the .header-popover ones, so the panel follows the
@@ -2936,19 +2572,14 @@ describe(`DataTable`, () => {
     // Past the auto-detect cap a checklist would be unusable, but a column explicitly
     // configured as `category` must still get its full option list rather than an empty panel.
     it(`lists every option for an explicitly categorical column past the cap`, async () => {
-      const many = Array.from({ length: 60 }, (_unused_value, idx) => ({
-        Tag: `t${idx}`,
-        Score: idx,
-      }))
       mount_table({
-        data: many,
+        data: Array.from({ length: 60 }, (_, idx) => ({ Tag: `t${idx}`, Score: idx })),
         columns: [
           { id: `Tag`, label: `<i>Tag</i> &amp; ID`, filter: `category` },
-          { id: `Score`, label: `Score` },
+          ...plain_columns(`Score`),
         ],
         show_filters: true,
       })
-      await tick()
       const trigger = doc_query<HTMLButtonElement>(`.column-filter-trigger`)
       expect(trigger.getAttribute(`aria-label`)).toBe(`Filter Tag & ID`) // as rendered
       await click(trigger)
@@ -2978,53 +2609,38 @@ describe(`DataTable`, () => {
         { id: `Model`, label: `Model`, filter: `text` },
         ...metrics.slice(1),
       ]
-      mount_table(bind_props({ data: metric_rows, columns, show_filters: true }, state))
+      mount_table({ data: metric_rows, columns, show_filters: true }, state)
       const headers = document.querySelectorAll<HTMLElement>(`th`)
       const open_panel = async (header_cell: HTMLElement) => {
-        await click(
-          header_cell.querySelector<HTMLButtonElement>(`.column-filter-trigger`),
-        )
+        await click(header_cell.querySelector<HTMLElement>(`.column-filter-trigger`))
         expect(document.querySelectorAll(`.column-filter-panel`)).toHaveLength(1) // one at a time
-        return doc_query(`.column-filter-panel`)
+        return document.querySelectorAll<HTMLInputElement>(`.column-filter-panel input`)
       }
       const set_input = (input: HTMLInputElement, value: string) =>
         fire_input(input, value, `input`)
+      const filter_of = (col_id: string) => state.column_prefs[col_id]?.filter
 
-      const [min_input, max_input] = (
-        await open_panel(headers[1])
-      ).querySelectorAll<HTMLInputElement>(`input[type="number"]`)
+      const [min_input, max_input] = await open_panel(headers[1])
       expect(min_input.getAttribute(`placeholder`)).toBe(`10`)
       await set_input(min_input, `15`)
       expect(rendered_models()).toEqual([`B`, `C`])
       await set_input(max_input, `25`)
-      expect(state.column_prefs.Score?.filter).toEqual({
-        kind: `numeric`,
-        min: 15,
-        max: 25,
-      })
+      expect(filter_of(`Score`)).toEqual({ kind: `numeric`, min: 15, max: 25 })
       await set_input(min_input, ``)
       await set_input(max_input, `abc`) // neither bound left: the filter is dropped entirely
-      expect(state.column_prefs.Score?.filter).toBeUndefined()
+      expect(filter_of(`Score`)).toBeUndefined()
       expect(rendered_models()).toEqual([`A`, `B`, `C`])
 
-      const [alpha_box] = (
-        await open_panel(headers[2])
-      ).querySelectorAll<HTMLInputElement>(`input`)
+      const [alpha_box] = await open_panel(headers[2])
       await click(alpha_box)
-      expect(state.column_prefs.Tier?.filter).toEqual({
-        kind: `category`,
-        values: [`beta`],
-      })
+      expect(filter_of(`Tier`)).toEqual({ kind: `category`, values: [`beta`] })
       expect(rendered_models()).toEqual([`B`])
-      await click(doc_query<HTMLButtonElement>(`.column-filter-clear`))
-      expect(state.column_prefs.Tier?.filter).toBeUndefined()
+      await click(`.column-filter-clear`)
+      expect(filter_of(`Tier`)).toBeUndefined()
 
-      await open_panel(headers[0])
-      await set_input(
-        doc_query<HTMLInputElement>(`.column-filter-panel input[type="search"]`),
-        `c`,
-      )
-      expect(state.column_prefs.Model?.filter).toEqual({ kind: `text`, text: `c` })
+      const [text_input] = await open_panel(headers[0])
+      await set_input(text_input, `c`)
+      expect(filter_of(`Model`)).toEqual({ kind: `text`, text: `c` })
       expect(rendered_models()).toEqual([`C`])
 
       // none of this reached the header: nothing got sorted
@@ -3033,7 +2649,7 @@ describe(`DataTable`, () => {
       ).toEqual(Array(3).fill(`none`))
     })
 
-    it(`omits summary statistics for columns that aren't fully numeric`, async () => {
+    it(`omits summary statistics for columns that aren't fully numeric`, () => {
       const stats_spy = vi.spyOn(data_table_module, `compute_column_stats`)
       mount_table({
         data: [
@@ -3043,11 +2659,10 @@ describe(`DataTable`, () => {
         columns: plain_columns(`Model`, `Score`, `Mixed`),
         summary: [`mean`],
       })
-      await tick()
       // one pass per column holding numbers (not the text-only Model): writing back the
       // resolved column_order re-scans none
       expect(stats_spy).toHaveBeenCalledTimes(2)
-      expect(texts(`tfoot .summary-row td`)).toEqual([`mean`, `15`, ``]) // Mixed has a text value -> no mean
+      expect(summary_cells()).toEqual([`mean`, `15`, ``]) // Mixed has a text value -> no mean
     })
 
     // Keyboard parity: arrows walk the active cell, Shift extends the rectangle,
@@ -3059,8 +2674,7 @@ describe(`DataTable`, () => {
         keyboard_cells: true,
         column_order: [] as string[],
       })
-      mount_table(props)
-      await tick() // let column_order initialize; that write clears any pending selection
+      mount_table({}, props)
 
       // exactly one cell owns the tab stop, and it moves with the arrows
       expect(cell_at(0, 0).getAttribute(`tabindex`)).toBe(`0`)
@@ -3092,29 +2706,21 @@ describe(`DataTable`, () => {
         columns: metrics,
         column_order: [`Tier`, `Tier`, `Ghost`],
       })
-      mount_table(bind_props({}, state))
-      await tick()
-      const header_ids = () =>
-        [...document.querySelectorAll<HTMLElement>(`th[data-col-id]`)].map(
-          (header_cell) => header_cell.dataset.colId,
-        )
+      mount_table({}, state)
       expect(state.column_order).toEqual([`Tier`, `Model`, `Score`])
-      expect(header_ids()).toEqual(state.column_order)
+      expect(texts(`th`)).toEqual(state.column_order)
 
-      state.columns = metrics.filter((col) => col.label !== `Model`)
-      await tick()
+      await update(state, { columns: metrics.filter((col) => col.label !== `Model`) })
       expect(state.column_order).toEqual([`Tier`, `Score`])
-      expect(header_ids()).toEqual([`Tier`, `Score`])
+      expect(texts(`th`)).toEqual([`Tier`, `Score`])
 
-      state.data = [] // while data reloads there are no columns: the persisted order survives
-      state.columns = []
-      await tick()
+      // while data reloads there are no columns: the persisted order survives
+      await update(state, { data: [], columns: [] })
       expect(state.column_order).toEqual([`Tier`, `Score`])
     })
   })
 
   describe(`Export`, () => {
-    // every format by default: the table as an image and its rows as text
     it.each<[TableProps[`export_formats`], string[]]>([
       [
         undefined,
@@ -3124,17 +2730,17 @@ describe(`DataTable`, () => {
         [`csv`, `tsv`],
         [`CSV`, `TSV`],
       ],
-      [[], []],
     ])(`export_formats=%j offers %j`, async (export_formats, labels) => {
       mount_sample({ export_formats })
-      if (labels.length === 0) {
-        expect(document.querySelector(`button[aria-label="Export"]`)).toBeNull()
-        return
-      }
       await toggle_export_pane()
       expect(texts(`.export-item`)).toEqual(labels)
       // an open pane keeps the hover toolbar visible
       expect(doc_query(`.control-buttons`).classList.contains(`force-visible`)).toBe(true)
+    })
+
+    it(`offers no export button without export formats`, () => {
+      mount_sample({ export_formats: [] })
+      expect(document.querySelector(`button[aria-label="Export"]`)).toBeNull()
     })
 
     // the pane's content unmounts on close; what the user set in it must not
@@ -3161,17 +2767,15 @@ describe(`DataTable`, () => {
       ])
     })
 
-    // Shared helper: mount, optionally interact, trigger an export, return its text
-    async function export_table_text(
+    // Mounts the sample table, downloads it in `format` and returns the exported text
+    const export_table_text = async (
+      format: string,
       props: Partial<TableProps>,
-      before_export?: () => Promise<void>,
-      format = `CSV`,
-    ): Promise<string> {
+    ): Promise<string> => {
       const on_export = vi.fn()
       mount_sample({ show_column_toggle: true, on_export, ...props })
-      if (before_export) await before_export()
       await toggle_export_pane()
-      await click(export_button(format))
+      await click(`[aria-label="Download ${format}"]`)
       await vi.waitFor(() => expect(on_export).toHaveBeenCalledOnce())
       const [id, context] = on_export.mock.calls[0]
       const ext = { CSV: `csv`, Markdown: `md`, LaTeX: `tex`, JSON: `json` }[format]
@@ -3181,44 +2785,29 @@ describe(`DataTable`, () => {
 
     // Escaping itself is covered by the exporter unit tests; this checks the download wiring,
     // header markup stripping and numeric-column alignment for every format
+    // oxfmt-ignore
     it.each<[string, RowData, string[]]>([
-      [
-        `CSV`,
-        { Model: `say "hi", ok`, 'E<sub>f</sub> &amp; &Delta;H': 1 },
-        [`Model,Ef & ΔH`, `"say ""hi"", ok",1`],
-      ],
-      [
-        `Markdown`,
-        { Model: `a\nb|c`, 'E<sub>f</sub>': 1 },
-        [`| Model | Ef |`, `| :--- | ---: |`, `| a<br>b\\|c | 1 |`],
-      ],
-      [
-        `LaTeX`,
-        { Model: `Fe_2 & x^2 100%`, 'E<sub>f</sub>': 1 },
-        [
-          `\\begin{tabular}{lr}`,
-          `  \\toprule`,
-          `  Model & Ef \\\\`,
-          `  \\midrule`,
-          `  Fe\\_2 \\& x\\textasciicircum{}2 100\\% & 1 \\\\`,
-          `  \\bottomrule`,
-          `\\end{tabular}`,
-        ],
-      ],
+      [`CSV`, { Model: `say "hi", ok`, 'E<sub>f</sub> &amp; &Delta;H': 1 },
+        [`Model,Ef & ΔH`, `"say ""hi"", ok",1`]],
+      [`Markdown`, { Model: `a\nb|c`, 'E<sub>f</sub>': 1 },
+        [`| Model | Ef |`, `| :--- | ---: |`, `| a<br>b\\|c | 1 |`]],
+      [`LaTeX`, { Model: `Fe_2 & x^2 100%`, 'E<sub>f</sub>': 1 }, [
+        `\\begin{tabular}{lr}`,
+        `  \\toprule`,
+        `  Model & Ef \\\\`,
+        `  \\midrule`,
+        `  Fe\\_2 \\& x\\textasciicircum{}2 100\\% & 1 \\\\`,
+        `  \\bottomrule`,
+        `\\end{tabular}`,
+      ]],
       // JSON keys by column ID and keeps numbers, but string cells lose their markup
-      [
-        `JSON`,
-        { Model: `<b>Fe</b>&amp;O`, 'E<sub>f</sub>': 1 },
-        [`[`, `  {`, `    "Model": "Fe&O",`, `    "E<sub>f</sub>": 1`, `  }`, `]`],
-      ],
+      [`JSON`, { Model: `<b>Fe</b>&amp;O`, 'E<sub>f</sub>': 1 },
+        [`[`, `  {`, `    "Model": "Fe&O",`, `    "E<sub>f</sub>": 1`, `  }`, `]`]],
     ])(
       `downloads %s with stripped headers and aligned numeric columns`,
       async (format, row, expected) => {
-        const text = await export_table_text(
-          { data: [row], columns: plain_columns(...Object.keys(row)) },
-          undefined,
-          format,
-        )
+        const columns = plain_columns(...Object.keys(row))
+        const text = await export_table_text(format, { data: [row], columns })
         expect(text.split(`\n`)).toEqual(expected)
       },
     )
@@ -3248,21 +2837,14 @@ describe(`DataTable`, () => {
       ],
     ])(`exports missing cells to %s`, async (format, expected) => {
       const columns = plain_columns(`Name`, `Score`, `Note`)
-      const text = await export_table_text(
-        { data: missing_rows, columns },
-        undefined,
-        format,
-      )
+      const text = await export_table_text(format, { data: missing_rows, columns })
       expect(text.split(`\n`)).toEqual(expected)
     })
 
     it(`renders, summarizes and exports a numeric column with n/a cells`, async () => {
       const columns = plain_columns(`Name`, `Score`, `Note`)
-      const json = await export_table_text(
-        { data: missing_rows, columns, summary: true },
-        undefined,
-        `JSON`,
-      )
+      const props = { data: missing_rows, columns, summary: true }
+      const json = await export_table_text(`JSON`, props)
       expect(JSON.parse(json)).toEqual([
         { Name: `A`, Score: 1, Note: null },
         { Name: `B`, Score: null, Note: `ok` },
@@ -3275,14 +2857,11 @@ describe(`DataTable`, () => {
         null,
       ])
       expect(score.classList.contains(`numeric-col`)).toBe(true)
-      expect(texts(`tfoot .summary-row td`)).toContain(`1.5`)
+      expect(summary_cells()).toContain(`1.5`)
     })
 
     it(`text formats copy to the clipboard, TSV for pasting into spreadsheet columns`, async () => {
-      mount_table({
-        data: [{ Model: `Model\tA\nB`, Score: 1, Value: 2 }],
-        columns: sample_columns,
-      })
+      mount_sample({ data: [{ Model: `Model\tA\nB`, Score: 1, Value: 2 }] })
       await toggle_export_pane()
       await click(doc_query(`[aria-label="Copy TSV to clipboard"]`))
       await vi.waitFor(() =>
@@ -3293,27 +2872,18 @@ describe(`DataTable`, () => {
     })
 
     // sorted, rows C, B (data order would export B, C); unsorted, data order, not click order
-    it.each<[TableSort[], number[], string[]]>([
-      [[{ column: `Value`, dir: `desc` }], [0, 1], [`Model C`, `Model B`]],
-      [[], [2, 0], [`Model A`, `Model C`]],
+    it.each<[TableSort[], string[], string[]]>([
+      [
+        [{ column: `Value`, dir: `desc` }],
+        [`Model B`, `Model C`],
+        [`Model C`, `Model B`],
+      ],
+      [[], [`Model C`, `Model A`], [`Model A`, `Model C`]],
     ])(
       `exports only the selected rows, in the current sort order %j`,
-      async (sort, clicked_rows, expected) => {
-        const text = await export_table_text(
-          {
-            data: sample_data,
-            columns: sample_columns,
-            show_row_select: true,
-            row_key: `Model`,
-            sort,
-          },
-          async () => {
-            const checkboxes = document.querySelectorAll<HTMLInputElement>(
-              `td.select-col input[type="checkbox"]`,
-            )
-            for (const row_idx of clicked_rows) await click(checkboxes[row_idx])
-          },
-        )
+      async (sort, selected_ids, expected) => {
+        const props = { show_row_select: true, row_key: `Model`, sort, selected_ids }
+        const text = await export_table_text(`CSV`, props)
         const models = text.trim().split(`\n`).slice(1)
         expect(models.map((line) => line.split(`,`)[0])).toEqual(expected)
       },
@@ -3321,167 +2891,115 @@ describe(`DataTable`, () => {
   })
 
   describe(`Controls`, () => {
-    it(`renders the host's controls snippet in the toolbar`, async () => {
-      const controls = createRawSnippet(() => ({
-        render: () => `<span class="host-controls"></span>`,
-      }))
-      mount_table({ data: sample_data.slice(0, 1), columns: sample_columns, controls })
-      await tick()
-      expect(document.querySelector(`.control-buttons .host-controls`)).not.toBeNull()
-    })
-
-    it(`show_controls picks the toolbar mode and controls_props reach the toolbar`, async () => {
+    it(`show_controls picks the toolbar mode, controls and controls_props reach the toolbar`, async () => {
       const state = $state<{ show_controls: `hover` | `always` | `never` }>({
         show_controls: `always`,
       })
       const controls_props = { class: `host-bar`, style: `opacity: 0.5`, id: `bar` }
-      mount_sample(bind_props({ search: true, controls_props }, state))
+      const controls = raw_snippet(`<span class="host-controls"></span>`)
+      mount_sample({ search: true, controls_props, controls }, state)
       const row = doc_query(`.control-buttons`)
       expect([...row.classList]).toEqual(
         expect.arrayContaining([`always-visible`, `host-bar`]),
       )
       expect([row.style.opacity, row.id]).toEqual([`0.5`, `bar`])
-      state.show_controls = `hover`
-      await tick()
+      expect(row.querySelector(`.host-controls`)).not.toBeNull()
+      await update(state, { show_controls: `hover` })
       expect(row.classList.contains(`hover-visible`)).toBe(true)
-      state.show_controls = `never`
-      await tick()
+      await update(state, { show_controls: `never` })
       expect(document.querySelector(`.control-buttons`)).toBeNull()
       expect(document.querySelectorAll(`tbody tr`)).toHaveLength(sample_data.length)
     })
 
-    // Every built-in string goes through `labels`: each key's override must show up in the
-    // rendered text or an attribute (aria-label, title, placeholder, data-title) once the
-    // part using it is on screen. `satisfies` keeps this list in step with the defaults.
-    const new_label = `⟦label⟧`
-    const as_label = () => new_label
-    const label_rows = [
-      { Model: `A`, Score: 1 },
-      { Model: `B`, Score: null },
-      { Model: `C`, Score: 3 },
-    ]
-    const paged = { pagination: { page_size: 1, page_sizes: [1, 2] } }
-    const exporting = {}
-    const selectable = { show_row_select: true }
-    const better = { allow_better_toggle: true }
-    const open_export = () => toggle_export_pane()
-    const open_score_menu = () => open_context_menu(doc_query(`th[data-col-id="Score"]`))
-    // copies a column, then waits for the toast: it mounts before the write settles
-    const copy_toast = async (fail = false) => {
-      if (fail) write_clipboard.mockRejectedValueOnce(new Error(`denied`))
-      await open_score_menu()
-      await click(doc_query(`[role="menuitem"]`))
-      await vi.waitUntil(
-        () => document.querySelector(`.copy-toast`)?.textContent === new_label,
-      )
+    // Every built-in string goes through `labels`: with each replaced by its ⟦key⟧, all must
+    // show up in the rendered text or an attribute (aria-label, title, placeholder,
+    // data-title) once the part using them is on screen
+    type LabelKey = keyof DataTableLabels
+    const marked_labels: Partial<DataTableLabels> = {
+      ...Object.fromEntries(
+        Object.entries(DATA_TABLE_LABELS).map(([key, label]) => [
+          key,
+          typeof label === `function` ? () => `⟦${key}⟧` : `⟦${key}⟧`,
+        ]),
+      ),
+      column_picker: { trigger: `⟦column_picker⟧` },
+      column_filter: { trigger: () => `⟦column_filter⟧` },
+      export_panel: { data: `⟦export_panel⟧` },
     }
-    const dated = {
+    const open_score_menu = () => open_context_menu(header_of(`Score`))
+    // copies a column, then waits for the toast: it mounts before the write settles
+    const copy_toast = async (label: string) => {
+      await open_score_menu()
+      await click(`[role="menuitem"]`)
+      await vi.waitFor(() => expect(texts(`.copy-toast`)).toEqual([label]))
+    }
+    const dated = (datetime_format: DateTimeFormatMode): Partial<TableProps> => ({
       data: [{ Model: `A`, Score: new Date(2024, 0, 2) }],
       columns: [
-        { id: `Model`, label: `Model` },
-        { id: `Score`, label: `Score`, datetime_format: `date` as const },
+        ...plain_columns(`Model`),
+        { id: `Score`, label: `Score`, datetime_format },
       ],
-    }
-    // props to mount with, then how to reveal the labelled part
-    type LabelCase = [Partial<TableProps>, (() => Promise<void>)?]
-    const label_cases = {
-      search: [{ search: true }],
-      clear_search: [{ search: { expanded: true } }],
-      search_placeholder: [{ search: { expanded: true } }],
-      export: [exporting],
-      clear_selected: [{ ...selectable, selected_ids: [`A`] }],
-      select_page: [selectable],
-      deselect_all: [{ ...selectable, selected_ids: [`A`, `B`, `C`] }],
-      select_row: [selectable],
-      row_number: [{ show_row_numbers: true }],
-      resize_column: [{}],
-      missing: [{}],
-      missing_title: [{}],
-      no_data: [{ data: [] }],
-      summary_stat: [{ summary: [`mean`] }],
-      rendered_rows: [
-        {
-          virtual: true,
-          data: Array.from({ length: 100 }, (_, idx) => ({ Model: idx, Score: idx })),
-        },
-      ],
-      first_page: [paged],
-      previous_page: [paged],
-      next_page: [paged],
-      last_page: [paged],
-      page: [paged],
-      of_pages: [paged],
-      total_rows: [paged],
-      rows_per_page: [paged],
-      page_size: [paged],
-      copy: [{}, open_score_menu],
-      copy_column: [{}, open_score_menu],
-      copy_selection: [
-        { keyboard_cells: true },
-        async () => {
-          await press(cell_at(0, 1), `ArrowDown`) // selects one cell
-          await open_context_menu(cell_at(1, 1))
-        },
-      ],
-      better_direction: [better, open_score_menu],
-      higher_is_better: [better, open_score_menu],
-      lower_is_better: [better, open_score_menu],
-      pin_column: [{}, open_score_menu],
-      pin_left: [{}, open_score_menu],
-      pin_right: [{}, open_score_menu],
-      export_pane: [exporting, open_export],
-      context_menu: [{}, open_score_menu],
-      copied: [{}, () => copy_toast()],
-      copy_failed: [{}, () => copy_toast(true)],
-      datetime_format: [
-        dated,
-        async () => {
-          const trigger = doc_query(`.datetime-format-trigger`)
-          trigger.dispatchEvent(new FocusEvent(`focusin`, { bubbles: true }))
-          await tick()
-        },
-      ],
-      datetime_format_for: [dated],
-      datetime_mode: [dated, () => click(`.datetime-format-trigger`)],
-      relative_time: [
-        {
-          ...dated,
-          columns: [
-            { id: `Model`, label: `Model` },
-            { id: `Score`, label: `Score`, datetime_format: `relative` as const },
-          ],
-        },
-      ],
-      column_picker: [{ show_column_toggle: true }],
-      column_filter: [{ show_filters: true }],
-      export_panel: [exporting, open_export],
-    } satisfies Record<keyof DataTableLabels, LabelCase>
-    // the override: a message function where the default is one, a nested record's trigger
-    const nested_labels: Partial<DataTableLabels> = {
-      column_picker: { trigger: new_label },
-      column_filter: { trigger: as_label },
-      export_panel: { data: new_label },
-    }
-    it.each(Object.entries<LabelCase>(label_cases))(
-      `labels.%s replaces its built-in text`,
-      async (key, [props, open]) => {
-        const default_label: unknown = Reflect.get(DATA_TABLE_LABELS, key)
-        const override = Reflect.get(nested_labels, key)
-        const labels = {
-          [key]: override ?? (typeof default_label === `function` ? as_label : new_label),
-        }
+    })
+    const selectable = { show_row_select: true, show_row_numbers: true }
+    // props to mount with, the labels they show, and how to reveal the labelled part
+    // oxfmt-ignore
+    const label_cases: [string, Partial<TableProps>, LabelKey[], (() => Promise<void>)?][] = [
+      [`table and toolbar`, { search: true, summary: true, show_column_toggle: true, show_filters: true },
+        [`search`, `export`, `column_picker`, `column_filter`, `resize_column`, `missing`,
+          `missing_title`, `summary_stat`]],
+      [`open search box`, { search: { expanded: true } }, [`clear_search`, `search_placeholder`]],
+      [`partial row selection`, { ...selectable, selected_ids: [`A`] },
+        [`clear_selected`, `select_page`, `select_row`, `row_number`]],
+      [`full row selection`, { ...selectable, selected_ids: [`A`, `B`, `C`] }, [`deselect_all`]],
+      [`empty table`, { data: [] }, [`no_data`]],
+      [`virtualized rows`, { virtual: true, data: Array.from({ length: 100 }, (_, Model) => ({ Model })) },
+        [`rendered_rows`]],
+      [`pagination`, { pagination: { page_size: 1, page_sizes: [1, 2] } },
+        [`first_page`, `previous_page`, `next_page`, `last_page`, `page`, `of_pages`, `total_rows`,
+          `rows_per_page`, `page_size`]],
+      [`header context menu`, { allow_better_toggle: true },
+        [`context_menu`, `copy`, `copy_column`, `better_direction`, `higher_is_better`,
+          `lower_is_better`, `pin_column`, `pin_left`, `pin_right`], open_score_menu],
+      [`cell context menu`, { keyboard_cells: true }, [`copy_selection`], async () => {
+        await press(cell_at(0, 1), `ArrowDown`) // selects one cell
+        await open_context_menu(cell_at(1, 1))
+      }],
+      [`export pane`, {}, [`export_pane`, `export_panel`], () => click(`.pane-toggle`)],
+      [`copy toast`, {}, [`copied`], () => copy_toast(`⟦copied⟧`)],
+      [`failed copy toast`, {}, [`copy_failed`], () => {
+        write_clipboard.mockRejectedValueOnce(new Error(`denied`))
+        return copy_toast(`⟦copy_failed⟧`)
+      }],
+      [`date format menu`, dated(`date`), [`datetime_format_for`, `datetime_mode`],
+        () => click(`.datetime-format-trigger`)],
+      [`date format tooltip`, dated(`date`), [`datetime_format`], () =>
+        fire(doc_query(`.datetime-format-trigger`), new FocusEvent(`focusin`, { bubbles: true }))],
+      [`relative dates`, dated(`relative`), [`relative_time`]],
+    ]
+    it.each(label_cases)(
+      `labels replace the built-in text: %s`,
+      async (_desc, props, keys, open) => {
         mount_table({
-          data: label_rows,
+          data: [
+            { Model: `A`, Score: 1 },
+            { Model: `B`, Score: null },
+            { Model: `C`, Score: 3 },
+          ],
           columns: plain_columns(`Model`, `Score`),
           row_key: `Model`,
           ...props,
-          labels,
+          labels: Object.fromEntries(keys.map((key) => [key, marked_labels[key]])),
         })
-        await tick()
         await open?.()
-        expect(document.body.innerHTML).toContain(new_label)
+        const html = document.body.innerHTML
+        expect(keys.filter((key) => !html.includes(`⟦${key}⟧`))).toEqual([])
       },
     )
+    it(`checks every label`, () => {
+      const checked = label_cases.flatMap(([, , keys]) => keys)
+      expect(checked.toSorted()).toEqual(Object.keys(DATA_TABLE_LABELS).toSorted())
+    })
+
     // English defaults pluralize by count
     it.each([
       [DATA_TABLE_LABELS.total_rows, `(1 row)`, `(2 rows)`],
@@ -3517,13 +3035,8 @@ describe(`DataTable`, () => {
       return event.clipboardData?.getData(`text/plain`)
     }
     const written_text = (): string => write_clipboard.mock.lastCall?.[0]
-    const mount_sample_table = async (props: Partial<TableProps> = {}) => {
-      mount_sample(props)
-      await tick()
-    }
-
     it(`selects, extends, replaces, and copies cell ranges`, async () => {
-      await mount_sample_table()
+      mount_sample()
 
       drag_cells([0, 0], [1, 1])
       await tick()
@@ -3550,33 +3063,29 @@ describe(`DataTable`, () => {
       expect(cell_at(2, 1).classList.contains(`cell-selected`)).toBe(true)
     })
 
-    it.each([`hide`, `reorder`, `sort`, `filter`, `Escape`, `outside`] as const)(
-      `clears a cell selection on %s`,
-      async (action) => {
-        const state = $state({
-          hidden_columns: [] as string[],
-          column_order: [] as string[],
-          column_prefs: {},
-        })
-        mount_sample(state)
-        await tick()
-        drag_cells([0, 0], [1, 1])
-        cell_at(1, 1).dispatchEvent(pointer(`click`)) // consume the post-drag click guard
-        await tick()
-        expect(n_selected()).toBe(4)
-        if (action === `hide`) state.hidden_columns = [`Value`]
-        else if (action === `reorder`) state.column_order = [`Score`, `Model`, `Value`]
-        else if (action === `sort`) doc_query(`th[data-col-id="Model"]`).click()
-        // drops only the unselected last row, so the selected cells all still exist
-        else if (action === `filter`)
-          state.column_prefs = { Value: { filter: { kind: `numeric`, max: 250 } } }
-        // from a focused resize handle, which must let it bubble to the window
-        else if (action === `Escape`) press_key(doc_query(`.resize-handle`), `Escape`)
-        else document.body.dispatchEvent(pointer(`pointerdown`))
-        await tick()
-        expect(n_selected()).toBe(0)
-      },
-    )
+    it.each<[string, (state: Partial<TableProps>) => void]>([
+      [`hide`, (state) => (state.hidden_columns = [`Value`])],
+      [`reorder`, (state) => (state.column_order = [`Score`, `Model`, `Value`])],
+      [`sort`, () => header_of(`Model`).click()],
+      [
+        `filter`, // drops only the unselected last row, so the selected cells all still exist
+        (state) =>
+          (state.column_prefs = { Value: { filter: { kind: `numeric`, max: 250 } } }),
+      ],
+      // from a focused resize handle, which must let it bubble to the window
+      [`Escape`, () => press_key(doc_query(`.resize-handle`), `Escape`)],
+      [`outside press`, () => document.body.dispatchEvent(pointer(`pointerdown`))],
+    ])(`clears a cell selection on %s`, async (_desc, act) => {
+      const state = $state({ hidden_columns: [], column_order: [], column_prefs: {} })
+      mount_sample({}, state)
+      drag_cells([0, 0], [1, 1])
+      cell_at(1, 1).dispatchEvent(pointer(`click`)) // consume the post-drag click guard
+      await tick()
+      expect(n_selected()).toBe(4)
+      act(state)
+      await tick()
+      expect(n_selected()).toBe(0)
+    })
 
     // DataTable hands its row ids and visible columns in as the layout
     it(`CellSelection empties when its layout changes, keeping one empty array`, () => {
@@ -3599,13 +3108,14 @@ describe(`DataTable`, () => {
     // with every row id in place; only a change of ids or order must clear it
     it(`keeps a cell selection across a refresh that keeps row ids and order`, async () => {
       let data = $state.raw<RowData[]>(sample_data)
-      mount_sample({
-        get data() {
-          return data
+      mount_sample(
+        { row_key: `Model` },
+        {
+          get data() {
+            return data
+          },
         },
-        row_key: `Model`,
-      })
-      await tick()
+      )
       drag_cells([0, 0], [1, 1])
       cell_at(1, 1).dispatchEvent(pointer(`click`)) // consume the post-drag click guard
       await tick()
@@ -3620,9 +3130,9 @@ describe(`DataTable`, () => {
       expect(n_selected()).toBe(0)
     })
 
-    it(`suppresses the row click that follows a cell drag`, async () => {
+    it(`suppresses the row click that follows a cell drag`, () => {
       const on_row_click = vi.fn()
-      await mount_sample_table({ on_row_click })
+      mount_sample({ on_row_click })
 
       // drag across cells -> the click on release must not fire the row action
       drag_cells([0, 0], [1, 1])
@@ -3638,7 +3148,7 @@ describe(`DataTable`, () => {
     // A cell's own tab and newline would split it into extra TSV cells and rows
     it(`right-click copy column copies all filtered rows across pages`, async () => {
       const data = sample_data.with(2, { ...sample_data[2], Model: `Model\tC\nx` })
-      await mount_sample_table({ data, pagination: { page_size: 2 } })
+      mount_sample({ data, pagination: { page_size: 2 } })
 
       await open_context_menu(cell_at(0, 0))
       const copy_option = menu_item(`Copy column`)
@@ -3655,36 +3165,22 @@ describe(`DataTable`, () => {
       expect(copy_cells()).toBe(`Model C x\t0.75`)
     })
 
-    it(`header context menu offers Copy column and retargets on another right-click`, async () => {
-      await mount_sample_table()
-
-      await open_context_menu(document.querySelector(`th`))
-      expect(menu_item(`Copy column`)).toBeDefined()
-
-      // right-clicking another column while the menu is open must retarget it, not
-      // leave it dismissed: the pointerdown of that right-click is an outside press
-      const score_header = document.querySelectorAll(`th`)[1]
-      score_header?.dispatchEvent(pointer(`pointerdown`, { button: 2 }))
-      score_header?.dispatchEvent(pointer(`contextmenu`, { button: 2 }))
-      await tick()
-      expect(document.querySelector(`.action-menu`)).not.toBeNull()
-    })
-
-    // higher/lower-is-better only means something for a column holding numbers
-    it.each([
-      [`hidden on a text column`, 0, false],
-      [`offered on a numeric column`, 1, true],
-    ])(`better-direction toggle %s`, async (_desc, th_idx, shown) => {
-      mount_table({
-        data: sample_data,
+    // right-clicking another column while the menu is open must retarget it, not leave it
+    // dismissed: the pointerdown of that right-click is an outside press
+    it(`header context menu retargets, offering a better direction on numeric columns only`, async () => {
+      mount_sample({
         columns: plain_columns(`Model`, `Value`),
         allow_better_toggle: true,
       })
-      await tick()
-
-      await open_context_menu(document.querySelectorAll(`th`)[th_idx])
-      const menu_text = document.querySelector(`.action-menu`)?.textContent ?? ``
-      expect(/Higher is better|Lower is better/.test(menu_text)).toBe(shown)
+      for (const [col_id, has_better] of [
+        [`Model`, false],
+        [`Value`, true],
+      ] as const) {
+        header_of(col_id).dispatchEvent(pointer(`pointerdown`, { button: 2 }))
+        await open_context_menu(header_of(col_id))
+        expect(menu_item(`Copy column`), col_id).toBeDefined()
+        expect(menu_item(`is better`) !== undefined, col_id).toBe(has_better)
+      }
     })
   })
 
@@ -3712,56 +3208,56 @@ describe(`DataTable`, () => {
       return scroller
     }
 
-    const mount_virtual = (props: Partial<TableProps> = {}) =>
-      mount_table(
-        bind_props({ data: many_rows, columns: two_cols, virtual: true }, props),
-      )
+    const mount_virtual = (
+      props: Partial<TableProps> = {},
+      state: Partial<TableProps> = {},
+    ) =>
+      mount_table({ data: many_rows, columns: two_cols, virtual: true, ...props }, state)
 
     it.each<[string, Partial<TableProps>, number, boolean]>([
-      [`virtual={true} caps rendered rows`, { virtual: true }, min_window, true],
+      [`virtual={true} caps rendered rows`, {}, min_window, true],
       [`custom min_window bounds the window`, { virtual: { min_window: 40 } }, 40, true],
       [
-        `virtual={false} renders past the threshold`,
-        { data: big_rows, virtual: false },
-        big_rows.length,
-        false,
-      ],
-      [
         `pagination disables virtualization`,
-        { virtual: true, pagination: { page_size: 10 } },
+        { pagination: { page_size: 10 } },
         10,
         false,
       ],
     ])(`%s`, (_desc, props, n_rendered, virtualized) => {
-      const data = props.data ?? many_rows
-      mount_table({ data, columns: two_cols, ...props })
+      mount_virtual(props)
       expect(rendered_rows()).toHaveLength(n_rendered)
       expect(document.querySelector(`tr.stripe`)).toBeNull() // striped is opt-in
       // the window starts at the top: one bottom spacer and a shown-of-total count
       expect(spacers().map((spacer) => spacer.style.height)).toEqual(
-        virtualized ? [`${(data.length - n_rendered) * row_height_px}px`] : [],
+        virtualized ? [`${(many_rows.length - n_rendered) * row_height_px}px`] : [],
       )
       expect(document.querySelector(`.row-count-info`)?.textContent?.trim()).toBe(
-        virtualized ? `${n_rendered} of ${data.length} rows` : undefined,
+        virtualized ? `${n_rendered} of ${many_rows.length} rows` : undefined,
       )
       expect(document.querySelector(`.pagination`) !== null).toBe(`pagination` in props)
     })
 
-    // Unset, it follows the data across the threshold both ways (live appends, a smaller
-    // replacement), but not a search: typing would flip the rendering mode back and forth
+    // Unset, it follows the data across the threshold (live appends, a smaller replacement),
+    // but not a search: typing would flip the rendering mode back and forth
     it(`unset virtual turns on past the row threshold, whatever the search leaves`, async () => {
       vi.useFakeTimers()
-      const state = $state({ data: rows_of(VIRTUAL_ROW_THRESHOLD), search_query: `` })
-      mount_table(bind_props({ columns: two_cols, search: true }, state))
+      const state = $state<{
+        data: typeof many_rows
+        search_query: string
+        virtual?: boolean | undefined
+      }>({ data: rows_of(VIRTUAL_ROW_THRESHOLD), search_query: ``, virtual: undefined })
+      mount_table({ columns: two_cols, search: true }, state)
       const shape = () => [rendered_rows().length, spacers().length]
       expect(shape()).toEqual([VIRTUAL_ROW_THRESHOLD, 0])
-      state.data = big_rows
-      await tick()
+      await update(state, { data: big_rows })
+      expect(shape()).toEqual([min_window, 1])
+      await update(state, { virtual: false })
+      expect(shape()).toEqual([big_rows.length, 0])
+      await update(state, { virtual: undefined })
       expect(shape()).toEqual([min_window, 1])
       await settle_search(state, `Model 1`)
       expect(shape()).toEqual([min_window, 1])
-      state.data = rows_of(VIRTUAL_ROW_THRESHOLD)
-      await tick()
+      await update(state, { data: rows_of(VIRTUAL_ROW_THRESHOLD) })
       const n_matches = state.data.filter(({ Model }) => Model.includes(`Model 1`)).length
       expect(shape()).toEqual([n_matches, 0])
     })
@@ -3790,21 +3286,14 @@ describe(`DataTable`, () => {
     // a row a linked view names (an atom hovered in 3D) outside the window is scrolled to, and
     // followed when new data (the next frame) moves it while it stays named
     it(`highlighted_row_id scrolls an unrendered row into the window`, async () => {
-      const props = $state<TableProps>({
-        data: many_rows,
-        columns: two_cols,
-        virtual: true,
-        row_key: `Score`,
-        highlighted_row_id: 150,
-      })
-      mount_table(props)
+      const state = $state({ data: many_rows })
+      mount_virtual({ row_key: `Score`, highlighted_row_id: 150 }, state)
       await tick()
       const scroller = doc_query<HTMLDivElement>(`.table-scroll`)
       // centred in the viewport by the row-height estimate
       expect(scroller.scrollTop).toBe(150 * row_height_px - scroller.clientHeight / 2)
       expect(doc_query(`tbody tr.hovered`).textContent).toContain(`Model 150`)
-      props.data = many_rows.toReversed()
-      await tick()
+      await update(state, { data: many_rows.toReversed() })
       expect(scroller.scrollTop).toBe(49 * row_height_px - scroller.clientHeight / 2)
     })
 
@@ -3812,7 +3301,6 @@ describe(`DataTable`, () => {
       const rect_spy = vi.spyOn(Element.prototype, `getBoundingClientRect`)
       const row_key = vi.fn((row: RowData) => Number(row.Score))
       mount_virtual({ show_row_numbers: true, keyboard_cells: true, row_key })
-      await tick()
       rect_spy.mockClear()
       const scroller = await scroll_to(30 * row_height_px)
       expect(rect_spy).not.toHaveBeenCalled()
@@ -3866,12 +3354,10 @@ describe(`DataTable`, () => {
         return row_idx < 90 ? 20 : 60
       })
       const state = $state({ data: [] as RowData[] })
-      mount_virtual(state)
-      await tick()
+      mount_virtual({}, state)
       expect(measurement_reads).toBe(0)
 
-      state.data = many_rows
-      await tick()
+      await update(state, { data: many_rows })
 
       for (const scroll_top of [3000, 0, 3000, 0]) {
         await scroll_to(scroll_top)
@@ -3886,8 +3372,7 @@ describe(`DataTable`, () => {
       await tick()
       expect(measurement_reads).toBe(min_window * 2)
 
-      state.data = [...many_rows, { Model: `Model 201`, Score: 0.5 }]
-      await tick()
+      await update(state, { data: [...many_rows, { Model: `Model 201`, Score: 0.5 }] })
       expect(measurement_reads).toBe(min_window * 2)
       expect(spacers()[0].style.height).toBe(`${(state.data.length - min_window) * 20}px`)
 
@@ -3903,19 +3388,11 @@ describe(`DataTable`, () => {
     it.each([`virtual`, `paged`])(
       `arrow keys walk clickable rows across the %s window boundary`,
       async (mode) => {
-        if (mode !== `paged`) mount_virtual({ on_row_click: () => {} })
-        else {
-          mount_table({
-            data: many_rows,
-            columns: two_cols,
-            pagination: { page_size: min_window },
-            on_row_click: () => {},
-          })
-        }
-        await tick() // let bind:this resolve the scroll container
+        mount_virtual({
+          on_row_click: () => {},
+          ...(mode === `paged` && { pagination: { page_size: min_window } }),
+        })
         const scroller = doc_query<HTMLDivElement>(`.table-scroll`)
-        const row_at = (abs_idx: number) =>
-          doc_query(`tbody tr[data-row-idx="${abs_idx}"]`)
         // the single tabbable row (roving tab stop), as its absolute index
         const tab_stop_rows = () =>
           [...document.querySelectorAll<HTMLElement>(`tbody tr[tabindex="0"]`)].map(
@@ -3956,7 +3433,7 @@ describe(`DataTable`, () => {
 
     it(`clamps the rendered window when data shrinks below the scroll position`, async () => {
       const state = $state({ data: many_rows })
-      mount_virtual(state)
+      mount_virtual({}, state)
       await scroll_to(150 * row_height_px) // deep into the 200 rows
       expect(rendered_rows().length).toBeGreaterThan(0)
 
@@ -3964,8 +3441,7 @@ describe(`DataTable`, () => {
       // points far past the 20-row content. The window must clamp to the data:
       // all 20 rows fit the 600px viewport, so everything renders, no spacers.
       // (Unclamped, the window would start at row 140 and render zero rows.)
-      state.data = many_rows.slice(0, 20)
-      await tick()
+      await update(state, { data: many_rows.slice(0, 20) })
       expect(rendered_rows()).toHaveLength(20)
       expect(spacers()).toHaveLength(0)
     })
@@ -3975,7 +3451,7 @@ describe(`DataTable`, () => {
     it(`returns to the top of the results when the search query changes`, async () => {
       vi.useFakeTimers()
       const state = $state({ search_query: `` })
-      mount_virtual(state)
+      mount_virtual({}, state)
       const scroller = await scroll_to(150 * row_height_px)
       expect(spacers()[0].style.height).toBe(`${(150 - overscan) * row_height_px}px`)
 

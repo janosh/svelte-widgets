@@ -41,19 +41,11 @@ it.each([
   [{ a: 1, b: 2 }, `object`, 2, true],
   [new Date(), `date`, 0, false],
   [/test/g, `regexp`, 0, false],
-  [
-    new Map([
-      [`a`, 1],
-      [`b`, 2],
-    ]),
-    `map`,
-    2,
-    true,
-  ],
+  [new Map(Object.entries({ a: 1, b: 2 })), `map`, 2, true],
   [new Set([1, 2, 3, 4]), `set`, 4, true],
   [new Error(`test`), `error`, 0, false],
 ] as const)(
-  `classifies %p as %s with %s children (expandable=%s)`,
+  `classifies %o as %s with %s children (expandable=%s)`,
   (value, type, count, expandable) => {
     expect(get_value_type(value)).toBe(type)
     expect(is_expandable_type(type)).toBe(expandable)
@@ -81,20 +73,10 @@ it.each([
   [{ a: 1 }, { a: 1 }, `{1 key}`],
   [{ a: 1, b: 2 }, { a: 1, b: 2 }, `{2 keys}`],
   [{ toJSON: () => undefined }, `null`, `{1 key}`],
-  [
-    new Map([
-      [`a`, 1],
-      [`b`, 2],
-    ]),
-    [
-      [`a`, 1],
-      [`b`, 2],
-    ],
-    `Map(2)`,
-  ],
+  [new Map(Object.entries({ a: 1, b: 2 })), Object.entries({ a: 1, b: 2 }), `Map(2)`],
   [new Set([1, 2, 3]), [1, 2, 3], `Set(3)`],
   [6.022e23, `6.022e+23`],
-])(`copies and previews %p`, (value, copied, preview?: string) => {
+])(`copies and previews %o`, (value, copied, preview?: string) => {
   expect(serialize_for_copy(value)).toBe(
     typeof copied === `string` ? copied : JSON.stringify(copied, null, 2),
   )
@@ -144,7 +126,7 @@ it.each([
   [12n, `"12n"`],
   [new Date(Date.UTC(2024, 0, 2)), `"2024-01-02T00:00:00.000Z"`],
   [new Map([[`a`, 1]]), `[\n  [\n    "a",\n    1\n  ]\n]`],
-])(`to_json(%p) is valid JSON %s`, (value, expected) => {
+])(`to_json(%o) is valid JSON %s`, (value, expected) => {
   expect(to_json(value)).toBe(expected)
 })
 
@@ -162,7 +144,7 @@ it.each([
   [`.5`, `.5`],
   [`Infinity`, `Infinity`],
   [``, ``],
-])(`parse_edited_value(%p) = %p`, (text, expected) => {
+])(`parse_edited_value(%o) = %o`, (text, expected) => {
   expect(parse_edited_value(text)).toBe(expected)
 })
 
@@ -180,35 +162,33 @@ it(`serializes shared and circular references in objects, Maps and Sets`, () => 
   }
 })
 
-describe(`node_matches_search`, () => {
-  it.each([
-    // empty query
-    [`key`, `value`, ``, false],
-    // key matches (case-insensitive)
-    [`FIRSTNAME`, `John`, `name`, true],
-    // numeric key
-    [123, `value`, `12`, true],
-    // string value (case-insensitive)
-    [`key`, `Hello World`, `WORLD`, true],
-    // number value
-    [`key`, 3.14, `3.14`, true],
-    // boolean value
-    [`key`, false, `fal`, true],
-    // other leaves match their displayed text
-    [`key`, 12n, `12n`, true],
-    [`key`, undefined, `undef`, true],
-    [`key`, new Date(Date.UTC(2024, 0, 2)), `2024-01-02`, true],
-    [`key`, /ab+c/i, `/ab+c/`, true],
-    [`key`, new TypeError(`boom`), `typeerror: boom`, true],
-    [`key`, Symbol(`tag`), `tag`, true],
-    // object/array don't match directly
-    [`key`, { nested: true }, `nested`, false],
-    [`key`, [1, 2, 3], `1`, false],
-    // null key (root)
-    [null, `value`, `root`, false],
-  ] as const)(`node_matches_search(%p, %p, %p) = %p`, (key, value, query, expected) => {
-    expect(node_matches_search(key, value, query, JSON_TREE_LABELS)).toBe(expected)
-  })
+it.each([
+  // empty query
+  [`key`, `value`, ``, false],
+  // key matches (case-insensitive)
+  [`FIRSTNAME`, `John`, `name`, true],
+  // numeric key
+  [123, `value`, `12`, true],
+  // string value (case-insensitive)
+  [`key`, `Hello World`, `WORLD`, true],
+  // number value
+  [`key`, 3.14, `3.14`, true],
+  // boolean value
+  [`key`, false, `fal`, true],
+  // other leaves match their displayed text
+  [`key`, 12n, `12n`, true],
+  [`key`, undefined, `undef`, true],
+  [`key`, new Date(Date.UTC(2024, 0, 2)), `2024-01-02`, true],
+  [`key`, /ab+c/i, `/ab+c/`, true],
+  [`key`, new TypeError(`boom`), `typeerror: boom`, true],
+  [`key`, Symbol(`tag`), `tag`, true],
+  // object/array don't match directly
+  [`key`, { nested: true }, `nested`, false],
+  [`key`, [1, 2, 3], `1`, false],
+  // null key (root)
+  [null, `value`, `root`, false],
+] as const)(`node_matches_search(%o, %o, %o) = %o`, (key, value, query, expected) => {
+  expect(node_matches_search(key, value, query, JSON_TREE_LABELS)).toBe(expected)
 })
 
 describe(`collect_all_paths`, () => {
@@ -243,7 +223,7 @@ describe(`collect_all_paths`, () => {
       [`root`, `root.set`, `root.set[0]`],
     ],
   ])(
-    `collect_all_paths(%j, %p, max_depth=%s) = %j`,
+    `collect_all_paths(%j, %o, max_depth=%s) = %j`,
     (value, path, max_depth, expected) => {
       expect(collect_all_paths(value, path, max_depth)).toEqual(expected)
     },
@@ -263,7 +243,7 @@ describe(`find_matching_paths`, () => {
     [`alice`, [`users[0].name`, `alice`, `other`]],
     // a matching key matches once, not every descendant whose path contains it
     [`users`, [`users`]],
-  ])(`query %p finds %j in render order`, (query, expected) => {
+  ])(`query %o finds %j in render order`, (query, expected) => {
     expect(find_matching_paths(obj, query, JSON_TREE_LABELS)).toEqual(expected)
   })
 
@@ -275,10 +255,7 @@ describe(`find_matching_paths`, () => {
   })
 
   it(`matches Map keys through their { key, value } wrapper`, () => {
-    const map = new Map([
-      [`Alice_Key`, `value1`],
-      [`bob_key`, `value2`],
-    ])
+    const map = new Map(Object.entries({ Alice_Key: `value1`, bob_key: `value2` }))
     expect(find_matching_paths({ data: map }, `alice`, JSON_TREE_LABELS)).toEqual([
       `data[0].key`,
     ])
@@ -381,7 +358,7 @@ describe(`get_children / get_value_at_path`, () => {
     [`results.v2.json.map[0].value`, `results.v2.json`, `v1`],
     // a path that merely starts with the label text is not the root
     [`arr[1]`, `ar`, 20],
-  ])(`get_value_at_path(%p, root_label=%p) = %j`, (path, root_label, expected) => {
+  ])(`get_value_at_path(%o, root_label=%o) = %j`, (path, root_label, expected) => {
     expect(get_value_at_path(root, path, root_label)).toEqual(expected)
   })
 
@@ -391,7 +368,7 @@ describe(`get_children / get_value_at_path`, () => {
     [`data.json[0].x`, `data.json`, [0, `x`]],
     [`data.jsonl.x`, `data.json`, [`data`, `jsonl`, `x`]],
     [`obj.b`, undefined, [`obj`, `b`]],
-  ])(`relative_path_segments(%p, %p) = %j`, (path, root_label, expected) => {
+  ])(`relative_path_segments(%o, %o) = %j`, (path, root_label, expected) => {
     expect(relative_path_segments(path, root_label)).toEqual(expected)
   })
 })
@@ -405,7 +382,7 @@ describe(`set_at_path`, () => {
     [`diagram.obj.a`, `diagram`, { obj: { b: 1, a: 9 }, arr: [10, 20] }],
     [`data.json.arr[0]`, `data.json`, { obj: { b: 1, a: 2 }, arr: [9, 20] }],
     [`data.json`, `data.json`, 9], // editing the root replaces it
-  ])(`set_at_path(%p, root_label=%p)`, (path, root_label, expected) => {
+  ])(`set_at_path(%o, root_label=%o)`, (path, root_label, expected) => {
     const result = set_at_path(root, path, 9, root_label)
     expect(result).toEqual(expected)
     expect(root.obj.b).toBe(1) // never mutates the input
@@ -464,105 +441,93 @@ describe(`set_at_path`, () => {
   })
 })
 
-describe(`get_ancestor_paths`, () => {
-  it.each([
-    [``, ``, []],
-    [`root`, ``, []],
-    [`users[0].name`, ``, [`users`, `users[0]`]],
-    [`a.b.c.d`, ``, [`a`, `a.b`, `a.b.c`]],
-    [
-      `my-file[raw].nested.value`,
-      `my-file[raw]`,
-      [`my-file[raw]`, `my-file[raw].nested`],
-    ],
-    [`data.json`, `data.json`, []],
-  ])(`get_ancestor_paths(%p, %p) = %p`, (path, root_label, expected) => {
-    expect(get_ancestor_paths(path, root_label)).toEqual(expected)
-  })
+it.each([
+  [``, ``, []],
+  [`root`, ``, []],
+  [`users[0].name`, ``, [`users`, `users[0]`]],
+  [`a.b.c.d`, ``, [`a`, `a.b`, `a.b.c`]],
+  [`my-file[raw].nested.value`, `my-file[raw]`, [`my-file[raw]`, `my-file[raw].nested`]],
+  [`data.json`, `data.json`, []],
+])(`get_ancestor_paths(%o, %o) = %o`, (path, root_label, expected) => {
+  expect(get_ancestor_paths(path, root_label)).toEqual(expected)
 })
 
-describe(`values_equal`, () => {
-  it.each([
-    [`hello`, `hello`, true],
-    [null, null, true],
-    [`hello`, `world`, false],
-    [null, undefined, false],
-    [{}, null, false],
-    [`42`, 42, false],
-    [true, 1, false],
-    [/test/gi, /test/gi, true],
-    [/test/g, /test/i, false],
-    // distinct containers are never equal, even with the same size
-    [[1, 2, 3], [4, 5, 6], false],
-    [{ a: 1 }, [1], false], // object vs array subtypes differ
-    [new Date(`2024-01-01`), {}, false], // date vs object
-    [new Date(`2024-01-15`), new Date(`2024-01-15`), true], // dates compare by timestamp
-    [new Date(`2024-01-15`), new Date(`2024-01-16`), false],
-    // NaN === NaN is false in JS, but change detection should treat NaN values as equal.
-    [NaN, NaN, true],
-    [NaN, 0, false],
-    [new Date(`nope`), new Date(`nope`), true], // invalid dates stay equal to each other
-    [new Date(0), new Date(1), false], // 1 ms apart: equal as strings, unequal as timestamps
-    // other leaves compare by their displayed string form
-    [new Error(`boom`), new Error(`boom`), true],
-    [new Error(`boom`), new TypeError(`boom`), false],
-    [Symbol(`s`), Symbol(`s`), true],
-    [10n, 11n, false],
-  ])(`values_equal(%p, %p) = %p`, (val_a, val_b, expected) => {
-    expect(values_equal(val_a, val_b)).toBe(expected)
-  })
+it.each([
+  [`hello`, `hello`, true],
+  [null, null, true],
+  [`hello`, `world`, false],
+  [null, undefined, false],
+  [{}, null, false],
+  [`42`, 42, false],
+  [true, 1, false],
+  [/test/gi, /test/gi, true],
+  [/test/g, /test/i, false],
+  // distinct containers are never equal, even with the same size
+  [[1, 2, 3], [4, 5, 6], false],
+  [{ a: 1 }, [1], false], // object vs array subtypes differ
+  [new Date(`2024-01-01`), {}, false], // date vs object
+  [new Date(`2024-01-15`), new Date(`2024-01-15`), true], // dates compare by timestamp
+  [new Date(`2024-01-15`), new Date(`2024-01-16`), false],
+  // NaN === NaN is false in JS, but change detection should treat NaN values as equal.
+  [NaN, NaN, true],
+  [NaN, 0, false],
+  [new Date(`nope`), new Date(`nope`), true], // invalid dates stay equal to each other
+  [new Date(0), new Date(1), false], // 1 ms apart: equal as strings, unequal as timestamps
+  // other leaves compare by their displayed string form
+  [new Error(`boom`), new Error(`boom`), true],
+  [new Error(`boom`), new TypeError(`boom`), false],
+  [Symbol(`s`), Symbol(`s`), true],
+  [10n, 11n, false],
+])(`values_equal(%o, %o) = %o`, (val_a, val_b, expected) => {
+  expect(values_equal(val_a, val_b)).toBe(expected)
 })
 
-describe(`is_url`, () => {
-  it.each([
-    [`https://example.com`, true],
-    [`http://localhost:3000/path`, true],
-    [`https://example.com/path?q=1&b=2#hash`, true],
-    [`ftp://example.com`, false],
-    [`not a url`, false],
-    [`example.com`, false],
-    [``, false],
-    [`https://`, false], // no path after protocol
-    [` https://example.com `, true], // trimmed
-  ])(`is_url(%p) = %p`, (str, expected) => {
-    expect(is_url(str)).toBe(expected)
-  })
+it.each([
+  [`https://example.com`, true],
+  [`http://localhost:3000/path`, true],
+  [`https://example.com/path?q=1&b=2#hash`, true],
+  [`ftp://example.com`, false],
+  [`not a url`, false],
+  [`example.com`, false],
+  [``, false],
+  [`https://`, false], // no path after protocol
+  [` https://example.com `, true], // trimmed
+])(`is_url(%o) = %o`, (str, expected) => {
+  expect(is_url(str)).toBe(expected)
 })
 
-describe(`is_css_color`, () => {
-  it.each([
-    // hex colors (case-insensitive, 3/4/6/8 digit)
-    [`#fff`, true],
-    [`#ABCDEF`, true],
-    [`#abcd`, true], // 4-digit with alpha
-    [`#aabbccdd`, true], // 8-digit with alpha
-    // functional colors
-    [`rgb(255, 0, 0)`, true],
-    [`rgba(255, 0, 0, 0.5)`, true],
-    [`hsl(120, 100%, 50%)`, true],
-    [`hsla(120, 100%, 50%, 0.5)`, true],
-    [`oklch(0.5 0.2 120)`, true],
-    [`oklab(0.5 0.1 -0.1)`, true],
-    [`lch(50 30 120)`, true],
-    [`lab(50 20 -30)`, true],
-    [`color(display-p3 1 0 0)`, true],
-    // non-colors
-    [`red`, false],
-    [`not a color`, false],
-    [`#gg`, false],
-    [`#12345`, false], // 5 digits invalid
-    [`rgb`, false],
-    [``, false],
-    [` #fff `, true], // trimmed
-    // CSS injection prevention: semicolons rejected
-    [`rgb(0,0,0);position:fixed`, false],
-    [`#fff;background:red`, false],
-    // CSS injection prevention: url() injection blocked by [^)]* regex
-    [`rgb(255,0,0) url(https://evil.com/track.png)`, false],
-    [`hsl(0,0%,0%) url(data:,x)`, false],
-  ])(`is_css_color(%p) = %p`, (str, expected) => {
-    expect(is_css_color(str)).toBe(expected)
-  })
+it.each([
+  // hex colors (case-insensitive, 3/4/6/8 digit)
+  [`#fff`, true],
+  [`#ABCDEF`, true],
+  [`#abcd`, true], // 4-digit with alpha
+  [`#aabbccdd`, true], // 8-digit with alpha
+  // functional colors
+  [`rgb(255, 0, 0)`, true],
+  [`rgba(255, 0, 0, 0.5)`, true],
+  [`hsl(120, 100%, 50%)`, true],
+  [`hsla(120, 100%, 50%, 0.5)`, true],
+  [`oklch(0.5 0.2 120)`, true],
+  [`oklab(0.5 0.1 -0.1)`, true],
+  [`lch(50 30 120)`, true],
+  [`lab(50 20 -30)`, true],
+  [`color(display-p3 1 0 0)`, true],
+  // non-colors
+  [`red`, false],
+  [`not a color`, false],
+  [`#gg`, false],
+  [`#12345`, false], // 5 digits invalid
+  [`rgb`, false],
+  [``, false],
+  [` #fff `, true], // trimmed
+  // CSS injection prevention: semicolons rejected
+  [`rgb(0,0,0);position:fixed`, false],
+  [`#fff;background:red`, false],
+  // CSS injection prevention: url() injection blocked by [^)]* regex
+  [`rgb(255,0,0) url(https://evil.com/track.png)`, false],
+  [`hsl(0,0%,0%) url(data:,x)`, false],
+])(`is_css_color(%o) = %o`, (str, expected) => {
+  expect(is_css_color(str)).toBe(expected)
 })
 
 describe(`estimate_byte_size`, () => {
@@ -584,7 +549,7 @@ describe(`estimate_byte_size`, () => {
     [new Set([1, 2, 3]), undefined, 8], // same as the array
     [deep, 2, 24], // subtrees at max_depth count a flat 10: 2+5+(2+5+10)
     [deep, 5, 45],
-  ])(`estimates %p (max_depth=%s) as %d bytes`, (value, max_depth, expected) => {
+  ])(`estimates %o (max_depth=%s) as %d bytes`, (value, max_depth, expected) => {
     expect(estimate_byte_size(value, max_depth)).toBe(expected)
   })
 })
@@ -606,7 +571,7 @@ describe(`compute_diff`, () => {
     expect(compute_diff(old_val, new_val).size).toBe(0)
   })
 
-  const map = (...entries: [string, number][]) => new Map(entries)
+  const map = (entries: Record<string, number>) => new Map(Object.entries(entries))
   const added = (path: string, new_value: unknown) => ({
     status: `added`,
     path,
@@ -648,16 +613,16 @@ describe(`compute_diff`, () => {
     [`removed item`, [1, 2, 3], [1, 2], `arr`, removed(`arr[2]`, 3)],
     [
       `changed Map value`,
-      map([`a`, 1], [`b`, 2]),
-      map([`a`, 1], [`b`, 99]),
+      map({ a: 1, b: 2 }),
+      map({ a: 1, b: 99 }),
       `m`,
       changed(`m[1].value`, 2, 99),
     ],
-    [`changed Map key`, map([`a`, 1]), map([`b`, 1]), `m`, changed(`m[0].key`, `a`, `b`)],
+    [`changed Map key`, map({ a: 1 }), map({ b: 1 }), `m`, changed(`m[0].key`, `a`, `b`)],
     [
       `added Map entry`,
-      map([`a`, 1]),
-      map([`a`, 1], [`b`, 2]),
+      map({ a: 1 }),
+      map({ a: 1, b: 2 }),
       `m`,
       added(`m[1]`, { key: `b`, value: 2 }),
     ],

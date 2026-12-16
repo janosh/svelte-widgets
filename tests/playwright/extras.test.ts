@@ -1,50 +1,46 @@
 import { expect, test } from '@playwright/test'
-import { goto } from './helpers'
+import { box_of, goto } from './helpers'
 
-test.beforeEach(({ page }) => goto(page, `/extras`, { waitUntil: `networkidle` }))
+test.beforeEach(({ page }) => goto(page, `/extras`))
 
 // CopyButton is white-space: nowrap and ActionButton is width: fit-content, so a card
 // holding a long CamelCase icon name used to outgrow its track and paint over its neighbor.
-test(`icon catalog cards and labels stay inside their grid track`, async ({ page }) => {
+test(`icon catalog cards fit their grid track, and copy feedback covers the icon name`, async ({
+  page,
+}) => {
   const demo = page.locator(`#icon-demo`)
-  await demo.getByRole(`searchbox`).fill(`chart`) // ChartBellCurveCumulative et al
+  const search = demo.getByRole(`searchbox`)
+  const card = demo.getByRole(`button`).first()
+  // the search filters asynchronously, so measure only once the card shows a searched icon
+  await search.fill(`chart`) // ChartBellCurveCumulative et al
+  await expect(card.locator(`code`)).toContainText(/chart/iu)
 
   const layout = await demo.locator(`div:has(> button)`).evaluate((grid) => {
     const grid_right = grid.getBoundingClientRect().right
-    const cards = Array.from(grid.children, (card) => {
-      const box = card.getBoundingClientRect()
-      const label = card.querySelector(`code`)?.getBoundingClientRect()
-      return { name: card.querySelector(`code`)?.textContent ?? ``, box, label }
+    const cards = Array.from(grid.children, (element) => {
+      const box = element.getBoundingClientRect()
+      const label = element.querySelector(`code`)
+      const label_right = label?.getBoundingClientRect().right ?? 0
+      return { name: label?.textContent ?? ``, box, label_right }
     })
+    const names = (spills: (entry: (typeof cards)[number]) => boolean) =>
+      cards.filter(spills).map(({ name }) => name)
     return {
-      spilling_grid: cards
-        .filter((it) => it.box.right > grid_right + 0.5)
-        .map((it) => it.name),
-      spilling_card: cards
-        .filter((it) => it.label && it.label.right > it.box.right + 0.5)
-        .map((it) => it.name),
-      distinct_widths: new Set(cards.map((it) => Math.round(it.box.width))).size,
+      spilling_grid: names(({ box }) => box.right > grid_right + 0.5),
+      spilling_card: names(({ box, label_right }) => label_right > box.right + 0.5),
+      // fit-content would size each card to its name
+      distinct_widths: new Set(cards.map(({ box }) => Math.round(box.width))).size,
     }
   })
+  expect(layout).toEqual({ spilling_grid: [], spilling_card: [], distinct_widths: 1 })
 
-  expect(layout.spilling_grid).toEqual([])
-  expect(layout.spilling_card).toEqual([])
-  expect(layout.distinct_widths).toBe(1) // fit-content would size each card to its name
-})
-
-test(`copy feedback covers the icon name instead of squeezing it`, async ({ page }) => {
-  const demo = page.locator(`#icon-demo`)
-  await demo.getByRole(`searchbox`).fill(`ChartBellCurveCumulative`)
-  const card = demo.getByRole(`button`).first()
-
+  await search.fill(`ChartBellCurveCumulative`)
+  await expect(card.locator(`code`)).toContainText(`ChartBellCurveCumulative`)
   // the width sizer only overlays the label while the button keeps ActionButton's grid
   await expect(card).toHaveCSS(`display`, `grid`)
-  const label_width = async () => (await card.locator(`code`).boundingBox())?.width ?? 0
-  // the search filters asynchronously, so measure only once the card shows the searched icon
-  await expect(card.locator(`code`)).toContainText(`ChartBellCurveCumulative`)
-  await expect.poll(label_width).toBeGreaterThan(0)
+  const label_width = async () => (await box_of(card.locator(`code`))).width
   const before = await label_width()
-
+  expect(before).toBeGreaterThan(0)
   await card.click()
   await expect(card.locator(`small`)).toBeVisible()
   expect(await label_width()).toBe(before)
@@ -52,39 +48,30 @@ test(`copy feedback covers the icon name instead of squeezing it`, async ({ page
 
 // The checked knob must travel exactly to the track's inner edge whatever the size vars,
 // which the old height-based offset only did for the default proportions.
-test.describe(`Toggle checked knob travel`, () => {
-  const cases: [string, Record<string, string>][] = [
-    [`defaults`, {}],
-    [`padding`, { '--toggle-knob-padding': `0.2em` }],
-    [`taller track`, { '--toggle-knob-height': `2em` }],
-    [`smaller knob`, { '--toggle-knob-after-width': `1em` }],
-  ]
-  for (const [name, vars] of cases) {
-    test(name, async ({ page }) => {
-      const label = page.locator(`label:has(> input[type="checkbox"] + span)`).first()
-      const { travel, expected } = await label.evaluate((node, css_vars) => {
-        const style_vars = {
-          ...css_vars,
-          '--toggle-knob-transition': `none`,
-          '--toggle-knob-after-transition': `none`,
-        }
-        for (const [key, val] of Object.entries(style_vars))
-          (node as HTMLElement).style.setProperty(key, val)
-        const input = node.querySelector(`input`)
-        const span = node.querySelector(`span`)
-        if (!input || !span) throw new Error(`Toggle markup not found`)
-        input.checked = true
-        const track = getComputedStyle(span)
-        const knob = getComputedStyle(span, `::after`)
-        const px = (value: string) => Number(value.replace(/px$/u, ``))
-        const padding = px(track.paddingLeft) + px(track.paddingRight)
-        return {
-          travel: new DOMMatrix(knob.transform).m41,
-          expected: span.clientWidth - padding - px(knob.width),
-        }
-      }, vars)
-      expect(travel).toBeCloseTo(expected, 1)
-    })
+test(`a checked Toggle's knob travels to the track's inner edge`, async ({ page }) => {
+  const label = page.locator(`label:has(> input[type="checkbox"] + span)`).first()
+  for (const size_var of [
+    ``, // the default proportions
+    `--toggle-knob-padding: 0.2em`,
+    `--toggle-knob-height: 2em`,
+    `--toggle-knob-after-width: 1em`,
+  ]) {
+    const { travel, expected } = await label.evaluate((node: HTMLElement, css_var) => {
+      const input = node.querySelector(`input`)
+      const span = node.querySelector(`span`)
+      if (!input || !span) throw new Error(`Toggle markup not found`)
+      node.style.cssText = `--toggle-knob-transition: none; --toggle-knob-after-transition: none; ${css_var}`
+      input.checked = true
+      const track = getComputedStyle(span)
+      const knob = getComputedStyle(span, `::after`)
+      const px = (value: string) => Number(value.replace(/px$/u, ``))
+      const padding = px(track.paddingLeft) + px(track.paddingRight)
+      return {
+        travel: new DOMMatrix(knob.transform).m41,
+        expected: span.clientWidth - padding - px(knob.width),
+      }
+    }, size_var)
+    expect(travel, size_var || `defaults`).toBeCloseTo(expected, 1)
   }
 })
 

@@ -16,145 +16,56 @@ const reposition = async (type: `resize` | `scroll` = `resize`) => {
 describe(`portal placement`, () => {
   afterEach(() => vi.unstubAllGlobals()) // don't leak innerHeight overrides to other tests
 
-  // happy-dom has no layout engine: stub trigger rect, dropdown height, viewport
-  function stub_layout({
-    trigger_rect,
-    dropdown_height,
-    viewport_height,
-  }: {
-    trigger_rect: { top: number; bottom: number }
-    dropdown_height: number
-    viewport_height: number
-  }): HTMLUListElement {
-    const { top, bottom } = trigger_rect
-    const rect = {
-      top,
-      bottom,
-      left: 10,
-      right: 210,
-      width: 200,
-      height: bottom - top,
-      x: 10,
-      y: top,
-      toJSON: () => ({}),
-    } as DOMRect
-    vi.spyOn(doc_query(`div.multiselect`), `getBoundingClientRect`).mockReturnValue(rect)
+  // happy-dom has no layout engine: stub trigger rect (30px tall), dropdown height, viewport
+  function stub_layout(
+    trigger_top: number,
+    dropdown_height: number,
+    viewport_height: number,
+  ): HTMLUListElement {
+    vi.spyOn(doc_query(`div.multiselect`), `getBoundingClientRect`).mockReturnValue(
+      new DOMRect(10, trigger_top, 200, 30),
+    )
     const dropdown = doc_query<HTMLUListElement>(`body > ul.options`)
     vi.spyOn(dropdown, `getBoundingClientRect`).mockReturnValue(
-      new DOMRect(0, 0, rect.width, dropdown_height),
+      new DOMRect(0, 0, 200, dropdown_height),
     )
     vi.stubGlobal(`innerHeight`, viewport_height)
     return dropdown
   }
 
-  async function mount_with_portal(placement?: PortalParams[`placement`]) {
-    mount_multiselect({
-      options: [1, 2, 3],
-      open: true,
-      portal: { active: true, placement },
-    })
-    await tick()
-  }
-
-  // `top` positions the margin edge and float places the whole margin box, so above the
-  // input it subtracts both vertical margins (the default margin-bottom is 0)
-  function expected_top_style(
-    expected_placement: `top` | `bottom`,
-    trigger_rect: { top: number; bottom: number },
-    dropdown_height: number,
-    dropdown: HTMLUListElement,
-  ): string {
-    if (expected_placement === `bottom`) return `${trigger_rect.bottom}px`
-    const { marginTop, marginBottom } = getComputedStyle(dropdown)
-    const margin_y = css_px(marginTop) + css_px(marginBottom)
-    return `${Math.max(0, trigger_rect.top - dropdown_height - margin_y)}px`
-  }
-
-  test.each([
-    {
-      placement: `auto`,
-      trigger_rect: { top: 100, bottom: 130 },
-      dropdown_height: 200,
-      viewport_height: 800,
-      expected_placement: `bottom`,
-      desc: `plenty of space below`,
-    },
-    {
-      placement: `auto`,
-      trigger_rect: { top: 600, bottom: 630 },
-      dropdown_height: 200,
-      viewport_height: 700,
-      expected_placement: `top`,
-      desc: `insufficient space below and more space above`,
-    },
-    {
-      placement: `top`,
-      trigger_rect: { top: 300, bottom: 330 },
-      dropdown_height: 200,
-      viewport_height: 800,
-      expected_placement: `top`,
-      desc: `forced above despite ample space below`,
-    },
-    {
-      placement: `bottom`,
-      trigger_rect: { top: 600, bottom: 630 },
-      dropdown_height: 200,
-      viewport_height: 700,
-      expected_placement: `bottom`,
-      desc: `forced below despite tight space below`,
-    },
-    {
-      placement: `auto`,
-      trigger_rect: { top: 600, bottom: 630 },
-      dropdown_height: 0,
-      viewport_height: 700,
-      expected_placement: `bottom`,
-      desc: `unmeasured dropdown (height 0) falls back to bottom`,
-    },
-    {
-      // same tight-space-below setup as the auto row above, so a flip proves the default
-      placement: undefined,
-      trigger_rect: { top: 600, bottom: 630 },
-      dropdown_height: 200,
-      viewport_height: 700,
-      expected_placement: `top`,
-      desc: `omitted placement defaults to auto and flips above`,
-    },
+  // columns after placement: trigger top, dropdown height, viewport height
+  type Placement = PortalParams[`placement`]
+  test.each<[Placement, number, number, number, Placement, string]>([
+    [`auto`, 100, 200, 800, `bottom`, `plenty of space below`],
+    [`auto`, 600, 200, 700, `top`, `insufficient space below and more above`],
+    // same layout, so a flip proves that auto is the default
+    [undefined, 600, 200, 700, `top`, `insufficient space below and more above`],
+    [`top`, 300, 200, 800, `top`, `ample space below`],
+    [`bottom`, 600, 200, 700, `bottom`, `tight space below`],
+    [`auto`, 600, 0, 700, `bottom`, `an unmeasured dropdown`],
     // the next two would place the dropdown above the viewport top, so it clamps to 0
-    {
-      placement: `top`,
-      trigger_rect: { top: 50, bottom: 80 },
-      dropdown_height: 300,
-      viewport_height: 800,
-      expected_placement: `top`,
-      desc: `forced above a trigger near the viewport top`,
-    },
-    {
-      // flips above (830 + 900 > 800 and 750 > 800 - 780) but 750 - 900 < 0
-      placement: `auto`,
-      trigger_rect: { top: 750, bottom: 780 },
-      dropdown_height: 900,
-      viewport_height: 800,
-      expected_placement: `top`,
-      desc: `a dropdown taller than the space above`,
-    },
-  ] as const)(
-    `placement=$placement with $desc resolves to $expected_placement`,
-    async ({
-      placement,
-      trigger_rect,
-      dropdown_height,
-      viewport_height,
-      expected_placement,
-    }) => {
-      await mount_with_portal(placement)
-      const dropdown = stub_layout({ trigger_rect, dropdown_height, viewport_height })
+    [`top`, 50, 300, 800, `top`, `a trigger near the viewport top`],
+    [`auto`, 750, 900, 800, `top`, `a dropdown taller than the space above`],
+  ])(
+    `placement=%s with trigger at %i, dropdown height %i, viewport height %i resolves to %s (%s)`,
+    async (placement, trigger_top, dropdown_height, viewport_height, expected) => {
+      mount_multiselect({
+        options: [1, 2, 3],
+        open: true,
+        portal: { active: true, placement },
+      })
+      await tick()
+      const dropdown = stub_layout(trigger_top, dropdown_height, viewport_height)
       await reposition() // force a float update with stubs
 
-      expect(dropdown.dataset.placement).toBe(expected_placement)
-      expect(dropdown.style.top).toBe(
-        expected_top_style(expected_placement, trigger_rect, dropdown_height, dropdown),
-      )
+      // `top` positions the margin edge and float places the whole margin box, so above the
+      // input it subtracts both vertical margins (the default margin-bottom is 0)
+      const { marginTop, marginBottom } = getComputedStyle(dropdown)
+      const margin_y = css_px(marginTop) + css_px(marginBottom)
+      const above = Math.max(0, trigger_top - dropdown_height - margin_y)
+      const expected_top = expected === `bottom` ? trigger_top + 30 : above
+      expect(dropdown.dataset.placement).toBe(expected)
+      expect(dropdown.style.top).toBe(`${expected_top}px`)
     },
   )
 
@@ -167,21 +78,13 @@ describe(`portal placement`, () => {
     mount_multiselect(props)
     await tick()
 
-    const dropdown = stub_layout({
-      trigger_rect: { top: 100, bottom: 130 },
-      dropdown_height: 200,
-      viewport_height: 800,
-    })
+    const dropdown = stub_layout(100, 200, 800)
     await reposition(`scroll`) // scroll listener also repositions
     expect(dropdown.dataset.placement).toBe(`bottom`)
     expect(dropdown.style.top).toBe(`130px`)
 
     // trigger near viewport bottom → auto flips above on next scroll
-    stub_layout({
-      trigger_rect: { top: 600, bottom: 630 },
-      dropdown_height: 200,
-      viewport_height: 700,
-    })
+    stub_layout(600, 200, 700)
     await reposition(`scroll`)
     expect(dropdown.dataset.placement).toBe(`top`)
 

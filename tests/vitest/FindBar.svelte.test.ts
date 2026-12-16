@@ -1,8 +1,4 @@
-import {
-  create_find_state,
-  type FindOptions,
-  type FindState,
-} from '#lib/find-in-page.svelte.ts'
+import { create_find_state, type FindOptions } from '#lib/find-in-page.svelte.ts'
 import FindBar from '#lib/FindBar.svelte'
 import { escape_layer } from '#lib/attachments/shared.ts'
 import type { ComponentProps } from 'svelte'
@@ -27,12 +23,9 @@ const render_root = (html: string): HTMLElement => {
 const mount_bar = (html: string, extra: Partial<Props> = {}) => {
   const root = render_root(html)
   const on_close = vi.fn()
-  const { instance: bar, cleanup: unmount_bar } = mount_test(
-    FindBar,
-    { root, on_close, ...extra },
-    doc_query(`#bar`),
-  )
-  return { bar, root, on_close, unmount_bar }
+  const bar_props = { root, on_close, ...extra }
+  const { instance: bar } = mount_test(FindBar, bar_props, doc_query(`#bar`))
+  return { bar, on_close }
 }
 
 const input = () => doc_query<HTMLInputElement>(`.find-bar input`)
@@ -87,9 +80,15 @@ describe(`FindBar`, () => {
     expect(press_key(input(), `ArrowDown`).defaultPrevented).toBe(false)
     await tick()
     expect(status()).toBe(`3 of 3`)
+
+    await type_query(`omega`)
+    expect(status()).toBe(`No matches`)
+    for (const name of [`Previous`, `Next`] as const)
+      expect(nav_button(name).disabled).toBe(true)
   })
 
   test(`a bar mounted before its root searches nothing until the root binds`, async () => {
+    vi.useFakeTimers()
     const root = render_root(`<p>alpha</p>`)
     const props = $state<Props>({ root: undefined, on_close: vi.fn() })
     mount_test(FindBar, props, doc_query(`#bar`))
@@ -101,16 +100,8 @@ describe(`FindBar`, () => {
     expect(status()).toBe(`1 of 1`)
     // the bound root is observed, so later content joins the matches
     root.insertAdjacentHTML(`beforeend`, `<p>alpha</p>`)
-    await vi.waitFor(() => expect(status()).toBe(`1 of 2`))
-  })
-
-  test(`reports no matches and disables the arrows`, async () => {
-    mount_bar(`<p>alpha</p>`)
-    await type_query(`omega`)
-
-    expect(status()).toBe(`No matches`)
-    for (const name of [`Previous`, `Next`] as const)
-      expect(nav_button(name).disabled).toBe(true)
+    await vi.advanceTimersByTimeAsync(100)
+    expect(status()).toBe(`1 of 2`)
   })
 
   // the default absolute placement puts the bar inside its root, whose status text would
@@ -125,35 +116,27 @@ describe(`FindBar`, () => {
     expect(status()).toBe(`No matches`)
   })
 
-  test(`the close button and Escape close the bar, Escape without reaching the page`, () => {
+  // outer surfaces (panes, popovers) claim Escape in the capture phase, which a keydown
+  // listener on the input can never outrank
+  test(`the close button and Escape close the bar, not the page or surface hosting it`, () => {
     const { on_close } = mount_bar(`<p>alpha</p>`)
-    const outer = vi.fn()
-    document.body.addEventListener(`keydown`, outer)
-    onTestFinished(() => document.body.removeEventListener(`keydown`, outer))
+    const [on_page_keydown, close_surface] = [vi.fn(), vi.fn()]
+    document.body.addEventListener(`keydown`, on_page_keydown)
+    onTestFinished(() => document.body.removeEventListener(`keydown`, on_page_keydown))
+    onTestFinished(escape_layer(close_surface, { consume: true }))
 
     doc_query<HTMLButtonElement>(`.find-close`).click()
     flushSync() // attachments run before a user could focus anything
     input().focus()
     expect(press_key(input(), `Escape`).defaultPrevented).toBe(true)
     expect(on_close.mock.calls).toEqual([[{ via: `close` }], [{ via: `escape` }]])
-    expect(outer).not.toHaveBeenCalled()
-  })
-
-  // outer surfaces (panes, popovers) claim Escape in the capture phase, which a keydown
-  // listener on the input can never outrank
-  test(`Escape in the bar closes it, not the surface hosting it`, () => {
-    const { on_close } = mount_bar(`<p>alpha</p>`)
-    const close_surface = vi.fn()
-    onTestFinished(escape_layer(close_surface, { consume: true }))
-
-    flushSync()
-    input().focus()
-    press_key(input(), `Escape`)
-    expect([on_close.mock.calls.length, close_surface.mock.calls.length]).toEqual([1, 0])
+    expect(on_page_keydown).not.toHaveBeenCalled()
+    expect(close_surface).not.toHaveBeenCalled()
 
     input().blur()
     press_key(document.body, `Escape`)
-    expect([on_close.mock.calls.length, close_surface.mock.calls.length]).toEqual([1, 1])
+    expect(on_close).toHaveBeenCalledTimes(2)
+    expect(close_surface).toHaveBeenCalledOnce()
   })
 
   test(`opens every collapsed <details> ancestor holding a match`, async () => {
@@ -222,37 +205,42 @@ describe(`FindBar`, () => {
 describe(`create_find_state`, () => {
   const setup = (html: string, options: FindOptions = {}) => {
     const root = render_root(html)
-    return { root, find: create_find_state(() => options) }
-  }
-  const run_search = (root: Element, find: FindState, query: string) => {
-    find.query = query
-    find.refresh(root)
+    const find = create_find_state(() => options)
+    const search = (query: string) => {
+      find.query = query
+      find.refresh(root)
+    }
+    return { root, find, search }
   }
 
   test(`setting a query resets navigation and refresh recomputes matches`, () => {
-    const { root, find } = setup(`<p>alpha two</p><p>alpha two</p>`)
+    const { find, search } = setup(`<p>alpha two</p><p>alpha two</p>`)
 
-    run_search(root, find, `alpha`)
+    search(`alpha`)
     expect(find.matches).toHaveLength(2)
     expect(find.status).toBe(`1 of 2`) // idx -1 reads as the first match
 
     find.jump_to(1)
     expect(find.status).toBe(`2 of 2`)
-    run_search(root, find, `two`)
+    search(`two`)
     expect(find.status).toBe(`1 of 2`)
+
+    find.refresh(undefined) // no root to search
+    expect(find.matches).toEqual([])
+    expect(find.status).toBe(`No matches`)
   })
 
   // status is the only text create_find_state renders and it feeds an aria-live region,
   // so both branches are exercised at the state level
   test(`labels reword both status branches, falling back per key`, () => {
-    const { root, find } = setup(`<p>alpha</p><p>alpha</p>`, {
+    const { find, search } = setup(`<p>alpha</p><p>alpha</p>`, {
       labels: { match_position: (position, total) => `${position} von ${total}` },
     })
 
-    run_search(root, find, `alpha`)
+    search(`alpha`)
     expect(find.status).toBe(`1 von 2`)
 
-    run_search(root, find, `nothing`)
+    search(`nothing`)
     expect(find.status).toBe(`No matches`) // omitted key keeps the English default
   })
 
@@ -262,29 +250,21 @@ describe(`create_find_state`, () => {
     [-1, 2],
     [4, 1],
   ])(`jump_to(%i) wraps into range`, (idx, expected) => {
-    const { root, find } = setup(`<p>a x</p><p>b x</p><p>c x</p>`)
-    run_search(root, find, `x`)
+    const { find, search } = setup(`<p>a x</p><p>b x</p><p>c x</p>`)
+    search(`x`)
 
     find.jump_to(idx)
     expect(find.status).toBe(`${expected + 1} of 3`)
-  })
-
-  test(`refresh with no root clears the matches`, () => {
-    const { root, find } = setup(`<p>alpha</p>`)
-    run_search(root, find, `alpha`)
-    expect(find.matches).toHaveLength(1)
-
-    find.refresh(undefined)
-    expect(find.matches).toEqual([])
-    expect(find.status).toBe(`No matches`)
   })
 
   test.each([
     [`preserves the surviving cursor`, 0, 2],
     [`clamps the removed cursor`, 2, 1],
   ] as const)(`refresh %s`, (_case, removed_idx, expected_idx) => {
-    const { root, find } = setup(`<p>alpha one</p><p>alpha two</p><p>alpha three</p>`)
-    run_search(root, find, `alpha`)
+    const { root, find, search } = setup(
+      `<p>alpha one</p><p>alpha two</p><p>alpha three</p>`,
+    )
+    search(`alpha`)
     find.jump_to(2)
     const expected = find.matches[expected_idx]
 
@@ -295,20 +275,20 @@ describe(`create_find_state`, () => {
   })
 
   test(`before_search runs ahead of the search, so its [hidden] writes take effect`, () => {
-    const { root, find } = setup(`<p>alpha one</p><p id="two">alpha two</p>`, {
+    const { find, search } = setup(`<p>alpha one</p><p id="two">alpha two</p>`, {
       before_search: (query) => {
         doc_query(`#two`).hidden = query === `alpha`
       },
     })
 
-    run_search(root, find, `alpha`)
+    search(`alpha`)
     expect(find.matches).toHaveLength(1)
   })
 
   test(`observe re-searches after the DOM settles and jumps to a first match`, async () => {
     vi.useFakeTimers()
-    const { root, find } = setup(`<p>nothing here</p>`)
-    run_search(root, find, `late`)
+    const { root, find, search } = setup(`<p>nothing here</p>`)
+    search(`late`)
     expect(find.matches).toEqual([])
 
     const stop = find.observe(root)
@@ -320,14 +300,14 @@ describe(`create_find_state`, () => {
     stop()
   })
 
-  test(`swapping a mounted FindBar root replaces its highlight ownership`, async () => {
+  test(`a mounted FindBar's highlight follows its root and goes with it on unmount`, async () => {
     const { registry } = stub_css_highlights()
     document.body.innerHTML =
       `<main id="first"><p>alpha first</p></main>` +
       `<main id="second"><p>alpha second</p></main><div id="bar"></div>`
     const [first_root, second_root] = [doc_query(`#first`), doc_query(`#second`)]
     const props = $state<Props>({ root: first_root, on_close: vi.fn() })
-    mount_test(FindBar, props, doc_query(`#bar`))
+    const { cleanup } = mount_test(FindBar, props, doc_query(`#bar`))
     const match_node = () =>
       (registry.get(`find-match`) as { ranges: Range[] }).ranges[0].startContainer
 
@@ -337,18 +317,11 @@ describe(`create_find_state`, () => {
     props.root = second_root
     await tick()
     expect(second_root.contains(match_node())).toBe(true)
-  })
 
-  test(`a mounted FindBar stops observing and drops its highlight on unmount`, async () => {
-    const { registry } = stub_css_highlights()
     const disconnect = vi.spyOn(MutationObserver.prototype, `disconnect`)
-    const { root, unmount_bar } = mount_bar(`<p>alpha</p>`)
-    await type_query(`alpha`)
-    expect(registry.has(`find-match`)).toBe(true)
-
-    await unmount_bar()
+    await cleanup()
     expect(disconnect).toHaveBeenCalled()
     expect(registry.has(`find-match`)).toBe(false)
-    expect(root.isConnected).toBe(true) // the searched subtree is left alone
+    expect(second_root.isConnected).toBe(true) // the searched subtree is left alone
   })
 })

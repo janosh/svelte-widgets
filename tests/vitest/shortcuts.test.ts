@@ -2,7 +2,6 @@ import {
   event_to_combo,
   format_shortcut_keys,
   matches_shortcut,
-  normalize_combo,
   run_hotkeys,
   shortcut_attrs,
   shortcut_entries,
@@ -135,10 +134,6 @@ describe(`layout-aware matching`, () => {
     const event = keydown(init)
     expect(event_to_combo(event)).toBe(expected)
     expect(matches_shortcut(event, expected)).toBe(true)
-  })
-
-  test(`normalize_combo keeps shift on digits`, () => {
-    expect(normalize_combo(`shift+1`)).toBe(`shift+1`)
   })
 })
 

@@ -42,18 +42,11 @@ describe(`column stats and domains`, () => {
           )
     const medians = (vals: number[]) =>
       new Set(orders(vals).map((order) => compute_column_stats(order)?.median))
-    expect([medians([0, 1, 2, 3]), medians([0, 1, 2, 3, 4])]).toEqual([
-      new Set([1.5]),
-      new Set([2]),
-    ])
+    expect(medians([0, 1, 2, 3])).toEqual(new Set([1.5]))
+    expect(medians([0, 1, 2, 3, 4])).toEqual(new Set([2]))
     expect(compute_column_stats([null, undefined, NaN])).toBeNull()
     // the smallest value above zero, a log scale's lower end
     expect(compute_column_stats([-2, 0, 3, 0.5], false)?.min_positive).toBe(0.5)
-    // equal values bound an exact zero-width quantile domain (weighting them rounded off)
-    expect(compute_column_stats([0.0003, 0.0003])).toMatchObject({
-      q_lo: 0.0003,
-      q_hi: 0.0003,
-    })
     expect(compute_column_stats([-2, 0], false)?.min_positive).toBeNull()
     // without quantiles, q_lo/q_hi fall back to min/max and no median is computed
     expect(compute_column_stats(values, false)).toMatchObject({
@@ -62,10 +55,8 @@ describe(`column stats and domains`, () => {
       median: null,
     })
     for (const zero of [-0, 0]) {
-      expect(compute_column_stats([zero, -zero], false)).toMatchObject({
-        min: zero,
-        max: zero,
-      })
+      const signed = compute_column_stats([zero, -zero], false)
+      expect(signed).toMatchObject({ min: zero, max: zero })
     }
   })
 
@@ -112,6 +103,7 @@ describe(`column stats and domains`, () => {
   it.each([
     [`a single value`, [7]],
     [`all-equal values`, [3, 3, 3]],
+    [`values whose weighted quantiles round off`, [0.0003, 0.0003]],
     [`values whose sum overflows`, [huge, huge, huge, huge]],
   ])(`handles %s without collapsing`, (_desc, input) => {
     const [val] = input
@@ -332,9 +324,8 @@ it(`parse_numeric_val stays linear on long digit runs`, () => {
 })
 
 describe(`sort_table_rows`, () => {
-  const rows = (...vals: CellVal[]): RowData[] => vals.map((val) => ({ val }))
   const order = (vals: CellVal[], dir: TableSort[`dir`] = `asc`) => {
-    const data = rows(...vals)
+    const data: RowData[] = vals.map((val) => ({ val }))
     return sort_table_rows(data, [{ column: `val`, dir }]).map((row) => row.val)
   }
 
@@ -349,22 +340,14 @@ describe(`sort_table_rows`, () => {
       `<span data-sort-value=" NaN ">x</span>`, `<svg></svg>`]
     // not placeholders: sort as text
     const texts = [`<span data-sort-value="dash">—</span>`, `Na`, `Nan`]
-    const vals = [
-      missing[0],
-      3,
-      ...texts,
-      1,
-      ...missing.slice(1, 7),
-      2,
-      ...missing.slice(7),
-    ]
+    // oxfmt-ignore
+    const vals = [missing[0], 3, ...texts, 1, ...missing.slice(1, 7), 2, ...missing.slice(7)]
     expect(order(vals, dir)).toEqual([
       ...(dir === `asc` ? [1, 2, 3, ...texts] : [3, 2, 1, ...texts.toReversed()]),
       ...missing, // in their input order
     ])
   })
 
-  // `timeout` cells in a numeric column rose above every number when descending
   // few distinct keys over many rows take the ranked path: case-insensitive ties share a rank,
   // missing cells still sink, and the next criterion (numbers, compared directly) breaks ties
   it.each<[TableSort[], number[]]>([
@@ -389,78 +372,44 @@ describe(`sort_table_rows`, () => {
     expect(sort_table_rows(data, sort).map(({ id }) => id)).toEqual(expected_ids)
   })
 
-  it.each<[TableSort[`dir`], CellVal[]]>([
-    [`asc`, [1, 2, 3, `abc`, `timeout`]],
-    [`desc`, [3, 2, 1, `timeout`, `abc`]],
-  ])(`keeps numbers before text sorting %s`, (dir, expected) => {
-    expect(order([3, `timeout`, 1, `abc`, 2], dir)).toEqual(expected)
-  })
-
-  it.each<[TableSort[`dir`], number[]]>([
-    [`asc`, [3, 0, 4, 2, 1]],
-    [`desc`, [2, 4, 0, 3, 1]],
-  ])(`sorts ±Infinity text as numbers at the ends sorting %s`, (dir, expected_idxs) => {
-    const vals = [
-      1,
-      `abc`,
-      `<span data-sort-value="Infinity">x</span>`,
-      `<span data-sort-value="-inf">y</span>`,
-      2,
-    ]
-    expect(order(vals, dir)).toEqual(expected_idxs.map((idx) => vals[idx]))
-  })
-
-  // as text, a space sorted before `T` and every UTC offset compared as digits
-  it(`orders ISO date/time strings by their instant`, () => {
-    // oxfmt-ignore
-    expect(order([`2024-01-01T06:00Z`, `2024-01-01T10:00+05:00`])) // 06:00Z after 05:00Z
-      .toEqual([`2024-01-01T10:00+05:00`, `2024-01-01T06:00Z`])
-    // oxfmt-ignore
-    expect(order([`2024-01-01 10:00`, `2024-01-01T09:00`, `2023-12-31`]))
-      .toEqual([`2023-12-31`, `2024-01-01T09:00`, `2024-01-01 10:00`])
-  })
-
-  it(`puts numbers before strings and compares strings in natural order`, () => {
-    const mixed = order([`10`, `abc`, `9`, `a2`, `a10`, 2])
-    expect(mixed).toEqual([2, `9`, `10`, `a2`, `a10`, `abc`])
-    // ±Infinity are numbers at the ends, not text after them
-    const ascending = [-Infinity, 1, 3, Infinity]
-    expect(order([3, Infinity, `x`, -Infinity, 1])).toEqual([...ascending, `x`])
-    expect(order([3, Infinity, `x`, -Infinity, 1], `desc`)).toEqual([
-      ...ascending.toReversed(),
-      `x`,
-    ])
-    expect(order([`b`, `B`, `a`])).toEqual([`a`, `b`, `B`]) // case-insensitive keeps input order for ties
-  })
-
-  // sorting the raw cell compared markup by tag name and put all markup ahead of plain text
-  it(`orders markup cells by their visible text, not their tags`, () => {
-    // oxfmt-ignore
-    expect(order([`<span>Apple</span>`, `<i>Zebra</i>`, `<b>Mango</b>`]))
-      .toEqual([`<span>Apple</span>`, `<b>Mango</b>`, `<i>Zebra</i>`])
-    // oxfmt-ignore
-    expect(order([`<b>Beta</b>`, `Alpha`, `<i>Gamma</i>`, `Delta`]))
-      .toEqual([`Alpha`, `<b>Beta</b>`, `Delta`, `<i>Gamma</i>`])
-    expect(order([`Zeta`, `&Ouml;l`, `Beta`])).toEqual([`Beta`, `&Ouml;l`, `Zeta`]) // as Öl
-    // a non-numeric data-sort-value still wins over the rendered text
-    // oxfmt-ignore
-    expect(order([`<b data-sort-value="aaa">Zulu</b>`, `Alpha`]))
-      .toEqual([`<b data-sort-value="aaa">Zulu</b>`, `Alpha`])
-  })
-
-  // as text the collator compared digit runs as integers: 1.5 eV after 1.25 eV, -1 before -3
-  // oxfmt-ignore
   // descending reverses each type's run, text staying after the numbers
-  it.each<[CellVal[], CellVal[], CellVal[]?]>([
-    [[`1.5 eV`, `1.25 eV`, `0.9 eV`], [`0.9 eV`, `1.25 eV`, `1.5 eV`]],
-    [[`-1 GPa`, `-3 GPa`, `2 GPa`], [`-3 GPa`, `-1 GPa`, `2 GPa`]],
-    // equal numbers: a bare number first, then by text
-    [[`2 meV`, `abc`, `2 eV`, 2, `1e3 K`], [2, `2 eV`, `2 meV`, `1e3 K`, `abc`],
-      [`1e3 K`, `2 meV`, `2 eV`, 2, `abc`]],
-    [[`3.10.0`, `3.9.0`], [`3.9.0`, `3.10.0`]], // versions keep natural text order
-    // so do hex IDs
-    [[`0x1f`, `1 eV`, `0x0a`], [`1 eV`, `0x0a`, `0x1f`], [`1 eV`, `0x1f`, `0x0a`]],
-  ])(`sorts unit-suffixed numbers %j by their number`, (vals, asc, desc = asc.toReversed()) => {
+  const [pos_inf, neg_inf] = [`Infinity`, `-inf`].map(
+    (key) => `<span data-sort-value="${key}">x</span>`,
+  )
+  // oxfmt-ignore
+  it.each<[string, CellVal[], CellVal[], CellVal[]?]>([
+    // `timeout` cells in a numeric column rose above every number when descending
+    [`numbers before text`, [3, `timeout`, 1, `abc`, 2], [1, 2, 3, `abc`, `timeout`],
+      [3, 2, 1, `timeout`, `abc`]],
+    [`±Infinity at the ends of the numbers`, [3, Infinity, `x`, -Infinity, 1],
+      [-Infinity, 1, 3, Infinity, `x`], [Infinity, 3, 1, -Infinity, `x`]],
+    [`±Infinity text as numbers`, [1, `abc`, pos_inf, neg_inf, 2],
+      [neg_inf, 1, 2, pos_inf, `abc`], [pos_inf, 2, 1, neg_inf, `abc`]],
+    [`strings in natural order`, [`10`, `abc`, `9`, `a2`, `a10`, 2],
+      [2, `9`, `10`, `a2`, `a10`, `abc`], [`10`, `9`, 2, `abc`, `a10`, `a2`]],
+    [`strings ignoring case, ties in input order`, [`b`, `B`, `a`], [`a`, `b`, `B`],
+      [`b`, `B`, `a`]],
+    // as text, a space sorted before `T` and every UTC offset compared as digits
+    [`ISO strings by their instant`, [`2024-01-01T06:00Z`, `2024-01-01T10:00+05:00`],
+      [`2024-01-01T10:00+05:00`, `2024-01-01T06:00Z`]],
+    [`local ISO strings`, [`2024-01-01 10:00`, `2024-01-01T09:00`, `2023-12-31`],
+      [`2023-12-31`, `2024-01-01T09:00`, `2024-01-01 10:00`]],
+    // the raw cell compared by tag name and put all markup ahead of plain text
+    [`markup by its visible text`, [`<b>Beta</b>`, `Alpha`, `<i>Gamma</i>`, `Delta`, `<b>Zeta</b>`],
+      [`Alpha`, `<b>Beta</b>`, `Delta`, `<i>Gamma</i>`, `<b>Zeta</b>`]],
+    [`entities decoded`, [`Zeta`, `&Ouml;l`, `Beta`], [`Beta`, `&Ouml;l`, `Zeta`]],
+    [`text data-sort-values over the text`, [`Alpha`, `<b data-sort-value="aaa">Zulu</b>`],
+      [`<b data-sort-value="aaa">Zulu</b>`, `Alpha`]],
+    // as text the collator compared digit runs as integers: 1.5 eV after 1.25 eV, -1 before -3
+    [`unit-suffixed decimals`, [`1.5 eV`, `1.25 eV`, `0.9 eV`], [`0.9 eV`, `1.25 eV`, `1.5 eV`]],
+    [`unit-suffixed negatives`, [`-1 GPa`, `-3 GPa`, `2 GPa`], [`-3 GPa`, `-1 GPa`, `2 GPa`]],
+    [`equal numbers bare first, then by text`, [`2 meV`, `abc`, `2 eV`, 2, `1e3 K`],
+      [2, `2 eV`, `2 meV`, `1e3 K`, `abc`], [`1e3 K`, `2 meV`, `2 eV`, 2, `abc`]],
+    [`uncertain numbers by their value`, [`1.5 ± 0.2`, `10 ± 3`, `2.3(5)`, `-1.0 +- 0.1`, `5.0e-4 ± 1e-4`],
+      [`-1.0 +- 0.1`, `5.0e-4 ± 1e-4`, `1.5 ± 0.2`, `2.3(5)`, `10 ± 3`]],
+    [`versions as text`, [`3.10.0`, `3.9.0`], [`3.9.0`, `3.10.0`]],
+    [`hex IDs as text`, [`0x1f`, `1 eV`, `0x0a`], [`1 eV`, `0x0a`, `0x1f`], [`1 eV`, `0x1f`, `0x0a`]],
+  ])(`sorts %s`, (_desc, vals, asc, desc = asc.toReversed()) => {
     expect(order(vals)).toEqual(asc)
     expect(order(vals, `desc`)).toEqual(desc)
   })
@@ -489,8 +438,9 @@ describe(`sort_table_rows`, () => {
   // cells were re-read on each of the O(n log n) comparisons (67 ms for 50k rows, now 15 ms)
   it(`reads each cell and object once per sort and refreshes mutated sort values`, () => {
     let [reads, cell_reads] = [0, 0]
-    const values = Array.from({ length: 40 }, (_, idx) => ({
-      rank: 39 - idx,
+    const ascending = Array.from({ length: 40 }, (_, idx) => idx)
+    const values = ascending.toReversed().map((rank) => ({
+      rank,
       toJSON() {
         reads++
         return this.rank
@@ -498,21 +448,17 @@ describe(`sort_table_rows`, () => {
     }))
     const data = values.map((val) => ({ val }))
     const criteria: TableSort[] = [{ column: `val`, dir: `asc` }]
-    expect(sort_table_rows(data, criteria).map(({ val }) => val.rank)).toEqual(
-      Array.from({ length: 40 }, (_, idx) => idx),
-    )
+    expect(sort_table_rows(data, criteria).map(({ val }) => val.rank)).toEqual(ascending)
     expect(reads).toBe(40)
-    const counted = values.map((_, idx) => ({
+    const counted = ascending.toReversed().map((rank) => ({
       get val() {
         cell_reads++
-        return 39 - idx
+        return rank
       },
     }))
     const sorted = sort_table_rows(counted, criteria)
     expect(cell_reads).toBe(40)
-    expect(sorted.map(({ val }) => val)).toEqual(
-      Array.from({ length: 40 }, (_, idx) => idx),
-    )
+    expect(sorted.map(({ val }) => val)).toEqual(ascending)
     values[0].rank = -1
     expect(sort_table_rows(data, criteria)[0]).toBe(data[0])
     expect(reads).toBe(80)
@@ -544,30 +490,22 @@ describe(`sort_table_rows`, () => {
 })
 
 describe(`search and filters`, () => {
+  // the filter kinds themselves are tested in table.test.ts; here cells read as the table
+  // shows them: markup, uncertainties, data-sort-value and every missing placeholder
+  const blank: ColumnFilterValue = { kind: `category`, values: [``] }
   it.each<[CellVal, ColumnFilterValue, boolean]>([
     [`1.5 ± 0.1`, { kind: `numeric`, min: 1, max: 2 }, true],
-    [3, { kind: `numeric`, min: 1, max: 2 }, false],
-    [`abc`, { kind: `numeric`, min: 0 }, false],
-    [5, { kind: `numeric`, max: 5 }, true],
-    [`<i>oxide</i>`, { kind: `category`, values: [`oxide`] }, true],
-    // every missing cell shares the `` choice, nothing else does
-    ...[null, NaN, ``, `n/a`, `<span data-sort-value="">n/a</span>`].map(
-      (val): [CellVal, ColumnFilterValue, boolean] => [
-        val,
-        { kind: `category`, values: [``] },
-        true,
-      ],
-    ),
-    ...[`0`, `Na`, `<span data-sort-value="ok"><svg/></span>`].map(
-      (val): [CellVal, ColumnFilterValue, boolean] => [
-        val,
-        { kind: `category`, values: [``] },
-        false,
-      ],
-    ),
     [`<span data-sort-value="Infinity">x</span>`, { kind: `numeric`, min: 0 }, true],
-    [`Fe2O3`, { kind: `text`, text: `e2o` }, true],
-    [`Fe2O3`, { kind: `text`, text: `cu` }, false],
+    [`<i>oxide</i>`, { kind: `category`, values: [`oxide`] }, true],
+    [`Fe<sub>2</sub>O`, { kind: `text`, text: `e2o` }, true],
+    [null, blank, true],
+    [NaN, blank, true],
+    [``, blank, true],
+    [`n/a`, blank, true],
+    [`<span data-sort-value="">n/a</span>`, blank, true],
+    [`0`, blank, false],
+    [`Na`, blank, false],
+    [`<span data-sort-value="ok"><svg/></span>`, blank, false],
   ])(`cell %j against %j through cell_readers: %j`, (val, filter, expected) => {
     expect(compile_filter(filter, cell_readers)(val)).toBe(expected)
   })
@@ -636,6 +574,7 @@ describe(`date/time columns`, () => {
   // local time, not UTC, and relative age against a fixed now
   const stamp = new Date(2024, 0, 2, 3, 4).getTime()
   const now = new Date(2024, 0, 3, 5, 34).getTime()
+  const day = 86_400_000
   it.each<[number, DateTimeFormatMode, string, number?]>([
     [stamp, `date`, `2024-01-02`],
     [stamp, `time`, `03:04`],
@@ -646,25 +585,16 @@ describe(`date/time columns`, () => {
     // leading zero units are skipped and at most three units render
     [new Date(2017, 6, 23, 9, 57).getTime(), `relative`, `6y 5mo 2w ago`, now],
     // a zero remainder adds no trailing 0m term, but a lone minutes term still renders
-    [now - 2 * 24 * 60 * 60_000, `relative`, `2d ago`, now],
+    [now - 2 * day, `relative`, `2d ago`, now],
     [now - 60 * 60_000, `relative`, `1h ago`, now],
     [now - 90 * 60_000, `relative`, `1h 30m ago`, now],
     [now - 30_000, `relative`, `0m ago`, now],
     // months cap at 11, so 360-364 days don't read 12mo
-    ...(
-      [
-        [364, `11mo 4w 6d ago`],
-        [31, `1mo 1d ago`],
-        [61, `2mo 1d ago`],
-        [90, `3mo ago`],
-        [365, `1y ago`],
-      ] as const
-    ).map(([days, text]): [number, DateTimeFormatMode, string, number] => [
-      now - days * 86_400_000,
-      `relative`,
-      text,
-      now,
-    ]),
+    [now - 364 * day, `relative`, `11mo 4w 6d ago`, now],
+    [now - 31 * day, `relative`, `1mo 1d ago`, now],
+    [now - 61 * day, `relative`, `2mo 1d ago`, now],
+    [now - 90 * day, `relative`, `3mo ago`, now],
+    [now - 365 * day, `relative`, `1y ago`, now],
   ])(`format_datetime(%s, %s) = %s`, (timestamp, mode, expected, now_ms) => {
     expect(format_datetime(timestamp, mode, now_ms)).toBe(expected)
   })
@@ -674,7 +604,7 @@ describe(`date/time columns`, () => {
       `${future ? `dans` : `il y a`} ${parts.map(([count, unit]) => `${count} ${unit}`).join(`, `)}`
     expect([
       format_datetime(now - 90 * 60_000, `relative`, now, french),
-      format_datetime(now + 3 * 86_400_000, `relative`, now, french),
+      format_datetime(now + 3 * day, `relative`, now, french),
     ]).toEqual([`il y a 1 h, 30 m`, `dans 3 d`])
   })
 })

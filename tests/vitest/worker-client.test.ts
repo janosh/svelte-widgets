@@ -3,15 +3,7 @@
 // to leave every module's suite green.
 import { can_create_worker, create_worker_client } from '#lib/worker-client.svelte.ts'
 import { serve_worker, type WorkerError } from '#lib/worker-serve.ts'
-import {
-  afterEach,
-  beforeEach,
-  describe,
-  expect,
-  onTestFinished,
-  test,
-  vi,
-} from 'vite-plus/test'
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vite-plus/test'
 
 // happy-dom has no Worker. This stand-in records each construction and structured-clones every
 // post as a browser would (a function or Svelte $state proxy throws here too); it never replies
@@ -20,7 +12,7 @@ type StubWorkerMessage = { id: number; input: unknown; options?: unknown }
 class StubWorker {
   static instances: StubWorker[] = []
   url: string
-  posted: { message: StubWorkerMessage }[] = []
+  posted: StubWorkerMessage[] = []
   terminated = 0
   private readonly listeners = new Map<string, ((event: unknown) => void)[]>()
   constructor(url: URL | string) {
@@ -37,14 +29,13 @@ class StubWorker {
     this.terminated++
   }
   postMessage(message: StubWorkerMessage): void {
-    this.posted.push({ message: structuredClone(message) })
+    this.posted.push(structuredClone(message))
   }
 }
 const workers = (): StubWorker[] => StubWorker.instances
-const first_post = (worker: StubWorker) => worker.posted[0].message
 // A message from the worker about the request it was posted last
 const emit_message = (worker: StubWorker | undefined, data: object) =>
-  worker?.emit(`message`, { data: { id: worker.posted.at(-1)?.message.id, ...data } })
+  worker?.emit(`message`, { data: { id: worker.posted.at(-1)?.id, ...data } })
 const reply = (worker: StubWorker | undefined, result: unknown = `done`) =>
   emit_message(worker, { result, error: null })
 // The two progress reports make_progress_client's compute_sync makes, then its result
@@ -91,9 +82,8 @@ beforeEach(() => {
   StubWorker.instances = []
   vi.stubGlobal(`Worker`, StubWorker)
 })
-afterEach(() => {
-  vi.unstubAllGlobals()
-})
+afterEach(() => void vi.unstubAllGlobals())
+
 describe(`worker teardown`, () => {
   test.each([
     [`messageerror`, {}, /could not be deserialized/],
@@ -144,7 +134,7 @@ describe(`worker teardown`, () => {
     expect(first_worker.terminated).toBe(1)
 
     expect(workers()).toHaveLength(2)
-    expect(first_post(workers()[1]).input).toEqual(input)
+    expect(workers()[1].posted[0].input).toEqual(input)
     expect(run(input, {})).toBe(second)
     expect(workers()[1].posted).toHaveLength(1)
     void second.catch(() => {})
@@ -204,6 +194,7 @@ describe(`worker teardown`, () => {
 
 describe(`request dedupe`, () => {
   const wrap = (values: unknown[]) => values.map((value) => ({ value }))
+  const date = new Date(`2025-01-01T00:00:00Z`)
   // oxfmt-ignore
   test.each([
     [`nested key order`, 1,
@@ -217,6 +208,7 @@ describe(`request dedupe`, () => {
     ]],
     [`primitive types`, 7, wrap([true, false, 1, 1n, `1`, null, undefined])],
     [`special numbers`, 5, wrap([0, -0, NaN, NaN, Infinity, -Infinity])],
+    [`non-plain values by identity`, 2, wrap([date, date, new Date(date)])],
   ] as const)(
     `deduplicates %s without conflating distinct options`,
     (_label, count, options) => {
@@ -250,7 +242,7 @@ describe(`request dedupe`, () => {
       [Object.assign([], { 1: 1 }), [undefined, 1]], // a hole is not an undefined item
     ]
     for (const input of groups.flat()) void run(input).catch(() => {})
-    const posted = workers()[0].posted.map(({ message }) => message.input)
+    const posted = workers()[0].posted.map(({ input }) => input)
     expect(posted).toEqual(groups.flatMap((group, idx) => (idx ? group : [group[0]])))
     expect(build_payload).toHaveBeenCalledTimes(10) // once per request, reused for the post
     await expect(run({ tag: `a` })).rejects.toThrow(
@@ -258,16 +250,9 @@ describe(`request dedupe`, () => {
     )
   })
 
-  test(`non-plain options use identity`, () => {
-    const date = new Date(`2025-01-01T00:00:00Z`)
-    const cloned_date = new Date(date)
-    expect(posted_count({ value: date }, { value: date }, { value: cloned_date })).toBe(2)
-  })
-
   test(`distinct inputs are never conflated, however alike`, () => {
     const run = make_client()
-    void run({ tag: `a` }, {}).catch(() => {})
-    void run({ tag: `a` }, {}).catch(() => {})
+    for (const input of [{ tag: `a` }, { tag: `a` }]) void run(input, {}).catch(() => {})
     // same shape, different object: a content hash would merge these, identity must not
     expect(workers()[0].posted).toHaveLength(2)
   })
@@ -399,18 +384,13 @@ test.each([
     if (outcome === `silence`) vi.advanceTimersByTime(2000)
     else workers()[0]?.emit(outcome, { message: refusal })
     await checked
-    const timers = vi.getTimerCount()
-    vi.useRealTimers()
-    const [revoked, warned] = [[...revoke.mock.calls], [...warn.mock.calls]]
-    revoke.mockRestore()
-    warn.mockRestore()
-    expect(timers).toBe(0)
-    expect(revoked).toEqual([[expect.stringMatching(/^blob:/)]])
+    expect(vi.getTimerCount()).toBe(0)
+    expect(revoke).toHaveBeenCalledExactlyOnceWith(expect.stringMatching(/^blob:/))
     expect(workers().map(({ url, terminated }) => [url, terminated])).toEqual(
-      outcome === `throw` ? [] : [[revoked[0][0], 1]],
+      outcome === `throw` ? [] : [[revoke.mock.calls[0][0], 1]],
     )
     const warning = `Host: running worker jobs on the main thread, blob: workers refused`
-    expect(warned).toEqual(refusal ? [[`${warning} (${refusal})`]] : [])
+    expect(warn.mock.calls).toEqual(refusal ? [[`${warning} (${refusal})`]] : [])
     expect(fresh.can_create_worker()).toBe(refusal === null)
   },
 )
@@ -508,7 +488,7 @@ test.each([
     })
     const pending = run(input, {})
     if (use_worker) {
-      expect(first_post(workers()[0]).input).toEqual(input) // build_payload's default
+      expect(workers()[0].posted[0].input).toEqual(input) // build_payload's default
       emit_message(workers()[0], { result, error })
     }
     if (!error) await expect(pending).resolves.toBe(result)
@@ -621,10 +601,7 @@ describe(`per-request options`, () => {
       expect(seen).toEqual(
         shared_options
           ? [[0.5, 0.5, undefined, undefined], []]
-          : [
-              [0.5, undefined],
-              [0.5, undefined],
-            ],
+          : [0, 1].map(() => [0.5, undefined]),
       )
     },
   )
@@ -656,7 +633,7 @@ describe(`per-request options`, () => {
       const worker = workers()[1]
       expect(worker.terminated).toBe(0)
       expect(worker.posted).toHaveLength(1)
-      expect(first_post(worker).options).toEqual(next_options)
+      expect(worker.posted[0].options).toEqual(next_options)
       reply(worker)
       await expect(kept).resolves.toBe(`done`)
     },
@@ -684,45 +661,36 @@ describe(`per-request options`, () => {
     await expect(kept).resolves.toBe(`done`)
   })
 
-  test.each([true, false])(
-    `aborting one waiter preserves the other (progress=%s)`,
-    async (progress) => {
-      const run = make_client()
-      const input = { tag: `a` }
-      const controller = new AbortController()
-      const on_progress = vi.fn()
-      const aborted = run(input, {}, { signal: controller.signal, on_progress })
-      const kept = run(input, {}, progress ? { on_progress } : {})
-      const [worker] = workers()
-      controller.abort(new Error(`no longer needed`))
-      await expect(aborted).rejects.toThrow(`no longer needed`)
-      expect(worker.terminated).toBe(0)
-      emit_message(worker, { progress: 0.5 })
-      if (progress) expect(on_progress).toHaveBeenCalledExactlyOnceWith(0.5)
-      else expect(on_progress).not.toHaveBeenCalled()
-      reply(worker)
-      await expect(kept).resolves.toBe(`done`)
-    },
-  )
-
-  test(`aborting after the result arrived is a no-op`, async () => {
+  test(`aborting one waiter preserves the other, on the same progress callback`, async () => {
     const run = make_client()
+    const input = { tag: `a` }
     const controller = new AbortController()
-    const pending = run({ tag: `a` }, {}, { signal: controller.signal })
+    const on_progress = vi.fn()
+    const aborted = run(input, {}, { signal: controller.signal, on_progress })
+    const kept = run(input, {}, { on_progress })
+    const [worker] = workers()
+    controller.abort(new Error(`no longer needed`))
+    await expect(aborted).rejects.toThrow(`no longer needed`)
+    expect(worker.terminated).toBe(0)
+    emit_message(worker, { progress: 0.5 })
+    expect(on_progress).toHaveBeenCalledExactlyOnceWith(0.5)
+    reply(worker)
+    await expect(kept).resolves.toBe(`done`)
+  })
+
+  test(`a signal aborted beforehand posts nothing, one aborted after the reply is ignored`, async () => {
+    const run = make_client()
+    const input = { tag: `a` }
+    const aborted = run(input, {}, { signal: AbortSignal.abort() })
+    await expect(aborted).rejects.toMatchObject({ name: `AbortError` })
+    expect(workers()).toHaveLength(0)
+    const controller = new AbortController()
+    const pending = run(input, {}, { signal: controller.signal })
     const [worker] = workers()
     reply(worker)
     controller.abort()
     await expect(pending).resolves.toBe(`done`)
     expect(worker.terminated).toBe(0)
-  })
-
-  test(`an already-aborted signal rejects without posting`, async () => {
-    const run = make_client()
-    const signal = AbortSignal.abort()
-    await expect(run({ tag: `a` }, {}, { signal })).rejects.toMatchObject({
-      name: `AbortError`,
-    })
-    expect(workers()[0]?.posted ?? []).toHaveLength(0)
   })
 })
 
@@ -764,7 +732,7 @@ test(`a request queued behind a retaining worker rejects once workers are disabl
 // name its identity token. Per post: `+` when it carried the input, then the tags of those held
 const posts = (worker: StubWorker): string[] => {
   const tags = new Map<number | undefined, unknown>()
-  return worker.posted.map(({ message }) => {
+  return worker.posted.map((message) => {
     const { input, held = [] } = message as { input?: { tag: string }; held?: number[] }
     if (input) tags.set(held.at(-1), input.tag)
     return `${input ? `+` : ``}${held.map((token) => tags.get(token)).join(``)}`
@@ -804,7 +772,6 @@ test.each([`unmount`, `cancel`] as const)(
   `requests abandoned mid-compute keep the retaining worker for a grace, only the latest follows, and a worker replaced after %s is sent the input again`,
   async (end_worker) => {
     vi.useFakeTimers()
-    onTestFinished(() => void vi.useRealTimers())
     const run = make_client(undefined, 1)
     const input = { tag: `a` }
     const controllers = [0, 1, 2].map(() => new AbortController())
@@ -827,7 +794,7 @@ test.each([`unmount`, `cancel`] as const)(
     expect(state).toEqual([0, true, [`+a`]])
     reply(worker, `stale`)
     expect(posts(worker)).toEqual([`+a`, `a`])
-    expect(worker.posted[1].message.options).toEqual({ step: 3 })
+    expect(worker.posted[1].options).toEqual({ step: 3 })
     reply(worker)
     await expect(latest).resolves.toBe(`done`)
     // the reply came within the grace, so nothing ends once that has passed

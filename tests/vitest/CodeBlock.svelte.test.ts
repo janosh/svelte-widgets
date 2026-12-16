@@ -2,9 +2,11 @@ import CodeBlock from '#lib/CodeBlock.svelte'
 import CopyButton from '#lib/CopyButton.svelte'
 import type { CodeHighlight, CodeHighlighter } from '#lib/code-block.ts'
 import { Typst } from '#lib/icons.ts'
-import { createRawSnippet, tick, type ComponentProps } from 'svelte'
-import { expect, onTestFinished, test, vi } from 'vite-plus/test'
-import { doc_query, render } from './index'
+import { tick, type ComponentProps } from 'svelte'
+import { afterEach, expect, test, vi } from 'vite-plus/test'
+import { click, doc_query, next_task, raw_snippet, render } from './index'
+
+afterEach(() => void vi.unstubAllGlobals())
 
 const mount_block = (props: ComponentProps<typeof CodeBlock>) => {
   const unmount_block = render(CodeBlock, props)
@@ -21,7 +23,8 @@ test.each([
     const { pre, code } = mount_block({ code: `original`, language: `html`, highlight })
     expect(code.textContent).toBe(`original`)
     expect(pre.getAttribute(`aria-busy`)).toBe(`true`)
-    await vi.waitFor(() => expect(pre.getAttribute(`aria-busy`)).toBe(`false`))
+    await next_task()
+    expect(pre.getAttribute(`aria-busy`)).toBe(`false`)
     expect(highlight).toHaveBeenCalledExactlyOnceWith(
       `original`,
       `html`,
@@ -54,7 +57,8 @@ test.each([
   })
   const props = $state({ code: `old`, language: `ts`, highlight })
   const { unmount_block, pre, code } = mount_block(props)
-  await vi.waitFor(() => expect(requests).toHaveLength(1))
+  await next_task()
+  expect(requests).toHaveLength(1)
   if (changed === `code`) props.code = `new`
   else if (changed === `language`) props.language = `js`
   else
@@ -62,28 +66,30 @@ test.each([
   await tick()
   expect(requests[0].signal.aborted).toBe(true)
   expect(code.textContent).toBe(props.code)
-  await vi.waitFor(() => expect(requests).toHaveLength(2))
+  await next_task()
+  expect(requests).toHaveLength(2)
   expect(highlight).toHaveBeenLastCalledWith(
     props.code,
     props.language,
     requests[1].signal,
   )
   requests[1].result.resolve([{ text: `current`, css: `fresh` }])
-  await vi.waitFor(() => expect(code.textContent).toBe(`current`))
+  await next_task()
+  expect(code.textContent).toBe(`current`)
   if (completion === `resolve`) requests[0].result.resolve(`<b>stale</b>`)
   else requests[0].result.reject(new Error(`stale error`))
-  await Promise.resolve()
-  await tick()
+  await next_task()
   expect(code.textContent).toBe(`current`)
   expect(pre.getAttribute(`aria-busy`)).toBe(`false`)
   expect(document.querySelector(`[role=alert]`)).toBeNull()
 
   props.code = `unmounted`
-  await vi.waitFor(() => expect(requests).toHaveLength(3))
+  await next_task()
+  expect(requests).toHaveLength(3)
   await unmount_block()
   expect(requests[2].signal.aborted).toBe(true)
   requests[2].result.reject(new Error(`after unmount`))
-  await Promise.resolve()
+  await next_task()
   expect(document.querySelector(`[role=alert]`)).toBeNull()
 })
 
@@ -110,20 +116,23 @@ test.each([new Error(`bad grammar`), `bad grammar`])(
       'aria-label': `Explicit label`,
     })
     const { pre, code } = mount_block(props)
-    await vi.waitFor(() =>
-      expect(doc_query(`[role=alert]`).textContent).toBe(`bad grammar`),
-    )
+    await next_task()
+    expect(doc_query(`[role=alert]`).textContent).toBe(`bad grammar`)
     expect(code.textContent).toBe(`<plain>`)
     expect(code.querySelector(`plain`)).toBeNull()
     expect(pre.getAttribute(`aria-busy`)).toBe(`false`)
-    expect(pre.getAttribute(`aria-label`)).toBe(`Explicit label`)
-    expect(pre.getAttribute(`role`)).toBe(`none`)
-    expect(pre.getAttribute(`data-language`)).toBe(`test`)
-    expect(pre.tabIndex).toBe(-1)
-    expect(pre.classList.contains(`custom`) && pre.classList.contains(`wrap`)).toBe(true)
+    const rest_attrs = [`aria-label`, `role`, `data-language`, `tabindex`]
+    expect(rest_attrs.map((name) => pre.getAttribute(name))).toEqual([
+      `Explicit label`,
+      `none`,
+      `test`,
+      `-1`,
+    ])
+    expect([...pre.classList]).toEqual(expect.arrayContaining([`custom`, `wrap`]))
 
     props.code = `retry`
-    await vi.waitFor(() => expect(code.querySelector(`b`)?.textContent).toBe(`recovered`))
+    await next_task()
+    expect(code.querySelector(`b`)?.textContent).toBe(`recovered`)
     expect(document.querySelector(`[role=alert]`)).toBeNull()
     props.highlight = undefined
     props.wrap = false
@@ -139,7 +148,7 @@ test(`unmounting before highlighting starts skips the queued work`, async () => 
   const highlight = vi.fn<CodeHighlighter>(() => `highlighted`)
   const { unmount_block } = mount_block({ code: `source`, highlight })
   await unmount_block()
-  await Promise.resolve()
+  await next_task()
   expect(highlight).not.toHaveBeenCalled()
 })
 
@@ -162,10 +171,8 @@ test(`renders a bare pre without a header unless title, actions or copy is set`,
   // class and style move to the figure so header CSS variables reach it
   const [figure, pre] = [doc_query(`figure`), doc_query(`figure > pre`)]
   expect([figure.classList.contains(`custom`), bg_var(figure)]).toEqual([true, `red`])
-  expect([pre.classList.contains(`custom`), pre.hasAttribute(`style`)]).toEqual([
-    false,
-    false,
-  ])
+  expect(pre.classList.contains(`custom`)).toBe(false)
+  expect(pre.hasAttribute(`style`)).toBe(false)
   expect(figure.hasAttribute(`aria-labelledby`)).toBe(false)
   expect(doc_query(`figcaption button`).getAttribute(`aria-label`)).toBe(`Copy code`)
 })
@@ -189,35 +196,26 @@ test.each([
   expect(doc_query(`pre`).getAttribute(`aria-label`)).toBe(`diagram.typ`)
 })
 
-test(`an explicit label names the code region over the title`, () => {
-  mount_block({ code: `x`, title: `file.typ`, label: `Typst source` })
-  expect(doc_query(`pre`).getAttribute(`aria-label`)).toBe(`Typst source`)
-})
-
 test(`header renders actions before a copy button that copies the code`, async () => {
   const write_text = vi.fn(() => Promise.resolve())
   vi.stubGlobal(`navigator`, { clipboard: { writeText: write_text } })
-  onTestFinished(() => {
-    vi.unstubAllGlobals()
-  })
-  const actions = createRawSnippet(() => ({
-    render: () => `<a href="https://github.com/x">GitHub</a>`,
-  }))
-  mount_block({ code: `copy me`, copy: true, actions, label: `Source` })
+  const actions = raw_snippet(`<a href="https://github.com/x">GitHub</a>`)
+  const props = { code: `copy me`, copy: true, actions, title: `file.typ` }
+  mount_block({ ...props, label: `Source` })
   const controls = [...doc_query(`figcaption .actions`).children]
   expect(controls.map((el) => el.tagName)).toEqual([`A`, `BUTTON`])
+  // an explicit label names the code region over the title
   expect(doc_query(`pre`).getAttribute(`aria-label`)).toBe(`Source`)
-  controls[1].dispatchEvent(new MouseEvent(`click`, { bubbles: true }))
-  await vi.waitFor(() => expect(write_text).toHaveBeenCalledExactlyOnceWith(`copy me`))
+  await click(controls[1])
+  expect(write_text).toHaveBeenCalledExactlyOnceWith(`copy me`)
 })
 
 test(`global CopyButton skips blocks whose header already has a copy button`, async () => {
   render(CopyButton, { global: true })
   mount_block({ code: `with header`, copy: true })
   render(CodeBlock, { code: `bare` })
-  await vi.waitFor(() =>
-    expect(document.querySelectorAll(`pre [data-sms-copy]`)).toHaveLength(1),
-  )
+  await next_task()
+  expect(document.querySelectorAll(`pre [data-sms-copy]`)).toHaveLength(1)
   expect(document.querySelectorAll(`[data-sms-copy]`)).toHaveLength(2)
   expect(document.querySelector(`figure pre [data-sms-copy]`)).toBeNull()
 })

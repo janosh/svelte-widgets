@@ -5,7 +5,7 @@ import { compile, parse, preprocess } from 'svelte/compiler'
 import { writeFile } from 'node:fs/promises'
 import { import_code, temp_dir } from './index'
 import { build } from 'vite'
-import { describe, expect, test } from 'vite-plus/test'
+import { assert, describe, expect, test } from 'vite-plus/test'
 
 // preprocesses (Markdown first for .md files) and checks the output still compiles
 const transform = async (content: string, filename = `/src/page.svelte`) => {
@@ -18,14 +18,6 @@ const transform = async (content: string, filename = `/src/page.svelte`) => {
 }
 
 describe(`asset imports`, () => {
-  test.each([
-    `<Img src="./a.png" /><abbr title="./b.png">b</abbr>`,
-    `<script>let { a } = $props()</script>{a}`,
-    `<a href="/page">x</a>`,
-  ])(`leaves a component without local assets as is: %s`, async (source) => {
-    expect((await transform(source)).code).toBe(source)
-  })
-
   test.each([`%FF`, `%C3`, `%E2%82`])(
     `rejects malformed UTF-8 with asset and source context: %s`,
     async (encoded) => {
@@ -34,6 +26,15 @@ describe(`asset imports`, () => {
           message: `Invalid UTF-8 escape in asset URL "./image-${encoded}.png" in /src/page.svelte: encode a literal "%" as "%25".`,
           cause: expect.any(URIError),
         },
+      )
+    },
+  )
+
+  test.each([`./part%231.svg`, `./part%3F1.svg`])(
+    `rejects the encoded URL delimiter in %s`,
+    async (url) => {
+      await expect(transform(`<img src="${url}">`)).rejects.toThrow(
+        `Cannot import asset "${url}" in /src/page.svelte: Vite treats "#" and "?" in filenames as URL delimiters. Rename the file.`,
       )
     },
   )
@@ -58,6 +59,9 @@ describe(`asset imports`, () => {
   })
 
   test.each([
+    `<Img src="./a.png" /><abbr title="./b.png">b</abbr>`,
+    `<script>let { a } = $props()</script>{a}`,
+    `<a href="/page">x</a>`,
     `<img src="/public.png">`,
     `<img src="//cdn.org/image.png">`,
     `<img src="https://cdn.org/image.png">`,
@@ -71,7 +75,7 @@ describe(`asset imports`, () => {
     `<meta content="./not-an-asset">`,
     `<link rel="canonical" href="./page">`,
     `<!-- <img src="./comment.png"> --><script>const example = '<img src="./text.png">'</script>`,
-  ])(`preserves %s`, async (source) => {
+  ])(`leaves a component without local assets as is: %s`, async (source) => {
     expect((await transform(source)).code).toBe(source)
   })
 
@@ -139,21 +143,20 @@ describe(`asset imports`, () => {
     )
   })
 
-  test.each([
-    `<script lang="ts">let __widget_asset_0: boolean = true</script>{#if __widget_asset_0}<img src="./image.png">{/if}`,
-    `<script module>export const value = 1</script>{#snippet picture()}<img src="./image.png">{/snippet}{@render picture()}`,
-  ])(
-    `inserts imports without conflicting with authored scripts or blocks`,
-    async (source) => {
-      const { code } = await transform(source)
-      const tree = parse(code, { modern: true })
-      expect(tree.instance).not.toBeNull()
-      if (source.includes(`__widget_asset_0`)) {
-        expect(code).toContain(`import __widget_asset__0 `)
-        expect(code).toContain(`let __widget_asset_0: boolean = true`)
-      }
-    },
-  )
+  test(`renames imports that clash with an authored script`, async () => {
+    const { code } = await transform(
+      `<script lang="ts">let __widget_asset_0: boolean = true</script>{#if __widget_asset_0}<img src="./image.png">{/if}`,
+    )
+    expect(code).toContain(`import __widget_asset__0 `)
+    expect(code).toContain(`let __widget_asset_0: boolean = true`)
+  })
+
+  test(`adds an instance script beside a module script and snippets`, async () => {
+    const { code } = await transform(
+      `<script module>export const value = 1</script>{#snippet picture()}<img src="./image.png">{/snippet}{@render picture()}`,
+    )
+    expect(parse(code, { modern: true }).instance).not.toBeNull()
+  })
 
   test(`maps retained markup back to original source after inserting imports`, async () => {
     const source = `<img src="./image.png">\n<p>Retained text</p>`
@@ -179,24 +182,20 @@ describe(`asset imports`, () => {
     expect(code).toContain(`href={__widget_asset_1 + "#page=2"}`)
   })
 
-  test(`resolves supported filenames and rejects encoded URL delimiters`, async () => {
-    for (const url of [`./part%231.svg`, `./part%3F1.svg`])
-      await expect(transform(`<img src="${url}">`)).rejects.toThrow(
-        `Cannot import asset "${url}" in /src/page.svelte: Vite treats "#" and "?" in filenames as URL delimiters. Rename the file.`,
-      )
+  test(`resolves supported filenames`, async () => {
     const directory = await temp_dir(`widgets-assets-`)
     const filenames = [`image one.svg`, `東京.svg`, `100%.svg`, `.hidden.svg`]
     const svg = `<svg xmlns="http://www.w3.org/2000/svg"/>`
-    await Promise.all(filenames.map((name) => writeFile(`${directory}/${name}`, svg)))
+    for (const name of [...filenames, `image-%FF.svg`])
+      await writeFile(`${directory}/${name}`, svg)
     const source = [
       ...filenames.map((name) => `![Image](<${name}>)`),
       `<img src="./100%.svg">`,
       `<img src="./image-%25FF.svg">`,
     ].join(`\n`)
-    await writeFile(`${directory}/image-%FF.svg`, svg)
     const { code } = await transform(source, `${directory}/page.md`)
     const script = parse(code, { modern: true }).instance
-    if (!script) throw new Error(`Missing asset imports`)
+    assert(script, `Missing asset imports`)
     const declarations = code
       .slice(script.start, script.end)
       .replaceAll(/<\/?script>/gu, ``)
@@ -211,9 +210,9 @@ describe(`asset imports`, () => {
       logLevel: `silent`,
       build: { write: false, lib: { entry, formats: [`es`] } },
     })
-    if (!Array.isArray(bundle)) throw new TypeError(`Expected Vite library output`)
+    assert(Array.isArray(bundle), `Expected Vite library output`)
     const chunk = bundle[0].output.find((output) => output.type === `chunk`)
-    if (!chunk) throw new Error(`Missing bundled asset module`)
+    assert(chunk, `Missing bundled asset module`)
     expect((await import_code(chunk.code)).default).toEqual(
       [...filenames, `image-%FF.svg`].map(() =>
         expect.stringMatching(/^data:image\/svg\+xml[;,]/u),

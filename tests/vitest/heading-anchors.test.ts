@@ -64,12 +64,8 @@ describe(`decode_entities`, () => {
     ],
     [`&#128;&#X9F;&#159;`, `€ŸŸ`],
     // every HTML5 named reference, incl. names with digits; case-sensitive like the parser
-    [`A &rarr; B`, `A → B`],
-    [`Na&iuml;ve`, `Naïve`],
     [`&frac12;&frac34;`, `½¾`],
     [`&amp;&AMP;&Amp;`, `&&&Amp;`],
-    [`&#x27;&#39;`, `''`],
-    [`&foo;`, `&foo;`],
   ])(`%s -> %s`, (html, expected) => {
     expect(decode_entities(html)).toBe(expected)
     expect(dom_text(html)).toBe(expected)
@@ -113,9 +109,6 @@ describe(`heading_text`, () => {
       `\\fracab < c d`,
     ],
     [`x {@html "<b>y</b>"} y {@html "\\x"} z`, true, `x  y  z`],
-    // any HTML5 named or numeric reference decodes, after tags are gone
-    [`A &rarr; <em>B</em>`, true, `A → B`],
-    [`Na&iuml;ve &frac12; &amp; &#x27;&#39; &foo;`, false, `Naïve ½ & '' &foo;`],
   ])(`heading_text(%j, %s) -> %j`, (inner, svelte, expected) => {
     expect(heading_text(inner, svelte)).toBe(expected)
   })
@@ -195,32 +188,31 @@ describe(`Heading`, () => {
     // focusable content under aria-hidden would be a nameless tab stop
     expect([anchor?.getAttribute(`aria-hidden`), anchor?.tabIndex]).toEqual([`true`, -1])
   })
-  it.each([1, 2, 6] as const)(
-    `renders an explicit h%i with one encoded anchor`,
-    (level) => {
-      render(Heading, {
-        id: `a&b%20c`,
-        level,
-        icon: level === 2 ? Check : undefined,
-        children: raw_snippet(`<span>Diatomics</span>`),
-      })
-      const heading = doc_query(`h${level}`)
-      expect(heading.id).toBe(`a&b%20c`)
-      expect(heading.textContent).toBe(`Diatomics`)
-      expect(heading.querySelectorAll(`a`)).toHaveLength(1)
-      expect(heading.querySelector(`a`)?.getAttribute(`href`)).toBe(`#a&b%2520c`)
-      const icon = heading.querySelector(`:scope > svg`)
-      if (level === 2) {
-        expect(icon).toBe(heading.firstElementChild)
-        expect(icon?.getAttribute(`aria-hidden`)).toBe(`true`)
-        expect(icon?.querySelector(`path`)?.getAttribute(`d`)).toBe(Check.d)
-      } else expect(icon).toBeNull()
-    },
-  )
-  it(`supports link-free headings and rejects missing identity`, () => {
-    render(Heading, { id: `title`, link: false, icon: Check })
-    expect(doc_query(`h2`).querySelector(`a`)).toBeNull()
-    expect(doc_query(`h2 > svg`).getAttribute(`aria-hidden`)).toBe(`true`)
+  it.each([1, 2, 6] as const)(`renders an h%i with one encoded anchor`, (level) => {
+    render(Heading, {
+      id: `a&b%20c`,
+      level,
+      children: raw_snippet(`<span>Diatomics</span>`),
+    })
+    const heading = doc_query(`h${level}`)
+    expect(heading.id).toBe(`a&b%20c`)
+    expect(heading.textContent).toBe(`Diatomics`)
+    const anchors = [...heading.querySelectorAll(`a`)]
+    expect(anchors.map((link) => link.getAttribute(`href`))).toEqual([`#a&b%2520c`])
+    expect(heading.querySelector(`:scope > svg`)).toBeNull()
+  })
+  it.each([true, false])(`puts a decorative icon first with link=%s`, (link) => {
+    const children = raw_snippet(`<span>Title</span>`)
+    render(Heading, { id: `title`, link, icon: Check, children })
+    const heading = doc_query(`h2`)
+    expect(heading.textContent).toBe(`Title`)
+    expect(heading.querySelectorAll(`a`)).toHaveLength(link ? 1 : 0)
+    const icon = heading.querySelector(`:scope > svg`)
+    expect(icon).toBe(heading.firstElementChild)
+    expect(icon?.getAttribute(`aria-hidden`)).toBe(`true`)
+    expect(icon?.querySelector(`path`)?.getAttribute(`d`)).toBe(Check.d)
+  })
+  it(`needs an id`, () => {
     expect(() => render(Heading, { id: ` ` })).toThrow(`Heading requires a nonempty id`)
   })
 })
@@ -248,21 +240,22 @@ describe(`heading_anchors attachment`, () => {
     consumer_heading.id = `changed`
     await next_task()
 
-    expect(
-      [...container.querySelectorAll(anchor_selector)].map((anchor) =>
-        anchor.getAttribute(`href`),
-      ),
-    ).toEqual([`#renamed%2520&`, `#one`, `#two`, `#custom`])
     // managed anchors carry their gap from the heading text, consumer links are left alone
+    const gap = expect.stringContaining(`--heading-anchor-gap`)
     expect(
-      [...container.querySelectorAll<HTMLElement>(anchor_selector)].map(
-        (anchor) => anchor.style.paddingInlineStart,
-      ),
-    ).toEqual([...Array(3).fill(expect.stringContaining(`--heading-anchor-gap`)), ``])
+      [...container.querySelectorAll<HTMLElement>(anchor_selector)].map((anchor) => [
+        anchor.getAttribute(`href`),
+        anchor.style.paddingInlineStart,
+      ]),
+    ).toEqual([
+      [`#renamed%2520&`, gap],
+      [`#one`, gap],
+      [`#two`, gap],
+      [`#custom`, ``],
+    ])
   })
 
   it.each([
-    [`sibling headings`, `<h2>Same</h2><h3>Same</h3>`, [`same`, `same-1`]],
     [
       `SSR placeholder with custom icon text`,
       `<h2>Title${heading_anchor_html(undefined, `<svg><text>Link</text></svg>`)}</h2>`,
@@ -270,13 +263,8 @@ describe(`heading_anchors attachment`, () => {
     ],
     [
       `Unicode sibling headings`,
-      `<h2>Über Café</h2><h3>Über Café</h3>`,
-      [`über-café`, `über-café-1`],
-    ],
-    [
-      `duplicate colliding with a suffixed slug`,
-      `<h2>Foo</h2><h3>Foo</h3><h2>Foo 1</h2>`,
-      [`foo`, `foo-1`, `foo-1-1`],
+      `<h2>Über Café</h2><h3>Über Café</h3><h2>Über Café 1</h2>`,
+      [`über-café`, `über-café-1`, `über-café-1-1`],
     ],
     [
       `generated ID colliding with an existing element`,

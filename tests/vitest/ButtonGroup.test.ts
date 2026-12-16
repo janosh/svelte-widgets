@@ -19,8 +19,8 @@ describe(`ButtonGroup`, () => {
   type Props = Partial<ComponentProps<typeof ButtonGroup>>
   type Option = ButtonGroupOption
 
-  const mount_group = (props: Props) => {
-    render(ButtonGroup, props as ComponentProps<typeof ButtonGroup>)
+  const mount_group = (props: Props, target?: HTMLElement) => {
+    render(ButtonGroup, props as ComponentProps<typeof ButtonGroup>, target)
     // option buttons only: a suffix's own buttons, even ones with a data-value, follow it
     const option = `button[data-value]`
     return [
@@ -31,6 +31,8 @@ describe(`ButtonGroup`, () => {
   }
   const values_of = (buttons: HTMLButtonElement[]) =>
     buttons.map((button) => button.dataset.value)
+  const texts_of = (buttons: HTMLButtonElement[]) =>
+    buttons.map((button) => button.textContent?.trim())
   const checked_state = (button: HTMLButtonElement) =>
     button.getAttribute(`aria-checked`) ?? button.getAttribute(`aria-pressed`)
   const press = async (key: string, target: Element | null = document.activeElement) => {
@@ -43,14 +45,11 @@ describe(`ButtonGroup`, () => {
     { value: `beta`, label: `Beta` },
     { value: `gamma`, label: `Gamma` },
   ]
-  const info_link = createRawSnippet<[{ option: { value: string }; selected: boolean }]>(
-    (get_params) => ({
-      render: () => {
-        const { option: opt, selected } = get_params()
-        return `<a href="/docs/${opt.value}" data-sel="${selected}">i</a>`
-      },
-    }),
-  )
+  type OptionParams = { option: Option; selected: boolean }
+  const option_snippet = (html: (params: OptionParams) => string) =>
+    createRawSnippet<[OptionParams]>((get_params) => ({
+      render: () => html(get_params()),
+    }))
 
   test.each([
     [`bare values`, [`alpha`, `beta`, `gamma`], [`alpha`, `beta`, `gamma`]],
@@ -67,7 +66,7 @@ describe(`ButtonGroup`, () => {
     const buttons = mount_group({ options, value: `beta` })
 
     expect(values_of(buttons)).toEqual([`alpha`, `beta`, `gamma`])
-    expect(buttons.map((button) => button.textContent?.trim())).toEqual(labels)
+    expect(texts_of(buttons)).toEqual(labels)
     expect(buttons.map(checked_state)).toEqual([`false`, `true`, `false`])
   })
 
@@ -164,9 +163,7 @@ describe(`ButtonGroup`, () => {
     `arrow keys move focus and the selection with it, wrapping both ends past %s suffix buttons`,
     async (_shape, suffix_html, suffix_selectors) => {
       const on_change = vi.fn()
-      const option_suffix = createRawSnippet<[{ option: { value: string } }]>(
-        (get_params) => ({ render: () => suffix_html(get_params().option.value) }),
-      )
+      const option_suffix = option_snippet(({ option }) => suffix_html(option.value))
       const buttons = mount_group({
         options: letters,
         value: `alpha`,
@@ -200,20 +197,20 @@ describe(`ButtonGroup`, () => {
     },
   )
 
-  // ArrowLeft/Right follow the reading direction, selecting along with focus
-  test.each([
-    [`ltr`, `ArrowRight`, 1],
-    [`ltr`, `ArrowLeft`, 2],
-    [`rtl`, `ArrowRight`, 2],
-    [`rtl`, `ArrowLeft`, 1],
-  ] as const)(`%s: %s moves to option %i`, async (direction, key, idx) => {
-    const props = { options: letters, value: `alpha` }
-    render(ButtonGroup, props, create_element(`div`, { direction }))
-    const buttons = [...document.querySelectorAll<HTMLButtonElement>(`[data-value]`)]
+  // in ltr, the walk above covers both
+  test(`ArrowLeft and ArrowRight swap in rtl`, async () => {
+    const target = create_element(`div`, { direction: `rtl` })
+    const buttons = mount_group({ options: letters, value: `alpha` }, target)
     buttons[0].focus()
-    await press(key)
-    expect(document.activeElement).toBe(buttons[idx])
-    expect(checked_state(buttons[idx])).toBe(`true`)
+    for (const [key, idx] of [
+      [`ArrowRight`, 2],
+      [`ArrowLeft`, 0],
+      [`ArrowLeft`, 1],
+    ] as const) {
+      await press(key)
+      expect(document.activeElement).toBe(buttons[idx])
+      expect(checked_state(buttons[idx])).toBe(`true`)
+    }
   })
 
   test.each([
@@ -232,11 +229,7 @@ describe(`ButtonGroup`, () => {
 
   test(`disabled options are skipped by clicks and by arrow keys`, async () => {
     const on_change = vi.fn()
-    const options: Option[] = [
-      { value: `alpha`, label: `Alpha` },
-      { value: `beta`, label: `Beta`, disabled: true },
-      { value: `gamma`, label: `Gamma` },
-    ]
+    const options = letters.map((letter, idx) => ({ ...letter, disabled: idx === 1 }))
     const buttons = mount_group({ options, value: `alpha`, on_change })
     expect(buttons.map((button) => button.disabled)).toEqual([false, true, false])
     await click(buttons[1])
@@ -331,11 +324,8 @@ describe(`ButtonGroup`, () => {
   })
 
   test(`renders per-option icon and spinner, and forwards class and rest props`, () => {
-    const options: Option[] = [
-      { value: `alpha`, label: `Alpha`, icon: Check },
-      { value: `beta`, label: `Beta`, loading: true },
-      { value: `gamma`, label: `Gamma`, loading: false },
-    ]
+    const extras = [{ icon: Check }, { loading: true }, { loading: false }]
+    const options = letters.map((letter, idx) => ({ ...letter, ...extras[idx] }))
     const buttons = mount_group({ options, class: `consumer-class`, id: `letters` })
 
     expect(buttons[0].querySelector(`svg`)).not.toBeNull()
@@ -362,21 +352,12 @@ describe(`ButtonGroup`, () => {
   })
 
   test(`an option snippet replaces the default button content`, () => {
-    const option = createRawSnippet<[{ option: { label?: string }; selected: boolean }]>(
-      (get_params) => ({
-        render: () => {
-          const { option: opt, selected } = get_params()
-          return `<span data-testid="custom">${opt.label}:${selected}</span>`
-        },
-      }),
+    const option = option_snippet(
+      ({ option: { label }, selected }) => `<span>${label}:${selected}</span>`,
     )
     const buttons = mount_group({ options: letters, value: `beta`, option })
 
-    expect(buttons.map((button) => button.textContent?.trim())).toEqual([
-      `Alpha:false`,
-      `Beta:true`,
-      `Gamma:false`,
-    ])
+    expect(texts_of(buttons)).toEqual([`Alpha:false`, `Beta:true`, `Gamma:false`])
   })
 
   const count_suffix = raw_snippet(`<span class="count">3</span>`)
@@ -412,9 +393,9 @@ describe(`ButtonGroup`, () => {
   // Phrasing content requires both wrappers to avoid block elements.
   test.each([
     [`div`, undefined],
-    [`span`, `span` as const],
+    [`span`, `span`],
   ])(`renders a %s root with a phrasing-safe options wrapper`, (expected_tag, as) => {
-    mount_group({ options: [`alpha`], ...(as ? { as } : {}) })
+    mount_group({ options: [`alpha`], as })
 
     expect(doc_query(`.button-group`).tagName.toLowerCase()).toBe(expected_tag)
     expect(doc_query(`.options`).tagName.toLowerCase()).toBe(`span`)
@@ -427,7 +408,10 @@ describe(`ButtonGroup`, () => {
     [
       `option`,
       `a suffix is slotted`,
-      info_link,
+      option_snippet(
+        ({ option, selected }) =>
+          `<a href="/docs/${option.value}" data-sel="${selected}">i</a>`,
+      ),
       [`/docs/alpha:false`, `/docs/beta:true`, `/docs/gamma:false`],
     ],
   ] as const)(
@@ -436,15 +420,15 @@ describe(`ButtonGroup`, () => {
       const buttons = mount_group({ options: letters, value: `beta`, option_suffix })
 
       expect(document.querySelectorAll(`.options > .option`)).toHaveLength(links.length)
-      expect(buttons.map((btn) => btn.parentElement?.classList.contains(parent))).toEqual(
-        Array(3).fill(true),
-      )
-      expect(buttons.map((btn) => btn.querySelector(`a`))).toEqual(Array(3).fill(null))
-      const suffix_links = [
-        ...document.querySelectorAll<HTMLAnchorElement>(`.option > a`),
-      ]
+      for (const button of buttons) {
+        expect(button.parentElement?.classList.contains(parent)).toBe(true)
+        expect(button.querySelector(`a`)).toBeNull()
+      }
       expect(
-        suffix_links.map((link) => `${link.getAttribute(`href`)}:${link.dataset.sel}`),
+        Array.from(
+          document.querySelectorAll<HTMLAnchorElement>(`.option > a`),
+          (link) => `${link.getAttribute(`href`)}:${link.dataset.sel}`,
+        ),
       ).toEqual(links)
     },
   )

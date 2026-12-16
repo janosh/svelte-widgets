@@ -11,21 +11,116 @@ import OptionRows from '#lib/internal/OptionRows.svelte'
 import { create_key_selector } from '#lib/internal/key-selector.svelte.ts'
 import { create_option_rows } from '#lib/internal/option-list.ts'
 import { virtual_window } from '#lib/virtual.ts'
-import { createRawSnippet, flushSync, mount, tick, unmount } from 'svelte'
+import { createRawSnippet, flushSync, mount, tick } from 'svelte'
 import { SvelteSet } from 'svelte/reactivity'
-import { expect, test, vi, onTestFinished } from 'vite-plus/test'
-import { click, create_element, doc_query, key_reads, press_key, render } from './index'
+import { describe, expect, test, vi, onTestFinished } from 'vite-plus/test'
+import {
+  click,
+  create_element,
+  doc_query,
+  key_reads,
+  mount_test,
+  press_key,
+  render,
+} from './index'
+import TestDialog from './TestDialog.svelte'
+import TestPaneExternalToggles from './TestPaneExternalToggles.svelte'
+import TestPopover from './TestPopover.svelte'
 
-// a fresh target, so queries stay scoped to this test's widget
-const target_for = () => {
-  const target = create_element()
-  onTestFinished(() => target.remove())
-  return target
-}
 // VirtualList row snippet rendering each item as text
 const children = createRawSnippet<[unknown, number]>((item) => ({
   render: () => `<span>${item()}</span>`,
 }))
+
+// One contract from internal/open-state.svelte.ts: each change of `open` reports once, with
+// its cause
+describe(`bindable open state`, () => {
+  type OpenProps = {
+    open: boolean
+    on_open: (detail: { via: string }) => void
+    on_close: (detail: { via: string }) => void
+  }
+  const pane_toggle = `button.pane-toggle`
+  const popover_trigger = `[data-testid="popover-trigger"]`
+  const dialog = {
+    mount_overlay: (props: OpenProps) => render(TestDialog, props),
+    is_open: () =>
+      Boolean(document.querySelector<HTMLDialogElement>(`dialog.dialog`)?.open),
+    opener: `[data-testid="dialog-trigger"]`,
+    closer: `[data-testid="dialog-action"]`,
+    closes_via: `close`,
+  }
+  const overlays = [
+    {
+      name: `DraggablePane`,
+      mount_overlay: (props: OpenProps) => render(TestPaneExternalToggles, props),
+      is_open: () => doc_query(`.draggable-pane`).style.display === `grid`,
+      opener: pane_toggle,
+      closer: pane_toggle,
+      closes_via: `trigger`,
+    },
+    {
+      name: `Popover`,
+      mount_overlay: (props: OpenProps) => render(TestPopover, props),
+      is_open: () => document.querySelector(`.popover`) !== null,
+      opener: popover_trigger,
+      closer: popover_trigger,
+      closes_via: `trigger`,
+    },
+    { name: `Dialog`, ...dialog },
+    // forwards both callbacks to its Dialog, so each change must still report once
+    {
+      ...dialog,
+      name: `Sheet`,
+      mount_overlay: (props: OpenProps) =>
+        render(TestDialog, Object.assign(props, { sheet: true })),
+    },
+  ]
+
+  describe.each(overlays)(
+    `$name`,
+    ({ mount_overlay, is_open, opener, closer, closes_via }) => {
+      test.each([false, true])(
+        `mounting with open=%s reports nothing, bound changes report programmatic`,
+        async (initially_open) => {
+          const [on_open, on_close] = [vi.fn(), vi.fn()]
+          const props = $state({ open: initially_open, on_open, on_close })
+          mount_overlay(props)
+          await tick()
+          expect([on_open.mock.calls, on_close.mock.calls]).toEqual([[], []])
+
+          for (const open of [!initially_open, initially_open]) {
+            props.open = open
+            await tick()
+            expect(is_open()).toBe(open)
+          }
+          expect(on_open.mock.calls).toEqual([[{ via: `programmatic` }]])
+          expect(on_close.mock.calls).toEqual([[{ via: `programmatic` }]])
+        },
+      )
+
+      // the first callback flips the state back once; the flip is a new change, reported in turn
+      test.each([
+        [`on_open closing it`, false],
+        [`on_close reopening it`, true],
+      ])(`%s reports the flip back`, async (_label, initially_open) => {
+        const [on_open, on_close] = [vi.fn(), vi.fn()]
+        const [first, second] = initially_open ? [on_close, on_open] : [on_open, on_close]
+        const props = $state({ open: initially_open, on_open, on_close })
+        first.mockImplementationOnce(() => (props.open = initially_open))
+        mount_overlay(props)
+
+        await click(initially_open ? closer : opener)
+        await tick()
+        expect([props.open, is_open()]).toEqual([initially_open, initially_open])
+        expect([first.mock.calls, second.mock.calls]).toEqual([
+          [[{ via: initially_open ? closes_via : `trigger` }]],
+          [[{ via: `programmatic` }]],
+        ])
+      })
+    },
+  )
+})
 
 test.each([
   [
@@ -54,7 +149,7 @@ test.each([
 
 test(`split collapse restores size and Home/End respect bounds`, async () => {
   const on_resize = vi.fn()
-  const target = target_for()
+  const target = create_element()
   render(SplitPane, { collapsible: true, ratio: 0.4, on_resize }, target)
   const separator = doc_query(`[role="separator"]`)
   for (const [key, size] of [
@@ -74,56 +169,40 @@ test.each([0, 5])(
   `virtual list scrolls to an unmounted row with overscan=%s`,
   async (overscan) => {
     const key = vi.fn(Number)
-    let items = $state(Array.from({ length: 10000 }, (_value, idx) => idx))
-    const target = target_for()
-    // mounted directly: the test calls the instance's exported scroll_to_index
-    const component = mount(VirtualList, {
-      target,
-      props: {
-        get items() {
-          return items
-        },
-        item_size: 20,
-        initial_count: 10,
-        key,
-        overscan,
-        children,
-      },
+    const props = $state({
+      items: Array.from({ length: 10000 }, (_value, idx) => idx),
+      item_size: 20,
+      initial_count: 10,
+      key,
+      overscan,
+      children,
     })
-    onTestFinished(() => unmount(component))
+    const target = create_element()
+    const { instance } = mount_test(VirtualList, props, target)
     flushSync()
     expect(target.querySelectorAll(`[data-index]`)).toHaveLength(10)
     expect(key.mock.calls.length).toBeLessThan(100)
-    component.scroll_to_index(9000)
+    instance.scroll_to_index(9000)
     await tick()
     expect(target.querySelector(`[data-index="9000"]`)?.textContent).toBe(`9000`)
     expect(target.querySelectorAll(`[data-index]`).length).toBeLessThan(25)
-    expect(() => component.scroll_to_index(1.5)).toThrow(`integer index`)
-    items = []
+    expect(() => instance.scroll_to_index(1.5)).toThrow(`integer index`)
+    props.items = []
     await tick()
     expect(target.querySelector(`.virtual-list`)?.scrollTop).toBe(0)
     expect(target.querySelectorAll(`[data-index]`)).toHaveLength(0)
     // Invalid indices throw even when there is nothing to reveal
-    expect(() => component.scroll_to_index(1.5)).toThrow(`integer index`)
+    expect(() => instance.scroll_to_index(1.5)).toThrow(`integer index`)
   },
 )
 
 test(`virtual list sizes its window from the measured viewport, not initial_count`, async () => {
   vi.spyOn(HTMLElement.prototype, `clientHeight`, `get`).mockReturnValue(100)
-  const target = target_for()
+  const target = create_element()
   const key = vi.fn(Number)
-  const component = mount(VirtualList, {
-    target,
-    props: {
-      items: Array.from({ length: 1000 }, (_value, idx) => idx),
-      item_size: 20,
-      overscan: 2,
-      initial_count: 50,
-      key,
-      children,
-    },
-  })
-  onTestFinished(() => unmount(component))
+  const items = Array.from({ length: 1000 }, (_value, idx) => idx)
+  const props = { items, item_size: 20, overscan: 2, initial_count: 50, key, children }
+  const { instance } = mount_test(VirtualList, props, target)
   flushSync()
   const indices = () =>
     Array.from(target.querySelectorAll<HTMLElement>(`[data-index]`), (row) =>
@@ -132,7 +211,7 @@ test(`virtual list sizes its window from the measured viewport, not initial_coun
   // 100px viewport / 20px rows = 5 visible rows + 2 overscan below
   expect(indices()).toEqual([0, 1, 2, 3, 4, 5, 6])
   // Revealing row 10 scrolls just far enough to show its bottom edge.
-  component.scroll_to_index(10)
+  instance.scroll_to_index(10)
   await tick()
   expect(target.querySelector(`.virtual-list`)?.scrollTop).toBe(120)
   expect(indices()).toEqual([4, 5, 6, 7, 8, 9, 10, 11, 12])
@@ -215,32 +294,25 @@ test(`option rows re-slice only when the window's rows change, reusing unchanged
       return idx
     },
   }))
-  let window = $state({ start: 10, end: 20, item_height: 30 })
-  const target = target_for()
-  const component = mount(OptionRows, {
-    target,
-    props: {
-      rows,
-      base_id: `test`,
-      describe: (group: string) => group,
-      get window() {
-        return window
-      },
-      children: createRawSnippet<[{ render_key: unknown }]>((row) => ({
-        render: () => `<li>row ${String(row().render_key)}</li>`,
-      })),
-    },
+  const target = create_element()
+  const props = $state({
+    rows,
+    base_id: `test`,
+    describe: (group: string) => group,
+    window: { start: 10, end: 20, item_height: 30 },
+    children: createRawSnippet<[{ render_key: unknown }]>((row) => ({
+      render: () => `<li>row ${String(row().render_key)}</li>`,
+    })),
   })
-  onTestFinished(() => unmount(component))
-  flushSync()
+  render(OptionRows, props, target)
   const labels = () =>
     Array.from(target.querySelectorAll(`li:not([aria-hidden])`), (li) => li.textContent)
   expect(labels()).toHaveLength(10)
   render_key_reads = 0
-  window = { start: 10, end: 20, item_height: 30 }
+  props.window = { start: 10, end: 20, item_height: 30 }
   flushSync()
   expect(render_key_reads).toBe(0)
-  window = { start: 11, end: 21, item_height: 30 }
+  props.window = { start: 11, end: 21, item_height: 30 }
   flushSync()
   expect([labels()[0], labels().length]).toEqual([`row 11`, 10])
   // rebuilt rows keep their objects where option and position are unchanged, so appending
@@ -270,7 +342,7 @@ test.each([
   { initial_count: -1 },
 ])(`virtual list rejects invalid sizing prop %o`, (invalid) => {
   const props = { items: [1, 2], children, ...invalid }
-  expect(() => mount(VirtualList, { target: target_for(), props })).toThrow(
+  expect(() => mount(VirtualList, { target: create_element(), props })).toThrow(
     `VirtualList requires positive item_size`,
   )
 })
@@ -292,6 +364,13 @@ test.each([
   expect(virtual_window(input)).toEqual(expected)
 })
 
+const tree_row = (id: string) => doc_query(`[data-tree-id="${id}"]`)
+const focused_id = () => document.activeElement?.getAttribute(`data-tree-id`)
+const press_focused = async (key: string, init?: KeyboardEventInit) => {
+  press_key(doc_query(`[role="treeitem"]:focus`), key, init)
+  await tick()
+}
+
 test.each([
   [false, false],
   [false, true],
@@ -309,14 +388,14 @@ test.each([
     const on_change = vi.fn()
     const props = $state({
       nodes,
-      ...(multiple ? { mode: `multiple` as const } : { mode: `single` as const }),
+      mode: multiple ? (`multiple` as const) : (`single` as const),
       on_select,
       on_change,
       expanded: new Set(initial ? [`root`] : []),
     })
-    const target = target_for()
+    const target = create_element()
     render(TreeView, props, target)
-    const root = doc_query(`[data-tree-id="root"]`)
+    const root = tree_row(`root`)
     expect(root.getAttribute(`aria-label`)).toBe(`Root`)
     root.focus()
     if (!initial) press_key(root, `Enter`)
@@ -324,15 +403,12 @@ test.each([
     await tick()
     expect(load).toHaveBeenCalledOnce()
     expect(target.querySelectorAll(`[role="treeitem"]`)).toHaveLength(3)
-    press_key(root, `ArrowRight`)
-    await tick()
-    expect(document.activeElement?.getAttribute(`data-tree-id`)).toBe(`child`)
-    press_key(doc_query(`[role="treeitem"]:focus`), `Enter`)
-    expect(on_select).toHaveBeenCalledWith({ id: `child`, label: `Child` })
-    press_key(doc_query(`[role="treeitem"]:focus`), `ArrowLeft`)
-    await tick()
-    press_key(root, `ArrowLeft`)
-    await tick()
+    await press_focused(`ArrowRight`)
+    expect(focused_id()).toBe(`child`)
+    press_key(tree_row(`child`), `Enter`)
+    expect(on_select).toHaveBeenCalledWith({ id: `child`, label: `Child` }) // before any flush
+    await press_focused(`ArrowLeft`)
+    await press_focused(`ArrowLeft`)
     expect(target.querySelectorAll(`[role="treeitem"]`)).toHaveLength(2)
     for (const [key, expanded] of [
       [`ArrowRight`, true],
@@ -340,14 +416,10 @@ test.each([
       [`Enter`, true],
       [`Enter`, false],
     ] as const) {
-      press_key(root, key)
-      await tick()
+      await press_focused(key)
       expect(root.getAttribute(`aria-expanded`)).toBe(String(expanded))
       expect(document.activeElement).toBe(root)
-      if (expanded)
-        expect(doc_query(`[data-tree-id="child"]`).getAttribute(`aria-selected`)).toBe(
-          `true`,
-        )
+      if (expanded) expect(tree_row(`child`).getAttribute(`aria-selected`)).toBe(`true`)
     }
     expect(load).toHaveBeenCalledOnce()
     expect(on_select).toHaveBeenCalledTimes(1)
@@ -358,12 +430,10 @@ test.each([
       [`End`, `last`],
       [`Home`, `root`],
     ]) {
-      press_key(doc_query(`[role="treeitem"]:focus`), key)
-      await tick()
-      expect(document.activeElement?.getAttribute(`data-tree-id`)).toBe(id)
+      await press_focused(key)
+      expect(focused_id()).toBe(id)
     }
-    press_key(root, ` `)
-    await tick()
+    await press_focused(` `)
     expect(root.getAttribute(`aria-selected`)).toBe(`true`)
     expect(root.getAttribute(`aria-expanded`)).toBe(`false`)
 
@@ -371,8 +441,7 @@ test.each([
     for (const expanded of [false, true]) {
       props.expanded = new Set(expanded ? [`root`] : [])
       await tick()
-      press_key(root, `Enter`)
-      await tick()
+      await press_focused(`Enter`)
       expect(root.getAttribute(`aria-expanded`)).toBe(String(expanded))
       expect(document.activeElement).toBe(root)
     }
@@ -384,7 +453,7 @@ test.each([
 test.each([false, true])(
   `tree replacement ignores stale loads (reject=%s)`,
   async (reject_old) => {
-    const target = target_for()
+    const target = create_element()
     const requests: (PromiseWithResolvers<TreeNode[]> & { signal: AbortSignal })[] = []
     const load = (signal: AbortSignal) => {
       const request = Promise.withResolvers<TreeNode[]>()
@@ -396,7 +465,7 @@ test.each([false, true])(
       expanded: new Set([`root`]),
     })
     const unmount_tree = render(TreeView, props, target)
-    const root = doc_query(`[data-tree-id="root"]`)
+    const root = tree_row(`root`)
     props.nodes = [{ id: `root`, label: `New`, load }]
     await tick()
     expect(requests).toHaveLength(2)
@@ -455,21 +524,22 @@ test.each([`ctrlKey`, `metaKey`] as const)(
       value: [`alpha`],
       on_change,
     })
-    const target = target_for()
+    const target = create_element()
     render(TreeView, props, target)
-    const row = (id: string) => doc_query(`[data-tree-id="${id}"]`)
-    expect(row(`alpha`).tabIndex).toBe(0)
+    expect(tree_row(`alpha`).tabIndex).toBe(0)
     const selected = () =>
       [...target.querySelectorAll(`[aria-selected="true"]`)].map((element) =>
         element.getAttribute(`data-tree-id`),
       )
     expect(doc_query(`[role="tree"]`).getAttribute(`aria-multiselectable`)).toBe(`true`)
-    row(`alpha`).focus()
-    row(`gamma`).dispatchEvent(
+    tree_row(`alpha`).focus()
+    tree_row(`gamma`).dispatchEvent(
       new PointerEvent(`pointerdown`, { shiftKey: true, bubbles: true }),
     )
-    row(`gamma`).focus() // native pointer focus precedes click
-    row(`gamma`).dispatchEvent(new MouseEvent(`click`, { shiftKey: true, bubbles: true }))
+    tree_row(`gamma`).focus() // native pointer focus precedes click
+    tree_row(`gamma`).dispatchEvent(
+      new MouseEvent(`click`, { shiftKey: true, bubbles: true }),
+    )
     await tick()
     expect(selected()).toEqual([`alpha`, `gamma`])
     for (const [id, options, expected] of [
@@ -479,15 +549,15 @@ test.each([`ctrlKey`, `metaKey`] as const)(
       [`delta`, { shiftKey: true }, [`alpha`, `gamma`, `delta`]],
       [`gamma`, { shiftKey: true }, [`alpha`, `gamma`]],
     ] as const) {
-      row(id).dispatchEvent(new MouseEvent(`click`, { bubbles: true, ...options }))
+      tree_row(id).dispatchEvent(new MouseEvent(`click`, { bubbles: true, ...options }))
       await tick()
       expect(selected()).toEqual(expected)
       expect(on_change).toHaveBeenLastCalledWith(expected)
     }
     const calls = on_change.mock.calls.length
-    await click(row(`disabled`))
+    await click(tree_row(`disabled`))
     expect(on_change).toHaveBeenCalledTimes(calls)
-    expect(row(`disabled`).hasAttribute(`aria-selected`)).toBe(false)
+    expect(tree_row(`disabled`).hasAttribute(`aria-selected`)).toBe(false)
 
     // Collapsing keeps hidden selections; ranges only include rows still visible.
     delta_label_reads = 0
@@ -499,13 +569,15 @@ test.each([`ctrlKey`, `metaKey`] as const)(
     expect(selected()).toEqual([])
     // the sibling row's own fields are unchanged, so collapsing doesn't re-render it
     expect(delta_label_reads).toBe(0)
-    row(`delta`).dispatchEvent(new MouseEvent(`click`, { bubbles: true, shiftKey: true }))
+    tree_row(`delta`).dispatchEvent(
+      new MouseEvent(`click`, { bubbles: true, shiftKey: true }),
+    )
     await tick()
     expect(selected()).toEqual([`delta`])
     // Caller-owned selection remains writable after interactions.
     props.value = [`alpha`]
     await tick()
-    press_key(row(`delta`), `a`, { [modifier]: true })
+    press_key(tree_row(`delta`), `a`, { [modifier]: true })
     await tick()
     expect(selected()).toEqual([`folder`, `delta`])
     expect(on_change).toHaveBeenLastCalledWith([`alpha`, `folder`, `delta`])
@@ -538,36 +610,24 @@ test(`expanding or lazily loading one branch re-renders no sibling row`, async (
     },
     children: [{ id: `child ${idx}`, label: `Child ${idx}` }],
   })
-  let resolve_load: (nodes: TreeNode[]) => void = () => {}
-  const lazy: TreeNode = {
-    id: `lazy`,
-    label: `Lazy`,
-    load: () =>
-      new Promise((resolve) => {
-        resolve_load = resolve
-      }),
-  }
-  const target = target_for()
+  const loaded = Promise.withResolvers<TreeNode[]>()
+  const lazy: TreeNode = { id: `lazy`, label: `Lazy`, load: () => loaded.promise }
+  const target = create_element()
   render(
     TreeView,
     { nodes: [...Array.from({ length: 8 }, (_, idx) => branch(idx)), lazy] },
     target,
   )
-  const toggle = (id: string) =>
-    doc_query(`[data-tree-id="${id}"] button`).dispatchEvent(
-      new MouseEvent(`click`, { bubbles: true }),
-    )
+  const toggle = (id: string) => click(tree_row(id).querySelector(`button`))
   label_reads = 0
-  toggle(`branch 0`)
-  await tick()
+  await toggle(`branch 0`)
   expect(target.querySelector(`[data-tree-id="child 0"]`)).not.toBeNull()
   // branch 0's own row only: re-rendering its 7 expandable siblings too read 10
   expect(label_reads).toBe(3)
   label_reads = 0
-  toggle(`lazy`)
-  await tick()
-  expect(doc_query(`[data-tree-id="lazy"]`).getAttribute(`aria-busy`)).toBe(`true`)
-  resolve_load([{ id: `loaded`, label: `Loaded` }])
+  await toggle(`lazy`)
+  expect(tree_row(`lazy`).getAttribute(`aria-busy`)).toBe(`true`)
+  loaded.resolve([{ id: `loaded`, label: `Loaded` }])
   await tick()
   await tick()
   expect(target.querySelector(`[data-tree-id="loaded"]`)).not.toBeNull()
@@ -589,7 +649,7 @@ test(`tree keyboard ranges shrink, Space toggles, and focus alone preserves sele
     })),
     on_change,
   })
-  doc_query(`[data-tree-id="Alpha"]`).focus()
+  tree_row(`Alpha`).focus()
   for (const [key, options, focused, selected] of [
     [`ArrowDown`, { shiftKey: true }, `Disabled`, [`Alpha`]],
     [`ArrowDown`, { shiftKey: true }, `Beta`, [`Alpha`, `Beta`]],
@@ -601,19 +661,17 @@ test(`tree keyboard ranges shrink, Space toggles, and focus alone preserves sele
     [`Home`, { shiftKey: true }, `Alpha`, [`Alpha`, `Beta`, `Gamma`]],
     [`Enter`, {}, `Alpha`, [`Alpha`]],
   ] as const) {
-    press_key(doc_query(`[role="treeitem"]:focus`), key, options)
-    await tick()
-    expect(document.activeElement?.getAttribute(`data-tree-id`)).toBe(focused)
+    await press_focused(key, options)
+    expect(focused_id()).toBe(focused)
     expect(on_change).toHaveBeenLastCalledWith(selected)
   }
   // moving focus re-renders only the rows it leaves and enters, not every row
   label_reads = 0
   key_reads.count = 0
-  press_key(doc_query(`[role="treeitem"]:focus`), `End`)
-  await tick()
+  await press_focused(`End`)
   expect([label_reads, key_reads.count]).toEqual([2, 2])
   const input = document.createElement(`input`)
-  doc_query(`[data-tree-id="Alpha"]`).append(input)
+  tree_row(`Alpha`).append(input)
   const calls = on_change.mock.calls.length
   expect(press_key(input, `a`, { ctrlKey: true }).defaultPrevented).toBe(false)
   expect(on_change).toHaveBeenCalledTimes(calls)

@@ -57,6 +57,13 @@ export async function type_search_text(
   return input
 }
 
+// types into the focused search input, then presses Enter
+export async function submit_text(text: string): Promise<HTMLInputElement> {
+  const input = await type_search_text(text, await focus_input())
+  await press_sequence(input, `Enter`)
+  return input
+}
+
 // a detached-from-network form: submission is prevented and the node removed after the test
 export const make_form = (): HTMLFormElement => {
   const form = document.createElement(`form`)

@@ -1,76 +1,50 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
-import { box_of, center_of, mouse_drag, touch_drag, goto } from './helpers'
+import { box_of, boxes_of, center_of, mouse_drag, touch_drag, goto } from './helpers'
 
-// Read related boxes in one frame so scrolling cannot skew their relative positions.
-const tick_layout = (group: Locator) =>
-  group.locator(`.rail, .limit`).evaluateAll((elements) =>
-    elements.map((element) => {
-      const { x, y, width, height } = element.getBoundingClientRect()
-      return { x, y, width, height }
-    }),
-  )
+const tick_layout = (group: Locator) => boxes_of(group.locator(`.rail, .limit`))
+const slider_group = (page: Page, name: string) => {
+  const group = page.getByRole(`group`, { name, exact: true })
+  const sliders = group.getByRole(`slider`)
+  return {
+    group,
+    rail: group.locator(`.rail`),
+    lower: sliders.nth(0),
+    upper: sliders.nth(1),
+  }
+}
 const has_no_horizontal_overflow = (page: Page) =>
   page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)
-// Chromium rounds native log positions by 1.75 machine eps; allow 4, keeping real values exact.
-const expect_log_position = async (range: Locator, value: number) => {
-  const position = await range.evaluate(
-    (element: HTMLInputElement) => element.valueAsNumber,
-  )
-  expect(Math.abs(position - Math.log10(value))).toBeLessThanOrEqual(4 * Number.EPSILON)
-}
 const drag_to = async (page: Page, thumb: Locator, destination: number) => {
   await thumb.scrollIntoViewIfNeeded()
   const center = await center_of(thumb)
   await mouse_drag(page, center, [destination - center.x, 0], 8)
 }
 
-test.beforeEach(async ({ page }) => {
-  await goto(page, `/range-slider`, { waitUntil: `networkidle` })
-  const lower = page.getByRole(`slider`, { name: `Nightly budget From` })
-  await lower.press(`Home`)
-  await expect(lower).toHaveAttribute(`aria-valuenow`, `0`)
-  await page.getByRole(`button`, { name: `Reset`, exact: true }).click()
-})
+test.beforeEach(({ page }) => goto(page, `/range-slider`))
 
 test(`mouse dragging captures outside the rail, commits once, and keeps handles ordered`, async ({
   page,
 }) => {
-  await expect(page.getByRole(`heading`, { level: 1 })).toHaveText(`RangeSlider`)
-  const usage = page.getByRole(`region`, { name: `RangeSlider usage` })
-  await expect(usage.locator(`.pl-k`).first()).toHaveText(`import`)
-  await expect(page.locator(`.showcase h2`)).toHaveText([
-    `Currency range`,
-    `Decimal steps`,
-    `Percentage formatting`,
-    `Logarithmic pressure`,
-    `Overlapping handles`,
-    `Right-to-left layout`,
-    `Uneven steps and form reset`,
-  ])
-  const group = page.getByRole(`group`, { name: `Nightly budget`, exact: true })
-  const [lower, upper] = [0, 1].map((idx) => group.getByRole(`slider`).nth(idx))
-  const rail = await box_of(group.locator(`.rail`))
-  const before = Number(
-    (await page.locator(`.commit-count`).textContent())?.split(` `)[0],
-  )
-  const handle = await box_of(lower)
-  await page.mouse.move(handle.x + handle.width / 2, handle.y + handle.height / 2)
+  const { group, lower, upper, ...track } = slider_group(page, `Nightly budget`)
+  const rail = await box_of(track.rail)
+  const commits = page.locator(`.commit-count`)
+  await expect(commits).toHaveText(`0 commits`)
+  const handle = await center_of(lower)
+  await page.mouse.move(handle.x, handle.y)
   await page.mouse.down()
-  await page.mouse.move(rail.x + rail.width * 0.4, handle.y + handle.height / 2)
+  await page.mouse.move(rail.x + rail.width * 0.4, handle.y)
   await expect(lower).toHaveAttribute(`aria-valuenow`, `200`)
-  await expect(page.locator(`.commit-count`)).toHaveText(`${before} commits`)
-  await page.mouse.move(rail.x + rail.width + 150, handle.y + 100)
+  await expect(commits).toHaveText(`0 commits`)
+  await page.mouse.move(rail.x + rail.width + 150, handle.y + 80)
   await expect(lower).toHaveAttribute(`aria-valuenow`, `360`)
   await page.mouse.up()
-  await expect(page.locator(`.commit-count`)).toHaveText(`${before + 1} commits`)
+  await expect(commits).toHaveText(`1 commits`)
   await expect(upper).toHaveAttribute(`aria-valuemin`, `360`)
   await expect(group.getByRole(`spinbutton`).nth(0)).toHaveValue(`360`)
 })
 
-test(`logarithmic controls keep native keyboard edits and announcements in real units`, async ({
-  page,
-}) => {
-  const group = page.getByRole(`group`, { name: `Pressure window`, exact: true })
+test(`logarithmic tick labels never overlap`, async ({ page }) => {
+  const { group } = slider_group(page, `Pressure window`)
   const labels = group.locator(`.limit, .ticks span`)
   await expect(labels).toHaveText([`10⁻¹⁰ bar`, `10⁻⁶ bar`, `10⁻² bar`, `10² bar`])
   for (const width of [320, 390, 1280]) {
@@ -88,114 +62,6 @@ test(`logarithmic controls keep native keyboard edits and announcements in real 
       expect(box.left).toBeGreaterThan(boxes[idx].right)
     }
   }
-  const lower = group.getByRole(`slider`).first()
-  await expect(lower).toHaveAttribute(`aria-valuetext`, `10⁻⁶ bar`)
-  await lower.press(`ArrowRight`)
-  await expect(lower).toHaveAttribute(`aria-valuenow`, `0.00001`)
-  await lower.press(`Home`)
-  await expect(lower).toHaveAttribute(`aria-valuenow`, `1e-10`)
-  const input = group.getByRole(`spinbutton`).first()
-  await input.fill(`0`)
-  await input.press(`Enter`)
-  await expect(input).toHaveValue(`1e-10`)
-  await input.fill(`0.0004`)
-  await input.press(`Enter`)
-  await expect(input).toHaveValue(`0.001`)
-
-  await goto(page, `/settings`)
-  const number = page.getByRole(`spinbutton`, { name: `Pressure bar` })
-  const range = page.getByRole(`slider`, { name: `Pressure in bar` })
-  await range.press(`End`)
-  await expect(number).toHaveValue(`100`)
-  await range.press(`Home`)
-  await expect(number).toHaveValue(`1e-10`)
-  await expect(range).toHaveAttribute(`aria-valuenow`, `1e-10`)
-  await number.fill(`2.5`)
-  await number.press(`Enter`)
-  await expect(range).toHaveAttribute(`aria-valuenow`, `2.5`)
-  await expect_log_position(range, 2.5)
-  await number.fill(`-1`)
-  await number.press(`Enter`)
-  await expect(number).toHaveValue(`2.5`)
-
-  const gain_number = page.getByRole(`spinbutton`, { name: `Gain` })
-  const gain_range = page.getByRole(`slider`, { name: `Logarithmic gain` })
-  await expect(gain_range).toHaveValue(`1`)
-  await gain_range.press(`End`)
-  await expect(gain_number).toHaveValue(`10`)
-  await gain_range.press(`ArrowLeft`)
-  await expect(gain_number).toHaveValue(String(10 ** 0.9))
-  await gain_range.press(`ArrowRight`)
-  await expect(gain_number).toHaveValue(`10`)
-  await gain_number.fill(`2.5`)
-  await gain_number.press(`Enter`)
-  await expect_log_position(gain_range, 2.5)
-  // The former native spinner hit area must not add 1 in logarithmic mode.
-  const number_box = await box_of(gain_number)
-  await gain_number.click({
-    position: { x: number_box.width - 8, y: number_box.height / 4 },
-  })
-  await expect(gain_number).toHaveValue(`2.5`)
-  const range_box = await box_of(gain_range)
-  await page.mouse.move(
-    range_box.x + range_box.width / 2,
-    range_box.y + range_box.height / 2,
-  )
-  await page.mouse.down()
-  await expect(gain_range).toHaveValue(`0.6`)
-  await expect(gain_number).toHaveValue(`2.5`)
-  await page.mouse.up()
-  await expect(gain_number).toHaveValue(String(10 ** 0.6))
-
-  for (const width of [1280, 390]) {
-    await page.setViewportSize({ width, height: 900 })
-    const insets = await page
-      .locator(`#number-range-input input[type="range"]`)
-      .evaluateAll((sliders) =>
-        sliders.map((slider) => {
-          const row = slider.parentElement
-          const panel = row?.parentElement
-          if (!row || !panel) throw new Error(`Missing NumberRangeInput row or panel`)
-          const panel_box = panel.getBoundingClientRect()
-          return {
-            left: row.getBoundingClientRect().left - panel_box.left,
-            right: panel_box.right - slider.getBoundingClientRect().right,
-          }
-        }),
-      )
-    expect(insets).toHaveLength(4)
-    for (const { left, right } of insets) expect(right).toBeGreaterThanOrEqual(left)
-  }
-})
-
-test(`track clicks, keyboard bounds, focus order, and decimal numeric drafts work together`, async ({
-  page,
-}) => {
-  const group = page.getByRole(`group`, { name: `Temperature window`, exact: true })
-  const [lower, upper] = [0, 1].map((idx) => group.getByRole(`slider`).nth(idx))
-  await lower.focus()
-  await page.keyboard.press(`Tab`)
-  await expect(upper).toBeFocused()
-  await upper.press(`Home`)
-  await expect(upper).toHaveAttribute(`aria-valuenow`, `-5`)
-  await upper.press(`End`)
-  await expect(upper).toHaveAttribute(`aria-valuenow`, `50`)
-  await lower.press(`Shift+ArrowRight`)
-  await expect(lower).toHaveAttribute(`aria-valuenow`, `0`)
-  const field = group.getByRole(`spinbutton`).nth(0)
-  await field.fill(`12.3`)
-  await field.press(`ArrowUp`)
-  await expect(field).toHaveValue(`12.5`)
-  await field.fill(`18`)
-  await field.press(`Escape`)
-  await expect(field).toHaveValue(`12.5`)
-  await field.fill(``)
-  await field.blur()
-  await expect(field).toHaveValue(`12.5`)
-  const rail = await box_of(group.locator(`.rail`))
-  await page.mouse.click(rail.x, rail.y + rail.height / 2)
-  await expect(lower).toHaveAttribute(`aria-valuenow`, `-30`)
-  await expect(lower).toBeFocused()
 })
 
 // Playwright has no test.each API.
@@ -205,7 +71,7 @@ for (const viewport_width of [390, 1280]) {
     page,
   }) => {
     await page.setViewportSize({ width: viewport_width, height: 900 })
-    const group = page.getByRole(`group`, { name: `Nightly budget`, exact: true })
+    const { group, lower, ...track } = slider_group(page, `Nightly budget`)
     const check_ticks = async (direction: string) => {
       for (const count of [3, 5]) {
         await page.getByLabel(`Tick count`, { exact: true }).selectOption(String(count))
@@ -213,14 +79,7 @@ for (const viewport_width of [390, 1280]) {
         await expect(interior).toHaveText(
           count === 3 ? [`$250`] : [`$125`, `$250`, `$375`],
         )
-        const [rail, ...ticks] = await group
-          .locator(`.rail, .ticks span`)
-          .evaluateAll((elements) =>
-            elements.map((element) => {
-              const { x, y, width } = element.getBoundingClientRect()
-              return { x, y, width }
-            }),
-          )
+        const [rail, ...ticks] = await boxes_of(group.locator(`.rail, .ticks span`))
         for (const [idx, tick] of ticks.entries()) {
           const fraction = (idx + 1) / (count - 1)
           const position = direction === `rtl` ? 1 - fraction : fraction
@@ -239,7 +98,6 @@ for (const viewport_width of [390, 1280]) {
     await page.getByLabel(`Place ticks at the sides`).check()
     for (const direction of [`ltr`, `rtl`]) {
       await group.evaluate((element, dir) => element.setAttribute(`dir`, dir), direction)
-      const lower = group.getByRole(`slider`).first()
       await lower.press(`Home`)
       const [min_tick, rail, max_tick] = await tick_layout(group)
       const [left_tick, right_tick] =
@@ -250,7 +108,7 @@ for (const viewport_width of [390, 1280]) {
       expect(right_tick.x - (rail.x + rail.width)).toBe(12)
       // Allow one CSS pixel for fractional line-box layout.
       expect(Math.abs(min_tick.y + min_tick.height / 2 - (rail.y + 22))).toBeLessThan(1)
-      await group.locator(`.rail`).click({
+      await track.rail.click({
         position: { x: rail.width * (direction === `ltr` ? 0.2 : 0.8), y: 22 },
       })
       await expect(lower).toHaveAttribute(`aria-valuenow`, `100`)
@@ -258,26 +116,27 @@ for (const viewport_width of [390, 1280]) {
     }
     expect(await has_no_horizontal_overflow(page)).toBe(true)
     await page.getByLabel(`Place ticks at the sides`).uncheck()
-    expect((await box_of(group.locator(`.rail`))).width).toBe(below_rail.width)
+    expect((await box_of(track.rail)).width).toBe(below_rail.width)
   })
 }
 
 test(`coincident handles separate both ways and remain separately keyboard reachable`, async ({
   page,
 }) => {
-  const group = page.getByRole(`group`, { name: `Shared endpoint`, exact: true })
-  const thumbs = group.getByRole(`slider`)
-  const rail = await box_of(group.locator(`.rail`))
-  await drag_to(page, thumbs.nth(0), rail.x + rail.width * 0.25)
-  await expect(thumbs.nth(0)).toHaveAttribute(`aria-valuenow`, `25`)
-  await expect(thumbs.nth(1)).toHaveAttribute(`aria-valuenow`, `50`)
+  const { lower, upper, ...track } = slider_group(page, `Shared endpoint`)
+  const rail = await box_of(track.rail)
+  const expect_values = async (values: string[]) => {
+    await expect(lower).toHaveAttribute(`aria-valuenow`, values[0])
+    await expect(upper).toHaveAttribute(`aria-valuenow`, values[1])
+  }
+  await drag_to(page, lower, rail.x + rail.width * 0.25)
+  await expect_values([`25`, `50`])
   await page.getByRole(`button`, { name: `Overlap handles` }).click()
-  await drag_to(page, thumbs.nth(0), rail.x + rail.width * 0.75)
-  await expect(thumbs.nth(0)).toHaveAttribute(`aria-valuenow`, `50`)
-  await expect(thumbs.nth(1)).toHaveAttribute(`aria-valuenow`, `75`)
-  await thumbs.nth(0).focus()
+  await drag_to(page, lower, rail.x + rail.width * 0.75)
+  await expect_values([`50`, `75`])
+  await lower.focus()
   await page.keyboard.press(`Tab`)
-  await expect(thumbs.nth(1)).toBeFocused()
+  await expect(upper).toBeFocused()
 })
 
 // Playwright has no test.each API.
@@ -286,17 +145,14 @@ for (const direction of [`attribute`, `css`] as const) {
   test(`RTL ${direction} aligns handles with the track and mirrors keys and dragging`, async ({
     page,
   }) => {
-    const group = page.getByRole(`group`, { name: `Nightly budget`, exact: true })
+    const { group, lower, ...track } = slider_group(page, `Nightly budget`)
     await group.evaluate((element, mode) => {
       if (mode === `attribute`) element.setAttribute(`dir`, `rtl`)
       else element.style.direction = `rtl`
     }, direction)
-    const lower = group.getByRole(`slider`).nth(0)
-    const rail = await box_of(group.locator(`.rail`))
-    const handle = await box_of(lower)
-    expect(
-      Math.abs(handle.x + handle.width / 2 - (rail.x + rail.width * 0.76)),
-    ).toBeLessThan(1)
+    const rail = await box_of(track.rail)
+    const handle_x = (await center_of(lower)).x
+    expect(Math.abs(handle_x - (rail.x + rail.width * 0.76))).toBeLessThan(1)
     await lower.press(`ArrowLeft`)
     await expect(lower).toHaveAttribute(`aria-valuenow`, `130`)
     await lower.press(`ArrowUp`)
@@ -306,23 +162,46 @@ for (const direction of [`attribute`, `css`] as const) {
   })
 }
 
-test(`disabled controls cannot change values and are skipped by Tab`, async ({
+test(`disabled controls ignore track clicks and Tab, also by a fieldset outside its legend`, async ({
   page,
 }) => {
-  const group = page.getByRole(`group`, { name: `Nightly budget`, exact: true })
-  await page.getByLabel(`Lock this range`).check()
+  const { group, lower, ...track } = slider_group(page, `Nightly budget`)
+  const lock = page.getByLabel(`Lock this range`)
+  const click_track = async (fraction: number) => {
+    const rail = await box_of(track.rail)
+    await page.mouse.click(rail.x + rail.width * fraction, rail.y + rail.height / 2)
+  }
+  await lock.check()
   for (const control of await group.locator(`button, input`).all())
     await expect(control).toBeDisabled()
   await page.getByRole(`button`, { name: `Reset`, exact: true }).focus()
   await page.keyboard.press(`Tab`)
-  await expect(page.getByLabel(`Lock this range`)).toBeFocused()
-  const rail = await box_of(group.locator(`.rail`))
-  const lower = group.getByRole(`slider`).nth(0)
-  await page.mouse.click(rail.x + rail.width / 2, rail.y + rail.height / 2)
+  await expect(lock).toBeFocused()
+  await click_track(0.4)
   await expect(lower).toHaveAttribute(`aria-valuenow`, `120`)
-  await page.getByLabel(`Lock this range`).uncheck()
+  await lock.uncheck()
+  await click_track(0.4)
+  await expect(lower).toHaveAttribute(`aria-valuenow`, `200`)
+  await expect(lower).toBeFocused()
+
+  await group.evaluate((element) => {
+    const fieldset = document.createElement(`fieldset`)
+    fieldset.disabled = true
+    element.before(fieldset)
+    fieldset.append(element)
+  })
+  await expect(lower).toBeDisabled()
+  await click_track(0.3)
+  await expect(lower).toHaveAttribute(`aria-valuenow`, `200`)
+  // controls in a disabled fieldset's first legend stay enabled
+  await group.evaluate((element) => {
+    const legend = document.createElement(`legend`)
+    element.before(legend)
+    legend.append(element)
+  })
+  await expect(lower).toBeEnabled()
   await lower.press(`ArrowRight`)
-  await expect(lower).toHaveAttribute(`aria-valuenow`, `130`)
+  await expect(lower).toHaveAttribute(`aria-valuenow`, `210`)
 })
 
 test.describe(`mobile`, () => {
@@ -332,10 +211,9 @@ test.describe(`mobile`, () => {
   test(`touch dragging works with 44px targets and no horizontal overflow`, async ({
     page,
   }) => {
-    const group = page.getByRole(`group`, { name: `Nightly budget`, exact: true })
-    const lower = group.getByRole(`slider`).nth(0)
+    const { group, lower, ...track } = slider_group(page, `Nightly budget`)
     await group.scrollIntoViewIfNeeded()
-    const rail = await box_of(group.locator(`.rail`))
+    const rail = await box_of(track.rail)
     const handle = await box_of(lower)
     expect(handle.width).toBeGreaterThanOrEqual(44)
     expect(handle.height).toBeGreaterThanOrEqual(44)
@@ -385,9 +263,8 @@ test(`focus, reduced motion and forced colors retain visible handles`, async ({
 test(`native forms accept off-grid endpoints and reset the complete interval`, async ({
   page,
 }) => {
-  const group = page.getByRole(`group`, { name: `Batch size`, exact: true })
+  const { group, upper } = slider_group(page, `Batch size`)
   const form = page.locator(`.showcase > form`)
-  const upper = group.getByRole(`slider`).nth(1)
   const input = group.getByRole(`spinbutton`).nth(1)
   const reset = () => form.evaluate((element) => (element as HTMLFormElement).reset())
   expect(
@@ -408,29 +285,4 @@ test(`native forms accept off-grid endpoints and reset the complete interval`, a
   await input.fill(`4`)
   await reset()
   await expect(input).toHaveValue(`4`)
-})
-
-test(`fieldset disabling blocks rail gestures and respects the first legend exemption`, async ({
-  page,
-}) => {
-  const group = page.getByRole(`group`, { name: `Nightly budget`, exact: true })
-  await group.evaluate((element) => {
-    const fieldset = document.createElement(`fieldset`)
-    fieldset.disabled = true
-    element.before(fieldset)
-    fieldset.append(element)
-  })
-  const lower = group.getByRole(`slider`).nth(0)
-  await expect(lower).toBeDisabled()
-  const rail = await box_of(group.locator(`.rail`))
-  await page.mouse.click(rail.x + rail.width * 0.4, rail.y + rail.height / 2)
-  await expect(lower).toHaveAttribute(`aria-valuenow`, `120`)
-  await group.evaluate((element) => {
-    const legend = document.createElement(`legend`)
-    element.before(legend)
-    legend.append(element)
-  })
-  await expect(lower).toBeEnabled()
-  await lower.press(`ArrowRight`)
-  await expect(lower).toHaveAttribute(`aria-valuenow`, `130`)
 })

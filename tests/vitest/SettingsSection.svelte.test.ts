@@ -1,16 +1,17 @@
 import { SettingsSection } from '#lib'
-import { tick } from 'svelte'
-import { assert, describe, expect, test } from 'vite-plus/test'
+import { tick, type ComponentProps } from 'svelte'
+import { describe, expect, test } from 'vite-plus/test'
 import {
   active_in,
   click,
   doc_query,
+  fire_input,
   render,
   raw_snippet,
   tree_query,
   tree_target,
 } from './index'
-import SettingsSectionRerenderHarness from './SettingsSectionRerenderHarness.svelte'
+import RerenderHarness from './SettingsSectionRerenderHarness.svelte'
 
 type SettingValues = Record<string, unknown>
 
@@ -109,31 +110,43 @@ describe(`SettingsSection`, () => {
     expect(document.querySelector(`.reset-button`)).toBeNull()
   })
 
-  // `open`: in a widget's shadow root, whose focus document.activeElement shows as the host
+  // Reset buttons unmount when pressed, which used to drop focus to <body>. `open`: in a
+  // widget's shadow root, whose focus document.activeElement shows as the host
   test.each([`light`, `open`] as const)(
-    `section reset without on_reset restores changed keys, deletes added ones, keeps focus (%s DOM)`,
+    `row and section resets restore changed keys, delete added ones and keep focus (%s DOM)`,
     async (mode) => {
       const target = tree_target(mode)
+      const changed = { radius: 3, temporary: true }
       const tracked = mount_tracked_section(
-        { radius: 3, temporary: true },
+        changed,
         `<div>
-          <label data-key="radius"><span>Radius</span><input></label>
           <label data-key="temporary"><span>Temporary</span><input></label>
+          <label data-key="radius"><span>Radius</span><input></label>
         </div>`,
         { radius: 1 },
         target,
       )
+      const press_reset = async (selector: string) => {
+        const button = tree_query(target, selector)
+        button.focus()
+        await click(button)
+      }
 
       expect(target.querySelectorAll(`.setting-reset-button`)).toHaveLength(2)
-      const reset = tree_query(target, `.settings-section-heading .reset-button`)
-      reset.focus()
-      await click(reset)
-
-      expect(tracked.values).toStrictEqual({ radius: 1 })
-      expect(tracked.reset_calls).toEqual([`radius`, `temporary`])
-      expect(target.querySelector(`.reset-button`)).toBeNull()
-      // the focused section button unmounted, so focus lands on the first control
+      await press_reset(`[data-key="radius"] .setting-reset-button`)
+      expect(tracked.values).toStrictEqual({ radius: 1, temporary: true })
+      expect(target.querySelectorAll(`.setting-reset-button`)).toHaveLength(1)
+      // focus moves to the row's own control
       expect(active_in(target)).toBe(tree_query(target, `[data-key="radius"] input`))
+
+      tracked.values = changed
+      await tick()
+      await press_reset(`.settings-section-heading .reset-button`) // no on_reset given
+      expect(tracked.values).toStrictEqual({ radius: 1 })
+      expect(tracked.reset_calls).toEqual([`radius`, `radius`, `temporary`])
+      expect(target.querySelector(`.reset-button`)).toBeNull()
+      // and from the section's button to the first control
+      expect(active_in(target)).toBe(tree_query(target, `[data-key="temporary"] input`))
     },
   )
 
@@ -287,27 +300,6 @@ describe(`SettingsSection`, () => {
     ]).toEqual([`Atom radius zurücksetzen`, `Atom radius zurücksetzen`, `Atom radius`])
   })
 
-  // Pressing the reset button removes it, which used to drop focus to <body>.
-  test.each([`light`, `open`] as const)(
-    `keyboard reset moves focus to the row's control instead of losing it (%s DOM)`,
-    async (mode) => {
-      const target = tree_target(mode)
-      const tracked = mount_tracked_section(
-        { radius: 2 },
-        `<label data-key="radius"><span>Radius</span><input value="2"></label>`,
-        { radius: 1 },
-        target,
-      )
-      const button = tree_query(target, `.setting-reset-button`)
-      button.focus()
-      await click(button)
-
-      expect(tracked.values.radius).toBe(1)
-      expect(target.querySelector(`.setting-reset-button`)).toBeNull()
-      expect(active_in(target)).toBe(tree_query(target, `[data-key="radius"] input`))
-    },
-  )
-
   test(`reserves reset gutters for every keyed row, before and after edits`, async () => {
     const tracked = mount_tracked_section(
       { radius: 1 },
@@ -327,59 +319,58 @@ describe(`SettingsSection`, () => {
   })
 
   test(`refreshes replaced controls, changed keys, and remounted rows`, async () => {
-    render(SettingsSectionRerenderHarness, {})
-
-    const settings_row = (): HTMLElement | null =>
-      document.querySelector<HTMLElement>(`[data-generation]`)
-    const row_query = (selector: string) => settings_row()?.querySelector(selector)
-    const expect_single_enhancement = (): void => {
-      expect(settings_row()?.querySelectorAll(`.setting-reset-button`)).toHaveLength(1)
+    type Props = ComponentProps<typeof RerenderHarness>
+    const props = $state<Props>({
+      values: { radius: 2, diameter: 3 },
+      row_key: `radius`,
+      row_generation: 0,
+      input_generation: 0,
+      row_visible: true,
+    })
+    const update = async (change: Partial<Props>) => {
+      Object.assign(props, change)
+      await tick()
     }
-
-    await click(`[data-testid="change-radius"]`)
-    expect_single_enhancement()
-    expect(row_query(`input`)?.getAttribute(`aria-label`)).toBe(`Radius`)
+    render(RerenderHarness, props)
+    const row = () => document.querySelector<HTMLElement>(`[data-key]`)
+    const row_input = () => doc_query<HTMLInputElement>(`[data-key] input`)
+    const reset_buttons = () => [...document.querySelectorAll(`.setting-reset-button`)]
+    expect(reset_buttons()).toHaveLength(1)
+    expect(row_input().getAttribute(`aria-label`)).toBe(`Radius`)
 
     // same reset button, not a replacement: new changed_keys and a new input re-enhance the
     // row in place instead of tearing its reset button off and back on
-    const radius_reset = row_query(`.setting-reset-button`)
-    const slider = row_query(`input`)
-    assert(slider instanceof HTMLInputElement)
-    slider.value = `3`
-    slider.dispatchEvent(new Event(`input`, { bubbles: true }))
-    await tick()
-    expect(row_query(`.setting-reset-button`)).toBe(radius_reset)
-    const previous_input = row_query(`input`)
-    await click(`[data-testid="replace-input"]`)
-    expect(row_query(`input`)).not.toBe(previous_input)
-    expect(row_query(`.setting-reset-button`)).toBe(radius_reset)
-    expect(row_query(`input`)?.getAttribute(`aria-label`)).toBe(`Radius`)
-    expect_single_enhancement()
+    const [initial_button] = reset_buttons()
+    await fire_input(row_input(), `3`, `input`)
+    expect(reset_buttons()[0]).toBe(initial_button)
+    const previous_input = row_input()
+    await update({ input_generation: 1 })
+    expect(row_input()).not.toBe(previous_input)
+    expect(reset_buttons()[0]).toBe(initial_button)
+    expect(row_input().getAttribute(`aria-label`)).toBe(`Radius`)
 
-    await click(`[data-testid="change-key"]`)
-    expect(settings_row()?.dataset.key).toBe(`diameter`)
-    expect(row_query(`.setting-reset-button`)?.getAttribute(`aria-label`)).toBe(
-      `Reset Radius to default`,
-    )
-    await click(row_query(`.setting-reset-button`))
-    expect(row_query(`.setting-reset-button`)).toBeNull()
+    await update({ row_key: `diameter` })
+    expect(reset_buttons()[0].getAttribute(`aria-label`)).toBe(`Reset Radius to default`)
+    await click(reset_buttons()[0])
+    expect(props.values).toEqual({ radius: 3, diameter: 2 }) // the new key, at click time
+    expect(reset_buttons()).toEqual([])
     expect(document.querySelector(`.reset-button`)).not.toBeNull()
 
-    await click(`[data-testid="change-key"]`)
-    expect_single_enhancement()
+    await update({ row_key: `radius` })
+    expect(reset_buttons()).toHaveLength(1)
 
-    const previous_row = settings_row()
-    await click(`[data-testid="replace-radius"]`)
-    expect(settings_row()).not.toBe(previous_row)
-    expect_single_enhancement()
+    const previous_row = row()
+    await update({ row_generation: 1 })
+    expect(row()).not.toBe(previous_row)
+    expect(reset_buttons()).toHaveLength(1)
 
-    await click(`[data-testid="toggle-radius"]`)
-    expect(settings_row()).toBeNull()
-    await click(`[data-testid="toggle-radius"]`)
-    expect_single_enhancement()
+    await update({ row_visible: false })
+    expect(row()).toBeNull()
+    await update({ row_visible: true })
+    expect(reset_buttons()).toHaveLength(1)
 
-    await click(row_query(`.setting-reset-button`))
-    expect(row_query(`.setting-reset-button`)).toBeNull()
+    await click(reset_buttons()[0])
+    expect(reset_buttons()).toEqual([])
     expect(document.querySelector(`.reset-button`)).toBeNull()
   })
 })

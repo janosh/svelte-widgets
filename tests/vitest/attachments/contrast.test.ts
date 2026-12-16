@@ -11,19 +11,6 @@ import { describe, expect, it, onTestFinished, vi } from 'vite-plus/test'
 import { create_element } from '../index'
 
 describe(`contrast_color`, () => {
-  it.each([
-    [`light rgb background`, `rgb(255, 255, 255)`, `black`],
-    [`dark rgb background`, `rgb(20, 20, 20)`, `white`],
-    [`space-separated rgb`, `rgb(255 255 255)`, `black`],
-    [`rgba with alpha`, `rgba(10, 10, 10, 0.9)`, `white`],
-    [`six-digit hex`, `#ffffff`, `black`],
-    [`three-digit hex`, `#111`, `white`],
-    [`eight-digit hex`, `#ffffffcc`, `black`],
-    [`named color the browser paints`, `navy`, `white`],
-  ])(`picks contrast text for a %s`, (_desc, bg_color, expected) => {
-    expect(pick_contrast_color({ bg_color, backdrop: `white` })).toBe(expected)
-  })
-
   // read without a DOM: hex, number rgb()/rgba() and hsl()/hsla() (channels and alpha
   // clamp) and the defaults; hsl() matches Chromium's computed rgb() before its 8-bit rounding
   it.each([
@@ -169,23 +156,21 @@ describe(`contrast_color`, () => {
     expect(pick_contrast_color({ bg_color })).toBe(expected)
   })
 
-  it(`rejects a translucent backdrop`, () => {
-    expect(() =>
-      pick_contrast_color({ bg_color: `#000`, backdrop: `rgb(0 0 0 / 0.5)` }),
-    ).toThrow(/backdrop must be opaque/u)
-  })
-
   // context-dependent and rejected colors throw instead of guessing
+  const unreadable = /cannot read color/u
   it.each([
-    `notacolor`,
-    `ffffff`, // a hex without `#` is no name
-    `currentcolor`,
-    `var(--x)`,
-    `#12345`,
-    `rgb(1, 2)`,
-    `rgb(a, b, c)`,
-  ])(`throws on the unparsable color %s`, (bg_color) => {
-    expect(() => pick_contrast_color({ bg_color })).toThrow(/cannot read color/u)
+    [{ bg_color: `notacolor` }, unreadable],
+    [{ bg_color: `ffffff` }, unreadable], // a hex without `#` is no name
+    [{ bg_color: `currentcolor` }, unreadable],
+    [{ bg_color: `var(--x)` }, unreadable],
+    [{ bg_color: `#12345` }, unreadable],
+    [{ bg_color: `rgb(1, 2)` }, unreadable],
+    [{ bg_color: `rgb(a, b, c)` }, unreadable],
+    [{ bg_color: `#0001` }, /needs a backdrop/u],
+    [{ bg_color: `#0001`, backdrop: `` }, unreadable], // an empty string is no absent color
+    [{ bg_color: `#000`, backdrop: `rgb(0 0 0 / 0.5)` }, /backdrop must be opaque/u],
+  ])(`pick_contrast_color(%j) throws %s`, (options, message) => {
+    expect(() => pick_contrast_color(options)).toThrow(message)
   })
 
   // SSR reads literals alone, and says which ones when it meets another color
@@ -203,16 +188,6 @@ describe(`contrast_color`, () => {
         `without a DOM only hex, rgb()/rgba() and hsl()/hsla() with number channels, black, white and transparent are read`,
       )
   })
-
-  it.each([undefined, ``])(
-    `throws on a translucent bg_color with backdrop %j`,
-    (backdrop) => {
-      // an empty string is no color, not an absent one
-      expect(() => pick_contrast_color({ bg_color: `#0001`, backdrop })).toThrow(
-        backdrop === undefined ? /needs a backdrop/u : /cannot read color/u,
-      )
-    },
-  )
 
   // an all-transparent chain reports no background; a node with nothing behind it is white
   const tint = `rgba(0, 0, 0, 0.05)`

@@ -15,7 +15,6 @@ describe(`highlight_matches`, () => {
   const ranges = (): StaticRangeInit[] =>
     (registry.get(`highlight-match`) as { ranges: StaticRangeInit[] } | undefined)
       ?.ranges ?? []
-  const offsets = () => ranges().map((range) => [range.startOffset, range.endOffset])
 
   it.each([
     // substring matches come from search_text, so they span inline markup
@@ -55,30 +54,16 @@ describe(`highlight_matches`, () => {
   // fuzzy ranges cover whole code points: astral pairs stay together and chars whose
   // lowercase grows (İ -> i + dot) map back to their one source unit
   it.each([
-    [
-      `allow-user-options`,
-      `auo`,
-      [
-        [0, 1],
-        [6, 7],
-        [11, 12],
-      ],
-    ],
-    [
-      `İİİab`,
-      `ab`,
-      [
-        [3, 4],
-        [4, 5],
-      ],
-    ],
-    [`😀x`, `😀`, [[0, 2]]],
-    [`İx`, `İ`, [[0, 1]]],
-    [`Content without search term`, `xyz`, []],
+    [`allow-user-options`, `auo`, `0-1 6-7 11-12`],
+    [`İİİab`, `ab`, `3-4 4-5`],
+    [`😀x`, `😀`, `0-2`],
+    [`İx`, `İ`, `0-1`],
+    [`Content without search term`, `xyz`, ``],
   ])(`fuzzy highlighting of %p for %p marks %j`, (text, query, expected) => {
     node.textContent = text
     highlight_matches({ query, fuzzy: true })(node)
-    expect(offsets()).toEqual(expected)
+    const offsets = ranges().map((range) => `${range.startOffset}-${range.endOffset}`)
+    expect(offsets.join(` `)).toBe(expected)
   })
 
   // every live Range in a document slows each later DOM mutation, so neither search path
@@ -200,18 +185,15 @@ describe(`highlight_matches`, () => {
   it(`debounced observation coalesces a burst and cleanup drops a pending re-run`, async () => {
     vi.useFakeTimers()
     const on_highlight = vi.fn()
-    const attach = () =>
-      highlight_matches({
-        query: `line`,
-        on_highlight,
-        observe_mutations: { debounce_ms: 50 },
-      })(node)
+    const observe_mutations = { debounce_ms: 50 }
+    const cleanup = highlight_matches({ query: `line`, on_highlight, observe_mutations })(
+      node,
+    )
     const append_line = async (idx: number) => {
       node.append(` line ${idx}`)
       await Promise.resolve()
       await vi.advanceTimersByTimeAsync(20) // shorter than debounce_ms
     }
-    const cleanup = attach()
     for (const idx of [1, 2, 3]) await append_line(idx)
     expect(on_highlight).toHaveBeenCalledOnce() // just the initial pass
     await vi.advanceTimersByTimeAsync(50)

@@ -1,16 +1,16 @@
 import { audit_a11y, type A11yAuditOptions, type A11yRule } from '#lib/a11y.ts'
 import { describe, expect, it, onTestFinished } from 'vite-plus/test'
+import { create_element } from './index'
 
 const mount = (html: string) => {
-  const root = document.createElement(`div`)
+  const root = create_element()
   root.innerHTML = html
-  document.body.append(root)
-  onTestFinished(() => root.remove())
   return root
 }
 const audit = (html: string, options: A11yAuditOptions = {}) =>
   audit_a11y(mount(html), options)
-const rules_of = (html: string) => audit(html).map(({ rule }) => rule)
+const rules_of = (html: string, options?: A11yAuditOptions) =>
+  audit(html, options).map(({ rule }) => rule)
 
 describe(`audit_a11y`, () => {
   it.each<[string, string, A11yRule[]]>([
@@ -154,10 +154,8 @@ describe(`audit_a11y`, () => {
   it(`honors ignore and rules, audits the root itself and rejects unknown rules`, () => {
     const html = `<button></button><div class="embed"><img src="x"></div>`
     expect(rules_of(html)).toEqual([`name`, `img-alt`])
-    expect(audit(html, { ignore: `.embed` }).map(({ rule }) => rule)).toEqual([`name`])
-    expect(audit(html, { rules: [`img-alt`] }).map(({ rule }) => rule)).toEqual([
-      `img-alt`,
-    ])
+    expect(rules_of(html, { ignore: `.embed` })).toEqual([`name`])
+    expect(rules_of(html, { rules: [`img-alt`] })).toEqual([`img-alt`])
     const button = mount(`<button></button>`).firstElementChild
     if (!button) throw new Error(`no button`)
     expect(audit_a11y(button).map(({ rule }) => rule)).toEqual([`name`])

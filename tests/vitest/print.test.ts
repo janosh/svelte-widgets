@@ -4,20 +4,18 @@ import { afterEach, beforeEach, expect, test, vi } from 'vite-plus/test'
 // happy-dom has no window.print and never fires afterprint, so print is spied and the
 // event dispatched by hand.
 const print_spy = vi.fn()
-let original_title = ``
+const after_print = () => globalThis.dispatchEvent(new Event(`afterprint`))
+const original_title = document.title
 
 beforeEach(() => {
   vi.stubGlobal(`print`, print_spy)
   print_spy.mockClear()
-  original_title = document.title
 })
 afterEach(() => {
   after_print() // the dialog always closes eventually
-  vi.unstubAllGlobals()
   document.title = original_title
 })
 
-const after_print = () => globalThis.dispatchEvent(new Event(`afterprint`))
 test(`format_print_filename appends the date, zero-padded`, () => {
   expect(format_print_filename(`report`, new Date(2026, 6, 5))).toBe(`report-2026-07-05`)
   expect(format_print_filename(`cv`, new Date(2026, 11, 31))).toBe(`cv-2026-12-31`)

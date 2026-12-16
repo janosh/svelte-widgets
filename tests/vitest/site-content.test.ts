@@ -33,19 +33,12 @@ test(`uses rendered anchors, authored locations, and ignores only marked demo li
     `build/native.html`,
   )
   const diagnostics = validate_content([page.manifest, native.manifest], { assets: [] })
-  expect(diagnostics).toMatchObject([
-    {
-      code: `duplicate_anchor`,
-      range: { start: { filename: `build/guide.html`, line: 2 } },
-    },
-    {
-      code: `missing_fragment`,
-      range: { start: { filename: `/project/guide.md`, line: 3 } },
-    },
-    {
-      code: `missing_asset`,
-      range: { start: { filename: `/project/guide.md`, line: 5 } },
-    },
+  expect(
+    diagnostics.map(({ code, range: { start } }) => [code, start.filename, start.line]),
+  ).toEqual([
+    [`duplicate_anchor`, `build/guide.html`, 2],
+    [`missing_fragment`, `/project/guide.md`, 3],
+    [`missing_asset`, `/project/guide.md`, 5],
   ])
   const fixed = prepare_page(
     page_html(`<a href="/docs/native#native">Native</a><img src="/docs/plot.svg">`),
@@ -81,26 +74,19 @@ test(`enriches metadata and indexes scientific targets once without changing hyd
   expect(page.indexed_html).not.toContain(`Phase diagram`)
   expect(page.indexed_html).toContain(`<h1 id="guide">`)
   expect(globalThis).not.toHaveProperty(`executed`)
+  const meta = { description: `A "description"`, categories: `Science, Examples` }
   expect(page.records).toEqual([
     {
       url: `/base/science#fig:plot`,
       content: `Figure 1. Phase diagram`,
       language: `en`,
-      meta: {
-        title: `Authored <title> — Figure 1. Phase diagram`,
-        description: `A "description"`,
-        categories: `Science, Examples`,
-      },
+      meta: { title: `Authored <title> — Figure 1. Phase diagram`, ...meta },
     },
     {
       url: `/base/science#eq:energy`,
       content: `Equation 1 E = mc^2`,
       language: `en`,
-      meta: {
-        title: `Authored <title> — Equation 1`,
-        description: `A "description"`,
-        categories: `Science, Examples`,
-      },
+      meta: { title: `Authored <title> — Equation 1`, ...meta },
     },
   ])
 })

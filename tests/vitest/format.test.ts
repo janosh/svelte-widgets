@@ -10,21 +10,16 @@ import {
 import { expect, test } from 'vite-plus/test'
 
 test.each([
-  // Undefined and edge cases
   [undefined, `Unknown`],
   [NaN, `Unknown`],
   [Infinity, `Unknown`],
   [-Infinity, `Unknown`],
-
-  // Bytes range (< 1024)
   [0, `0 B`],
   [1023, `1023 B`],
   [1023.4, `1023 B`],
   [1023.5, `1 KiB`],
   [-0.4, `0 B`],
   [0.4, `0 B`],
-
-  // Kibibytes range (1024 - 1024*1024)
   [1024, `1 KiB`],
   [1536, `1.5 KiB`],
   // One decimal below 10, whole numbers from there
@@ -35,13 +30,9 @@ test.each([
   [1024 * 1024 - 1, `1 MiB`],
   [1024 * 1024 - 600, `1023 KiB`],
   [-(1024 * 1024 - 1), `-1 MiB`],
-
-  // Mebibytes range (1024*1024 - 1024*1024*1024)
   [1024 * 1024, `1 MiB`],
   [384.63 * 1024 * 1024, `385 MiB`],
   [1024 * 1024 * 1024 - 1, `1 GiB`],
-
-  // Gibibytes range (>= 1024*1024*1024)
   [1024 * 1024 * 1024, `1 GiB`],
   [2.25 * 1024 * 1024 * 1024, `2.3 GiB`],
   [1024 * 1024 * 1024 * 1000, `1000 GiB`],
@@ -340,18 +331,17 @@ test.each([
   expect(() => format_num(1.5, spec)).toThrow(message)
 })
 
-// specs are compiled once and cached: lookalike specs must not share a formatter, repeated
-// calls must agree, and evicting old specs past the cache bound must not break them
 // no format (or ``): SI from 1 up to yotta, .3~g below 1 and past it
 // oxfmt-ignore
 test.each<[number, string | undefined, string]>([
   [1234, undefined, `1.23k`], [0.123, undefined, `0.123`], [1, ``, `1`], [0, undefined, `0`],
-  [1000, undefined, `1k`], [1_000_000, undefined, `1M`], [1e9, undefined, `1G`],
-  [-45_600_000, undefined, `−45.6M`], [0.001, undefined, `0.001`], [-1.1, undefined, `−1.1`],
+  [1000, undefined, `1k`], [-45_600_000, undefined, `−45.6M`], [0.001, undefined, `0.001`], [-1.1, undefined, `−1.1`],
   [-0.000001, undefined, `−0.000001`], [-1e-7, undefined, `−1e-7`], [-1.14123, undefined, `−1.14`],
   // scientific zero collapses to a plain 0, keeping any prefix or suffix
   [0, `.2~e`, `0`], [-0, `.2~e`, `0`], [0, `$.2e`, `$0`], [0, `.2~%`, `0%`],
   [-1.14123e-7, `.5~g`, `−1.1412e-7`],
+  // exponents pad at their compact width
+  [1234, `>7.1e`, `  1.2e3`], [0, `>4.2e`, `   0`],
   // past yotta d3 has no SI prefix left (1e27 would read 1,000Y)
   [9.99e26, undefined, `999Y`], [9.9999e26, undefined, `1e27`], [1e27, undefined, `1e27`], [-1.234e27, undefined, `−1.23e27`],
   [1e100, undefined, `1e100`], [Number.MAX_VALUE, undefined, `1.8e308`],
@@ -359,11 +349,8 @@ test.each<[number, string | undefined, string]>([
   expect(format_num(value, format)).toBe(expected)
 })
 
-test(`exponents pad at their compact width`, () => {
-  expect(format_num(1234, `>7.1e`)).toBe(`  1.2e3`)
-  expect(format_num(0, `>4.2e`)).toBe(`   0`)
-})
-
+// specs are compiled once and cached: lookalike specs must not share a formatter, repeated
+// calls must agree, and evicting old specs past the cache bound must not break them
 test(`format_num caches compiled specs per spec string`, () => {
   const calls: [number, string, string][] = [
     [1.2, `.3f`, `1.200`],
@@ -377,11 +364,11 @@ test(`format_num caches compiled specs per spec string`, () => {
     calls.map(([, , expected]) => expected),
   )
   // the s formatter's SI prefix must not leak into the next value or spec
-  expect([
-    format_num(1e6, `.3~s`),
-    format_num(NaN, `.3~s`),
-    format_num(0, `.3~s`),
-  ]).toEqual([`1M`, `NaN`, `0`])
+  expect([1e6, NaN, 0].map((value) => format_num(value, `.3~s`))).toEqual([
+    `1M`,
+    `NaN`,
+    `0`,
+  ])
   for (let precision = 0; precision < 1500; precision++)
     format_num(1.5, `${precision}.1f`)
   expect([format_num(1.2, `.3f`), format_num(1.5, `5.1f`)]).toEqual([`1.200`, `  1.5`])

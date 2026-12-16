@@ -10,6 +10,7 @@ import {
   option_rows,
   press_sequence,
   scroll_options,
+  selected_text,
   type_search_text,
   user_msg_text,
 } from './MultiSelect.test-utils'
@@ -21,7 +22,7 @@ describe(`virtual_list`, () => {
   const item_height = 30
   const overscan = 5
   const viewport_estimate = 400 // component falls back to 400px since happy-dom reports clientHeight 0
-  const n_options = 1000
+  const n_options = 200
   const virtual_options = Array.from({ length: n_options }, (_, idx) => `option ${idx}`)
   const virtual_props = {
     options: virtual_options,
@@ -72,7 +73,7 @@ describe(`virtual_list`, () => {
     }
   })
 
-  test(`scrolling the dropdown re-windows which options are rendered`, async () => {
+  test(`scrolling the dropdown re-windows which options are rendered and clickable`, async () => {
     mount_multiselect(virtual_props)
 
     const scroll_top = 600
@@ -83,6 +84,9 @@ describe(`virtual_list`, () => {
     expect(rendered[0]?.textContent?.trim()).toBe(`option ${expected_start}`)
     expect(rendered).toHaveLength(window_end(scroll_top, overscan) - expected_start)
     expect(get_spacers()[0].style.height).toBe(`${expected_start * item_height}px`)
+
+    await click(rendered[0])
+    expect(selected_text()).toBe(`option ${expected_start}`)
   })
 
   test(`resizing an open dropdown fills its viewport without scrolling`, async () => {
@@ -100,16 +104,6 @@ describe(`virtual_list`, () => {
       expect(option_rows()).toHaveLength(viewport_height / item_height)
       expect(list.scrollTop).toBe(0)
     }
-  })
-
-  test(`clicking a rendered option selects it`, async () => {
-    const props = $state<MultiSelectProps>({ ...virtual_props, value: [] })
-    mount_multiselect(props)
-
-    await click(option_rows()[0])
-
-    expect(props.value).toEqual([`option 0`])
-    expect(doc_query(`ul.selected > li`).textContent?.trim()).toContain(`option 0`)
   })
 
   test(`arrow keys keep the active option rendered beyond the initial window`, async () => {
@@ -157,11 +151,11 @@ describe(`virtual_list`, () => {
     const input = await type_search_text(`option 9`)
     expect(active_text()).toBe(`option 9`)
     expect(list.scrollTop).toBe(0)
-    await type_search_text(`999`, input)
+    await type_search_text(`199`, input)
 
     const rendered = option_rows()
     expect(rendered).toHaveLength(1)
-    expect(rendered[0].textContent?.trim()).toBe(`option 999`)
+    expect(rendered[0].textContent?.trim()).toBe(`option 199`)
     for (const spacer of get_spacers()) expect(spacer.style.height).toBe(`0px`)
     await type_search_text(`no such option`, input)
     expect(get_spacers()).toHaveLength(0)

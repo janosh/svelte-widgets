@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
-import { goto } from './helpers'
+import { box_of, goto } from './helpers'
 
 // Opens the basic demo once its backend has opened the document for editing.
 const open_editor = async (page: Page) => {
@@ -13,6 +13,11 @@ const open_editor = async (page: Page) => {
 }
 const caret = (area: Locator): Promise<number> =>
   area.evaluate((node: HTMLTextAreaElement) => node.selectionStart)
+const place_caret = (area: Locator, idx: number): Promise<void> =>
+  area.evaluate((node: HTMLTextAreaElement, offset) => {
+    node.setSelectionRange(offset, offset)
+    node.dispatchEvent(new Event(`select`)) // how the editor learns of it
+  }, idx)
 const selection_end = (area: Locator): Promise<number> =>
   area.evaluate((node: HTMLTextAreaElement) => node.selectionEnd)
 // Replaces the whole document through the focused editor input
@@ -59,10 +64,7 @@ test(`CodeEditor tools reveal on hover and focus without taking space from code`
   await find_button.click()
   const query = code_editor.getByRole(`searchbox`, { name: `Find` })
   await expect(query).toBeFocused()
-  const query_width = await query.evaluate(
-    (element) => element.getBoundingClientRect().width,
-  )
-  expect(query_width).toBeLessThan(200)
+  expect((await box_of(query)).width).toBeLessThan(200)
   await check_rows()
   await expect(body).toHaveJSProperty(`offsetTop`, 0)
   await query.press(`Escape`)
@@ -76,9 +78,7 @@ test(`CodeEditor tools reveal on hover and focus without taking space from code`
 
   await page.setViewportSize({ width: 390, height: 800 })
   await check_rows()
-  const editor_bounds = await code_editor.boundingBox()
-  const panel_bounds = await panel.boundingBox()
-  if (!editor_bounds || !panel_bounds) throw new Error(`Missing editor or search panel`)
+  const [editor_bounds, panel_bounds] = [await box_of(code_editor), await box_of(panel)]
   expect(panel_bounds.x).toBeGreaterThanOrEqual(editor_bounds.x)
   expect(panel_bounds.x + panel_bounds.width).toBeLessThanOrEqual(
     editor_bounds.x + editor_bounds.width,
@@ -224,48 +224,46 @@ test(`CodeEditor focus, alignment, virtualization, and 100k-line editing`, async
   await expect.poll(() => editor.inputValue()).not.toContain(`viewport!`)
 })
 
-// oxlint-disable-next-line vitest/prefer-each -- Playwright has no test.each API
-for (const text of [
-  `a\u0301a\u0301a\u0301\n123456`,
-  `👩‍💻👩‍💻\n123456`,
-  `123\na\u0301a\u0301a\u0301`,
-  `12\n👩‍💻x`,
-  `a\u0301\t\n123456`,
-]) {
-  test(`CodeEditor vertical navigation matches native grapheme layout: ${JSON.stringify(text)}`, async ({
-    page,
-  }) => {
-    const { area } = await open_editor(page)
-    await replace_text(area, text)
-    const start = text.indexOf(`\n`)
-    await page.keyboard.press(`Control+Home`)
-    await page.keyboard.press(`End`)
-    const font = await area.evaluate((node: HTMLTextAreaElement) => {
-      const style = getComputedStyle(node)
-      return {
-        family: style.fontFamily,
-        size: style.fontSize,
-        height: style.lineHeight,
-        tabs: style.tabSize,
-      }
-    })
-    await page.keyboard.press(`ArrowDown`)
-    const actual = await caret(area)
-    await page.setContent(`<textarea></textarea>`)
-    const native = page.locator(`textarea`)
-    await native.fill(text)
-    await native.evaluate(
-      (node: HTMLTextAreaElement, { font: font_styles, start: selection_start }) => {
-        node.style.cssText = `font-family:${font_styles.family};font-size:${font_styles.size};line-height:${font_styles.height};tab-size:${font_styles.tabs};width:600px;height:200px;`
-        node.setSelectionRange(selection_start, selection_start)
-      },
-      { font, start },
+// Text metrics of the editor's textarea, to lay out a plain one alike for comparison
+const text_styles = (area: Locator) =>
+  area.evaluate((node: HTMLTextAreaElement) => {
+    const style = getComputedStyle(node)
+    const names = `font-family font-size line-height tab-size padding direction`.split(
+      ` `,
     )
-    await native.focus()
-    await page.keyboard.press(`ArrowDown`)
-    expect(actual).toBe(await caret(native))
+    const copied = names.map((name) => `${name}:${style.getPropertyValue(name)}`)
+    return `${copied.join(`;`)};width:${node.clientWidth}px;height:200px;border:0;box-sizing:border-box`
   })
-}
+
+test(`CodeEditor vertical navigation matches native grapheme layout`, async ({
+  page,
+}) => {
+  const texts = [
+    `a\u0301a\u0301a\u0301\n123456`,
+    `👩‍💻👩‍💻\n123456`,
+    `123\na\u0301a\u0301a\u0301`,
+    `12\n👩‍💻x`,
+    `a\u0301\t\n123456`,
+  ]
+  const { area } = await open_editor(page)
+  // where ArrowDown leads from the end of the first line
+  const carets_below = async (textarea: Locator) => {
+    const carets: [string, number][] = []
+    for (const text of texts) {
+      await replace_text(textarea, text)
+      await place_caret(textarea, text.indexOf(`\n`))
+      await page.keyboard.press(`ArrowDown`)
+      carets.push([text, await caret(textarea)])
+    }
+    return carets
+  }
+  const actual = await carets_below(area)
+  const style = await text_styles(area)
+  await page.setContent(`<textarea></textarea>`)
+  const native = page.locator(`textarea`)
+  await native.evaluate((node, css) => (node.style.cssText = css), style)
+  expect(actual).toEqual(await carets_below(native))
+})
 
 test(`CodeEditor mouse selection keeps its anchor while scrolling beyond the input window`, async ({
   page,
@@ -277,8 +275,7 @@ test(`CodeEditor mouse selection keeps its anchor while scrolling beyond the inp
   await page.keyboard.press(`Control+Home`)
   const port = code_editor.locator(`.content`)
   await port.scrollIntoViewIfNeeded()
-  const box = await port.boundingBox()
-  if (!box) throw new Error(`Editor scroll viewport has no bounding box`)
+  const box = await box_of(port)
   await page.mouse.move(box.x + 12, box.y + 10)
   await page.mouse.down()
   await page.mouse.move(box.x + 50, box.y + box.height - 10, { steps: 10 })
@@ -303,64 +300,47 @@ test(`CodeEditor mouse selection keeps its anchor while scrolling beyond the inp
   ).toBe(`line`)
 })
 
-// oxlint-disable-next-line vitest/prefer-each -- Playwright has no test.each API.
-for (const [text, direction] of [
-  [`ab אבג cd`, `ltr`],
-  [`ab العربية cd`, `ltr`],
-  [`ab אב العربية cd`, `ltr`],
-  [`אבג ab דהו`, `rtl`],
-]) {
-  test(`CodeEditor uses native bidi caret geometry for ${direction} ${text}`, async ({
-    page,
-  }) => {
-    const { code_editor: editor, area } = await open_editor(page)
-    await editor.evaluate((node, dir) => node.setAttribute(`dir`, dir), direction)
-    const document_text = `${text}\n12345678901234567890`
-    await replace_text(area, document_text)
+test(`CodeEditor uses native bidi caret geometry`, async ({ page }) => {
+  const { code_editor, area } = await open_editor(page)
+  const cases = [
+    [`ab אבג cd`, `ltr`],
+    [`ab العربية cd`, `ltr`],
+    [`ab אב العربية cd`, `ltr`],
+    [`אבג ab דהו`, `rtl`],
+  ]
+  // carets at clicks along the first line, then below an interior caret, which needs the
+  // whole source line's bidi/shaping context
+  const carets_in = async (textarea: Locator, text: string, direction: string) => {
+    await replace_text(textarea, `${text}\n12345678901234567890`)
     await page.keyboard.press(`Control+Home`)
-    const metrics = await area.evaluate((node: HTMLTextAreaElement) => {
-      const style = getComputedStyle(node)
-      return {
-        family: style.fontFamily,
-        size: style.fontSize,
-        height: style.lineHeight,
-        padding: style.padding,
-        direction: style.direction,
-        width: node.clientWidth,
-      }
-    })
-    const positions = [12, 20, 28, 36, 44, 52, 60, 68, 76].map((offset) =>
-      direction === `rtl` ? metrics.width - offset : offset,
+    const width = await textarea.evaluate((node) => node.clientWidth)
+    const carets: number[] = []
+    for (const offset of [12, 20, 28, 36, 44, 52, 60, 68, 76]) {
+      const x = direction === `rtl` ? width - offset : offset
+      await textarea.click({ position: { x, y: 10 } })
+      carets.push(await caret(textarea))
+    }
+    await place_caret(textarea, 4)
+    await page.keyboard.press(`ArrowDown`)
+    return { text, carets, below: await caret(textarea) }
+  }
+  const actual = []
+  const native_styles: string[] = []
+  for (const [text, direction] of cases) {
+    await code_editor.evaluate((node, dir) => node.setAttribute(`dir`, dir), direction)
+    actual.push(await carets_in(area, text, direction))
+    native_styles.push(await text_styles(area))
+  }
+  await page.setContent(`<textarea spellcheck="false" wrap="off"></textarea>`)
+  const native = page.locator(`textarea`)
+  for (const [idx, [text, direction]] of cases.entries()) {
+    await native.evaluate(
+      (node, style) => (node.style.cssText = style),
+      native_styles[idx],
     )
-    const actual: number[] = []
-    for (const position of positions) {
-      await area.click({ position: { x: position, y: 10 } })
-      actual.push(await caret(area))
-    }
-    // An interior caret needs the whole source line's bidi/shaping context.
-    await area.evaluate((node: HTMLTextAreaElement) => {
-      node.setSelectionRange(4, 4)
-      node.dispatchEvent(new Event(`select`))
-    })
-    await page.keyboard.press(`ArrowDown`)
-    const actual_vertical = await caret(area)
-    await page.setContent(`<textarea spellcheck="false" wrap="off"></textarea>`)
-    const native = page.locator(`textarea`)
-    await native.fill(document_text)
-    await native.evaluate((node: HTMLTextAreaElement, style) => {
-      node.style.cssText = `font-family:${style.family};font-size:${style.size};line-height:${style.height};padding:${style.padding};direction:${style.direction};width:${style.width}px;height:200px;border:0;box-sizing:border-box`
-    }, metrics)
-    const expected: number[] = []
-    for (const position of positions) {
-      await native.click({ position: { x: position, y: 10 } })
-      expected.push(await caret(native))
-    }
-    await native.evaluate((node: HTMLTextAreaElement) => node.setSelectionRange(4, 4))
-    await page.keyboard.press(`ArrowDown`)
-    expect(actual).toEqual(expected)
-    expect(actual_vertical).toBe(await caret(native))
-  })
-}
+    expect(actual[idx]).toEqual(await carets_in(native, text, direction))
+  }
+})
 
 // The font chain resolves on the editor, not on :root, so a token set on any wrapper (a themed
 // panel, not just the page root) reaches it, and --editor-font still overrides both

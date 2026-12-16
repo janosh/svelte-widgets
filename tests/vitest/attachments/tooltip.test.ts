@@ -45,6 +45,12 @@ describe(`tooltip manager`, () => {
     return { cleanup: attach_tooltip(element, options), element }
   }
 
+  const from_html = (html: string): HTMLElement => {
+    const wrapper = create_element()
+    wrapper.innerHTML = html
+    return doc_query(`[title], [aria-label]`)
+  }
+
   const append_child = (root: HTMLElement, attribute: string, value: string) => {
     const child = document.createElement(`button`)
     child.setAttribute(attribute, value)
@@ -108,10 +114,11 @@ describe(`tooltip manager`, () => {
     [`aria-label`, `From aria`],
     [`data-title`, `From data`],
   ])(
-    `resolves %s content and closes once on repeated cleanup`,
+    `resolves %s content; repeated cleanup closes once and restores the trigger`,
     async (attribute, expected) => {
       const element = create_element(`button`)
       element.setAttribute(attribute, expected)
+      const initial_html = element.outerHTML
       const [on_open, on_close] = [vi.fn(), vi.fn()]
       const cleanup = attach_tooltip(element, { on_open, on_close })
       pointer_over(element)
@@ -120,6 +127,7 @@ describe(`tooltip manager`, () => {
       cleanup()
       cleanup()
       await Promise.resolve() // an open tooltip's close waits a microtask for a re-attach
+      expect(element.outerHTML).toBe(initial_html) // a stripped title is back, unnamed again
       expect(on_open).toHaveBeenCalledExactlyOnceWith({
         trigger: element,
         via: `pointer`,
@@ -135,38 +143,29 @@ describe(`tooltip manager`, () => {
   // attach in the same task. An open tooltip must survive that (WCAG 1.4.13). The first
   // attach is absolute unless a row's last entry overrides it; the top-layer default and an
   // explicit `top-layer` are one strategy.
-  it.each<
-    [string, TooltipOptions | null, string | null, `visibility` | null, TooltipOptions?]
-  >([
-    [`new content`, { content: `Two` }, `Two`, null],
+  it.each<[string, TooltipOptions | null, string | null, TooltipOptions?]>([
+    [`new content`, { content: `Two` }, `Two`],
     [
       `the default strategy made explicit`,
       { content: `Two`, strategy: `top-layer` },
       `Two`,
-      null,
       { strategy: undefined },
     ],
     [
       `an explicit top-layer strategy left to the default`,
       { content: `Two`, strategy: undefined },
       `Two`,
-      null,
       { strategy: `top-layer` },
     ],
-    [`a hidden arrow`, { content: `One`, show_arrow: false }, `One`, null],
-    [`emptied content`, { content: `` }, null, `visibility`],
-    [`disabled`, { content: `One`, disabled: true }, null, `visibility`],
-    [`another strategy`, { content: `One`, strategy: `fixed` }, null, `visibility`],
-    [
-      `a trigger refusing its hover`,
-      { content: `One`, trigger: `focus` },
-      null,
-      `visibility`,
-    ],
-    [`no re-attach`, null, null, `visibility`],
+    [`a hidden arrow`, { content: `One`, show_arrow: false }, `One`],
+    [`emptied content`, { content: `` }, null],
+    [`disabled`, { content: `One`, disabled: true }, null],
+    [`another strategy`, { content: `One`, strategy: `fixed` }, null],
+    [`a trigger refusing its hover`, { content: `One`, trigger: `focus` }, null],
+    [`no re-attach`, null, null],
   ])(
     `re-attaching an open tooltip with %s`,
-    async (_desc, next, expected_text, closed_via, first) => {
+    async (_desc, next, expected_text, first) => {
       const element = create_element(`button`)
       const [on_open, on_close] = [vi.fn(), vi.fn()]
       const cleanup = attach_tooltip(element, {
@@ -187,7 +186,7 @@ describe(`tooltip manager`, () => {
       }
       expect(on_open).toHaveBeenCalledOnce()
       expect(on_close.mock.calls).toEqual(
-        closed_via ? [[{ trigger: element, via: closed_via }]] : [],
+        expected_text === null ? [[{ trigger: element, via: `visibility` }]] : [],
       )
     },
   )
@@ -233,21 +232,6 @@ describe(`tooltip manager`, () => {
     },
   )
 
-  it(`a title root cleaned up while open gets its title back and no aria-label`, async () => {
-    const on_close = vi.fn()
-    const { cleanup, element } = show_tooltip({ on_close })
-    cleanup()
-    await Promise.resolve()
-    expect([element.title, element.getAttribute(`aria-label`)]).toEqual([
-      `Tooltip content`,
-      null,
-    ])
-    expect(on_close).toHaveBeenCalledExactlyOnceWith({
-      trigger: element,
-      via: `visibility`,
-    })
-  })
-
   it(`stays open when a Svelte attachment re-runs with new content`, async () => {
     const on_close = vi.fn()
     onTestFinished(render(TooltipRerunHarness, { on_close }))
@@ -261,35 +245,26 @@ describe(`tooltip manager`, () => {
     expect(on_close).not.toHaveBeenCalled()
   })
 
+  // aria-label names a control for assistive tech, so it only shows where nothing else does
   it.each([
-    [`repeated text`, `Save`, null, false],
-    [`different text`, `Save the file`, null, true],
-    [`repeated text truncated in a child`, `Save`, 200, true],
-  ])(`only shows a tooltip for %s`, (_case, title, child_scroll_width, shows) => {
-    const element = create_element(`button`)
-    const label = document.createElement(`span`)
-    label.textContent = `Save`
-    element.append(` `, label, ` `)
-    element.title = title
-    if (child_scroll_width !== null)
-      Object.defineProperty(label, `scrollWidth`, { value: child_scroll_width })
+    [`a title repeating the text`, `<button title="Save"> <b>Save</b> </button>`, false],
+    [`a title adding to the text`, `<button title="Save all">Save</button>`, true],
+    [`an icon button's aria-label`, `<button aria-label="Remove"></button>`, true],
+    [`an aria-label beside text`, `<button aria-label="Remove">x</button>`, false],
+    [`a checkbox's aria-label`, `<input type="checkbox" aria-label="Remove">`, false],
+  ])(`shows %s in %s: %s`, (_case, html, shows) => {
+    const element = from_html(html)
     attach_tooltip(element)
     pointer_over(element)
     expect(visible_text() !== null).toBe(shows)
   })
 
-  it.each([
-    [`an icon-only button`, `button`, ``, true],
-    [`a button showing its own text`, `button`, `require forces`, false],
-    [`a checkbox`, `input`, ``, false],
-  ])(`reads aria-label as tooltip text only for %s`, (_case, tag, text, shows) => {
-    const element = create_element(tag)
-    if (element instanceof HTMLInputElement) element.type = `checkbox`
-    element.textContent = text
-    element.setAttribute(`aria-label`, `Remove require forces filter`)
+  it(`shows a title repeating text that is truncated in a child`, () => {
+    const element = from_html(`<button title="Save"> <span>Save</span> </button>`)
+    stub_props(element.children[0], { scrollWidth: 200 })
     attach_tooltip(element)
     pointer_over(element)
-    expect(visible_text() !== null).toBe(shows)
+    expect(visible_text()).toBe(`Save`)
   })
 
   it(`a focus-only tooltip leaves hovers to an enclosing hover tooltip`, () => {
@@ -329,21 +304,26 @@ describe(`tooltip manager`, () => {
   })
 
   // a re-inserted element loses its scroll position
-  it(`keeps the content element mounted when an open tooltip's text changes`, async () => {
-    const { element } = register_tooltip(`Before`)
-    pointer_over(element)
-    const content = doc_query(`.tooltip-content`)
-    const removed: Node[] = []
-    const observer = new MutationObserver((records) =>
-      removed.push(...records.flatMap((record) => [...record.removedNodes])),
-    )
-    observer.observe(doc_query(`.custom-tooltip`), { childList: true })
-    onTestFinished(() => observer.disconnect())
-    element.title = `After`
-    await vi.advanceTimersByTimeAsync(20)
-    expect(visible_text()).toBe(`After`)
-    expect(removed).not.toContain(content)
-  })
+  it.each([`title`, `aria-label`])(
+    `keeps the content element mounted when an open tooltip's text changes via %s`,
+    async (attribute) => {
+      const element = create_element(`button`)
+      element.setAttribute(attribute, `Before`)
+      attach_tooltip(element)
+      pointer_over(element)
+      const content = doc_query(`.tooltip-content`)
+      const removed: Node[] = []
+      const observer = new MutationObserver((records) =>
+        removed.push(...records.flatMap((record) => [...record.removedNodes])),
+      )
+      observer.observe(doc_query(`.custom-tooltip`), { childList: true })
+      onTestFinished(() => observer.disconnect())
+      element.setAttribute(attribute, `After`)
+      await vi.advanceTimersByTimeAsync(20)
+      expect(visible_text()).toBe(`After`)
+      expect(removed).not.toContain(content)
+    },
+  )
 
   // Svelte re-attaches when `disabled` flips, so that's what each toggle simulates here
   it(`disabled holds the title, never opens, and closes an open tooltip`, async () => {
@@ -491,19 +471,17 @@ describe(`tooltip manager`, () => {
   )
 
   // the default hover-focus help opens on keyboard focus but not on mouse-press focus;
-  // focus-only help opens on any focus, since there focus is the only way in. Either way
-  // focus skips the pointer open delay and focusout closes
+  // focus-only help opens on any focus, since there focus is the only way in, and hover-only
+  // help on none. Focus skips the pointer open delay and focusout closes
   it.each<[TooltipOptions, `pointerdown` | `keydown`, boolean]>([
     [{}, `keydown`, true],
     [{}, `pointerdown`, false],
     [{ trigger: `focus` }, `pointerdown`, true],
+    [{ trigger: `hover` }, `keydown`, false],
   ])(`%j opens on focus after a %s: %s`, (options, last_input, opens) => {
     const { element } = register_tooltip(`Help`, { open_delay_ms: 1000, ...options })
     if (last_input === `keydown`) press_tab()
-    else
-      document.body.dispatchEvent(
-        pointer_event(`pointerdown`, 0, 0, { pointerType: `mouse` }),
-      )
+    else document.body.dispatchEvent(pointer_event(`pointerdown`, 0, 0))
     focus_in(element)
     expect(visible_text()).toBe(opens ? `Help` : null)
     focus_out(element)
@@ -629,29 +607,21 @@ describe(`tooltip manager`, () => {
     },
   )
 
-  it(`merges and removes only its aria-describedby token`, () => {
-    const { element } = register_tooltip(`Described`)
-    element.setAttribute(`aria-describedby`, `help error`)
-    pointer_over(element)
-
-    expect(element.getAttribute(`aria-describedby`)).toBe(
-      `help error ${visible_tooltip().id}`,
-    )
-    pointer_out(element)
-    expect(element.getAttribute(`aria-describedby`)).toBe(`help error`)
-  })
-
-  it(`recycles one node across owners and relationships`, () => {
+  it(`recycles one node across owners, moving only its own aria-describedby token`, () => {
     const { element: first } = register_tooltip(``, { content: `First` })
     const { element: second } = register_tooltip(`Second`)
+    first.setAttribute(`aria-describedby`, `help error`)
 
     pointer_over(first)
     const shared = visible_tooltip()
+    expect(first.getAttribute(`aria-describedby`)).toBe(`help error ${shared.id}`)
     pointer_over(second)
     expect(visible_tooltip()).toBe(shared)
     expect(shared.textContent).toBe(`Second`)
-    expect(first.hasAttribute(`aria-describedby`)).toBe(false)
+    expect(first.getAttribute(`aria-describedby`)).toBe(`help error`)
     expect(second.getAttribute(`aria-describedby`)).toBe(shared.id)
+    pointer_out(second)
+    expect(second.hasAttribute(`aria-describedby`)).toBe(false)
   })
 
   it(`shares one document listener pair across all registrations`, () => {
@@ -687,26 +657,17 @@ describe(`tooltip manager`, () => {
   })
 
   it.each([
-    [`balance`, `balance`, `anywhere`, `normal`],
-    [`normal`, `wrap`, `anywhere`, `normal`],
-    [`nowrap`, `nowrap`, `normal`, `nowrap`],
-  ] as const)(
-    `applies the %s wrapping policy`,
-    (wrap, text_wrap, overflow_wrap, white_space) => {
-      const { tooltip_el } = show_tooltip({ wrap })
-      expect(tooltip_el.style.textWrap).toBe(text_wrap)
-      expect(tooltip_el.style.overflowWrap).toBe(overflow_wrap)
-      expect(tooltip_el.style.whiteSpace).toBe(white_space)
-    },
-  )
+    [`balance`, [`balance`, `anywhere`, `normal`]],
+    [`normal`, [`wrap`, `anywhere`, `normal`]],
+    [`nowrap`, [`nowrap`, `normal`, `nowrap`]],
+  ] as const)(`applies the %s wrapping policy`, (wrap, expected) => {
+    const { tooltip_el } = show_tooltip({ wrap })
+    const { textWrap, overflowWrap, whiteSpace } = tooltip_el.style
+    expect([textWrap, overflowWrap, whiteSpace]).toEqual(expected)
+  })
 
   it(`copies language, direction, theme variables and honors reduced motion`, () => {
-    vi.mocked(matchMedia).mockReturnValueOnce({
-      media: `(prefers-reduced-motion: reduce)`,
-      matches: true,
-      addEventListener: vi.fn(),
-      removeEventListener: vi.fn(),
-    } as unknown as MediaQueryList)
+    vi.mocked(matchMedia).mockReturnValueOnce({ matches: true } as MediaQueryList)
     const wrapper = create_element()
     wrapper.lang = `ar`
     wrapper.dir = `rtl`
@@ -737,19 +698,11 @@ describe(`tooltip manager`, () => {
     [`defers to a trigger that overrides the background`, { bg: `red` }, ``],
     [`defers to a page that declares its own scheme`, { page_scheme: `dark` }, ``],
     // Pins the ordering: the fallback judges what `style` left, so it cannot precede it
-    [
-      `defers to a background the style option sets`,
-      { style: `--tooltip-bg: black;` },
-      ``,
-    ],
+    [`defers to a background the style option sets`, { style: `--tooltip-bg: red;` }, ``],
   ])(`%s`, (_desc, { bg, page_scheme, style }, scheme) => {
-    if (page_scheme) {
-      document.body.style.colorScheme = page_scheme
-      onTestFinished(() => {
-        document.body.style.removeProperty(`color-scheme`)
-      })
-    }
-    const { element } = register_tooltip(`Themed`, style ? { style } : {})
+    if (page_scheme) document.body.style.colorScheme = page_scheme
+    onTestFinished(() => void document.body.style.removeProperty(`color-scheme`))
+    const { element } = register_tooltip(`Themed`, { style })
     if (bg) element.style.setProperty(`--tooltip-bg`, bg)
     pointer_over(element)
 
@@ -759,16 +712,6 @@ describe(`tooltip manager`, () => {
     expect(tooltip_el.style.getPropertyValue(`--text-color`)).toBe(
       scheme ? `light-dark(#222, #eee)` : ``,
     )
-  })
-
-  it(`rerenders on an active aria-label update`, async () => {
-    const element = create_element(`button`)
-    element.setAttribute(`aria-label`, `Initial`)
-    attach_tooltip(element)
-    pointer_over(element)
-    element.setAttribute(`aria-label`, `Updated`)
-    await Promise.resolve()
-    expect(visible_tooltip().textContent).toBe(`Updated`)
   })
 
   it(`repositions on a batched title update and restores the final title`, async () => {
@@ -790,33 +733,21 @@ describe(`tooltip manager`, () => {
 
   // the stripped title stays the accessible name only where it was the name
   it.each([
-    [`icon-only`, ``, {}, `Copy`, null],
-    [`visible text`, `Save`, {}, null, null],
-    [`own aria-label`, ``, { 'aria-label': `Own` }, `Own`, `Own`],
-    [`aria-labelledby`, ``, { 'aria-labelledby': `x` }, null, null],
-  ])(`names a %s trigger from its title`, (_case, text, attrs, while_attached, after) => {
-    const element = create_element(`button`)
-    element.textContent = text
-    for (const [name, value] of Object.entries(attrs)) element.setAttribute(name, value)
-    element.title = `Copy`
+    [`icon-only`, `<button title="Copy"></button>`, `Copy`],
+    [`visible text`, `<button title="Copy">Save</button>`, null],
+    [`own aria-label`, `<button aria-label="Own" title="Copy"></button>`, `Own`],
+    [`aria-labelledby`, `<button aria-labelledby="x" title="Copy"></button>`, null],
+    [`<label>-named`, `<label>Email <input title="Copy"></label>`, null],
+  ])(`names a %s trigger from its title: %s`, (_case, html, name) => {
+    const element = from_html(html)
+    const initial_html = element.outerHTML
     const cleanup = attach_tooltip(element)
-    expect(element.getAttribute(`aria-label`)).toBe(while_attached)
+    expect(element.getAttribute(`aria-label`)).toBe(name)
     cleanup()
-    expect([element.title, element.getAttribute(`aria-label`)]).toEqual([`Copy`, after])
+    expect(element.outerHTML).toBe(initial_html)
   })
 
-  it(`leaves a <label>-named control alone and drops the name once a trigger gains text`, async () => {
-    const label = document.createElement(`label`)
-    label.htmlFor = `email`
-    label.textContent = `Email`
-    const input = document.createElement(`input`)
-    input.id = `email`
-    input.title = `Use your work address`
-    document.body.append(label, input)
-    onTestFinished(() => label.remove())
-    attach_tooltip(input)
-    expect(input.hasAttribute(`aria-label`)).toBe(false)
-
+  it(`drops the name taken from a title once the trigger gains text`, async () => {
     const { element } = register_tooltip(`Fetch`)
     expect(element.getAttribute(`aria-label`)).toBe(`Fetch`)
     element.textContent = `Cancel`
@@ -919,81 +850,42 @@ describe(`tooltip manager`, () => {
     expect(tooltip_el.hidden).toBe(true)
   })
 
-  // each step runs on an open tooltip (or after closing it) and must leave it as stated
-  it.each<
-    [
-      string,
-      TooltipOptions,
-      (element: HTMLElement, surface: HTMLElement) => void,
-      boolean,
-    ]
-  >([
-    [
-      `a press keeps a focus-only tooltip`,
-      { trigger: `focus` },
-      (element) => {
-        element.dispatchEvent(
-          pointer_event(`pointerdown`, 110, 110, { pointerType: `mouse` }),
-        )
-      },
-      true,
-    ],
-    [
-      `a focus-only surface ignores hover`,
-      { trigger: `focus` },
-      (_element, surface) => {
-        surface.dispatchEvent(new PointerEvent(`pointerenter`))
-        surface.dispatchEvent(new PointerEvent(`pointerleave`))
-        vi.advanceTimersByTime(0)
-      },
-      true,
-    ],
-    [
-      `moving onto a trigger's child keeps it`,
-      {},
-      (element) => {
-        const child = document.createElement(`span`)
-        element.append(child)
-        pointer_out(element, child)
-      },
-      true,
-    ],
-    [
-      `surface events after closing do nothing`,
-      {},
-      (element, surface) => {
-        pointer_out(element)
-        surface.dispatchEvent(new PointerEvent(`pointerenter`))
-        surface.dispatchEvent(new PointerEvent(`pointerleave`))
-      },
-      false,
-    ],
-    [
-      `a title set and removed in one batch hides it`,
-      {},
-      (element) => {
-        element.title = `Replaced`
-        element.removeAttribute(`title`)
-      },
-      false,
-    ],
-  ])(`%s`, async (_case, options, act, open_after) => {
-    const { element } = register_tooltip(`Tooltip content`, options)
-    if (options.trigger === `focus`) {
-      press_tab()
-      focus_in(element)
-    } else pointer_over(element)
-    const surface = visible_tooltip()
-    act(element, surface)
-    await Promise.resolve()
-    expect(!surface.hidden).toBe(open_after)
-  })
-
-  it(`ignores focus on hover-only triggers and attaching to non-HTML elements`, () => {
-    const { element } = register_tooltip(`Hover only`, { trigger: `hover` })
+  const tour_surface = (surface: HTMLElement) => {
+    surface.dispatchEvent(new PointerEvent(`pointerenter`))
+    surface.dispatchEvent(new PointerEvent(`pointerleave`))
+    vi.advanceTimersByTime(0)
+  }
+  it(`a focus-only tooltip ignores presses on its trigger and hovers of its surface`, () => {
+    const { element } = register_tooltip(`Help`, { trigger: `focus` })
     press_tab()
     focus_in(element)
-    expect(visible_text()).toBeNull()
+    const tooltip_el = visible_tooltip()
+    element.dispatchEvent(pointer_event(`pointerdown`, 110, 110))
+    expect(tooltip_el.hidden).toBe(false)
+    tour_surface(tooltip_el)
+    expect(tooltip_el.hidden).toBe(false)
+  })
+
+  it(`moving onto a trigger's child keeps the tooltip; a closed one ignores its surface`, () => {
+    const { element, tooltip_el } = show_tooltip()
+    const child = document.createElement(`span`)
+    element.append(child)
+    pointer_out(element, child)
+    expect(tooltip_el.hidden).toBe(false)
+    pointer_out(element)
+    tour_surface(tooltip_el)
+    expect(tooltip_el.hidden).toBe(true)
+  })
+
+  it(`a title set and removed in one batch hides the tooltip`, async () => {
+    const { element, tooltip_el } = show_tooltip()
+    element.title = `Replaced`
+    element.removeAttribute(`title`)
+    await Promise.resolve()
+    expect(tooltip_el.hidden).toBe(true)
+  })
+
+  it(`attaches nothing to non-HTML elements`, () => {
     const svg = document.createElementNS(`http://www.w3.org/2000/svg`, `svg`)
     expect(tooltip({ content: `Never` })(svg)).toBeUndefined()
   })
@@ -1077,23 +969,9 @@ describe(`tooltip manager`, () => {
   })
 
   it(`reuses the Popover top layer after Escape dismissal`, () => {
-    let popover_open = false
-    const show_popover = vi.fn(() => (popover_open = true))
-    const hide_popover = vi.fn(() => {
-      if (!popover_open)
-        throw new DOMException(`Popover is not open`, `InvalidStateError`)
-      popover_open = false
-    })
-    stub_props(HTMLElement.prototype, {
-      popover: null,
-      showPopover: show_popover,
-      hidePopover: hide_popover,
-    })
+    const show_popover = vi.spyOn(HTMLElement.prototype, `showPopover`)
+    const hide_popover = vi.spyOn(HTMLElement.prototype, `hidePopover`)
     const { element, tooltip_el } = show_tooltip({ strategy: `top-layer` })
-    const native_matches = tooltip_el.matches.bind(tooltip_el)
-    vi.spyOn(tooltip_el, `matches`).mockImplementation((selector) =>
-      selector === `:popover-open` ? popover_open : native_matches(selector),
-    )
 
     expect(show_popover).toHaveBeenCalledWith({ source: element })
     press_escape()

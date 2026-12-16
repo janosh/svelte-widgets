@@ -8,9 +8,8 @@ describe(`dismiss_on_outside_press`, () => {
 
   const listen = (options: Parameters<typeof dismiss_on_outside_press>[0] = {}) => {
     const callback = vi.fn()
-    const cleanup = dismiss_on_outside_press({ callback, ...options })
-    onTestFinished(cleanup)
-    return { callback, cleanup }
+    onTestFinished(dismiss_on_outside_press({ callback, ...options }))
+    return callback
   }
 
   // one listener over several disjoint menus in a panel: a wrapper around them all would
@@ -24,7 +23,7 @@ describe(`dismiss_on_outside_press`, () => {
     const document_listener = vi.fn()
     document.addEventListener(`dismiss`, document_listener, true)
     onTestFinished(() => document.removeEventListener(`dismiss`, document_listener, true))
-    const { callback } = listen({ inside: [`.header-menu-root`] })
+    const callback = listen({ inside: [`.header-menu-root`] })
 
     press(menu_a)
     press(menu_b)
@@ -44,7 +43,7 @@ describe(`dismiss_on_outside_press`, () => {
     menu.append(focusable)
     focusable.focus()
 
-    const { callback } = listen({ inside: [`.header-menu-root`], escape: true })
+    const callback = listen({ inside: [`.header-menu-root`], escape: true })
     press_escape()
 
     expect(callback).toHaveBeenCalledTimes(1)

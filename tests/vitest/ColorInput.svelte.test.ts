@@ -23,7 +23,16 @@ const mount_color = (options: ComponentProps<typeof ColorInput> = {}) => {
     expect(press_key(input(type), key).defaultPrevented).toBe(true)
     await tick()
   }
-  return { props, target, input, change, press }
+  // aria-invalid, the message aria-describedby resolves to and every rendered message
+  const errors = (type: string) => {
+    const error_id = input(type).getAttribute(`aria-describedby`)
+    return [
+      input(type).getAttribute(`aria-invalid`),
+      error_id && target.querySelector(`[id="${error_id}"]`)?.textContent,
+      ...Array.from(target.querySelectorAll(`small`), (error) => error.textContent),
+    ]
+  }
+  return { props, target, input, change, press, errors }
 }
 
 describe(`ColorInput`, () => {
@@ -65,25 +74,53 @@ describe(`ColorInput`, () => {
     expect(props.on_commit).toHaveBeenCalledTimes(n_commits)
   })
 
-  test.each([``, `#12`, `#12xz89`, `red`, `#aabbcc00`])(
-    `keeps invalid draft %j out of committed state and form submissions`,
-    async (draft) => {
-      const { props, target, input, change } = mount_color({ name: `surface` })
-      await change(`text`, draft)
-      expect(props.value).toBe(`#336699`)
-      expect(props.on_commit).not.toHaveBeenCalled()
-      expect(input(`text`).getAttribute(`aria-invalid`)).toBe(`true`)
+  const hex_field = {
+    type: `text`,
+    value: `#336699`,
+    restore_event: `change`,
+    restored: `#336699`,
+    error: `Enter a valid hexadecimal color`,
+  }
+  const opacity_field = {
+    type: `number`,
+    value: `#33669980`,
+    restore_event: `blur`,
+    restored: `50`,
+    error: `Enter a whole percentage from 0 to 100`,
+  }
+  test.each([
+    ...[``, `#12`, `#12xz89`, `red`, `#aabbcc00`].map((draft) => ({
+      draft,
+      ...hex_field,
+    })),
+    ...[``, `-1`, `-0.1`, `101`, `100.1`, `50.5`].map((draft) => ({
+      draft,
+      ...opacity_field,
+    })),
+  ])(
+    `invalid $type draft "$draft" stays uncommitted until $restore_event restores $restored`,
+    async ({ type, draft, restore_event, restored, value, error }) => {
+      const alpha = type === `number`
+      const { props, target, input, change, errors } = mount_color({
+        alpha,
+        value,
+        name: `surface`,
+      })
+      await change(type, draft)
+      expect(input(type).value).toBe(draft)
+      expect(errors(type)).toEqual([`true`, error, error])
+      expect(input(type).hasAttribute(`aria-valuetext`)).toBe(false)
       expect(target.checkValidity()).toBe(false)
-      const error_id = input(`text`).getAttribute(`aria-describedby`)
-      expect(target.querySelector(`[id="${error_id}"]`)?.textContent).toBe(
-        `Enter a valid hexadecimal color`,
-      )
       expect(input(`color`).value).toBe(`#336699`)
-      await change(`text`, draft, `change`)
-      expect(input(`text`).value).toBe(`#336699`)
-      expect(input(`text`).hasAttribute(`aria-invalid`)).toBe(false)
+      expect(input(`text`).value).toBe(alpha ? value : draft)
+
+      await change(type, draft, restore_event)
+      expect(input(type).value).toBe(restored)
+      expect(errors(type)).toEqual([null, null])
       expect(target.checkValidity()).toBe(true)
-      expect([...new FormData(target)]).toEqual([[`surface`, `#336699`]])
+      expect([...new FormData(target)]).toEqual([[`surface`, value]])
+      expect(props.value).toBe(value)
+      expect(props.on_commit).not.toHaveBeenCalled()
     },
   )
 
@@ -113,7 +150,7 @@ describe(`ColorInput`, () => {
   ])(
     `Escape cancels drafts and external %s replaces draft %s`,
     async (color, hex_draft, opacity) => {
-      const { props, target, input, change, press } = mount_color({
+      const { props, target, input, change, press, errors } = mount_color({
         alpha: true,
         commit: `change`,
       })
@@ -127,7 +164,7 @@ describe(`ColorInput`, () => {
       expect(input(`text`).value).toBe(`#336699ff`)
       await change(`number`, `101`)
       await press(`number`, `Escape`)
-      expect(input(`number`).hasAttribute(`aria-invalid`)).toBe(false)
+      expect(errors(`number`)).toEqual([null, null])
       await change(`text`, hex_draft)
       await change(`number`, `101`)
       props.value = color
@@ -135,37 +172,7 @@ describe(`ColorInput`, () => {
       expect(input(`text`).value).toBe(color)
       expect(input(`color`).value).toBe(color.slice(0, 7))
       expect(input(`number`).value).toBe(opacity)
-      expect(input(`number`).hasAttribute(`aria-invalid`)).toBe(false)
-      expect(input(`number`).hasAttribute(`aria-describedby`)).toBe(false)
-      expect(target.querySelector(`small`)).toBeNull()
-      expect(target.checkValidity()).toBe(true)
-      expect(props.on_commit).not.toHaveBeenCalled()
-    },
-  )
-
-  test.each([``, `-1`, `-0.1`, `101`, `100.1`, `50.5`])(
-    `rejects invalid opacity draft %j and restores it on blur`,
-    async (draft) => {
-      const { props, target, input, change } = mount_color({
-        alpha: true,
-        value: `#33669980`,
-      })
-      await change(`number`, draft)
-      expect(input(`number`).value).toBe(draft)
-      expect(input(`number`).getAttribute(`aria-invalid`)).toBe(`true`)
-      expect(input(`number`).hasAttribute(`aria-valuetext`)).toBe(false)
-      const error_id = input(`number`).getAttribute(`aria-describedby`)
-      expect(target.querySelector(`[id="${error_id}"]`)?.textContent).toBe(
-        `Enter a whole percentage from 0 to 100`,
-      )
-      expect(target.checkValidity()).toBe(false)
-      expect(props.value).toBe(`#33669980`)
-      expect(input(`text`).value).toBe(`#33669980`)
-      await change(`number`, draft, `blur`)
-      expect(input(`number`).value).toBe(`50`)
-      expect(input(`number`).hasAttribute(`aria-invalid`)).toBe(false)
-      expect(input(`number`).hasAttribute(`aria-describedby`)).toBe(false)
-      expect(target.querySelector(`[id="${error_id}"]`)).toBeNull()
+      expect(errors(`number`)).toEqual([null, null])
       expect(target.checkValidity()).toBe(true)
       expect(props.on_commit).not.toHaveBeenCalled()
     },
@@ -199,7 +206,7 @@ describe(`ColorInput`, () => {
   )
 
   test(`presets commit immediately and accessible labels can be translated`, async () => {
-    const { props, target, input, change } = mount_color({
+    const { props, target, input, change, errors } = mount_color({
       alpha: true,
       commit: `change`,
       label: `Surface`,
@@ -236,8 +243,7 @@ describe(`ColorInput`, () => {
     expect(preset?.getAttribute(`aria-pressed`)).toBe(`true`)
     expect(props.on_commit).toHaveBeenCalledExactlyOnceWith(`#aabbcc00`)
     expect(input(`number`).getAttribute(`aria-valuetext`)).toBe(`0%`)
-    expect(input(`number`).hasAttribute(`aria-invalid`)).toBe(false)
-    expect(target.querySelector(`small`)).toBeNull()
+    expect(errors(`number`)).toEqual([null, null])
   })
 
   test.each([`disabled`, `readonly`] as const)(

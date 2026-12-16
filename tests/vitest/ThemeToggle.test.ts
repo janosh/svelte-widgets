@@ -117,15 +117,14 @@ test(`click cycles through light -> system -> dark -> light`, async () => {
 })
 
 const start_toggle = async () => {
-  const unmount_toggle = render(ThemeToggle, {})
+  const stop = render(ThemeToggle, {})
   await tick()
-  return () => void unmount_toggle()
+  return stop
 }
-const start_watcher = async () => init_theme()
 
 test.each([
   [`ThemeToggle`, start_toggle],
-  [`init_theme`, start_watcher],
+  [`init_theme`, async () => init_theme()],
 ])(`system mode follows the OS via %s`, async (_owner, start) => {
   let matches = false
   let change_handler: (() => void) | undefined
@@ -140,7 +139,7 @@ test.each([
   }))
   vi.stubGlobal(`matchMedia`, match_media)
   localStorage.setItem(`theme`, `system`)
-  let stop = await start()
+  let stop: () => unknown = await start()
   expect(applied_theme()).toEqual([`light`, `light`])
   expect(match_media).toHaveBeenCalledWith(`(prefers-color-scheme: dark)`)
 
@@ -153,7 +152,7 @@ test.each([
   apply_theme_mode(`light`)
   change_handler?.()
   expect(applied_theme()).toEqual([`light`, `light`])
-  stop()
+  await stop()
   expect(remove_listener).toHaveBeenCalledExactlyOnceWith(`change`, change_handler)
 
   // A valid choice written while no watcher exists takes effect when an owner returns.
@@ -161,7 +160,7 @@ test.each([
   stop = await start()
   expect(theme.mode).toBe(`dark`)
   expect(applied_theme()).toEqual([`dark`, `dark`])
-  stop()
+  await stop()
 })
 
 test(`storage events synchronize the theme key until unmount`, async () => {
@@ -191,7 +190,7 @@ test(`storage events synchronize the theme key until unmount`, async () => {
   expect(localStorage.getItem(`theme`)).toBe(`system`)
   expect(rendered_icon_path()).toBe(Monitor.d)
 
-  stop()
+  await stop()
   localStorage.setItem(`theme`, `dark`)
   await dispatch_storage(`theme`)
   expect(applied_theme()).toEqual([`light`, `light`])

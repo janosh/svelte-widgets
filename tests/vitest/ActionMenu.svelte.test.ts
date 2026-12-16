@@ -18,6 +18,7 @@ import {
   raw_snippet,
   tree_query,
   tree_target,
+  track_reports,
 } from './index'
 import TestActionMenu from './TestActionMenu.svelte'
 
@@ -29,6 +30,18 @@ describe(`ActionMenu`, () => {
   const make_actions = (): CmdAction[] => [
     { id: `Copy`, label: `Copy`, action: vi.fn(), shortcut: `mod+c` },
     { id: `Delete`, label: `Delete`, action: vi.fn(), disabled: true },
+  ]
+  const make_sections = (): CmdSection[] => [
+    {
+      title: `Bond order`,
+      selected: `single`,
+      actions: [
+        { id: `single`, label: `Single`, action: vi.fn() },
+        { id: `double`, label: `Double`, action: vi.fn() },
+      ],
+    },
+    // no `selected`: a plain heading, whose items stay ordinary menu items
+    { title: `Other`, actions: [{ id: `Reset`, label: `Reset`, action: vi.fn() }] },
   ]
   // Returns the reactive props so a test can drive `at` the way a consumer would.
   // render unmounts at test end: svelte:body listeners outlive innerHTML = '', so old menus
@@ -47,22 +60,21 @@ describe(`ActionMenu`, () => {
     await next_task()
     await tick()
   }
-  // opens a menu by right-clicking the page, returning the contextmenu event
+  // opens a menu by right-clicking the page
   const open_menu = async (
     actions: MenuEntries = make_actions(),
     extra: MenuProps = {},
   ) => {
-    mount_menu(actions, extra)
+    const props = mount_menu(actions, extra)
     const event = right_click(document.body)
     await flush_context_open()
-    return event
+    return { props, event }
   }
   const region = raw_snippet(`<div data-testid="region">region</div>`)
   const menu = () => document.querySelector(`menu[role="menu"]`)
   // `role^=` catches both the plain menuitem and the menuitemradio a section renders
   const items = () =>
     Array.from(document.querySelectorAll<HTMLButtonElement>(`[role^=menuitem]`))
-  const press = (key: string) => press_key(document.activeElement ?? document.body, key)
 
   test(`a right-click opens the menu at the pointer, replacing the native one`, async () => {
     const ontoggle = vi.fn()
@@ -179,7 +191,12 @@ describe(`ActionMenu`, () => {
   })
 
   test(`a trigger snippet toggles an anchored dropdown and restores focus`, async () => {
-    const props = $state({ actions: make_actions(), open: false, match_width: true })
+    const props = $state({
+      actions: make_actions(),
+      open: false,
+      match_width: true,
+      disabled: false,
+    })
     render(TestActionMenu, props)
     const anchor = doc_query(`[data-testid="action-menu-anchor"]`)
     const trigger = doc_query<HTMLButtonElement>(`[data-testid="action-menu-trigger"]`)
@@ -208,45 +225,38 @@ describe(`ActionMenu`, () => {
     expect(menu()).toBeNull()
     expect(trigger.getAttribute(`aria-expanded`)).toBe(`false`)
     expect(document.activeElement).toBe(trigger)
+
+    await click(trigger)
+    expect(menu()).not.toBeNull()
+    props.disabled = true
+    await tick()
+    expect(menu()).toBeNull()
+    expect(props.open).toBe(false) // bind:open hears the close
   })
 
-  // clicking menu chrome takes focus out of the list, where every key used to enter at
-  // the first item regardless of which end it pointed at
-  test.each([
-    [`End`, 2],
-    [`ArrowUp`, 2],
-    [`Home`, 0],
-    [`ArrowDown`, 0],
-  ] as const)(
-    `%s enters the list at the right end when focus sits outside it`,
-    async (key, expected_idx) => {
-      await open_menu(
-        [`One`, `Two`, `Three`].map((label) => ({ id: label, label, action: vi.fn() })),
-      )
-      const menu_el = doc_query(`menu[role="menu"]`)
-      ;(document.activeElement as HTMLElement | null)?.blur()
-
-      press_key(menu_el, key)
-      await tick()
-
-      expect(document.activeElement).toBe(items()[expected_idx])
-    },
-  )
-
-  test(`choosing an action runs it and closes, disabled ones do neither`, async () => {
+  test(`choosing an item runs it, reports its section and closes, disabled ones do neither`, async () => {
     const actions = make_actions()
+    const [bond_order] = make_sections()
     const on_execute = vi.fn()
-    await open_menu(actions, { on_execute })
+    await open_menu([...actions, bond_order], { on_execute })
 
     await click(items()[1]) // disabled
     expect(actions[1].action).not.toHaveBeenCalled()
     expect(on_execute).not.toHaveBeenCalled()
     expect(menu()).not.toBeNull()
 
-    await click(items()[0])
-    expect(actions[0].action).toHaveBeenCalledWith(`Copy`)
-    expect(on_execute).toHaveBeenCalledWith({ action: actions[0], section: undefined })
-    expect(menu()).toBeNull()
+    for (const [idx, action, section] of [
+      [0, actions[0], undefined],
+      [3, bond_order.actions[1], bond_order],
+    ] as const) {
+      await click(items()[idx])
+      expect(action.action).toHaveBeenCalledExactlyOnceWith(action.label)
+      expect(on_execute).toHaveBeenLastCalledWith({ action, section })
+      expect(menu()).toBeNull()
+      right_click(document.body)
+      await flush_context_open()
+    }
+    expect(on_execute).toHaveBeenCalledTimes(2)
   })
 
   // custom dismissal can opt into press timing or leave Escape to the page; native
@@ -254,25 +264,17 @@ describe(`ActionMenu`, () => {
   const outside_press = () => new PointerEvent(`pointerdown`, { bubbles: true })
   const secondary_press = () =>
     new PointerEvent(`pointerdown`, { bubbles: true, button: 2 })
-  const outside_click = () => new MouseEvent(`click`, { bubbles: true })
   const release: MenuProps = { dismiss: { dismiss_on: `release`, escape: false } }
   test.each([
-    [`escape: false leaves Escape to the page`, release, escape_key, false],
-    [`dismiss_on: release ignores the press`, release, outside_press, false],
-    [`dismiss_on: release waits for the click`, release, outside_click, true],
-    // Chromium 156+ no longer light-dismisses auto popovers on non-primary buttons
-    [`native dismiss closes on a secondary press outside`, {}, secondary_press, true],
-    [`native dismiss leaves primary presses to the browser`, {}, outside_press, false],
-  ] as const)(`%s`, async (_desc, extra, make_event, closes) => {
+    [`Escape with escape: false`, release, escape_key],
+    [`the press with dismiss_on: release`, release, outside_press],
+    [`a primary press under native dismiss`, {}, outside_press], // the browser's to handle
+  ] as const)(`stays open on %s`, async (_desc, extra, make_event) => {
     await open_menu(make_actions(), extra)
-    expect(menu()).not.toBeNull()
     doc_query(`menu`).dispatchEvent(secondary_press()) // presses inside never dismiss
-    await tick()
-    expect(menu()).not.toBeNull()
-
     document.body.dispatchEvent(make_event())
     await tick()
-    expect(menu() === null).toBe(closes)
+    expect(menu()).not.toBeNull()
   })
 
   test(`dismiss preserves consumer-provided inside regions`, async () => {
@@ -286,56 +288,21 @@ describe(`ActionMenu`, () => {
   })
 
   test(`stays shut when disabled or when there is nothing to show`, async () => {
-    const event = await open_menu(make_actions(), { disabled: true })
+    const { event } = await open_menu(make_actions(), { disabled: true })
     expect(menu()).toBeNull()
     expect(event.defaultPrevented).toBe(false) // the browser menu still opens
 
     await open_menu([])
     expect(menu()).toBeNull()
 
-    await open_menu([{ title: `Empty`, actions: [] }]) // a section with nothing in it
+    const { props } = await open_menu([{ title: `Empty`, actions: [] }])
     expect(menu()).toBeNull()
-  })
-
-  // each opener returns the reactive props; context mode has no `open` (it anchors at `at`)
-  test.each([
-    [
-      `context`,
-      async () => {
-        const props = mount_menu(make_actions())
-        right_click(document.body)
-        await flush_context_open()
-        return props
-      },
-    ],
-    [
-      `dropdown`,
-      async () => {
-        const props = $state({ actions: make_actions(), open: false, disabled: false })
-        render(TestActionMenu, props)
-        await click(doc_query(`[data-testid="action-menu-trigger"]`))
-        return props
-      },
-    ],
-  ] as const)(`disabling an open %s menu closes it`, async (_mode, open) => {
-    const props = await open()
-    expect(menu()).not.toBeNull()
-
-    props.disabled = true
+    props.at = { x: 10, y: 20 } // only a consumer's `at` reveals bare section headings
     await tick()
-    expect(menu()).toBeNull()
-    if (`open` in props) expect(props.open).toBe(false) // bind:open hears the close
+    expect(doc_query(`li[role="group"]`).getAttribute(`aria-label`)).toBe(`Empty`)
+    expect(items()).toHaveLength(0)
   })
 
-  // records open/close reports in order, so a test sees each change exactly once
-  const track_reports = () => {
-    const reports: [`open` | `close`, string][] = []
-    return {
-      reports,
-      on_open: ({ via }: { via: string }) => reports.push([`open`, via]),
-      on_close: ({ via }: { via: string }) => reports.push([`close`, via]),
-    }
-  }
   const custom_dismiss: MenuProps = { dismiss: { dismiss_on: `press` } }
   const on_body = (make_event: () => Event) => () =>
     document.body.dispatchEvent(make_event())
@@ -350,6 +317,8 @@ describe(`ActionMenu`, () => {
     [`tab`, {}, () => press_key(doc_query(`menu`), `Tab`)],
     [`escape`, custom_dismiss, on_body(escape_key)],
     [`pointer`, custom_dismiss, on_body(outside_press)],
+    [`pointer`, release, on_body(() => new MouseEvent(`click`, { bubbles: true }))],
+    // Chromium 156+ no longer light-dismisses auto popovers on non-primary buttons
     [`pointer`, {}, on_body(secondary_press)],
     [`escape`, {}, native_dismiss(escape_key)],
     [`pointer`, {}, native_dismiss(() => pointer_event(`pointerdown`, 0, 0))],
@@ -380,9 +349,7 @@ describe(`ActionMenu`, () => {
     `a context menu reports via=%s once (props %j)`,
     async (via, extra, act) => {
       const { reports, on_open, on_close } = track_reports()
-      const props = mount_menu(make_actions(), { ...extra, on_open, on_close })
-      right_click(document.body)
-      await flush_context_open()
+      const { props } = await open_menu(make_actions(), { ...extra, on_open, on_close })
       right_click(document.body, 10, 20) // moving an open menu is no new open
       await flush_context_open()
       expect([doc_query(`menu`).style.left, reports]).toEqual([
@@ -471,19 +438,6 @@ describe(`ActionMenu`, () => {
   })
 
   describe(`sections`, () => {
-    const make_sections = (): CmdSection[] => [
-      {
-        title: `Bond order`,
-        selected: `single`,
-        actions: [
-          { id: `single`, label: `Single`, action: vi.fn() },
-          { id: `double`, label: `Double`, action: vi.fn() },
-        ],
-      },
-      // no `selected`: a plain heading, whose items stay ordinary menu items
-      { title: `Other`, actions: [{ id: `Reset`, label: `Reset`, action: vi.fn() }] },
-    ]
-
     test.each(
       [undefined, ``, ` \t`, 1, NaN, `Copy`].flatMap((id) =>
         [false, true].map((grouped) => ({ id, grouped })),
@@ -530,9 +484,7 @@ describe(`ActionMenu`, () => {
         ],
       ],
     ])(`reordering %s keeps the same button nodes`, async (_desc, actions) => {
-      const props = mount_menu(actions)
-      right_click(document.body)
-      await flush_context_open()
+      const { props } = await open_menu(actions)
       const [first, second] = items()
       props.actions = [props.actions[1], props.actions[0]]
       await tick()
@@ -540,27 +492,31 @@ describe(`ActionMenu`, () => {
     })
 
     test(`render as labeled groups of radios, flat actions keep menuitem`, async () => {
-      // `Other` is both a flat action and a section title; the empty section drops out
+      // CmdAction allows extra keys, so `actions`/`title` must not make a flat one read as a
+      // section. `Other` is also a section's title; the empty section drops out
+      const extras = { actions: [`audit`], title: `tooltip` }
       await open_menu([
-        { id: `Other`, label: `Other`, action: vi.fn() },
+        { id: `Other`, label: `Other`, action: vi.fn(), ...extras },
         ...make_sections(),
         { title: `Empty`, actions: [] },
       ])
 
-      const groups = Array.from(document.querySelectorAll(`li[role="group"]`))
-      expect(groups.map((group) => group.getAttribute(`aria-label`))).toEqual([
-        `Bond order`,
-        `Other`,
-      ])
+      const groups = Array.from(
+        document.querySelectorAll(`li[role="group"]`),
+        (group) => {
+          const title = group.querySelector(`.section-title`)
+          return [
+            group.getAttribute(`aria-label`),
+            title?.textContent,
+            title?.getAttribute(`aria-hidden`),
+          ]
+        },
+      )
       // the visible title duplicates aria-label, so AT must not read it twice
-      expect(
-        groups.map((group) => group.querySelector(`.section-title`)?.textContent),
-      ).toEqual([`Bond order`, `Other`])
-      expect(
-        groups.map((group) =>
-          group.querySelector(`.section-title`)?.getAttribute(`aria-hidden`),
-        ),
-      ).toEqual([`true`, `true`])
+      expect(groups).toEqual([
+        [`Bond order`, `Bond order`, `true`],
+        [`Other`, `Other`, `true`],
+      ])
 
       expect(
         items().map((btn) => [
@@ -576,50 +532,41 @@ describe(`ActionMenu`, () => {
       ])
       // members stay direct children of the menu; the empty section adds no <li>
       expect(document.querySelectorAll(`menu[role="menu"] > li`)).toHaveLength(3)
+      expect(items()[0].getAttribute(`title`)).toBeNull() // `title` is not `description`
     })
 
-    // open_at refuses a menu with nothing to show; only a consumer's `at` reveals it
-    test(`a menu of nothing but empty sections keeps them`, async () => {
-      const props = mount_menu([{ title: `Empty`, actions: [] }], { trigger: `none` })
-      props.at = { x: 10, y: 20 }
-      await tick()
-      expect(doc_query(`li[role="group"]`).getAttribute(`aria-label`)).toBe(`Empty`)
-      expect(items()).toHaveLength(0)
-    })
-
-    test(`arrow keys cross section boundaries, skipping disabled items`, async () => {
+    test(`keys cross section boundaries, skip disabled items and enter from outside`, async () => {
       const [bond_order, other] = make_sections()
       bond_order.actions[1].disabled = true
       await open_menu([{ id: `Copy`, label: `Copy`, action: vi.fn() }, bond_order, other])
       const [copy, single, , reset] = items()
       expect(document.activeElement).toBe(copy)
 
-      press(`ArrowDown`)
-      expect(document.activeElement).toBe(single) // flat item into a section
-      press(`ArrowDown`)
-      expect(document.activeElement).toBe(reset) // disabled `Double` skipped, next section
-      press(`ArrowDown`)
-      expect(document.activeElement).toBe(copy) // wraps out of the last section
-      press(`ArrowUp`)
-      expect(document.activeElement).toBe(reset)
-      press(`Home`)
-      expect(document.activeElement).toBe(copy)
-      press(`End`)
-      expect(document.activeElement).toBe(reset)
-    })
+      const active = () => document.activeElement as HTMLElement
+      for (const [key, item] of [
+        [`ArrowDown`, single], // flat item into a section
+        [`ArrowDown`, reset], // disabled `Double` skipped, next section
+        [`ArrowDown`, copy], // wraps out of the last section
+        [`ArrowUp`, reset],
+        [`Home`, copy],
+        [`End`, reset],
+      ] as const) {
+        press_key(active(), key)
+        expect(active(), key).toBe(item)
+      }
 
-    test(`choosing a section item reports the section it came from`, async () => {
-      const sections = make_sections()
-      const on_execute = vi.fn()
-      await open_menu(sections, { on_execute })
-
-      await click(items()[1])
-      expect(sections[0].actions[1].action).toHaveBeenCalledWith(`Double`)
-      expect(on_execute).toHaveBeenCalledWith({
-        action: sections[0].actions[1],
-        section: sections[0],
-      })
-      expect(menu()).toBeNull()
+      // clicking menu chrome takes focus out of the list, where every key used to enter at
+      // the first item regardless of which end it pointed at
+      for (const [key, item] of [
+        [`End`, reset],
+        [`ArrowUp`, reset],
+        [`Home`, copy],
+        [`ArrowDown`, copy],
+      ] as const) {
+        active().blur()
+        press_key(doc_query(`menu`), key)
+        expect(active(), `${key} from outside`).toBe(item)
+      }
     })
 
     // the snippet owns the whole button body, flat entries and section members alike
@@ -642,23 +589,6 @@ describe(`ActionMenu`, () => {
         `Other/Reset/undefined`,
       ])
       expect(document.querySelector(`kbd`)).toBeNull() // default shortcut markup is gone
-    })
-
-    // CmdAction allows extra keys, so `actions`/`title` must not make one read as a section
-    test(`a flat action with section-shaped extras stays flat`, async () => {
-      await open_menu([
-        {
-          id: `Copy`,
-          label: `Copy`,
-          action: vi.fn(),
-          actions: [`audit`],
-          title: `tooltip`,
-        },
-      ])
-      const [copy] = items()
-      expect(copy.getAttribute(`role`)).toBe(`menuitem`)
-      expect(copy.getAttribute(`title`)).toBeNull() // `title` is not `description`
-      expect(document.querySelector(`li[role="group"]`)).toBeNull()
     })
   })
 })

@@ -1,9 +1,8 @@
 import { ShortcutsList } from '#lib'
 import shortcuts_source from '#lib/ShortcutsList.svelte?raw'
 import type { ShortcutEntry } from '#lib'
-import { flushSync } from 'svelte'
-import { expect, test, vi } from 'vite-plus/test'
-import { doc_query, render } from './index'
+import { expect, test } from 'vite-plus/test'
+import { doc_query, render, stub_props } from './index'
 
 const text = (node: Element) => node.textContent?.replaceAll(/\s+/g, ` `).trim()
 
@@ -44,13 +43,9 @@ test(`the key column is capped and only free-form key labels wrap inside a chip`
 })
 
 test(`mod renders as the platform's primary modifier`, () => {
-  vi.stubGlobal(`navigator`, { userAgent: `Macintosh` })
-  try {
-    render(ShortcutsList, { shortcuts: [{ keys: `mod+k`, label: `Search` }] })
-    expect(text(doc_query(`dt kbd`))).toBe(`⌘+K`)
-  } finally {
-    vi.unstubAllGlobals()
-  }
+  stub_props(globalThis.navigator, { userAgent: `Macintosh` })
+  render(ShortcutsList, { shortcuts: [{ keys: `mod+k`, label: `Search` }] })
+  expect(text(doc_query(`dt kbd`))).toBe(`⌘+K`)
 })
 
 test(`collapsed by default, keeps row order, takes summary, class and bind:open`, () => {
@@ -71,5 +66,4 @@ test(`collapsed by default, keeps row order, takes summary, class and bind:open`
   render(ShortcutsList, { shortcuts, open: true })
   expect(doc_query<HTMLDetailsElement>(`details`).open).toBe(true)
   expect(doc_query(`summary`).textContent).toBe(`Keyboard shortcuts`)
-  flushSync()
 })

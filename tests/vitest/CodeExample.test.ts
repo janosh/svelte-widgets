@@ -64,34 +64,23 @@ test(`forwards host attributes when metadata does not override the ID`, () => {
 })
 
 test.each([
-  [
-    `Svelte`,
-    { collapsible: true, repl: `https://svelte.dev/playground` },
-    `https://svelte.dev/playground`,
-  ],
-  [
-    `GitHub`,
-    {
-      collapsible: true,
-      github: `https://github.com/janosh/svelte-widgets/blob/main/src/lib/CodeExample.svelte`,
-    },
-    `https://github.com/janosh/svelte-widgets/blob/main/src/lib/CodeExample.svelte`,
-  ],
-] as const)(
+  [`Svelte`, `repl`, `https://svelte.dev/playground`],
+  [`GitHub`, `github`, `https://github.com/janosh/svelte-widgets/blob/main/a.svelte`],
+])(
   `renders the resolved %s URL and omits the unconfigured link`,
-  (shown_title, meta, expected_href) => {
+  (shown_title, meta_key, expected_href) => {
     // one bag is shared by every external link, so an href on it could only point the
     // repl and github icons at the same URL. `title` stays overridable by design.
     const link_props = { class: `consumer-link` }
     Reflect.set(link_props, `href`, `/hijacked`)
+    const meta = { collapsible: true, [meta_key]: expected_href }
     render(CodeExample, { meta, src, link_props })
-    const link = (title: string) =>
-      doc_query<HTMLAnchorElement>(`nav a[title="${title}"]`)
+    const link = doc_query(`nav a[title="${shown_title}"]`)
 
-    expect(link(shown_title).getAttribute(`href`)).toBe(expected_href)
-    expect([...link(shown_title).classList]).toContain(`consumer-link`)
-    expect(link(shown_title).getAttribute(`target`)).toBe(`_blank`)
-    expect(link(shown_title).getAttribute(`rel`)).toBe(`noreferrer`)
+    expect(link.getAttribute(`href`)).toBe(expected_href)
+    expect([...link.classList]).toContain(`consumer-link`)
+    expect(link.getAttribute(`target`)).toBe(`_blank`)
+    expect(link.getAttribute(`rel`)).toBe(`noreferrer`)
     expect(document.querySelectorAll(`nav a`)).toHaveLength(1)
   },
 )

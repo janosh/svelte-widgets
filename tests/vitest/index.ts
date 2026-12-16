@@ -258,6 +258,16 @@ export const next_task = () => new Promise<void>((resolve) => void setTimeout(re
 export const press_escape = (init: KeyboardEventInit = {}) =>
   press_key(document, `Escape`, init)
 
+// records open/close reports in order, so a test sees each change exactly once
+export const track_reports = () => {
+  const reports: [`open` | `close`, string][] = []
+  return {
+    reports,
+    on_open: ({ via }: { via: string }) => reports.push([`open`, via]),
+    on_close: ({ via }: { via: string }) => reports.push([`close`, via]),
+  }
+}
+
 // fresh directory under the OS temp dir, removed when the test finishes
 export const temp_dir = async (prefix: string): Promise<string> => {
   const directory = await mkdtemp(`${tmpdir()}/${prefix}`)

@@ -21,11 +21,7 @@ import {
 // closing a modal nor a real ::backdrop, so those two are driven as the browser does:
 // close() for Escape, a click targeting the dialog element itself for the backdrop
 
-const hosts: (() => Promise<void>)[] = []
-afterEach(() => {
-  hosts.length = 0
-  dialog_queue.length = 0
-})
+afterEach(() => void (dialog_queue.length = 0))
 
 const flush = async () => {
   await tick()
@@ -39,15 +35,9 @@ const write_choices: DialogChoice<`cancel` | `write`>[] = [
 ]
 
 const mount_dialog = async (props: ComponentProps<typeof ConfirmDialog> = {}) => {
-  hosts.push(mount_body(ConfirmDialog, props))
+  mount_body(ConfirmDialog, props)
   await flush()
   return doc_query<HTMLDialogElement>(`dialog.confirm-dialog`)
-}
-const unmount_host = async (index = -1) => {
-  const [unmount] = hosts.splice(index, 1)
-  if (!unmount) throw new Error(`No mounted ConfirmDialog at index ${index}`)
-  await unmount()
-  await flush()
 }
 const buttons = () => [
   ...document.querySelectorAll<HTMLButtonElement>(`dialog.confirm-dialog button`),
@@ -214,7 +204,7 @@ test(`one click cannot answer two racing requests`, async () => {
 
   // the second question reuses the same choice ids, so without {#key request} Svelte
   // keep these DOM nodes and the stale click would answer a question nobody read
-  const fresh_write_button = buttons()[1]
+  const [fresh_cancel_button, fresh_write_button] = buttons()
   expect(fresh_write_button).not.toBe(stale_write_button)
   expect(stale_write_button.isConnected).toBe(false)
 
@@ -223,9 +213,9 @@ test(`one click cannot answer two racing requests`, async () => {
   expect(second.settled).toBe(false)
   expect(dialog.open).toBe(true)
 
-  fresh_write_button.click()
+  fresh_cancel_button.click() // each request gets its own answer
   await flush()
-  expect([second.settled, second.value]).toEqual([true, `write`])
+  expect([second.settled, second.value]).toEqual([true, `cancel`])
   expect(dialog.open).toBe(false)
 })
 
@@ -302,35 +292,26 @@ test.each([`light`, `open`] as const)(
   },
 )
 
-test(`unmount safely dismisses every queued request`, async () => {
-  await mount_dialog()
-  const first = ask_write()
-  const second = ask_name()
+test(`unmounting the last mounted host, and only it, dismisses every queued request`, async () => {
+  const [unmount_first, unmount_last] = [1, 2].map(() => mount_body(ConfirmDialog, {}))
+  const choice = ask_write()
+  const prompt = ask_name()
   await flush()
+
+  await unmount_first()
+  await flush()
+  expect([choice.settled, prompt.settled]).toEqual([false, false])
+  expect(dialog_queue).toHaveLength(2)
+  expect(doc_query<HTMLDialogElement>(`dialog.confirm-dialog`).open).toBe(true)
 
   const elsewhere = create_element(`button`)
   elsewhere.focus()
-  await unmount_host()
-
-  expect([first.settled, first.value]).toEqual([true, `cancel`])
-  expect([second.settled, second.value]).toEqual([true, null])
+  await unmount_last()
+  await flush()
+  expect([choice.settled, choice.value]).toEqual([true, `cancel`])
+  expect([prompt.settled, prompt.value]).toEqual([true, null])
   expect(dialog_queue).toHaveLength(0)
   expect(document.activeElement).toBe(elsewhere)
-})
-
-test(`only the last mounted host dismisses queued requests`, async () => {
-  await mount_dialog()
-  await mount_dialog()
-  const answer = ask_write()
-  await flush()
-
-  await unmount_host(0)
-  expect(answer.settled).toBe(false)
-  expect(dialog_queue).toHaveLength(1)
-  expect(doc_query<HTMLDialogElement>(`dialog.confirm-dialog`).open).toBe(true)
-
-  await unmount_host()
-  expect([answer.settled, answer.value]).toEqual([true, `cancel`])
 })
 
 test(`SSR rendering does not settle the shared browser queue`, async () => {

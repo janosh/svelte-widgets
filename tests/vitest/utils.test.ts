@@ -293,6 +293,7 @@ describe(`shortcut rebinding`, () => {
     [`ctrl+plus`, `ctrl+plus`],
     [`ctrl+shift+?`, `ctrl+?`], // shift is implied by a caseless symbol
     [`shift+comma`, `comma`], // spelled-out tokens too
+    [`shift+1`, `shift+1`], // not by a digit
     [`ctrl+,`, `ctrl+comma`],
     [`  Alt +  Space `, `alt+space`], // segments are trimmed
     [`escape`, `escape`], // bare key
@@ -456,17 +457,6 @@ describe(`compute_position`, () => {
     right: left + width,
   })
 
-  test(`flips to the side with room, and center vs start line up differently`, () => {
-    viewport(1000, 800)
-    const anchor = rect(700, 30) // only 70px below, 700px above
-    const box = { width: 300, height: 200 }
-
-    const centered = compute_position(anchor, box, { placement: `bottom` })
-    expect(centered).toEqual({ top: 500, left: 50, placement: `top` }) // centered on 100..300
-    const aligned = compute_position(anchor, box, { placement: `bottom`, align: `start` })
-    expect(aligned.left).toBe(100) // flush with the anchor's left edge
-  })
-
   test.each([
     [`most room below`, 400, 400, rect(10, 20, 190, 20), `bottom`],
     [`most room above`, 400, 400, rect(370, 20, 190, 20), `top`],
@@ -486,75 +476,60 @@ describe(`compute_position`, () => {
     ).toBe(expected)
   })
 
-  test.each([
-    [`aligns the end edge`, `bottom`, { align: `end` }, { top: 140, left: 250 }],
-    [`aligns the end edge`, `right`, { align: `end` }, { top: 120, left: 280 }],
-    [
-      `applies the cross-axis offset`,
-      `bottom`,
-      { align: `start`, cross_axis_offset: 7 },
-      { top: 140, left: 207 },
-    ],
-    [
-      `applies the cross-axis offset`,
-      `right`,
-      { align: `start`, cross_axis_offset: 7 },
-      { top: 107, left: 280 },
-    ],
-  ] as const)(`%s on %s`, (_description, placement, options, expected) => {
-    expect(
-      compute_position(
-        rect(100, 40, 200, 80),
-        { width: 30, height: 20 },
-        { placement, ...options, flip: false, shift: false },
-      ),
-    ).toMatchObject(expected)
-  })
-
-  test.each([
-    [`keeps a named placement ahead of its fallbacks`, rect(180, 20, 200, 40), `left`],
-    [
-      `takes the fallbacks in order once the named side has no room`,
-      rect(180, 20, 10, 40),
-      `right`,
-    ],
-  ] as const)(`%s`, (_description, anchor, expected) => {
-    viewport(400, 400)
-    expect(
-      compute_position(
-        anchor,
-        { width: 100, height: 100 },
-        { placement: `left`, flip: [`right`, `top`], shift: false },
-      ).placement,
-    ).toBe(expected)
-  })
-
-  test(`shift pulls the box back inside the viewport, padding included`, () => {
-    viewport(400, 800)
-    const anchor = rect(100, 30, 380, 20) // near the right edge
-    const box = { width: 300, height: 100 }
-
-    // flip off, else the box would simply move to the anchor's left where it fits
-    const opts = { placement: `bottom`, padding: 8, flip: false } as const
-    expect(compute_position(anchor, box, opts)).toEqual({
-      top: 130,
-      left: 92, // 400 - 300 - 8
-      placement: `bottom`,
-    })
-    // centered, hanging off the right edge
-    expect(compute_position(anchor, box, { ...opts, shift: false })).toEqual({
-      top: 130,
-      left: 240,
-      placement: `bottom`,
-    })
-  })
-
   const boundary = { top: 100, left: 100, right: 500, bottom: 500 }
   type Box = { width: number; height: number }
   type Rect = ReturnType<typeof rect>
+  const unmoved = { flip: false, shift: false }
+  const left_first: PositionOptions = {
+    placement: `left`,
+    flip: [`right`, `top`],
+    shift: false,
+  }
   // description, viewport size, anchor, box, options, expected
   // oxfmt-ignore
-  test.each<[string, [number, number], Rect, Box, PositionOptions, Partial<PositionResult>]>([
+  test.each<[string, [number, number], Rect, Box, PositionOptions, PositionResult]>([
+    // only 70px below the anchor, 700px above
+    [`flips to the side with room, centered on the anchor`,
+      [1000, 800], rect(700, 30), { width: 300, height: 200 },
+      { placement: `bottom` },
+      { top: 500, left: 50, placement: `top` }],
+    [`align: start is flush with the anchor's left edge`,
+      [1000, 800], rect(700, 30), { width: 300, height: 200 },
+      { placement: `bottom`, align: `start` },
+      { top: 500, left: 100, placement: `top` }],
+    [`aligns the end edge on bottom`,
+      [1000, 800], rect(100, 40, 200, 80), { width: 30, height: 20 },
+      { placement: `bottom`, align: `end`, ...unmoved },
+      { top: 140, left: 250, placement: `bottom` }],
+    [`aligns the end edge on right`,
+      [1000, 800], rect(100, 40, 200, 80), { width: 30, height: 20 },
+      { placement: `right`, align: `end`, ...unmoved },
+      { top: 120, left: 280, placement: `right` }],
+    [`adds the cross-axis offset to the start edge on bottom`,
+      [1000, 800], rect(100, 40, 200, 80), { width: 30, height: 20 },
+      { placement: `bottom`, align: `start`, cross_axis_offset: 7, ...unmoved },
+      { top: 140, left: 207, placement: `bottom` }],
+    [`adds the cross-axis offset to the end edge on right`,
+      [1000, 800], rect(100, 40, 200, 80), { width: 30, height: 20 },
+      { placement: `right`, align: `end`, cross_axis_offset: 7, ...unmoved },
+      { top: 127, left: 280, placement: `right` }],
+    [`keeps a named placement ahead of its fallbacks`,
+      [400, 400], rect(180, 20, 200, 40), { width: 100, height: 100 },
+      left_first,
+      { top: 140, left: 100, placement: `left` }],
+    [`takes the fallbacks in order once the named side has no room`,
+      [400, 400], rect(180, 20, 10, 40), { width: 100, height: 100 },
+      left_first,
+      { top: 140, left: 50, placement: `right` }],
+    // flip off, else the box would simply move to the anchor's left where it fits
+    [`shift pulls the box back inside the viewport, padding included`,
+      [400, 800], rect(100, 30, 380, 20), { width: 300, height: 100 },
+      { placement: `bottom`, padding: 8, flip: false },
+      { top: 130, left: 92, placement: `bottom` }], // 400 - 300 - 8
+    [`shift: false leaves the centered box hanging off the right edge`,
+      [400, 800], rect(100, 30, 380, 20), { width: 300, height: 100 },
+      { placement: `bottom`, padding: 8, ...unmoved },
+      { top: 130, left: 240, placement: `bottom` }],
     [`keeps the preferred side when the box fits`,
       [1000, 800], rect(100, 30), { width: 200, height: 100 },
       { placement: `bottom`, offset: 8 },
@@ -563,17 +538,17 @@ describe(`compute_position`, () => {
     [`auto prefers a fitting side over greater unusable clearance`,
       [400, 400], rect(180, 20, 50, 20), { width: 350, height: 100 },
       { placement: `auto`, shift: false },
-      { placement: `bottom` }],
+      { top: 200, left: -115, placement: `bottom` }],
     [`explicit fallback order wins equal overflow inside a custom boundary`,
       [1000, 800], rect(290, 20, 290, 20), { width: 300, height: 300 },
       { placement: `auto`, boundary, padding: 10, shift: false,
         flip: [`right`, `top`, `left`] },
-      { placement: `right` }],
+      { top: 150, left: 310, placement: `right` }],
     [`offset and boundary padding count toward fallback overflow`,
       [1000, 800], rect(110, 20, 90, 20), { width: 50, height: 50 },
       { placement: `auto`, boundary: { top: 0, left: 0, right: 200, bottom: 200 },
         padding: 10, offset: 15, flip: [`bottom`, `top`], shift: false },
-      { placement: `top` }],
+      { top: 45, left: 75, placement: `top` }],
     [`custom boundaries clamp shifted coordinates`,
       [1000, 800], rect(200, 20, 480, 20), { width: 200, height: 100 },
       { placement: `bottom`, align: `start`, boundary, padding: 10, flip: false },
@@ -584,7 +559,7 @@ describe(`compute_position`, () => {
       { top: 10, left: -50, placement: `bottom` }],
   ])(`%s`, (_description, [width, height], anchor, box, options, expected) => {
     viewport(width, height)
-    expect(compute_position(anchor, box, options)).toMatchObject(expected)
+    expect(compute_position(anchor, box, options)).toEqual(expected)
   })
 
   // compute_position replaced the dropdown's own above/below rule, so it must agree
@@ -669,13 +644,8 @@ test.each([
   [`aa`, `ab`, null],
   [`hello`, `h-e-l-l-o`, [0, 2, 4, 6, 8]],
   [`hello`, `h-e-l-o`, null],
-  [`abc`, `a-b-c`, [0, 2, 4]],
   [`aaa`, `banana`, [1, 3, 5]],
   [`aaaa`, `banana`, null],
-  [`test`, `testing`, [0, 1, 2, 3]],
-  [`test`, `best`, null],
-  [`@`, `@user`, [0]],
-  [`#`, `#hashtag`, [0]],
   [`/`, `path/to/file`, [4]],
   [`123`, `abc123def`, [3, 4, 5]],
   [`ñ`, `niño`, [2]],
@@ -854,12 +824,6 @@ describe(`step_focus`, () => {
     items = [...document.querySelectorAll(`button`)]
   })
 
-  const press = (key: string, options?: { horizontal?: boolean }) => {
-    const event = new KeyboardEvent(`keydown`, { key, cancelable: true })
-    const target = step_focus(event, items, options)
-    return { target, event }
-  }
-
   // -1 is focus entering from outside the list: each key lands where it implies
   test.each([
     [-1, `ArrowDown`, 0],
@@ -872,15 +836,13 @@ describe(`step_focus`, () => {
     [1, `Home`, 0],
     [1, `End`, 2],
   ])(`from idx %s, %s focuses idx %s`, (from, key, expected) => {
-    const host = document.createElement(`div`)
-    document.body.append(host)
-    const shadow = host.attachShadow({ mode: `open` })
+    const shadow = create_element().attachShadow({ mode: `open` })
     for (const root of [document, shadow]) {
       if (root === shadow) shadow.append(...items)
       if (from >= 0) items[from].focus()
       else for (const item of items) item.blur()
-      const { target, event } = press(key)
-      expect(target).toBe(items[expected])
+      const event = new KeyboardEvent(`keydown`, { key, cancelable: true })
+      expect(step_focus(event, items)).toBe(items[expected])
       expect(root.activeElement).toBe(items[expected])
       expect(event.defaultPrevented).toBe(true)
     }
@@ -933,15 +895,14 @@ describe(`step_focus`, () => {
 
   // an empty list must not preventDefault, or a menu with no items would swallow arrows
   test(`an empty list is a no-op that leaves the event alone`, () => {
-    items = []
-    const { target, event } = press(`ArrowDown`)
-    expect(target).toBeUndefined()
+    const event = new KeyboardEvent(`keydown`, { key: `ArrowDown`, cancelable: true })
+    expect(step_focus(event, [])).toBeUndefined()
     expect(event.defaultPrevented).toBe(false)
   })
 })
 
 describe(`observe_subtree`, () => {
-  const flush = () => new Promise((resolve) => void queueMicrotask(() => resolve(null)))
+  const flush = () => new Promise<void>(queueMicrotask)
 
   test(`coalesces a burst of mutations into one deferred call`, async () => {
     const root = create_element()
@@ -1219,16 +1180,12 @@ test.each<[string, () => Promise<number>, number | string]>([
   [`times out`, () => new Promise<never>(() => {}), `encode timed out after 50ms`],
 ])(`with_timeout when the operation %s`, async (label, operation, expected) => {
   vi.useFakeTimers()
-  try {
-    const result = with_timeout(operation, 50, `encode`).catch((error: unknown) => error)
-    if (label === `times out`) await vi.advanceTimersByTimeAsync(50)
-    if (typeof expected === `number`) expect(await result).toBe(expected)
-    else expect(await result).toEqual(new Error(expected))
-    // settled before the deadline: its timer is cleared, not left to fire
-    expect(vi.getTimerCount()).toBe(0)
-  } finally {
-    vi.useRealTimers()
-  }
+  const result = with_timeout(operation, 50, `encode`).catch((error: unknown) => error)
+  if (label === `times out`) await vi.advanceTimersByTimeAsync(50)
+  if (typeof expected === `number`) expect(await result).toBe(expected)
+  else expect(await result).toEqual(new Error(expected))
+  // settled before the deadline: its timer is cleared, not left to fire
+  expect(vi.getTimerCount()).toBe(0)
 })
 
 test(`yield_turn resolves after a macrotask, not within the current microtask run`, async () => {

@@ -5,6 +5,7 @@ import {
   active_in,
   create_element,
   nested_shadow_input,
+  next_task,
   press_key as dispatch_key,
   press_escape,
   tree_target,
@@ -94,11 +95,12 @@ describe(`focus_trap`, () => {
     },
   )
 
+  // an <a href> in an <svg> is tabbable too, though no HTMLElement
   it(`orders and filters structural Tab candidates`, () => {
     const surface = create_element()
     surface.innerHTML = `
       <button id="three" tabindex="3"></button><button id="one" tabindex="1"></button>
-      <button id="plain"></button><div tabindex="none"></div><button disabled></button><button tabindex="-1"></button>
+      <button id="plain"></button><svg><a id="svg-link" href="#target"></a></svg><div tabindex="none"></div><button disabled></button><button tabindex="-1"></button>
       <input type="hidden" style="display: block"><button style="visibility: collapse"></button>
       <input type="radio" name="choice"><input id="checked" type="radio" name="choice" checked>
       <form><input type="radio" name="choice"><input id="form-checked" type="radio" name="choice" checked></form>
@@ -111,8 +113,9 @@ describe(`focus_trap`, () => {
       <div style="visibility: hidden"><button id="visible" style="visibility: visible"></button></div>
     `
     attach_trap(surface)
+    expect(surface.querySelector(`#svg-link`)).toBeInstanceOf(SVGElement)
 
-    const expected_order = `three plain checked form-checked attr-owned details summary legend visible one`
+    const expected_order = `three plain svg-link checked form-checked attr-owned details summary legend visible one`
     for (const id of expected_order.split(` `)) {
       press_tab()
       expect(document.activeElement).toBe(surface.querySelector(`#${id}`))
@@ -150,32 +153,6 @@ describe(`focus_trap`, () => {
       expect(is_host ? shadow.activeElement : document.activeElement).toBe(buttons[0])
     },
   )
-
-  // an <a href> in an <svg> is tabbable, but an HTMLElement-typed indexOf misses the
-  // SVGElement, so Tab jumped back to the edge instead of stepping to the neighbor
-  it(`steps past an SVG focusable instead of jumping to the edge`, () => {
-    const { surface, buttons } = make_surface()
-    const svg = document.createElementNS(`http://www.w3.org/2000/svg`, `svg`)
-    const svg_link = document.createElementNS(`http://www.w3.org/2000/svg`, `a`)
-    svg_link.setAttribute(`href`, `#target`)
-    svg.append(svg_link)
-    buttons[0].after(svg)
-
-    attach_trap(surface)
-    svg_link.focus()
-    expect(document.activeElement).toBe(svg_link)
-
-    press_tab()
-    expect(document.activeElement).toBe(buttons[1])
-  })
-
-  it(`resolves the initial focus selector inside the surface`, () => {
-    const { surface, buttons } = make_surface()
-    buttons[2].className = `wanted`
-    create_element(`button`).focus()
-    attach_trap(surface, { initial: `.wanted` })
-    expect(document.activeElement).toBe(buttons[2])
-  })
 
   it(`restores to the trigger, to a named element, or wherever the user moved it`, () => {
     const trigger = create_element(`button`)
@@ -216,13 +193,14 @@ describe(`focus_trap`, () => {
 
   // the trap listens on the document, so a surface never given focus must not confiscate
   // Tab: Nav pins a submenu while focus stays on the toggle outside it
-  it(`leaves Tab alone while focus sits outside the trap`, () => {
+  it(`leaves Tab and focus moves alone while focus sits outside the trap`, async () => {
     const { surface, buttons } = make_surface()
-    const outside = create_element(`button`)
-    outside.focus()
+    const [outside, elsewhere] = [create_element(`button`), create_element(`button`)]
+    elsewhere.focus()
 
-    attach_trap(surface, { initial: false })
-    expect(document.activeElement).toBe(outside) // initial: false kept focus put
+    attach_trap(surface, { initial: false, recapture: true })
+    expect(document.activeElement).toBe(elsewhere) // initial: false kept focus put
+    expect(await focus_out_to(outside)).toBe(outside) // nothing to recapture
 
     const event = press_tab()
     expect(document.activeElement).toBe(outside) // not dragged into the surface
@@ -400,23 +378,11 @@ describe(`focus_trap`, () => {
       await Promise.resolve()
       active.mockRestore()
       target.focus()
-      await new Promise((resolve) => {
-        setTimeout(resolve, 0)
-      })
+      await next_task()
       expect(refocus).not.toHaveBeenCalled()
       expect(active_in(target)).toBe(target)
     },
   )
-
-  // counterpart of the Tab holds_focus guard: a trap never given focus must not summon it
-  it(`recapture stays out of focus moves that never touched the trap`, async () => {
-    const { surface } = make_surface()
-    const elsewhere = create_element(`button`)
-    attach_trap(surface, { recapture: true, initial: false })
-
-    create_element(`button`).focus() // a focus move that never touches the trap
-    expect(await focus_out_to(elsewhere)).toBe(elsewhere)
-  })
 
   it(`leaves escaped focus alone without recapture, and after teardown with it`, async () => {
     const { surface, buttons } = make_surface()

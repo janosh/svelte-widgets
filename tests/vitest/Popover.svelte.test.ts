@@ -50,6 +50,12 @@ describe(`Popover`, () => {
     await tick()
   }
 
+  // lets an undelayed focus or hover open run
+  const focus_trigger = () => {
+    trigger().focus()
+    return advance_time(0)
+  }
+
   // A native popover can close for reasons it doesn't see (another popover opening), so
   // inputs that dismissed nothing must leave no stale cause behind
   test.each([
@@ -159,43 +165,6 @@ describe(`Popover`, () => {
     expect([on_open.mock.calls.length, on_close.mock.calls.length]).toEqual([3, 3])
   })
 
-  test.each([false, true])(
-    `mounting with open=%s reports nothing; the bound prop reports programmatic`,
-    async (initially_open) => {
-      const [on_open, on_close] = [vi.fn(), vi.fn()]
-      const props = mount_popover({ open: initially_open, on_open, on_close })
-      await tick()
-      expect([on_open.mock.calls, on_close.mock.calls]).toEqual([[], []])
-
-      props.open = !initially_open
-      await tick()
-      props.open = initially_open
-      await tick()
-      expect(Boolean(surface())).toBe(initially_open)
-      expect(on_open.mock.calls).toEqual([[{ via: `programmatic` }]])
-      expect(on_close.mock.calls).toEqual([[{ via: `programmatic` }]])
-    },
-  )
-
-  // the first callback flips the state back once; the flip is a new change, reported in turn
-  test.each([
-    [`on_open closing`, true],
-    [`on_close reopening`, false],
-  ] as const)(`%s the popover reports the flip back`, async (_label, flip_on_open) => {
-    const [on_open, on_close] = [vi.fn(), vi.fn()]
-    const [first, second] = flip_on_open ? [on_open, on_close] : [on_close, on_open]
-    first.mockImplementationOnce(() => (props.open = !flip_on_open))
-    const props = mount_popover({ open: !flip_on_open, on_open, on_close })
-
-    await click_trigger()
-    await tick()
-    expect([props.open, Boolean(surface())]).toEqual([!flip_on_open, !flip_on_open])
-    expect([first.mock.calls, second.mock.calls]).toEqual([
-      [[{ via: `trigger` }]],
-      [[{ via: `programmatic` }]],
-    ])
-  })
-
   test(`dismiss_on: 'press' uses a manual popover and closes on pointerdown`, async () => {
     mount_popover({ dismiss_on: `press` })
     await click_trigger()
@@ -252,8 +221,7 @@ describe(`Popover`, () => {
       mount_popover({ trigger_mode, close_delay_ms: 25 })
       const outside = create_element(`button`)
 
-      trigger().focus()
-      await advance_time(0)
+      await focus_trigger()
       // Non-click opening must not steal focus before the user moves it.
       expect(document.activeElement).toBe(trigger())
 
@@ -274,8 +242,7 @@ describe(`Popover`, () => {
     mount_popover({ trigger_mode: `hover`, close_delay_ms: 20 })
     const outside = create_element(`button`)
 
-    trigger().focus()
-    await advance_time(0)
+    await focus_trigger()
     mouse_enter()
     outside.focus()
     await advance_time(20)
@@ -301,8 +268,7 @@ describe(`Popover`, () => {
     const props = mount_popover({ trigger_mode: `focus` })
     const outside = create_element(`button`)
 
-    trigger().focus()
-    await advance_time(0)
+    await focus_trigger()
     item().focus()
 
     props.trap_focus = false
@@ -312,8 +278,7 @@ describe(`Popover`, () => {
     expect(document.activeElement).toBe(trigger())
 
     outside.focus()
-    trigger().focus()
-    await advance_time(0)
+    await focus_trigger()
     expect(surface()).not.toBeNull()
   })
 
@@ -327,8 +292,7 @@ describe(`Popover`, () => {
     await advance_time(0)
     expect(surface()).toBeNull()
 
-    trigger().focus()
-    await advance_time(0)
+    await focus_trigger()
     expect(surface()).not.toBeNull()
   })
 
@@ -336,8 +300,7 @@ describe(`Popover`, () => {
   // trigger reopens what was dismissed unless close drops the stale focus state
   test(`hover dismissal with focus inside stays closed`, async () => {
     const props = mount_popover({ trigger_mode: `hover`, close_delay_ms: 10 })
-    trigger().focus()
-    await advance_time(0)
+    await focus_trigger()
     item().focus()
     await advance_time(0)
     expect(surface()).not.toBeNull()
@@ -401,19 +364,15 @@ describe(`Popover`, () => {
     await close_and_expect_focus(next_opener)
   })
 
-  // a torn-down component renders no surface either way, so only the timer id tells a
-  // canceled timer from one that still fires
+  // a torn-down component renders no surface either way, so only the timer tells
   test(`unmount cancels a pending delayed open`, async () => {
     mount_popover({ trigger_mode: `hover`, open_delay_ms: 50 })
     await tick()
-    const set_timeout = vi.spyOn(globalThis, `setTimeout`)
-    const clear_timeout = vi.spyOn(globalThis, `clearTimeout`)
+    const idle_timers = vi.getTimerCount()
     mouse_enter()
-    const pending_timer = set_timeout.mock.results.at(-1)?.value as unknown
-    expect(pending_timer).toBeDefined()
-
+    expect(vi.getTimerCount()).toBe(idle_timers + 1)
     await unmount_popover()
-    expect(clear_timeout).toHaveBeenCalledWith(pending_timer)
+    expect(vi.getTimerCount()).toBe(idle_timers)
   })
 
   test(`changing trigger mode invalidates a pending delayed open`, async () => {

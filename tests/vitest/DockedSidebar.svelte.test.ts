@@ -2,6 +2,7 @@ import { DockedSidebar } from '#lib'
 import { flushSync, tick } from 'svelte'
 import { beforeEach, expect, onTestFinished, test } from 'vite-plus/test'
 import {
+  create_element,
   doc_query,
   pointer_event,
   raw_snippet,
@@ -29,12 +30,10 @@ const resize = async (element: Element, width: number): Promise<void> => {
   await tick()
 }
 const mount_sidebar = async (row_width: number) => {
-  const row = document.createElement(`div`)
+  const row = create_element()
   row.className = `docked-sidebar-row`
   set_width(row, row_width)
-  document.body.append(row)
   const bound = $state({ width: -1 })
-  onTestFinished(() => row.remove())
   const cleanup = render(
     DockedSidebar,
     {

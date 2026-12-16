@@ -22,7 +22,6 @@ import {
   stub_resize_observer,
   tree_query,
   tree_target,
-  type TreeMode,
 } from './index'
 import TestPaneEscape from './TestPaneEscape.svelte'
 import TestPaneExternalToggles from './TestPaneExternalToggles.svelte'
@@ -47,19 +46,15 @@ describe(`DraggablePane`, () => {
   }))
 
   type PaneProps = Record<string, unknown>
-  const setup = async (props: PaneProps = {}, mode: TreeMode = `light`) => {
-    const target = tree_target(mode)
+  const setup = async (props: PaneProps = {}, target = document.body) => {
     render(DraggablePane, { children, ...props }, target)
     await tick()
+    // by class, not [role="dialog"]: the role is itself under test
     const pane = tree_query<HTMLDivElement>(target, `.draggable-pane`)
     // happy-dom skips the component stylesheet; mirror border-box so resizable's
     // box-model conversion matches the browser
     pane.style.boxSizing = `border-box`
-    return {
-      toggle: tree_query<HTMLButtonElement>(target, `button.pane-toggle`),
-      // by class, not [role="dialog"]: the role is itself under test
-      pane,
-    }
+    return { toggle: tree_query<HTMLButtonElement>(target, `button.pane-toggle`), pane }
   }
 
   // the tooltip attachment opens on a 100ms pointer delay, so poll rather than read once
@@ -72,8 +67,8 @@ describe(`DraggablePane`, () => {
     stub_props(globalThis, { innerWidth: inner_width, innerHeight: inner_height })
 
   // for the tests that need no geometry mocked before the pane opens
-  const open_pane = async (props: PaneProps = {}, mode: TreeMode = `light`) => {
-    const refs = await setup(props, mode)
+  const open_pane = async (props: PaneProps = {}, target = document.body) => {
+    const refs = await setup(props, target)
     await click(refs.toggle)
     return refs
   }
@@ -90,6 +85,11 @@ describe(`DraggablePane`, () => {
     press(target)
     pointer_click(target)
   }
+  const place_of = (pane: HTMLElement) => [
+    pane.style.left,
+    pane.style.top,
+    pane.style.getPropertyValue(`--pane-viewport-clamp`),
+  ]
   const release_pointer = () => globalThis.dispatchEvent(pointer_event(`pointerup`, 0, 0))
   const is_open = (pane: HTMLElement) => pane.style.display === `grid`
 
@@ -168,52 +168,6 @@ describe(`DraggablePane`, () => {
     }
   }
 
-  // a change event alone: no pointer gesture for click_outside to read as a dismissal
-  const set_checked = (checkbox: HTMLInputElement, checked: boolean) =>
-    fire_input(Object.assign(checkbox, { checked }), undefined, `change`)
-
-  test.each([false, true])(
-    `mounting with open=%s reports nothing; the bound prop reports programmatic`,
-    async (initially_open) => {
-      const [on_open, on_close] = [vi.fn(), vi.fn()]
-      const { pane, checkbox } = await mount_toggles({
-        open: initially_open,
-        on_open,
-        on_close,
-      })
-      expect([on_open.mock.calls, on_close.mock.calls]).toEqual([[], []])
-
-      await set_checked(checkbox, !initially_open)
-      await set_checked(checkbox, initially_open)
-      expect(is_open(pane)).toBe(initially_open)
-      expect(on_open.mock.calls).toEqual([[{ via: `programmatic` }]])
-      expect(on_close.mock.calls).toEqual([[{ via: `programmatic` }]])
-    },
-  )
-
-  // the first callback flips the state back once; the flip is a new change, reported in turn
-  test.each([
-    [`on_open closing`, true],
-    [`on_close reopening`, false],
-  ] as const)(`%s the pane reports the flip back`, async (_label, flip_on_open) => {
-    const [on_open, on_close] = [vi.fn(), vi.fn()]
-    const [first, second] = flip_on_open ? [on_open, on_close] : [on_close, on_open]
-    const { pane, checkbox } = await mount_toggles({
-      open: !flip_on_open,
-      on_open,
-      on_close,
-    })
-    first.mockImplementationOnce(() => void set_checked(checkbox, !flip_on_open))
-
-    await click(doc_query<HTMLButtonElement>(`button.pane-toggle`))
-    await tick()
-    expect(is_open(pane)).toBe(!flip_on_open)
-    expect([first.mock.calls, second.mock.calls]).toEqual([
-      [[{ via: `trigger` }]],
-      [[{ via: `programmatic` }]],
-    ])
-  })
-
   // why `release` is the default: dismissing on the press writes checked=false before the
   // click, whose activation flips it back and reopens the pane, uncloseable from that checkbox
   test.each([
@@ -279,55 +233,44 @@ describe(`DraggablePane`, () => {
     },
   )
 
-  test(`persistent ignores an outside press but honors Escape`, async () => {
+  test(`a pinned pane ignores outside presses but honors Escape, in sync with bind:persistent`, async () => {
     const on_close = vi.fn()
-    const { pane } = await open_pane({ persistent: true, on_close })
+    const { pane } = await mount_toggles({ open: true, on_close })
+    const pin = doc_query<HTMLButtonElement>(`.pin-button`)
+    const parent_box = doc_query<HTMLInputElement>(`[data-testid="persistent"]`)
+    const pinned = () => [pin.getAttribute(`aria-pressed`), parent_box.checked]
+    expect([...pinned(), pin.title]).toEqual([
+      `false`,
+      false,
+      `Keep pane open on outside clicks`,
+    ])
 
+    for (const on of [true, false, true]) {
+      await click(pin)
+      expect(pinned()).toEqual([String(on), on])
+    }
     press_release(document.body)
     await tick()
     expect(is_open(pane)).toBe(true)
     expect(on_close).not.toHaveBeenCalled()
-
     press_escape()
     await tick()
     expect(is_open(pane)).toBe(false)
-    expect(on_close).toHaveBeenCalledWith({ via: `escape` })
-  })
+    expect(on_close).toHaveBeenLastCalledWith({ via: `escape` })
 
-  test(`the pin button toggles persistence: pinned panes survive outside presses`, async () => {
-    const { pane } = await open_pane()
-    const pin = doc_query<HTMLButtonElement>(`.pin-button`)
-    expect([pin.getAttribute(`aria-pressed`), pin.title]).toEqual([
-      `false`,
-      `Keep pane open on outside clicks`,
-    ])
-    await click(pin)
-    expect(pin.getAttribute(`aria-pressed`)).toBe(`true`)
-    press_release(document.body)
-    await tick()
+    await click(doc_query(`button.pane-toggle`))
+    await click(parent_box)
+    expect(pinned()).toEqual([`false`, false])
     expect(is_open(pane)).toBe(true)
-    await click(pin)
     press_release(document.body)
     await tick()
     expect(is_open(pane)).toBe(false)
-  })
-
-  test(`the pin and a parent's bind:persistent stay in sync both ways`, async () => {
-    render(TestPaneExternalToggles, { open: true })
-    await tick()
-    const pin = doc_query<HTMLButtonElement>(`.pin-button`)
-    const parent_box = doc_query<HTMLInputElement>(`[data-testid="persistent"]`)
-    await click(pin)
-    const pinned = () => [pin.getAttribute(`aria-pressed`), parent_box.checked]
-    expect(pinned()).toEqual([`true`, true])
-    await click(parent_box)
-    expect(pinned()).toEqual([`false`, false])
   })
 
   test.each([`light`, `open`] as const)(
     `closing hands focus inside the pane back to the toggle (%s DOM)`,
     async (mode) => {
-      const { pane, toggle } = await open_pane({}, mode)
+      const { pane, toggle } = await open_pane({}, tree_target(mode))
       const field = document.createElement(`input`)
       pane.querySelector(`.pane-content`)?.append(field)
       field.focus()
@@ -366,6 +309,14 @@ describe(`DraggablePane`, () => {
     widget,
     arm: type_into(selector, text),
     dismissed: () => input(selector).value === committed,
+  })
+  // a surface its own trigger opens
+  const popup = (name: string, widget: EscapeCase[`widget`], surface: string) => ({
+    name,
+    widget,
+    arm: () => click(`[data-testid="menu-trigger"]`),
+    dismissed: () => !document.querySelector(surface),
+    native_close: () => doc_query(surface).hidePopover(),
   })
   test.each<EscapeCase>([
     {
@@ -410,20 +361,8 @@ describe(`DraggablePane`, () => {
       },
       dismissed: () => !document.querySelector(`dialog`)?.open,
     },
-    {
-      name: `ActionMenu`,
-      widget: `action`,
-      arm: () => click(`[data-testid="menu-trigger"]`),
-      dismissed: () => !document.querySelector(`menu`),
-      native_close: () => doc_query(`menu`).hidePopover(),
-    },
-    {
-      name: `Popover`,
-      widget: `popover`,
-      arm: () => click(`[data-testid="menu-trigger"]`),
-      dismissed: () => !document.querySelector(`.popover`),
-      native_close: () => doc_query(`.popover`).hidePopover(),
-    },
+    popup(`ActionMenu`, `action`, `menu`),
+    popup(`Popover`, `popover`, `.popover`),
   ])(
     `Escape in a $name dismisses it first, the pane second`,
     async ({ widget, arm, dismissed, native_close }) => {
@@ -470,11 +409,11 @@ describe(`DraggablePane`, () => {
 
     await click(toggle)
 
-    expect(pane.style.left).toBe(left)
-    expect(pane.style.top).toBe(top)
-    // the room left below the pane's top edge, which CSS min()s into its max-height
-    expect(pane.style.getPropertyValue(`--pane-viewport-clamp`)).toBe(clamp)
+    // clamp: the room left below the pane's top edge, which CSS min()s into its max-height
+    expect(place_of(pane)).toEqual([left, top, clamp])
   })
+
+  const next_frame = () => new Promise(requestAnimationFrame)
 
   // Out of the page's flow, a fixed pane must track its toggle through a scroll in any
   // scroller (a notebook's cell list), and leave with it rather than pin to the viewport edge.
@@ -490,7 +429,7 @@ describe(`DraggablePane`, () => {
     const scroll_to = async (top: number) => {
       toggle_top = top
       document.dispatchEvent(new Event(`scroll`))
-      await new Promise(requestAnimationFrame)
+      await next_frame()
     }
     await scroll_to(40)
     expect(pane.style.top).toBe(`65px`)
@@ -501,7 +440,7 @@ describe(`DraggablePane`, () => {
     // nothing, so they re-measure nothing.
     toggle_top = 50
     toggle.parentElement?.dispatchEvent(new Event(`scroll`))
-    await new Promise(requestAnimationFrame)
+    await next_frame()
     expect(pane.style.top).toBe(`75px`)
     const reanchors = vi.spyOn(toggle, `getBoundingClientRect`)
     for (const scroller of [
@@ -509,7 +448,7 @@ describe(`DraggablePane`, () => {
       create_element(),
     ])
       scroller?.dispatchEvent(new Event(`scroll`))
-    await new Promise(requestAnimationFrame)
+    await next_frame()
     expect(reanchors).not.toHaveBeenCalled()
 
     await scroll_to(100)
@@ -520,7 +459,7 @@ describe(`DraggablePane`, () => {
     expect(pane.style.top).toBe(dragged_top) // a dragged pane stays where the user put it
   })
 
-  // marimo renders widgets in a shadow root, whose scrollers' events stop at that root
+  // marimo renders widgets in a shadow root, whose scrollers' events stop at that root:
   // scroll doesn't compose, so the pane must listen in every tree between it and the page
   test.each([`its own`, `an enclosing`] as const)(
     `a fixed pane in nested shadow roots follows scrolls in %s root`,
@@ -533,18 +472,14 @@ describe(`DraggablePane`, () => {
       const container = document.createElement(`div`)
       inner.append(container)
       const scroller = which === `its own` ? container : host
-      render(DraggablePane, { children, position: `fixed` }, container)
-      await tick()
-      const toggle = container.querySelector<HTMLButtonElement>(`button.pane-toggle`)
-      const pane = container.querySelector<HTMLDivElement>(`.draggable-pane`)
-      if (!toggle || !pane) throw new Error(`pane not rendered`)
+      const { toggle, pane } = await setup({ position: `fixed` }, container)
       let toggle_top = 100
       toggle.getBoundingClientRect = () => new DOMRect(600, toggle_top, 20, 20)
       mock_pane_rect(pane)
       await click(toggle)
       toggle_top = 40
       scroller.dispatchEvent(new Event(`scroll`))
-      await new Promise(requestAnimationFrame)
+      await next_frame()
       expect(pane.style.top).toBe(`65px`)
     },
   )
@@ -566,10 +501,8 @@ describe(`DraggablePane`, () => {
 
       await click(toggle)
 
-      expect(pane.style.left).toBe(`${left}px`)
-      expect(pane.style.top).toBe(`275px`) // 320 - 50 + 5
-      // absolute panes scroll with the page, so no viewport cap is written
-      expect(pane.style.getPropertyValue(`--pane-viewport-clamp`)).toBe(``)
+      // top: 320 - 50 + 5. Absolute panes scroll with the page, so no viewport cap is written
+      expect(place_of(pane)).toEqual([`${left}px`, `275px`, ``])
     },
   )
 
@@ -592,17 +525,16 @@ describe(`DraggablePane`, () => {
     mock_pane_rect(pane, 75, 125)
 
     await click(toggle)
-    const place = () => [pane.style.left, pane.style.top]
-    expect(place()).toEqual([`75px`, `125px`])
+    const anchored = [`75px`, `125px`, ``]
+    expect(place_of(pane)).toEqual(anchored)
     expect(document.querySelector(`.reset-button`)).toBeNull()
 
     drag_by(60, 40)
     await tick()
-    expect(place()).toEqual([`135px`, `165px`])
+    expect(place_of(pane)).toEqual([`135px`, `165px`, ``])
 
     await click(`.reset-button`)
-
-    expect(place()).toEqual([`75px`, `125px`])
+    expect(place_of(pane)).toEqual(anchored)
     // the controls hide again, which is the pane reporting has_been_dragged = false
     expect(document.querySelector(`.reset-button`)).toBeNull()
   })
@@ -640,28 +572,21 @@ describe(`DraggablePane`, () => {
     expect(await tooltip_text(toggle)).toBe(`Bereich schließen`)
   })
 
-  test.each([
-    [{ open_pane: `Bereich öffnen` }, `Bereich öffnen`],
-    [{}, `Open pane`], // omitted key keeps the English default
-  ])(`the shut toggle tooltip uses open_pane (%o)`, async (labels, expected) => {
-    const { toggle } = await setup({ labels })
-    expect(toggle.getAttribute(`aria-label`)).toBe(expected)
-    expect(await tooltip_text(toggle)).toBe(expected)
-  })
-
   // above the toggle: below it the tooltip would cover the pane it opens (and intercept clicks
   // there), beside it the neighboring toolbar buttons. Below only without room above, never beside.
   test.each([
-    [`room above`, 40, `top`],
-    [`at the viewport's top edge`, 0, `bottom`],
+    [`room above`, 40, `top`, { open_pane: `Bereich öffnen` }, `Bereich öffnen`],
+    // an omitted key keeps the English default
+    [`at the viewport's top edge`, 0, `bottom`, {}, `Open pane`],
   ])(
-    `the toggle tooltip opens above the toggle (%s: %s)`,
-    async (_label, y, placement) => {
+    `the shut toggle's tooltip (%s: %s) opens at its %s; labels %j name it %s`,
+    async (_label, y, placement, labels, expected) => {
       mock_viewport()
-      const { toggle } = await setup({ open: true })
+      const { toggle } = await setup({ labels })
       toggle.getBoundingClientRect = () =>
         DOMRect.fromRect({ x: 900, y, width: 24, height: 24 })
-      await tooltip_text(toggle)
+      expect(toggle.getAttribute(`aria-label`)).toBe(expected)
+      expect(await tooltip_text(toggle)).toBe(expected)
       expect(doc_query(`.custom-tooltip`).getAttribute(`data-placement`)).toBe(placement)
     },
   )
@@ -826,10 +751,17 @@ describe(`DraggablePane`, () => {
     expect([pane.style.height, height_cap()]).toEqual([``, ``])
     expect(pane.style.maxWidth).toBe(`calc(100vw - 16px)`)
 
+    const sizes = () => [pane.style.width, pane.style.height, height_cap()]
     await click(`.reset-button`)
-    expect(pane.style.width).toBe(``)
-    expect(height_cap()).toBe(``)
-    expect(pane.style.maxWidth).toBe(default_max_width)
+    expect([...sizes(), pane.style.maxWidth]).toEqual([``, ``, ``, default_max_width])
+
+    // so does a double click on the corner handle, under the pointer-transparent grip
+    drag(strip_of(pane, `right`), [550, 150], [600, 150])
+    await tick()
+    expect(pane.style.width).toBe(`500px`)
+    corner_of(pane).dispatchEvent(pointer_event(`dblclick`, 550, 350))
+    await tick()
+    expect([...sizes(), pane.style.maxWidth]).toEqual([``, ``, ``, default_max_width])
   })
 
   // any CSS px number caps the drag, not just the plain `\d+px` spelling
@@ -848,23 +780,6 @@ describe(`DraggablePane`, () => {
       expect(right_strip.getAttribute(`aria-valuenow`)).toBe(`600`)
     },
   )
-
-  // The visible grip is pointer-transparent decoration over the attachment's corner handle.
-  test(`double-clicking the corner resets a manual resize`, async () => {
-    const { pane } = await open_pane({ resize: `both` })
-    mock_pane_rect(pane)
-
-    drag(strip_of(pane, `right`), [445, 295], [545, 150])
-    await tick()
-    expect(pane.style.width).toBe(`550px`)
-
-    corner_of(pane).dispatchEvent(pointer_event(`dblclick`, 445, 295))
-    await tick()
-
-    expect(pane.style.width).toBe(``)
-    expect(pane.style.height).toBe(``)
-    expect(pane.style.maxWidth).toBe(default_max_width)
-  })
 
   // browsers synthesize a click even after a resize ending outside the pane; click_outside
   // exempts it because the pointerdown was inside, so no post-resize guard is needed
@@ -952,6 +867,7 @@ describe(`DraggablePane`, () => {
         if (observer.targets.has(target)) observer.fire(target)
       }),
     )
+  const wait_for = (assertion: () => void) => vi.waitFor(assertion, { interval: 5 })
   const px = (value: string) => Number(value.slice(0, -2))
 
   // `open`: in a widget's shadow root, which document.fullscreenElement shows only as the host
@@ -980,10 +896,7 @@ describe(`DraggablePane`, () => {
         offsetWidth: { value: 800 },
         offsetHeight: { value: 500 },
       })
-      render(DraggablePane, { children }, container)
-      await tick()
-      const pane = tree_query<HTMLDivElement>(container, `.draggable-pane`)
-      const toggle = tree_query<HTMLButtonElement>(container, `button.pane-toggle`)
+      const { pane, toggle } = await setup({}, container)
       const control_tab = tree_query(container, `.draggable-pane > .control-tab`)
       Object.defineProperties(pane, {
         offsetParent: { get: () => container },
@@ -1011,7 +924,7 @@ describe(`DraggablePane`, () => {
       // the debounced viewport reanchor lands inside the container too, with no size change
       pane.style.left = `800px`
       globalThis.dispatchEvent(new Event(`resize`))
-      await vi.waitFor(() => expect(control_tab.getBoundingClientRect().right).toBe(896))
+      await wait_for(() => expect(control_tab.getBoundingClientRect().right).toBe(896))
 
       drag(
         tree_query(container, `.drag-handle`),
@@ -1048,7 +961,7 @@ describe(`DraggablePane`, () => {
       const root = container.getRootNode()
       set_fullscreen(root instanceof ShadowRoot ? root.host : document.body)
       resize_observers.resize(container)
-      await vi.waitFor(() => {
+      await wait_for(() => {
         const { left, top, bottom } = pane.getBoundingClientRect()
         expect([left, top]).toEqual([fullscreen_left, fullscreen_top])
         expect(control_tab.getBoundingClientRect().right).toBeLessThanOrEqual(996)
@@ -1056,7 +969,7 @@ describe(`DraggablePane`, () => {
       })
       // Responsive pane_props can rewrite inline styles after the initial fullscreen layout.
       Object.assign(pane.style, { left: `1100px`, top: `800px` })
-      await vi.waitFor(() => {
+      await wait_for(() => {
         const { left, top } = pane.getBoundingClientRect()
         expect([left, top]).toEqual([676, 496])
       })
@@ -1066,7 +979,7 @@ describe(`DraggablePane`, () => {
       container.getBoundingClientRect = () =>
         new DOMRect(origin, origin, 800 * scale, 500 * scale)
       Object.assign(pane.style, { left: `-1000.75px`, top: `-1000.75px` })
-      await vi.waitFor(() => {
+      await wait_for(() => {
         const { left, top } = pane.getBoundingClientRect()
         expect([left, top]).toEqual([4, 4])
       })
@@ -1144,13 +1057,11 @@ describe(`DraggablePane`, () => {
       // an absolute container's containing block is the outer host, past the card
       Object.defineProperty(container, `offsetParent`, { get: () => outer })
       container.getBoundingClientRect = () => new DOMRect(0, 50, 800, 400)
-      render(DraggablePane, { children }, container)
-      await tick()
-      const pane = tree_query<HTMLDivElement>(container, `.draggable-pane`)
+      const { pane, toggle } = await setup({}, container)
       const pane_clamp = () => pane.style.getPropertyValue(`--pane-viewport-clamp`)
       Object.defineProperty(pane, `offsetParent`, { get: () => container })
       pane.getBoundingClientRect = () => new DOMRect(400, 170, 300, 900)
-      await click(tree_query(container, `button.pane-toggle`))
+      await click(toggle)
       expect(pane_clamp()).toBe(clamp)
 
       // the card is observed whenever it clips, so shrinking it re-caps the pane; one that
@@ -1182,21 +1093,12 @@ describe(`DraggablePane`, () => {
       containerType: `inline-size`,
       overflowY: `hidden`,
     })
-    onTestFinished(() => container.remove())
     container.getBoundingClientRect = () => new DOMRect(0, 0, 200, 100)
-    render(DraggablePane, { children, position: `fixed` }, container)
-    await tick()
-    const pane = doc_query<HTMLDivElement>(`.draggable-pane`)
-    const toggle = doc_query<HTMLButtonElement>(`button.pane-toggle`)
+    const { pane, toggle } = await setup({ position: `fixed` }, container)
     mock_rect(toggle, { left: 600, top: 20, width: 20, height: 20 })
     mock_pane_rect(pane)
     await click(toggle)
-    const place = () => [
-      pane.style.left,
-      pane.style.top,
-      pane.style.getPropertyValue(`--pane-viewport-clamp`),
-    ]
-    expect(place()).toEqual([`175px`, `45px`, `447px`])
+    expect(place_of(pane)).toEqual([`175px`, `45px`, `447px`])
     // only the reanchor observer exists: nothing watches the container or its clippers
     expect(created.flatMap(({ targets }) => [...targets])).toEqual([pane, toggle])
     // hanging off the right edge in fullscreen, where an absolute pane is pulled back in
@@ -1204,7 +1106,7 @@ describe(`DraggablePane`, () => {
     set_fullscreen(document.body)
     // past the frame an absolute pane's correction waits for
     await new Promise<void>((resolve) => void setTimeout(resolve, 50))
-    expect(place()).toEqual([`175px`, `45px`, `447px`])
+    expect(place_of(pane)).toEqual([`175px`, `45px`, `447px`])
   })
 
   test(`spreads consumer props (icon_props included) without losing its own class, role or click`, async () => {

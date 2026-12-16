@@ -1,6 +1,6 @@
 import { create_flash, create_shortcut_flash } from '#lib/browser/flash.svelte.ts'
 import { flushSync } from 'svelte'
-import { afterEach, beforeEach, describe, expect, test, vi } from 'vite-plus/test'
+import { beforeEach, describe, expect, test, vi } from 'vite-plus/test'
 
 describe(`create_flash`, () => {
   // in an effect root, since the timer is dropped by a teardown effect
@@ -11,7 +11,6 @@ describe(`create_flash`, () => {
     return { flash, teardown: () => flushSync(dispose) }
   }
   beforeEach(() => vi.useFakeTimers())
-  afterEach(() => vi.useRealTimers())
 
   // without clearing the pending timer, the first show's timeout lands mid-window and hides
   // the second one early

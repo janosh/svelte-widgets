@@ -24,7 +24,7 @@ describe(`format_path`, () => {
     [[`key.with.dot`, `child`], `["key.with.dot"].child`],
     [[`key-with-dash`], `["key-with-dash"]`],
     [[`users`, 0, `data`, `key.with.dot`], `users[0].data["key.with.dot"]`],
-  ] as [(string | number)[], string][])(`format_path(%j) = %p`, (segments, expected) => {
+  ] as [(string | number)[], string][])(`format_path(%j) = %o`, (segments, expected) => {
     const path = format_path(segments)
     expect(path).toBe(expected)
     expect(parse_path(path)).toEqual(segments)
@@ -38,47 +38,39 @@ describe(`format_path`, () => {
     `mix.["quoted"]\\tail`,
     ``,
     `0`,
-  ])(`round-trips arbitrary key %p`, (key) => {
+  ])(`round-trips arbitrary key %o`, (key) => {
     const segments = [`root`, key, 2, `leaf`]
     expect(parse_path(format_path(segments))).toEqual(segments)
   })
 })
 
 // format_path folds build_path over its segments, so the table above covers build_path
-describe(`build_path`, () => {
-  it.each([`123`, `0`, `-1`, `1.5`, `1e10`])(
-    `treats numeric-looking key %p as string`,
-    (key) => {
-      const path = build_path(`obj`, key)
-      expect(path).toBe(`obj["${key}"]`)
-      expect(parse_path(path)).toEqual([`obj`, key])
-    },
-  )
-})
+it.each([`123`, `0`, `-1`, `1.5`, `1e10`])(
+  `treats numeric-looking key %o as string`,
+  (key) => {
+    const path = build_path(`obj`, key)
+    expect(path).toBe(`obj["${key}"]`)
+    expect(parse_path(path)).toEqual([`obj`, key])
+  },
+)
 
-describe(`parse_path`, () => {
-  it.each([
-    [``, []],
-    [`a.b.c`, [`a`, `b`, `c`]],
-    [`arr[0][1]`, [`arr`, 0, 1]],
-    [`users[0].name`, [`users`, 0, `name`]],
-    [`data["special-key"]`, [`data`, `special-key`]],
-    // quotes in bracketed keys are unescaped
-    [`data["key\\"with\\"quotes"]`, [`data`, `key"with"quotes`]],
-    // malformed paths with unclosed brackets still parse trailing tokens
-    [`a[0`, [`a`, 0]],
-    [`arr[123`, [`arr`, 123]],
-    [`data["key`, [`data`, `key`]],
-    // empty brackets are silently ignored
-    [`a[]`, [`a`]],
-    [`a[].b`, [`a`, `b`]],
-    [`a[-1]`, [`a`, -1]],
-    // only integer tokens become indices
-    [`a[ ]`, [`a`, ` `]],
-    [`a[0x1]`, [`a`, `0x1`]],
-    [`a[1e3]`, [`a`, `1e3`]],
-    [`a[1.5]`, [`a`, `1.5`]],
-  ] as [string, (string | number)[]][])(`parse_path(%p) = %j`, (path, expected) => {
-    expect(parse_path(path)).toEqual(expected)
-  })
+// every format_path case above also parses back; these are paths it never writes
+it.each([
+  [`a.b.c`, [`a`, `b`, `c`]],
+  [`arr[0][1]`, [`arr`, 0, 1]],
+  // malformed paths with unclosed brackets still parse trailing tokens
+  [`a[0`, [`a`, 0]],
+  [`arr[123`, [`arr`, 123]],
+  [`data["key`, [`data`, `key`]],
+  // empty brackets are silently ignored
+  [`a[]`, [`a`]],
+  [`a[].b`, [`a`, `b`]],
+  [`a[-1]`, [`a`, -1]],
+  // only integer tokens become indices
+  [`a[ ]`, [`a`, ` `]],
+  [`a[0x1]`, [`a`, `0x1`]],
+  [`a[1e3]`, [`a`, `1e3`]],
+  [`a[1.5]`, [`a`, `1.5`]],
+] as [string, (string | number)[]][])(`parse_path(%o) = %j`, (path, expected) => {
+  expect(parse_path(path)).toEqual(expected)
 })

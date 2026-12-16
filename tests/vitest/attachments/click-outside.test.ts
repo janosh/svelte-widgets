@@ -42,23 +42,27 @@ describe(`click_outside`, () => {
     expect(callback).not.toHaveBeenCalled()
   })
 
-  it(`inside selectors keep matching regions from dismissing (single, multiple, nested)`, () => {
-    const [modal, popover] = [create_element(), create_element()]
-    modal.className = `modal`
-    popover.className = `popover`
-    const nested = document.createElement(`span`)
-    modal.append(nested)
-
-    const { callback } = attach_outside({ inside: [`.modal`, `.popover`] })
-
-    dispatch_press(modal)
-    dispatch_press(popover)
-    dispatch_press(nested)
+  it(`regions matching an inside selector or element never dismiss`, () => {
+    const [modal, popover, portalled] = [`modal`, `popover`, `portalled`].map((name) => {
+      const region = create_element()
+      region.className = name
+      region.append(document.createElement(`span`))
+      return region
+    })
+    // null entries are the norm: the portal target binds after the first render. An empty
+    // string would make the joined selector invalid and throw on every press on the page.
+    const { callback } = attach_outside({
+      inside: [`.modal`, `.popover`, ``, null, portalled],
+    })
+    for (const region of [modal, popover, portalled]) {
+      dispatch_press(region)
+      dispatch_press(region.children[0])
+    }
     expect(callback).not.toHaveBeenCalled()
 
     // control: proves the silence above is the inside list, not a dead listener
     dispatch_press(create_element())
-    expect(callback).toHaveBeenCalledTimes(1)
+    expect(callback).toHaveBeenCalledOnce()
   })
 
   it(`dispatches a custom event without a callback`, () => {
@@ -69,20 +73,12 @@ describe(`click_outside`, () => {
     expect(listener).toHaveBeenCalled()
   })
 
-  it(`skips the layout-forcing scrollbar test for presses inside`, () => {
-    const { element, callback } = attach_outside()
-    const child = document.createElement(`span`)
-    element.append(child)
-    const measure = vi.spyOn(child, `getBoundingClientRect`)
-    dispatch_press(child)
-    expect(measure).not.toHaveBeenCalled()
-    expect(callback).not.toHaveBeenCalled()
-  })
-
   it(`dismisses only on outside presses, SVG included, and stops after cleanup`, () => {
     const { element, callback, cleanup } = attach_outside()
+    const measure = vi.spyOn(element, `getBoundingClientRect`)
     dispatch_press(element)
     expect(callback).not.toHaveBeenCalled()
+    expect(measure).not.toHaveBeenCalled() // the scrollbar test forces layout
 
     const outside = create_element()
     const event = dispatch_press(outside)
@@ -156,22 +152,6 @@ describe(`click_outside`, () => {
     expect(callback).toHaveBeenCalledOnce()
   })
 
-  it(`an element in inside counts as part of the surface`, () => {
-    const portalled = create_element() // sibling in body, no longer a descendant
-    const nested = document.createElement(`button`)
-    portalled.append(nested)
-
-    // null entries are the norm: the portal target binds after the first render
-    const { callback } = attach_outside({ inside: [null, portalled] })
-
-    dispatch_press(portalled)
-    dispatch_press(nested)
-    expect(callback).not.toHaveBeenCalled()
-
-    dispatch_press(create_element())
-    expect(callback).toHaveBeenCalledTimes(1)
-  })
-
   it(`Escape is opt-in, dismisses only the top layer, skips IME, stops page handlers`, () => {
     const without_escape = attach_outside()
     const page_handler = vi.fn()
@@ -214,9 +194,7 @@ describe(`click_outside`, () => {
     const root = document.documentElement
     stub_props(root, { clientWidth: 800, clientHeight: 600 })
     const press = (clientX: number, clientY: number) =>
-      document.body.dispatchEvent(
-        new PointerEvent(`pointerdown`, { bubbles: true, clientX, clientY }),
-      )
+      dispatch_press(document.body, [], `pointerdown`, { clientX, clientY })
 
     press(820, 300) // vertical scrollbar gutter
     press(400, 620) // horizontal scrollbar gutter
@@ -260,14 +238,6 @@ describe(`click_outside`, () => {
       expect(callback).toHaveBeenCalledTimes(1)
     },
   )
-
-  it(`tolerates an empty inside selector instead of throwing on every press`, () => {
-    // a trailing empty entry makes the joined selector invalid, which would throw out of
-    // the capture listener on every press anywhere on the page
-    const { callback } = attach_outside({ inside: [`.modal`, ``] })
-    expect(() => dispatch_press(create_element())).not.toThrow()
-    expect(callback).toHaveBeenCalledTimes(1)
-  })
 
   // focus lands in a button inside the surface when focus_inside, else outside it
   it.each<[string, boolean, () => HTMLElement]>([

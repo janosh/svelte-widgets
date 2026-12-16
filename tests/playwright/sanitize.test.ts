@@ -1,36 +1,13 @@
 import { expect, test } from '@playwright/test'
 import type DOMPurifyModule from 'dompurify'
 import process from 'node:process'
-import { build } from 'vite'
 import type * as SanitizeModule from '../../src/lib/sanitize'
+import { bundle_module } from './helpers'
 
 // sanitize_html skips DOMPurify for markup it proves inert. happy-dom can't vouch for that, so
 // this checks the shortcut against real DOMPurify in Chromium with sanitize.ts's own config
 // and hook (kept in sync by hand: a drifted copy fails here rather than passing silently)
 
-// The sanitizer bundled for the page (see attachments.test.ts for why NODE_ENV is restored)
-const bundle_sanitizer = async (): Promise<string> => {
-  const node_env = process.env.NODE_ENV
-  const result = await build({
-    configFile: false,
-    logLevel: `silent`,
-    build: {
-      write: false,
-      minify: false,
-      lib: {
-        entry: `${process.cwd()}/src/lib/sanitize.ts`,
-        formats: [`iife`],
-        name: `sanitize`,
-      },
-    },
-  }).finally(() => {
-    if (node_env === undefined) delete process.env.NODE_ENV
-    else process.env.NODE_ENV = node_env
-  })
-  const [output] = Array.isArray(result) ? result : [result]
-  if (!output || !(`output` in output)) throw new Error(`expected one bundle`)
-  return output.output[0].code
-}
 type Module = { sanitize: typeof SanitizeModule; DOMPurify: typeof DOMPurifyModule }
 
 const inert = [
@@ -67,7 +44,7 @@ test(`inert markup skips DOMPurify only where its output is identical`, async ({
     route.fulfill({ contentType: `text/html`, body: `<!doctype html>` }),
   )
   await page.goto(`https://sanitize.test/`)
-  await page.addScriptTag({ content: await bundle_sanitizer() })
+  await page.addScriptTag({ content: await bundle_module(`sanitize.ts`, `sanitize`) })
   // the reference: DOMPurify's own browser build, a second copy of the bundled one
   await page.addScriptTag({
     path: `${process.cwd()}/node_modules/dompurify/dist/purify.js`,

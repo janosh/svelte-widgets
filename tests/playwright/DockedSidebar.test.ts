@@ -7,7 +7,7 @@ import { goto } from './helpers'
 test(`--docked-sidebar-radius rounds the outer corners beside and stacked`, async ({
   page,
 }) => {
-  await goto(page, `/split-pane`, { waitUntil: `networkidle` })
+  await goto(page, `/split-pane`)
   const row = page.locator(`#docked-sidebar .docked-sidebar-row`)
   const main_pane = row.locator(`> section`)
   const sidebar = row.locator(`> .docked-sidebar`)

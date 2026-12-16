@@ -1,5 +1,5 @@
 import { tick } from 'svelte'
-import { expect, onTestFinished, test, vi } from 'vite-plus/test'
+import { expect, test, vi } from 'vite-plus/test'
 import type { MultiSelectProps } from '#lib/types.ts'
 import { click, doc_query, press_key } from './index'
 import {
@@ -181,7 +181,6 @@ test(`Shift-click is an ordinary click while range_select is off`, async () => {
 test(`range selection skips disabled rows and obeys max_select`, async () => {
   const on_max_reached = vi.fn()
   const animate = vi.spyOn(HTMLElement.prototype, `animate`)
-  onTestFinished(() => animate.mockRestore())
   const options = [
     { label: `Alpha` },
     { label: `Beta`, disabled: true },

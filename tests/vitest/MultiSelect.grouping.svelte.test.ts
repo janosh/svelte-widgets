@@ -1,6 +1,8 @@
 import { tick } from 'svelte'
 import { describe, expect, test, vi } from 'vite-plus/test'
+import type { Option } from '#lib'
 import type { MultiSelectProps } from '#lib/types.ts'
+import { get_label } from '#lib/utils.ts'
 import { click } from './index'
 import {
   active_text,
@@ -10,20 +12,22 @@ import {
   option_by_label,
   option_description,
   option_rows,
+  option_texts,
   press_sequence,
   selected_chips,
   type_search_text,
 } from './MultiSelect.test-utils'
 
+const group_headers = () => [
+  ...document.querySelectorAll<HTMLElement>(`ul.options > li.group-header`),
+]
 const find_group_header = (name: string): HTMLElement => {
-  const header = Array.from(
-    document.querySelectorAll<HTMLElement>(`ul.options > li.group-header`),
-  ).find((element) => element.textContent?.includes(name))
+  const header = group_headers().find((element) => element.textContent?.includes(name))
   if (!header) throw new Error(`Group header "${name}" not found`)
   return header
 }
 const header_names = () =>
-  [...document.querySelectorAll(`ul.options > li.group-header`)].map((header) =>
+  group_headers().map((header) =>
     header.querySelector(`.group-label`)?.textContent?.trim(),
   )
 // `aria-expanded` moved from the presentational <li> onto the real collapse <button>
@@ -102,14 +106,6 @@ describe(`option grouping feature`, () => {
       expect(ungrouped_idx).toBe(ungrouped_position === `first` ? 0 : all_lis.length - 1)
     },
   )
-
-  test(`filtering shows only groups with matching options`, async () => {
-    await mount_grouped()
-
-    await type_search_text(`Rock`)
-
-    expect(header_names()).toEqual([`Genre`])
-  })
 
   test(`arrow navigation skips group headers`, async () => {
     await mount_grouped()
@@ -235,65 +231,12 @@ describe(`option grouping feature`, () => {
       sticky_group_headers: true,
     })
 
-    const group_headers = document.querySelectorAll<HTMLElement>(
-      `ul.options > li.group-header`,
-    )
-    expect(group_headers).toHaveLength(2)
-    for (const header of group_headers) {
+    expect(group_headers()).toHaveLength(2)
+    for (const header of group_headers()) {
       expect(header.classList.contains(`custom-header-class`)).toBe(true)
       expect(header.classList.contains(`sticky`)).toBe(true)
       expect(header.style.background).toBe(`red`)
     }
-  })
-
-  test.each([
-    [`Genre`, undefined, 3],
-    [`Key`, 2, 2],
-  ] as const)(
-    `select_all_option skips collapsed %s group (max_select=%s)`,
-    async (collapsed_group, max_select, expected_selected) => {
-      const on_select_all = vi.fn()
-      await mount_grouped({
-        collapsible_groups: true,
-        select_all_option: true,
-        max_select,
-        on_select_all,
-      })
-
-      await click(find_group_header(collapsed_group))
-      await click(`ul.options > li.select-all`)
-
-      expect(on_select_all).toHaveBeenCalledTimes(1)
-      const selected = on_select_all.mock.calls[0][0].options
-      expect(selected).toHaveLength(expected_selected)
-      expect(
-        selected.every((option: { group?: string }) => option.group !== collapsed_group),
-      ).toBe(true)
-    },
-  )
-
-  test(`group_select_all skips disabled options`, async () => {
-    const options_with_disabled = [
-      { label: `Enabled 1`, group: `Test` },
-      { label: `Disabled 1`, group: `Test`, disabled: true },
-      { label: `Enabled 2`, group: `Test` },
-      { label: `Disabled 2`, group: `Test`, disabled: true },
-    ]
-
-    const on_select_all = vi.fn()
-    await mount_grouped({
-      options: options_with_disabled,
-      group_select_all: true,
-      on_select_all,
-    })
-
-    await click(group_select_all_btn(`Test`))
-
-    expect(on_select_all).toHaveBeenCalledTimes(1)
-    expect(on_select_all.mock.calls[0][0].options).toEqual([
-      options_with_disabled[0],
-      options_with_disabled[2],
-    ])
   })
 
   // a listbox may only own `option`/`group` children, so the header row is presentational:
@@ -304,9 +247,8 @@ describe(`option grouping feature`, () => {
     async (collapsible_groups) => {
       await mount_grouped({ collapsible_groups })
 
-      const group_headers = document.querySelectorAll(`ul.options > li.group-header`)
-      expect(group_headers).toHaveLength(2) // else the loop below asserts nothing
-      for (const header of group_headers) {
+      expect(group_headers()).toHaveLength(2) // else the loop below asserts nothing
+      for (const header of group_headers()) {
         expect(header.getAttribute(`role`)).toBe(`presentation`)
         // either of these would demote it back to a listitem, an invalid listbox child
         expect(header.getAttribute(`tabindex`)).toBeNull()
@@ -326,31 +268,21 @@ describe(`option grouping feature`, () => {
   )
 
   test.each([
-    [`none`, [`Zebra`, `Alpha`, `Middle`]],
-    [`asc`, [`Alpha`, `Middle`, `Zebra`]],
-    [`desc`, [`Zebra`, `Middle`, `Alpha`]],
+    [`none`, [`Zed`, `Alpha`, `Mi`]],
+    [`asc`, [`Alpha`, `Mi`, `Zed`]],
+    [`desc`, [`Zed`, `Mi`, `Alpha`]],
     [
       (group_a: string, group_b: string) => group_a.length - group_b.length,
-      [`C`, `BB`, `AAA`],
+      [`Mi`, `Zed`, `Alpha`],
     ],
   ] as const)(
     `group_sort_order=%s orders groups correctly`,
     async (group_sort_order, expected_order) => {
-      const options_for_sort =
-        typeof group_sort_order === `function`
-          ? [
-              { label: `Item 1`, group: `BB` },
-              { label: `Item 2`, group: `AAA` },
-              { label: `Item 3`, group: `C` },
-            ]
-          : [
-              { label: `Z Item`, group: `Zebra` },
-              { label: `A Item`, group: `Alpha` },
-              { label: `Z Item 2`, group: `Zebra` },
-              { label: `M Item`, group: `Middle` },
-            ]
-
-      await mount_grouped({ options: options_for_sort, group_sort_order })
+      const options = [`Zed`, `Alpha`, `Zed`, `Mi`].map((group, idx) => ({
+        label: `Item ${idx}`,
+        group,
+      }))
+      await mount_grouped({ options, group_sort_order })
 
       expect(header_names()).toEqual(expected_order)
     },
@@ -400,76 +332,106 @@ describe(`option grouping feature`, () => {
     } else expect(on_group_toggle).not.toHaveBeenCalled()
   })
 
-  test.each([
-    [`group_select_all`, { group_select_all: true }, `button.group-select-all`, false],
-    [`select_all_option`, { select_all_option: true }, `li.select-all`, false],
-    [`repeated reference`, { group_select_all: true }, `button.group-select-all`, true],
+  const five_options = [`A`, `B`, `C`, `D`, `E`].map((label) => ({
+    label,
+    group: `Test`,
+  }))
+  // null-prototype records retain their shared identity through Svelte's proxy boundary
+  const shared: Option = Object.setPrototypeOf({ label: `A`, group: `Test` }, null)
+  const capped = { options: five_options, max_options: 3, group_select_all: true }
+  test.each<[string, MultiSelectProps, string[]]>([
+    [`a group up to max_options`, capped, [`A`, `B`, `C`]],
     [
-      `collapse disabled`,
-      { group_select_all: true, collapsed_groups: new Set([`TestGroup`]) },
-      `button.group-select-all`,
-      false,
+      `everything up to max_options`,
+      { ...capped, group_select_all: false, select_all_option: true },
+      [`A`, `B`, `C`],
     ],
-  ] as const)(`%s respects max_options limit`, async (_name, props, selector, repeat) => {
-    const many_options = [
-      { label: `Option 1`, group: `TestGroup` },
-      { label: `Option 2`, group: `TestGroup` },
-      { label: `Option 3`, group: `TestGroup` },
-      { label: `Option 4`, group: `TestGroup` },
-      { label: `Option 5`, group: `TestGroup` },
-    ]
-    // Null-prototype records retain their shared identity through Svelte's proxy boundary.
-    if (repeat) many_options.push(Object.setPrototypeOf(many_options[0], null))
-
+    [
+      `a group listing one object twice up to max_options`,
+      { ...capped, options: [shared, ...five_options.slice(1), shared] },
+      [`A`, `B`, `C`],
+    ],
+    [
+      `a group named in collapsed_groups without collapsible_groups`,
+      { ...capped, collapsed_groups: new Set([`Test`]) },
+      [`A`, `B`, `C`],
+    ],
+    [
+      `a group except its disabled options`,
+      {
+        options: [`A`, `B`, `C`].map((label) => ({
+          label,
+          group: `Test`,
+          disabled: label === `B`,
+        })),
+        group_select_all: true,
+      },
+      [`A`, `C`],
+    ],
+    [
+      `everything except collapsed groups up to max_select`,
+      {
+        collapsible_groups: true,
+        collapsed_groups: new Set([`Key`]),
+        select_all_option: true,
+        max_select: 2,
+      },
+      [`Ungrouped Option`, `Rock`],
+    ],
+  ])(`select-all selects %s`, async (_desc, props, expected_labels) => {
     const on_select_all = vi.fn()
-    await mount_grouped({
-      options: many_options,
-      max_options: 3,
-      on_select_all,
-      ...props,
-    })
+    await mount_grouped({ on_select_all, ...props })
 
-    expect(option_rows()).toHaveLength(3)
-
-    const select_btn = selector.includes(`group`)
-      ? find_group_header(`TestGroup`).querySelector(selector)
-      : document.querySelector(selector)
-    await click(select_btn)
+    await click(`ul.options :is(li.select-all, button.group-select-all)`)
 
     expect(on_select_all).toHaveBeenCalledTimes(1)
-    const selected = on_select_all.mock.calls[0][0].options
-    expect(selected.map((opt: { label: string }) => opt.label)).toEqual([
-      `Option 1`,
-      `Option 2`,
-      `Option 3`,
-    ])
+    const selected: Option[] = on_select_all.mock.calls[0][0].options
+    expect(selected.map(get_label)).toEqual(expected_labels)
   })
 
-  test.each([
-    [`fuzzy group-name match`, `Pythn`, {}, [`Django`, `Flask`, `Crème`]],
-    [`substring match with fuzzy=false`, `script`, { fuzzy: false }, [`React`, `Vue`]],
-    [`an accent-free query`, `creme`, { fuzzy: false }, [`Crème`]],
-  ] as const)(
-    `search_matches_groups shows options for %s`,
-    async (_desc, search_text, extra_props, expected_labels) => {
-      const options_with_groups = [
-        { label: `React`, group: `JavaScript` },
-        { label: `Vue`, group: `JavaScript` },
-        { label: `Django`, group: `Python` },
-        { label: `Flask`, group: `Python` },
-        { label: `Crème`, group: `Python` },
-      ]
+  test(`select-all skips a group collapsed after mount`, async () => {
+    const on_select_all = vi.fn()
+    await mount_grouped({
+      collapsible_groups: true,
+      select_all_option: true,
+      on_select_all,
+    })
+    await click(find_group_header(`Genre`))
+    await click(`ul.options > li.select-all`)
 
+    const selected: Option[] = on_select_all.mock.calls[0][0].options
+    expect(selected.map(get_label)).toEqual([`Ungrouped Option`, `C Major`, `D Minor`])
+  })
+
+  test.each<[string, string, MultiSelectProps, string[], string[]]>([
+    [`fuzzy group-name match`, `Pythn`, {}, [`Python`], [`Django`, `Flask`, `Crème`]],
+    [
+      `substring match with fuzzy=false`,
+      `script`,
+      { fuzzy: false },
+      [`JavaScript`],
+      [`React`, `Vue`],
+    ],
+    [`an accent-free query`, `creme`, { fuzzy: false }, [`Python`], [`Crème`]],
+  ])(
+    `search_matches_groups shows only matching groups and options for %s`,
+    async (_desc, search_text, extra_props, expected_groups, expected_labels) => {
       await mount_grouped({
-        options: options_with_groups,
+        options: [
+          { label: `React`, group: `JavaScript` },
+          { label: `Vue`, group: `JavaScript` },
+          { label: `Django`, group: `Python` },
+          { label: `Flask`, group: `Python` },
+          { label: `Crème`, group: `Python` },
+        ],
         search_matches_groups: true,
         ...extra_props,
       })
 
       await type_search_text(search_text)
 
-      const labels = option_rows().map((item) => item.textContent?.trim())
-      expect(labels).toEqual(expected_labels)
+      expect(header_names()).toEqual(expected_groups)
+      expect(option_texts()).toEqual(expected_labels)
     },
   )
 
@@ -606,6 +568,7 @@ test.each([
     })
     await tick()
     expect(header_names()).toEqual(expected_headers)
+    expect(option_rows()).toHaveLength(max_options)
   },
 )
 

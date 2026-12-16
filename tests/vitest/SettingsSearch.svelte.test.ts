@@ -1,28 +1,28 @@
 import { SettingsSearch } from '#lib'
 import type { SettingsSearchLabels } from '#lib/labels.ts'
-import { tick } from 'svelte'
+import { tick, type ComponentProps } from 'svelte'
 import { describe, expect, onTestFinished, test, vi } from 'vite-plus/test'
 import { escape_layer } from '#lib/attachments/shared.ts'
-import { click, doc_query, escape_key, raw_snippet, render } from './index'
+import { click, doc_query, escape_key, next_task, raw_snippet, render } from './index'
 import { type_search_text } from './MultiSelect.test-utils'
-import SettingsSearchHarness from './SettingsSearchHarness.svelte'
+import Harness from './SettingsSearchHarness.svelte'
 
 const setting_row = (key: string) => doc_query(`[data-key="${key}"]`)
 // Filtering marks its own attribute, so `hidden` stays whatever the caller set it to
 const filtered_out = (element: Element) => element.hasAttribute(`data-search-hidden`)
 
-const mount_harness = async (
-  props: { trigger?: `inline` | `icon`; initial_query?: string } = {},
-): Promise<void> => {
-  render(SettingsSearchHarness, props)
+const mount_harness = async (harness_props: ComponentProps<typeof Harness> = {}) => {
+  const props = $state(harness_props)
+  render(Harness, props)
   await tick()
+  return props
 }
 
 const mounted_search = async () => {
-  await mount_harness()
+  const props = await mount_harness()
   const input = doc_query<HTMLInputElement>(`input[type="search"]`)
   const [appearance, camera] = document.querySelectorAll<HTMLDetailsElement>(`details`)
-  return { input, appearance, camera }
+  return { props, input, appearance, camera }
 }
 
 describe(`SettingsSearch`, () => {
@@ -71,6 +71,7 @@ describe(`SettingsSearch`, () => {
       filtered_out(groups[name] ?? setting_row(name)),
     ])
     expect(Object.fromEntries(actual)).toEqual(expected)
+    expect(camera.open).toBe(!filtered_out(camera)) // a match opens its collapsed group
   })
 
   // Markup splits words across lines and nodes, and plain queries ignore diacritics as
@@ -84,14 +85,8 @@ describe(`SettingsSearch`, () => {
     const row = setting_row(`atom_radius`)
     row.textContent = text
     await type_search_text(query, input)
-    await vi.waitFor(() => expect(filtered_out(row)).toBe(false))
-  })
-
-  test(`a matching group title opens its collapsed group`, async () => {
-    const { input, camera } = await mounted_search()
-    expect(camera.open).toBe(false)
-    await type_search_text(`camera`, input)
-    expect(camera.open).toBe(true)
+    await next_task()
+    expect(filtered_out(row)).toBe(false)
   })
 
   test(`reuses its search index and refreshes changed text, metadata and rows`, async () => {
@@ -102,23 +97,23 @@ describe(`SettingsSearch`, () => {
     await type_search_text(`damping`, input)
     expect(discover).not.toHaveBeenCalled()
 
+    // mutation records arrive in microtasks, so the next task sees the refreshed filter
+    const hidden_after = async (element: Element, change: () => unknown) => {
+      change()
+      await next_task()
+      return filtered_out(element)
+    }
     const row = setting_row(`atom_radius`)
-    row.textContent = `Damping range`
-    await vi.waitFor(() => expect(filtered_out(row)).toBe(false))
-    row.textContent = `Bond width`
-    await vi.waitFor(() => expect(filtered_out(row)).toBe(true))
-    row.dataset.label = `Damping strength`
-    await vi.waitFor(() => expect(filtered_out(row)).toBe(false))
+    expect(await hidden_after(row, () => (row.textContent = `Damping range`))).toBe(false)
+    expect(await hidden_after(row, () => (row.textContent = `Bond width`))).toBe(true)
+    expect(await hidden_after(row, () => (row.dataset.label = `Damping`))).toBe(false)
 
     const added = document.createElement(`div`)
     added.textContent = `Other curve`
-    discover.mockClear()
-    row.parentElement?.append(added)
-    await vi.waitFor(() => expect(discover).toHaveBeenCalled())
-    added.className = `setting`
-    await vi.waitFor(() => expect(filtered_out(added)).toBe(true))
-    added.textContent = `Damping curve`
-    await vi.waitFor(() => expect(filtered_out(added)).toBe(false))
+    const append = () => row.parentElement?.append(added)
+    expect(await hidden_after(added, append)).toBe(false) // not a settings row yet
+    expect(await hidden_after(added, () => (added.className = `setting`))).toBe(true)
+    expect(await hidden_after(added, () => (added.textContent = `Damping`))).toBe(false)
   })
 
   // the harness mounts Appearance open and Camera closed; the second case flips both first
@@ -183,16 +178,17 @@ describe(`SettingsSearch`, () => {
   })
 
   test(`leaves rows the caller hides after mount alone`, async () => {
-    const { input, camera } = await mounted_search()
+    const { props, input, camera } = await mounted_search()
     const zoom_speed = setting_row(`zoom_speed`)
     expect(zoom_speed.hidden).toBe(false)
 
-    await click(`[data-testid="hide-zoom-speed"]`)
+    props.zoom_speed_hidden = true
+    await tick()
     expect(zoom_speed.hidden).toBe(true)
 
     // An idle (empty-query) refresh must not replay a stale baseline back over the caller
     setting_row(`rotation_damping`).append(document.createComment(``))
-    await new Promise((resolve) => void queueMicrotask(() => resolve(null)))
+    await next_task()
     expect(zoom_speed.hidden).toBe(true)
 
     // ...nor may a match drag it back into view
@@ -230,7 +226,8 @@ describe(`SettingsSearch`, () => {
     camera.open = false
     const atom_radius = setting_row(`atom_radius`)
     atom_radius.append(` (damping 0.8)`)
-    await vi.waitFor(() => expect(filtered_out(atom_radius)).toBe(false))
+    await next_task()
+    expect(filtered_out(atom_radius)).toBe(false)
     expect(camera.open).toBe(false)
     await type_search_text(`damp`, input)
     expect(camera.open).toBe(true)
@@ -261,22 +258,22 @@ describe(`SettingsSearch`, () => {
 
   // emptying the query must never collapse the field under the cursor: deriving open
   // state from `query` alone breaks the first case, dropping focus on clear the second
-  test.each([
-    {
-      name: `opened by the trigger and cleared by typing`,
-      initial_query: ``,
-      open: () => click(`.open-search`),
-      clear: (input: HTMLInputElement) => type_search_text(``, input),
-    },
-    {
-      // a query the user never typed: a restored session, or a deep link
-      name: `opened by an initial query and cleared by the button`,
-      initial_query: `radius`,
-      open: async () => {},
-      clear: () => click(`.clear-search`),
-    },
-  ])(`trigger="icon" stays open when $name`, async ({ initial_query, open, clear }) => {
-    await mount_harness({ trigger: `icon`, initial_query })
+  test.each<[string, string, () => unknown, (input: HTMLInputElement) => unknown]>([
+    [
+      `opened by the trigger and cleared by typing`,
+      ``,
+      () => click(`.open-search`),
+      (input) => type_search_text(``, input),
+    ],
+    // a query the user never typed: a restored session, or a deep link
+    [
+      `opened by an initial query and cleared by the button`,
+      `radius`,
+      () => {},
+      () => click(`.clear-search`),
+    ],
+  ])(`trigger="icon" stays open when %s`, async (_desc, query, open, clear) => {
+    await mount_harness({ trigger: `icon`, query })
     await open()
     await tick()
     const input = doc_query<HTMLInputElement>(`input[type="search"]`)

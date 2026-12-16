@@ -52,8 +52,10 @@ describe(`InfoTag`, () => {
     [`disabled`, { disabled: true }, [`soft`, `disabled`]],
   ] as const)(`%s`, (_name, props, classes) => {
     const onclick = vi.fn()
-    const tag = mount_tag({ label: `Test`, value: 1, onclick, ...props })
+    const base = { label: `Test`, value: 1, onclick, on_remove: undefined }
+    const tag = mount_tag({ ...base, ...props })
     const pill = doc_query(`.tag.info-tag`)
+    expect(pill.querySelector(`.remove`)).toBeNull() // on_remove={undefined} adds no button
     for (const cls of classes) expect(pill.classList.contains(cls)).toBe(true)
     expect(pill.style.margin).toBe(`style` in props ? `3px` : ``)
     expect(pill.style.getPropertyValue(`--tag-color`)).toBe(`color` in props ? `red` : ``)
@@ -111,47 +113,37 @@ describe(`InfoTag`, () => {
   // a copy flashes the checkmark for 1s; a failed one reaches on_copy_error instead
   test.each([undefined, new Error(`denied`)])(`copy error=%s`, async (error) => {
     vi.useFakeTimers()
-    try {
-      if (error) write_text.mockRejectedValue(error)
-      const on_copy_error = vi.fn()
-      mount_tag({ label: `ID:`, value: `abc`, on_copy_error }).click()
-      await vi.advanceTimersByTimeAsync(0)
-      flushSync()
-      const checkmark = () => document.querySelector(`.copy-checkmark`)
-      expect(on_copy_error.mock.calls).toEqual(error ? [[error, `abc`]] : [])
-      expect(checkmark() instanceof SVGSVGElement).toBe(!error)
-      vi.advanceTimersByTime(1000)
-      flushSync()
-      expect(checkmark()).toBeNull()
-    } finally {
-      vi.useRealTimers()
-    }
+    if (error) write_text.mockRejectedValue(error)
+    const on_copy_error = vi.fn()
+    mount_tag({ label: `ID:`, value: `abc`, on_copy_error }).click()
+    await vi.advanceTimersByTimeAsync(0)
+    flushSync()
+    const checkmark = () => document.querySelector(`.copy-checkmark`)
+    expect(on_copy_error.mock.calls).toEqual(error ? [[error, `abc`]] : [])
+    expect(checkmark() instanceof SVGSVGElement).toBe(!error)
+    vi.advanceTimersByTime(1000)
+    flushSync()
+    expect(checkmark()).toBeNull()
   })
 
   // the remove button is Tag's: a native button beside the clickable content, never nested in
   // it or in a role=button
-  test.each([
-    { disabled: false, callback: true, expected: true },
-    { disabled: true, callback: true, expected: true },
-    { disabled: false, callback: false, expected: false },
-  ])(
-    `remove button present=$expected when disabled=$disabled, callback=$callback`,
-    ({ disabled, callback, expected }) => {
-      const onclick = vi.fn()
-      const on_remove = vi.fn()
+  test.each([false, true])(
+    `the remove button sits beside the content and only fires on_remove (disabled=%s)`,
+    (disabled) => {
+      const [onclick, on_remove] = [vi.fn(), vi.fn()]
+      const labels = { remove: `Drop` }
       const tag = mount_tag({
         label: `Test`,
         value: 1,
         disabled,
         onclick,
-        labels: { remove: `Drop` },
-        on_remove: callback ? on_remove : undefined,
+        labels,
+        on_remove,
       })
-      const remove = document.querySelector<HTMLButtonElement>(
+      const remove = doc_query<HTMLButtonElement>(
         `.tag.info-tag > button[aria-label="Drop"]`,
       )
-      expect(Boolean(remove)).toBe(expected)
-      if (!remove) return
       expect([tag.tagName, remove.disabled, tag.contains(remove)]).toEqual([
         `BUTTON`,
         disabled,

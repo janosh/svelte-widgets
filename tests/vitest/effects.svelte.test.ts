@@ -36,13 +36,11 @@ const stub_reduced_motion = (reduced: () => boolean): void => {
 }
 
 // happy-dom's IntersectionObserver never calls back. This one reports visible a microtask after
-// observe() like a browser, unless the test already delivered a verdict for that target.
+// observe(), like a browser.
 const intersection_callbacks = new Map<Element, IntersectionObserverCallback>()
-const last_verdict = new WeakMap<Element, boolean>()
 const trigger_intersection = (target: Element, is_intersecting: boolean): void => {
   const callback = intersection_callbacks.get(target)
   if (!callback) throw new Error(`no IntersectionObserver is observing the given element`)
-  last_verdict.set(target, is_intersecting)
   callback(
     [{ target, isIntersecting: is_intersecting } as IntersectionObserverEntry],
     {} as IntersectionObserver,
@@ -53,8 +51,7 @@ class FakeIntersectionObserver {
   observe(target: Element): void {
     intersection_callbacks.set(target, this.callback)
     queueMicrotask(() => {
-      if (intersection_callbacks.get(target) !== this.callback) return
-      trigger_intersection(target, last_verdict.get(target) ?? true)
+      if (intersection_callbacks.has(target)) trigger_intersection(target, true)
     })
   }
   disconnect(): void {
@@ -141,19 +138,11 @@ describe(`create_pulse_animation`, () => {
     }
   })
 
-  // A chart mounted below the fold is reported off screen straight away. The observer's own
-  // initial report arrives a microtask after observe(), so it must not overwrite a verdict
-  // that has already landed.
-  test(`stays paused when the first verdict is off screen`, async () => {
+  test(`a first report of off screen (a chart mounted below the fold) pauses`, () => {
     const target = document.createElement(`div`)
     start_pulse(() => true, { element: () => target })
     flushSync()
-
-    trigger_intersection(target, false)
-    flushSync()
-    expect(requested_frames.size).toBe(0)
-
-    await Promise.resolve() // the observer's own initial report would land about here
+    trigger_intersection(target, false) // before the fake's own visible report
     flushSync()
     expect(requested_frames.size).toBe(0)
   })
@@ -161,14 +150,13 @@ describe(`create_pulse_animation`, () => {
 
 // optimistic until an observer reports, and back to on screen once detached, since no
 // observer gates it any more
-test(`create_on_screen follows its observer and resets on detach`, async () => {
+test(`create_on_screen follows its observer and resets on detach`, () => {
   vi.stubGlobal(`IntersectionObserver`, FakeIntersectionObserver)
   const on_screen = create_on_screen()
   const node = document.createElement(`div`)
   const detach = on_screen.attach(node)
   expect(on_screen.current).toBe(true)
   trigger_intersection(node, false)
-  await Promise.resolve() // the observer's initial report must not override the verdict
   expect(on_screen.current).toBe(false)
   detach?.()
   expect([on_screen.current, intersection_callbacks.size]).toEqual([true, 0])
