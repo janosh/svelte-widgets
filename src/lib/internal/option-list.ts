@@ -6,6 +6,10 @@ import { virtual_window } from '../virtual'
 export const option_disabled = (option: Option): boolean =>
   Boolean(is_object(option) && option.disabled)
 
+// Match Map and Set membership, including NaN and signed zero.
+export const same_value_zero = (left: unknown, right: unknown): boolean =>
+  left === right || (Number.isNaN(left) && Number.isNaN(right))
+
 // Filters call this per option with the same query, so reuse the last prepared matcher.
 let last_matcher = { search: ``, fuzzy: true, matches: (_text: string) => true }
 export const option_matches = (option: Option, search: string, fuzzy = true): boolean => {
@@ -115,7 +119,8 @@ export const create_render_keys = () => {
     return (key: unknown): unknown => {
       const n_repeats = counts.get(key) ?? 0
       counts.set(key, n_repeats + 1)
-      if (n_repeats === 0) return key
+      // Svelte checks key stability with ===, which fails even for the same NaN.
+      if (n_repeats === 0 && !Number.isNaN(key)) return key
       const symbols = repeat_keys.get(key) ?? []
       repeat_keys.set(key, symbols)
       return (symbols[n_repeats] ??= Symbol(`repeat-${n_repeats}`))

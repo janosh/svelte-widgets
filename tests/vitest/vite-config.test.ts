@@ -8,6 +8,7 @@ test(`overrides merge into their section without dropping the rest`, () => {
   expect(merged.staged).toEqual({ ...defaults.staged, '*': `codespell` })
   expect(merged.fmt).toEqual({ ...defaults.fmt, printWidth: 95 })
   expect(merged.lint).toEqual(defaults.lint) // untouched section
+  expect(defaults.lint.rules[`@typescript-eslint/consistent-return`]).not.toBe(`off`)
   // arrays still replace wholesale — `ignorePatterns: [...]` means exactly that
   expect(
     make_config({ lint: { ignorePatterns: [`static/**`] } }).lint.ignorePatterns,

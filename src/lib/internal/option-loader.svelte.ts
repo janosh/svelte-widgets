@@ -1,6 +1,5 @@
 import { tick, untrack } from 'svelte'
 import type { LoadOptions, LoadOptionsConfig, Option, OptionListProps } from '../types'
-import { merge_defaults } from '../labels'
 import { make_change_detector, to_error } from '../utils'
 
 // Owns cancellation, pagination, retry and query scheduling for option-based controls.
@@ -30,10 +29,8 @@ export function create_option_loader<T extends Option>(get: {
     if (!load_options) return null
     const load_config: LoadOptionsConfig<T> =
       typeof load_options === `function` ? { fetch: load_options } : load_options
-    return merge_defaults(
-      { fetch: load_config.fetch, debounce_ms: 300, batch_size: 50, on_open: true },
-      load_config,
-    )
+    const { fetch, debounce_ms = 300, batch_size = 50, on_open = true } = load_config
+    return { fetch, debounce_ms, batch_size, on_open }
   })
 
   const loader = $state({

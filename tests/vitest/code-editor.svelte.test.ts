@@ -436,14 +436,21 @@ test(`native input, selection, history, commands, and backend deltas share the m
   textarea.setSelectionRange(textarea.value.length, textarea.value.length)
   const no_op_dedent = press_key(textarea, `Tab`, { shiftKey: true })
   expect([no_op_dedent.defaultPrevented, model.revision]).toEqual([true, 11])
-  const parent_escape = vi.fn(() => true)
-  const unregister = escape_layer(parent_escape)
-  onTestFinished(unregister)
-  textarea.focus()
-  expect(press_key(textarea, `Escape`).defaultPrevented).toBe(true)
-  expect(press_key(textarea, `Tab`).defaultPrevented).toBe(false)
-  expect(parent_escape).not.toHaveBeenCalled()
 })
+
+test.each([`light`, `open`, `closed`] as const)(
+  `Escape releases Tab without dismissing the outer layer in a %s tree`,
+  async (mode) => {
+    const { textarea, model } = await mount_editor(DEMO_TEXT, {}, tree_target(mode))
+    const parent_escape = vi.fn(() => true)
+    onTestFinished(escape_layer(parent_escape))
+    textarea.focus()
+    expect(press_key(textarea, `Escape`, { composed: true }).defaultPrevented).toBe(true)
+    expect(press_key(textarea, `Tab`, { composed: true }).defaultPrevented).toBe(false)
+    expect(model.text()).toBe(DEMO_TEXT)
+    expect(parent_escape).not.toHaveBeenCalled()
+  },
+)
 
 test(`save preserves disk format, external transactions sync, and model replacement reopens`, async () => {
   const first = create_editor_model({

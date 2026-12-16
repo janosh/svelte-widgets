@@ -131,6 +131,12 @@ describe(`draggable`, () => {
   it.each([
     [`ignores element bounds that generate no box`, {}, boxless, [`20px`, `40px`]],
     [
+      `ignores parent bounds that generate no box`,
+      {},
+      `parent` as const,
+      [`20px`, `40px`],
+    ],
+    [
       `pins the leading edge when the node is larger than its bounds`,
       { width: 150, height: 100 },
       new DOMRect(0, 0, 100, 80),
@@ -138,6 +144,11 @@ describe(`draggable`, () => {
     ],
   ])(`%s`, (_desc, size, bounds, expected) => {
     const element = create_fixed_box({ left: 10, top: 20, ...size })
+    if (bounds === `parent`) {
+      const parent = create_element()
+      mock_rect(parent, { left: 0, top: 0, width: 0, height: 0 })
+      parent.append(element)
+    }
     attach_draggable(element, { bounds })
     drag(element, [5, 5], [15, 25])
     expect(position(element)).toEqual(expected)

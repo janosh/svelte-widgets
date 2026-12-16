@@ -318,9 +318,12 @@ describe(`tooltip manager`, () => {
       )
       observer.observe(doc_query(`.custom-tooltip`), { childList: true })
       onTestFinished(() => observer.disconnect())
+      content.scrollTop = 80
       element.setAttribute(attribute, `After`)
-      await vi.advanceTimersByTimeAsync(20)
+      await Promise.resolve()
       expect(visible_text()).toBe(`After`)
+      await vi.advanceTimersByTimeAsync(20)
+      expect(content.scrollTop).toBe(80)
       expect(removed).not.toContain(content)
     },
   )
@@ -610,15 +613,18 @@ describe(`tooltip manager`, () => {
   it(`recycles one node across owners, moving only its own aria-describedby token`, () => {
     const { element: first } = register_tooltip(``, { content: `First` })
     const { element: second } = register_tooltip(`Second`)
-    first.setAttribute(`aria-describedby`, `help error`)
+    first.setAttribute(`aria-describedby`, `help help error`)
 
     pointer_over(first)
     const shared = visible_tooltip()
-    expect(first.getAttribute(`aria-describedby`)).toBe(`help error ${shared.id}`)
+    const content = doc_query(`.tooltip-content`)
+    content.scrollTop = 80
+    expect(first.getAttribute(`aria-describedby`)).toBe(`help help error ${shared.id}`)
     pointer_over(second)
     expect(visible_tooltip()).toBe(shared)
+    expect(doc_query(`.tooltip-content`).scrollTop).toBe(0)
     expect(shared.textContent).toBe(`Second`)
-    expect(first.getAttribute(`aria-describedby`)).toBe(`help error`)
+    expect(first.getAttribute(`aria-describedby`)).toBe(`help help error`)
     expect(second.getAttribute(`aria-describedby`)).toBe(shared.id)
     pointer_out(second)
     expect(second.hasAttribute(`aria-describedby`)).toBe(false)

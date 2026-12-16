@@ -1330,10 +1330,20 @@ describe(`DataTable`, () => {
     })
   })
 
-  it(`row selection skips on_row_click, preserves IDs across row replacement, tracks full selection, then clears it`, async () => {
-    const state = $state({ data: sample_data, selected_ids: [] as string[] })
+  it(`checkbox clicks and keys preserve numeric IDs and skip on_row_click`, async () => {
+    const state = $state({ selected_ids: [] as RowId[] })
     const on_row_click = vi.fn()
-    mount_sample({ show_row_select: true, row_key: `Model`, on_row_click }, state)
+    mount_sample({ show_row_select: true, row_key: `Value`, on_row_click }, state)
+    const checkbox = select_boxes()[1]
+    await click(checkbox)
+    await press(checkbox, ` `)
+    expect(state.selected_ids).toEqual([200])
+    expect(on_row_click).not.toHaveBeenCalled()
+  })
+
+  it(`preserves selection across row replacement and tracks select-all and clear`, async () => {
+    const state = $state({ data: sample_data, selected_ids: [] as string[] })
+    mount_sample({ show_row_select: true, row_key: `Model` }, state)
     const checkboxes = [...select_boxes()]
     // every checkbox is named: a bare one reads as "checkbox" to a screen reader
     const label = (box: HTMLInputElement) => box.getAttribute(`aria-label`)
@@ -1380,10 +1390,6 @@ describe(`DataTable`, () => {
     await click(`.selection-badge`)
     expect(state.selected_ids).toEqual([])
     expect(document.querySelectorAll(`tr.selected`)).toHaveLength(0)
-    // the clicks and keys a checkbox bubbles into its row must not fire on_row_click too, or
-    // a toggling row action undoes the checkbox
-    await press(checkboxes[0], ` `)
-    expect(on_row_click).not.toHaveBeenCalled()
   })
 
   it(`Shift+click adds and removes sort keys and a plain click replaces them`, async () => {

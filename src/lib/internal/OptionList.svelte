@@ -12,6 +12,7 @@
     next_option_index,
     option_disabled,
     option_matches,
+    same_value_zero,
   } from './option-list'
   import { OptionView } from './option-view.svelte.ts'
   import OptionRows from './OptionRows.svelte'
@@ -103,18 +104,15 @@
     matching_options = matching
   })
   const view = new OptionView<Item>(`OptionList`, {
+    matching: () => matching,
+    grouping: () => ({ collapsed_groups, group_sort_order, ungrouped_position }),
+    limits: () => ({ collapsible_groups, max_options }),
+    key: () => key,
+    base_id: () => base_id,
+    virtual_list: () => virtual_list,
     config: () => ({
       options,
-      matching,
-      key,
-      base_id,
       load_options,
-      max_options,
-      virtual_list,
-      collapsed_groups,
-      collapsible_groups,
-      group_sort_order,
-      ungrouped_position,
       sticky_group_headers,
       on_group_toggle,
       on_collapse_all,
@@ -137,11 +135,23 @@
     const requested_option = active_option
     const parent_changed = requested_option !== previous_option
     const option_changed = requested_option !== null && parent_changed
-    // previous_key is only set once a run has recorded previous_options
-    const items_changed = items !== previous_options && previous_key !== undefined
-    if (active_index === previous_index && (option_changed || items_changed)) {
-      const active_key = option_changed ? key(requested_option) : previous_key
-      const found = items.findIndex((item) => key(item) === active_key)
+    const target = option_changed ? requested_option : written_option
+    if (
+      target !== null &&
+      active_index === previous_index &&
+      (option_changed || items !== previous_options)
+    ) {
+      // An append or reorder can leave several rows with the same key. Prefer the
+      // actual row and preserve its position across a refresh that replaces every item.
+      const index = active_index ?? -1
+      const current = items[index]
+      let found = current === target ? index : items.indexOf(target)
+      if (found === -1) {
+        const active_key = option_changed ? key(target) : previous_key
+        const matches = (item: Item) => same_value_zero(key(item), active_key)
+        found =
+          current !== undefined && matches(current) ? index : items.findIndex(matches)
+      }
       active_index = found === -1 ? null : found
     }
     const current = active_index === null ? undefined : items[active_index]

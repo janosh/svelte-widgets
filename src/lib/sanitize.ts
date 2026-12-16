@@ -59,8 +59,7 @@ function cut_spans(html: string, opener_re: RegExp): string {
   const closer_res = new Map<string | undefined, RegExp | null>() // null: no closer left
   let out = ``
   let last = 0
-  for (const opener of html.matchAll(opener_re)) {
-    if (opener.index < last) continue
+  for (let opener = opener_re.exec(html); opener; opener = opener_re.exec(html)) {
     const block = opener.groups?.block.toLowerCase()
     let closer_re = closer_res.get(block)
     if (closer_re === null) continue
@@ -71,6 +70,7 @@ function cut_spans(html: string, opener_re: RegExp): string {
     if (!closer) continue
     out += html.slice(last, opener.index)
     last = closer.index + closer[0].length
+    opener_re.lastIndex = last
   }
   return out + html.slice(last)
 }

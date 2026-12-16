@@ -34,11 +34,35 @@ test(`scrolling the active row out of the virtual window drops the active descen
 })
 
 // Svelte's each_key_duplicate used to throw on mount; MultiSelect already rendered both rows
-test(`options sharing a key each get a row`, () => {
+test(`options sharing a key keep the active row through prop changes and reordering`, async () => {
   const same_key = [`first`, `second`].map((label) => ({ label, value: `same` }))
-  mount_test(OptionList, { options: same_key, on_execute: () => {} })
+  const key = vi.fn(() => `same`)
+  const props = $state({ id: `before`, options: same_key, key, on_execute: vi.fn() })
+  mount_test(OptionList, props)
   const rows = [...document.querySelectorAll(`li[role=option]`)]
   expect(rows.map((row) => row.textContent)).toEqual([`first`, `second`])
+  const input = get_input()
+  press_key(input, `ArrowDown`)
+  await tick()
+  key.mockClear()
+  props.id = `after`
+  await tick()
+  expect(key).not.toHaveBeenCalled()
+  expect(doc_query(`li.active`)).toBe(rows[1])
+  expect(input.getAttribute(`aria-activedescendant`)).toBe(`after-opt-1`)
+  props.options.push({ label: `third`, value: `same` })
+  await tick()
+  expect(doc_query(`li.active`).textContent).toBe(`second`)
+  props.options.unshift({ label: `zero`, value: `same` })
+  await tick()
+  expect(doc_query(`li.active`).textContent).toBe(`second`)
+  props.options = props.options.map((item) => ({ ...item }))
+  await tick()
+  press_key(input, `Enter`)
+  expect(props.on_execute).toHaveBeenCalledExactlyOnceWith({
+    label: `second`,
+    value: `same`,
+  })
 })
 
 // a new query empties the loaded batch first, which briefly leaves active_index past the rows

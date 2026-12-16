@@ -515,6 +515,11 @@ test.each([
   }
 })
 
+test(`validates plain JS fence settings even without example rendering`, async () => {
+  const result = await create_markdown().parse(`\`\`\`js unsupported\nx\n\`\`\``)
+  expect(result).toMatchObject({ ok: false, diagnostics: [{ code: `fence` }] })
+})
+
 // a range ends before trailing whitespace, which Marked keeps in nested raws only
 test.each([
   [`# H\n\nx`, `# H`],

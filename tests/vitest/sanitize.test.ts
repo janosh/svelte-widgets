@@ -330,6 +330,7 @@ describe(`sanitize_html_ssr escapes unterminated markup`, () => {
 
   test.each([
     [`a<script>alert(1)</script>b`, `ab`],
+    [`a<script><script>x</script>b<script>y</script>c`, `abc`],
     [`a<SCRIPT type="x">alert(1)</script >b<style>p{}</style>c`, `abc`],
     [`<script>x</script><script>y`, `y`], // the unclosed tag is dropped, its text kept
     [`<style>a</style><script>b`, `b`],

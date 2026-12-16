@@ -170,11 +170,52 @@ describe(`slugify_heading`, () => {
     expect([`foo`, `foo`].map((base_id) => unique_heading_id(base_id, used_ids))).toEqual(
       [`foo-3`, `foo-5`],
     )
+    used_ids.delete(`foo-2`)
+    used_ids.add(`other`) // unchanged size, but a hole before the last suffix
+    expect(unique_heading_id(`foo`, used_ids)).toBe(`foo-2`)
+    expect(used_ids.has(`foo-6`)).toBe(false)
     used_ids.clear()
     expect([`foo`, `foo`].map((base_id) => unique_heading_id(base_id, used_ids))).toEqual(
       [`foo`, `foo-1`],
     )
     expect(unique_heading_id(``, new Set([`section`]))).toBe(`section-1`)
+  })
+
+  it(`tracks external insertions and invalidates every base after a deletion`, () => {
+    const ids = new Set([`a`, `a-1`, `b`, `b-1`])
+    const reserve = (base: string) => unique_heading_id(base, ids)
+    expect([`a`, `b`, `a`, `b`].map(reserve)).toEqual([`a-2`, `b-2`, `a-3`, `b-3`])
+    ids.add(`b-4`)
+    expect(reserve(`b`)).toBe(`b-5`)
+    ids.delete(`a-2`)
+    ids.delete(`b-2`)
+    expect([reserve(`a`), reserve(`b`)]).toEqual([`a-2`, `b-2`])
+    expect([...ids].slice(-2)).toEqual([`a-2`, `b-2`])
+    expect(reserve(`a`)).toBe(`a-4`)
+    ids.clear()
+    ids.add(`a`).add(`a-1`).add(`a-3`)
+    expect(reserve(`a`)).toBe(`a-2`)
+  })
+
+  it(`avoids recounting every preceding suffix for repeated headings`, () => {
+    const ids = new Set<string>()
+    const has = vi.spyOn(ids, `has`)
+    for (let idx = 0; idx < 1000; idx++) unique_heading_id(`fixes`, ids)
+    expect(ids.size).toBe(1000)
+    expect(ids.has(`fixes-999`)).toBe(true)
+    expect(has.mock.calls.length).toBeLessThan(4000)
+  })
+
+  it(`only writes the final id to a set with observable mutations`, () => {
+    const ids = new Set([`a`, `a-1`])
+    const add = vi.spyOn(ids, `add`)
+    unique_heading_id(`a`, ids)
+    unique_heading_id(`a`, ids)
+    ids.delete(`a-2`)
+    ids.add(`other`)
+    add.mockClear()
+    expect(unique_heading_id(`a`, ids)).toBe(`a-2`)
+    expect(add).toHaveBeenCalledExactlyOnceWith(`a-2`)
   })
 })
 

@@ -380,6 +380,20 @@ describe(`folding`, () => {
     expect(expanded_paths()).toEqual([``])
   })
 
+  it(`matching the root itself leaves later automatic folding intact`, async () => {
+    let value = $state<string | number[]>(`needle`)
+    mount_tree({
+      get value() {
+        return value
+      },
+    })
+    await type_search(`needle`, `1 of 1`)
+    await type_search(``)
+    value = Array.from({ length: 12 }, (_, idx) => idx)
+    await tick()
+    expect(paths_of(`.json-node`)).toEqual([``])
+  })
+
   // an unlabeled root's path is empty, and 12 items auto-fold it
   it(`expand all and search open a folded unlabeled root`, async () => {
     const value = Array.from({ length: 12 }, (_, idx) => ({ name: `item ${idx}` }))

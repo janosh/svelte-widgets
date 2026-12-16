@@ -227,6 +227,9 @@ export const escape_layer = (
     return true
   }
   if (!node) return push_escape_layer(layer)
+  // document.activeElement stops at a closed shadow host. The node's own root
+  // can still report focus inside it.
+  const focused = () => is_active_element(node) || focus_within(node)
   let release: (() => void) | undefined
   const stop = () => {
     release?.()
@@ -237,7 +240,7 @@ export const escape_layer = (
     release = push_escape_layer((event) => {
       // Focus can leave without a focusout reaching the node (a focused descendant hidden
       // via display: none or removed), so drop the stale hold and pass the key on.
-      if (focus_within(node)) return layer(event)
+      if (focused()) return layer(event)
       stop()
       return false
     })
@@ -252,7 +255,7 @@ export const escape_layer = (
     },
     { signal },
   )
-  if (focus_within(node)) claim()
+  if (focused()) claim()
   return () => {
     listeners.abort()
     stop()

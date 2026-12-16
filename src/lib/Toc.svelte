@@ -679,7 +679,8 @@
       // move DOM focus along, else the previously focused link's keydown handler hijacks
       // the next Enter/Space (tab -> arrow -> Enter)
       focus_toc_item(toc_items[next_idx])
-      const { id: next_id } = heading_data[next_idx]
+      // Focusing an item can synchronously remove it.
+      const next_id = heading_data[next_idx]?.id
       active_heading = heading_list.find(({ id }) => id === next_id) ?? null
     } else if (activates) {
       const link = toc_item

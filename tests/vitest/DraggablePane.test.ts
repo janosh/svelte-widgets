@@ -575,16 +575,17 @@ describe(`DraggablePane`, () => {
   // above the toggle: below it the tooltip would cover the pane it opens (and intercept clicks
   // there), beside it the neighboring toolbar buttons. Below only without room above, never beside.
   test.each([
-    [`room above`, 40, `top`, { open_pane: `Bereich öffnen` }, `Bereich öffnen`],
+    [false, 40, `top`, { open_pane: `Bereich öffnen` }, `Bereich öffnen`],
+    [true, 40, `top`, {}, `Close pane`],
     // an omitted key keeps the English default
-    [`at the viewport's top edge`, 0, `bottom`, {}, `Open pane`],
+    [false, 0, `bottom`, {}, `Open pane`],
   ])(
-    `the shut toggle's tooltip (%s: %s) opens at its %s; labels %j name it %s`,
-    async (_label, y, placement, labels, expected) => {
+    `toggle tooltip with open=%s and %s px above appears at the %s`,
+    async (open, top, placement, labels, expected) => {
       mock_viewport()
-      const { toggle } = await setup({ labels })
+      const { toggle } = await setup({ labels, open })
       toggle.getBoundingClientRect = () =>
-        DOMRect.fromRect({ x: 900, y, width: 24, height: 24 })
+        DOMRect.fromRect({ x: 900, y: top, width: 24, height: 24 })
       expect(toggle.getAttribute(`aria-label`)).toBe(expected)
       expect(await tooltip_text(toggle)).toBe(expected)
       expect(doc_query(`.custom-tooltip`).getAttribute(`data-placement`)).toBe(placement)

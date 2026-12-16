@@ -806,6 +806,20 @@ test.each([
   expect(props.toc_items?.filter(Boolean)).toHaveLength(count - (removed_id ? 1 : 0))
 })
 
+test(`arrow navigation tolerates a target removed by its focus handler`, async () => {
+  set_headings(2)
+  mock_active_heading(`heading-1`)
+  const items = $state(heading_items(2))
+  await mount_toc({ items })
+  const [first, second] = document.querySelectorAll<HTMLAnchorElement>(`aside.toc li > a`)
+  first.focus()
+  second.addEventListener(`focus`, () => items.pop())
+  press_key(first, `ArrowDown`)
+  await tick()
+  expect([...document.querySelectorAll(`aside.toc li > a`)]).toHaveLength(1)
+  expect(doc_query(`aside.toc li > a`)).toBe(first)
+})
+
 test(`moving the active heading re-runs only the two rows it moves between`, async () => {
   set_headings(8)
   set_window_width(1200)
@@ -1397,6 +1411,13 @@ describe(`Element Prop Bags`, () => {
         expect(element.getAttribute(name)).toBe(value)
     },
   )
+
+  test(`open_button_props can disable a toggle with headings`, async () => {
+    set_headings(1)
+    set_window_width(500)
+    await mount_toc({ open_button_props: { disabled: true } })
+    expect(doc_query<HTMLButtonElement>(`aside.toc > button`).disabled).toBe(true)
+  })
 
   test(`open_button_props merge into the toggle, whose click their onclick can cancel`, async () => {
     set_headings(1)

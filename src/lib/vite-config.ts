@@ -132,9 +132,6 @@ const lint: SharedConfig[`lint`] = {
     '@typescript-eslint/no-unsafe-type-assertion': `off`,
     '@typescript-eslint/restrict-template-expressions': `off`,
     'no-await-in-loop': `off`,
-    // since vite-plus 1.10 it also flags `return void_call()` as an early exit of a void function;
-    // strict TypeScript already rejects paths that miss a value the return type needs
-    '@typescript-eslint/consistent-return': `off`,
     // permit sorting fresh/local arrays as a standalone statement
     'eslint-plugin-unicorn/no-array-sort': [`error`, { allowExpressionStatement: true }],
     // `.map((item) => ({ ...item, key }))` is the idiomatic immutable update for small arrays

@@ -1548,6 +1548,26 @@ describe(`keep_selected_in_dropdown feature`, () => {
   const click_keep_selected_option = (option: HTMLElement, mode: KeepSelectedMode) =>
     click(mode === `checkboxes` ? option.querySelector(`.option-checkbox`) : option)
 
+  test.each([
+    [`signed zero key`, 0, -0],
+    [`signed zero label`, { label: 0, value: 1 }, { label: -0, value: 1 }],
+    [`NaN key`, { label: `same`, value: NaN }, { label: `same`, value: NaN }],
+  ] as const)(`removes a selected duplicate with a %s`, async (_, option, selected) => {
+    const on_remove = vi.fn()
+    mount_multiselect({
+      options: [option],
+      value: [selected],
+      duplicates: true,
+      keep_selected_in_dropdown: `plain`,
+      open: true,
+      on_remove,
+    })
+    const [row] = option_rows()
+    expect(row.classList.contains(`selected`)).toBe(true)
+    await click(row)
+    expect(on_remove).toHaveBeenCalledExactlyOnceWith({ option: selected, selected: [] })
+  })
+
   test.each(
     keep_selected_modes.flatMap((mode) =>
       [false, true].map((colliding_keys) => ({ mode, colliding_keys })),
@@ -2261,6 +2281,13 @@ describe(`select_all_option feature`, () => {
 
   test.each<[string, MultipleProps, string, string, string[]]>([
     [`removes every option`, {}, `Select all`, `Deselect all`, []],
+    [
+      `rounds a fractional minimum up for both callbacks`,
+      { min_select: 1.5 },
+      `Select all`,
+      `Deselect all`,
+      [`a`, `b`],
+    ],
     [
       `keeps the min_select floor`,
       { min_select: 1 },

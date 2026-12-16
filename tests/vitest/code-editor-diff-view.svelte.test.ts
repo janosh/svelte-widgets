@@ -47,6 +47,19 @@ const insert = (line_no: number, text: string) =>
 const replace = (line_no: number, old_text: string, new_text: string) =>
   diff_row(`replace`, diff_line(line_no, old_text), diff_line(line_no, new_text))
 
+// A backend can expose its rows through prototype accessors.
+class Replacement implements DiffRow {
+  get kind(): RowKind {
+    return `replace`
+  }
+  get old() {
+    return diff_line(2, `was here`)
+  }
+  get new() {
+    return diff_line(2, `is here`)
+  }
+}
+
 const diff_result = (overrides: Partial<DiffResult> = {}): DiffResult => ({
   hunks: [],
   added: 0,
@@ -180,7 +193,7 @@ describe(`rows and layouts`, () => {
   test(`toggles between unified and split without duplicating context`, async () => {
     const rows = [
       diff_row(`equal`, diff_line(1, `keep me`), diff_line(1, `keep me`)),
-      replace(2, `was here`, `is here`),
+      new Replacement(),
       diff_row(`delete`, diff_line(3, `dropped`), null),
       insert(3, `arrived`),
     ]

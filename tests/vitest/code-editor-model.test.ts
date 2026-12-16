@@ -187,7 +187,8 @@ test.each([3, 1026])(
   `match iteration stops scanning when the caller stops (query length %s)`,
   (length) => {
     const query = length === 3 ? `foo` : `😀${`a`.repeat(length - 2)}`
-    const text = `${`${query} `.repeat(600)}${`tail `.repeat(20_000)}`
+    // Both matchers must yield past the editor UI's 5,000-result cap.
+    const text = `${`${query} `.repeat(5001)}${`tail `.repeat(20_000)}`
     const model = model_of(text)
     const slice_spy = vi.spyOn(model, `slice`)
     const iterator = iterate_editor_matches(model, query)
@@ -210,7 +211,7 @@ test.each([3, 1026])(
       Math.max(...slice_spy.mock.calls.map(([_from, to = model.length]) => to)),
     ).toBeLessThan(model.length)
     expect(iterator.next()).toEqual({ done: true, value: undefined })
-    expect(find_editor_matches(model, query)).toHaveLength(600)
+    expect(find_editor_matches(model, query)).toHaveLength(5001)
   },
 )
 test.each([1023, 1024, 1025])(

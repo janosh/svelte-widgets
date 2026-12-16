@@ -162,7 +162,7 @@
 
   // The containers `path` sits in, outermost first
   const get_containers = (path: string): string[] => [
-    ...(root_label ? [] : [root_path]), // an unlabeled root isn't listed
+    ...(!root_label && path !== root_path ? [root_path] : []),
     ...get_ancestor_paths(path, root_path),
   ]
 
@@ -230,17 +230,16 @@
     set_collapsed(get_descendants(path), (descendant) => descendant !== path)
 
   // Collapse every expandable path at depth >= level and force-expand the rest. Collapsing all
-  // leaves an unlabeled root (whose path isn't listed) as it is.
+  // restores automatic folding for an unlabeled root (whose path isn't listed).
   function collapse_to_level(level: number): void {
     const expanded = collect_all_paths(value, root_path, level)
-    const shown = new Set(expanded)
-    const deeper =
+    if (!root_label && level > 0) expanded.push(root_path)
+    force_expanded = new SvelteSet(expanded)
+    collapsed_paths = new SvelteSet(
       level === Infinity
         ? []
-        : collect_all_paths(value, root_path).filter((path) => !shown.has(path))
-    if (!root_label && level > 0) expanded.push(root_path)
-    collapsed_paths = new SvelteSet(deeper)
-    force_expanded = new SvelteSet(expanded)
+        : collect_all_paths(value, root_path).filter((path) => !force_expanded.has(path)),
+    )
     hoist_hidden_focus()
   }
   const expand_all = () => collapse_to_level(Infinity)

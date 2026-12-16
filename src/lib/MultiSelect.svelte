@@ -11,6 +11,7 @@
     option_disabled as is_disabled,
     option_matches,
     reject_config,
+    same_value_zero,
   } from './internal/option-list'
   import { OptionView } from './internal/option-view.svelte.ts'
   import { create_key_selector } from './internal/key-selector.svelte.ts'
@@ -403,17 +404,28 @@
   // scanning the selection for every dropdown row or bulk candidate.
   const option_bag = (items: Option[]) => {
     const counts = new Map<unknown, Map<unknown, number>>()
-    const shift = (opt: Option, change: 1 | -1): number => {
-      const by_label = counts.get(key(opt)) ?? new Map<unknown, number>()
-      const count = by_label.get(get_label(opt)) ?? 0
-      counts.set(key(opt), by_label.set(get_label(opt), Math.max(0, count + change)))
-      return count
+    for (const item of items) {
+      const item_key = key(item)
+      const label = get_label(item)
+      let by_label = counts.get(item_key)
+      if (!by_label) {
+        by_label = new Map()
+        counts.set(item_key, by_label)
+      }
+      by_label.set(label, (by_label.get(label) ?? 0) + 1)
     }
-    for (const item of items) shift(item, 1)
     return {
       has: (opt: Option) => (counts.get(key(opt))?.get(get_label(opt)) ?? 0) > 0,
       // uses up one occurrence, false when none is left
-      take: (opt: Option) => shift(opt, -1) > 0,
+      take: (opt: Option) => {
+        const by_label = counts.get(key(opt))
+        if (!by_label) return false
+        const label = get_label(opt)
+        const count = by_label.get(label)
+        if (!count) return false
+        by_label.set(label, count - 1)
+        return true
+      },
     }
   }
   const selected_bag = $derived(option_bag(selected))
@@ -431,22 +443,19 @@
   // identity check for single options, as in option_bag
   const is_same_option = (opt_a: Option | null | undefined, opt_b: Option): boolean =>
     opt_a != null &&
-    Object.is(key(opt_a), key(opt_b)) &&
-    Object.is(get_label(opt_a), get_label(opt_b))
+    same_value_zero(key(opt_a), key(opt_b)) &&
+    same_value_zero(get_label(opt_a), get_label(opt_b))
 
   const view = new OptionView<Option>(`MultiSelect`, {
+    matching: () => matching,
+    grouping: () => ({ collapsed_groups, group_sort_order, ungrouped_position }),
+    limits: () => ({ collapsible_groups, max_options }),
+    key: () => key,
+    base_id: () => base_id,
+    virtual_list: () => virtual_list,
     config: () => ({
       options,
-      matching,
-      key,
-      base_id,
       load_options,
-      max_options,
-      virtual_list,
-      collapsed_groups,
-      collapsible_groups,
-      group_sort_order,
-      ungrouped_position,
       sticky_group_headers,
       on_group_toggle,
       on_collapse_all,
@@ -459,6 +468,12 @@
   collapse_all_groups = view.collapse_all
   expand_all_groups = view.expand_all
   const rendered_options = $derived(view.navigable)
+  // Keep the anchor in keyboard order even when selecting it hides it from the dropdown.
+  const range_options = $derived(
+    matching === searched_options && max_options == null
+      ? rendered_options
+      : view.keyboard_order(searched_options),
+  )
   // `matching` scope needs the full local option set, which remote loading can't provide
   const matching_scope_unavailable = $derived(
     select_all_scope === `matching` && Boolean(load_options),
@@ -559,7 +574,9 @@
         // fall back to the key, but only when it identifies exactly one row
         const active_key = key(previous_option)
         const key_matches = rendered_options.flatMap((candidate, idx) =>
-          key(candidate) === active_key && !is_disabled(candidate) ? [idx] : [],
+          same_value_zero(key(candidate), active_key) && !is_disabled(candidate)
+            ? [idx]
+            : [],
         )
         if (key_matches.length === 1) preserved_idx = key_matches[0]
       }
@@ -675,7 +692,9 @@
     const option_key = key(option_to_add)
     // text (typed or pasted) never stands for an object option through its key
     const is_from_options = effective_options.some(
-      (opt) => key(opt) === option_key && is_object(opt) === is_object(option_to_add),
+      (opt) =>
+        same_value_zero(key(opt), option_key) &&
+        is_object(opt) === is_object(option_to_add),
     )
     const is_user_option =
       !is_from_options &&
@@ -766,7 +785,7 @@
       selected.findIndex((opt) =>
         duplicates === true
           ? is_same_option(opt, option_to_drop)
-          : key(opt) === key(option_to_drop),
+          : same_value_zero(key(opt), key(option_to_drop)),
       )
     const option_removed = selected[idx]
     if (option_removed === undefined) {
@@ -1181,7 +1200,7 @@
     const is_match = (opt: Option) =>
       duplicates === true ? target_bag.has(opt) : target_keys.has(key(opt))
     const matched = selected.filter(is_match)
-    const max_removals = selected.length - (min_select ?? 0)
+    const max_removals = selected.length - Math.ceil(min_select ?? 0)
     let n_protected = Math.max(0, matched.length - max_removals)
     const removed = matched.slice(n_protected)
     const kept = selected.filter((opt) => !is_match(opt) || n_protected-- > 0)
@@ -1208,18 +1227,24 @@
   ): boolean {
     // a row past max_options or gone from the list can't be a range endpoint; report it
     // unhandled so the caller still does a plain add rather than swallowing the click
-    if (!multi_select || !rendered_options.some((item) => is_same_option(item, target)))
+    if (
+      !multi_select ||
+      (!is_same_option(rendered_options[target_idx_hint ?? -1], target) &&
+        !rendered_options.some((item) => is_same_option(item, target)))
+    )
       return false
-    // includes a selected anchor that has left the dropdown
-    const visible_options = view.keyboard_order(searched_options)
+    // Applying a range can clear the filter. Resolve both ends in the original order.
+    const visible_options = range_options
     // the hint indexes the dropdown rows, an order-preserving subsequence, so the real
     // position is at or after it: that keeps indistinguishable rows on the clicked
     // occurrence. Look before it only if the hint overshot.
     const index_of = (option_to_find: Option, hint?: number | null): number => {
-      const matches = visible_options.flatMap((item, idx) =>
-        is_same_option(item, option_to_find) ? [idx] : [],
-      )
-      return matches.find((idx) => idx >= (hint ?? 0)) ?? matches.at(-1) ?? -1
+      const start = Math.min(hint ?? 0, visible_options.length)
+      for (let idx = start; idx < visible_options.length; idx++)
+        if (is_same_option(visible_options[idx], option_to_find)) return idx
+      for (let idx = start - 1; idx >= 0; idx--)
+        if (is_same_option(visible_options[idx], option_to_find)) return idx
+      return -1
     }
     const anchor_idx = range_anchor ? index_of(range_anchor.option, range_anchor.idx) : -1
     if (anchor_idx === -1) {

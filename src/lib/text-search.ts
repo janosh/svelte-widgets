@@ -8,7 +8,7 @@ import {
   splits_letter,
 } from './internal/text-fold'
 import { sync_owned_highlight } from './internal/owned-highlight'
-import { lower_bound } from './utils'
+import { evict_oldest, lower_bound } from './utils'
 
 // Block elements define match segments regardless of nested inline markup.
 export const DEFAULT_SEGMENT_SELECTOR =
@@ -113,14 +113,12 @@ const CLUSTER = /([!-~]+)(?!\p{M})|\s+|\P{M}\p{M}*|\p{M}+/gu
 const SHRINKS = new RegExp(`${DIACRITIC.source}|\\p{M}|\\s\\s|[^\\0-\\uFFFF]`, `u`)
 // Source bounds of hits in the normalized source. Hits end on a whole cluster (see
 // splits_letter), but one for a query of bare marks may start past its cluster's letter.
-const to_source_bounds = (
+const source_offsets = (
   source: string,
   keep_marks: boolean,
-  hits: MatchBounds[],
   // normalized lengths of [letter, whole cluster], kept across one search: normalizing is slow
   cluster_units: Map<string, [number, number]>,
-): MatchBounds[] => {
-  if (!hits.length) return hits
+) => {
   const starts: number[] = []
   const ends: number[] = []
   for (const { 0: cluster, 1: ascii_run, index } of source.matchAll(CLUSTER)) {
@@ -146,8 +144,18 @@ const to_source_bounds = (
       ends.push(cluster_end)
     }
   }
-  return hits.map(({ start, end }) => ({ start: starts[start], end: ends[end - 1] }))
+  return { starts, ends }
 }
+
+// Reuse expensive folds and offsets across keystrokes on short pages. Larger pages
+// would evict the entire cache on every pass. Never cache DOM nodes or long blocks.
+const FOLD_LIMIT = 512
+type FoldedText = {
+  text: string
+  keep_marks: boolean
+  offsets?: ReturnType<typeof source_offsets>
+}
+const folds = new Map<string, FoldedText>()
 
 // Binary-search cumulative node ends to avoid quadratic scans over tokenized blocks.
 const node_reaching = (nodes: SegmentNode[], min_end: number): SegmentNode => {
@@ -232,20 +240,30 @@ export const search_text = (
   // tables repeat cell texts across many rows
   const hits_by_text = new Map<string, MatchBounds[]>()
   const cluster_units = new Map<string, [number, number]>()
-  for (const { element, nodes, text } of text_segments(
-    root,
-    node_filter,
-    segment_selector,
-  )) {
+  const segments = text_segments(root, node_filter, segment_selector)
+  const find_hits = (text: string): MatchBounds[] => {
+    if (is_plain(text)) return match_bounds(text.toLowerCase(), normalized_query, fuzzy)
+    const cacheable = segments.length <= FOLD_LIMIT && text.length <= 1024
+    let folded = cacheable ? folds.get(text) : undefined
+    if (folded?.keep_marks !== keep_marks) {
+      folded = { text: normalize(text, keep_marks), keep_marks }
+      if (cacheable) {
+        evict_oldest(folds, FOLD_LIMIT)
+        folds.set(text, folded)
+      }
+    }
+    const hits = match_bounds(folded.text, normalized_query, fuzzy)
+    // Without SHRINKS no char can make up for one that grew, so equal length means no shift.
+    if (!hits.length || (folded.text.length === text.length && !SHRINKS.test(text)))
+      return hits
+    folded.offsets ??= source_offsets(text, keep_marks, cluster_units)
+    const { starts, ends } = folded.offsets
+    return hits.map(({ start, end }) => ({ start: starts[start], end: ends[end - 1] }))
+  }
+  for (const { element, nodes, text } of segments) {
     let hits = hits_by_text.get(text)
     if (!hits) {
-      const normalized = normalize(text, keep_marks)
-      const found = match_bounds(normalized, normalized_query, fuzzy)
-      // without SHRINKS no char can make up for one that grew, so equal length means no shift
-      hits =
-        normalized.length === text.length && !SHRINKS.test(text)
-          ? found
-          : to_source_bounds(text, keep_marks, found, cluster_units)
+      hits = find_hits(text)
       hits_by_text.set(text, hits)
     }
     for (const { start, end } of hits)

@@ -11,8 +11,8 @@ import {
   has_heading_anchor,
   heading_text,
   slugify_heading,
-  unique_heading_id,
 } from '../heading-anchors.ts'
+import { reserve_heading_id } from '../internal/heading-ids.ts'
 import {
   mask_svelte_expressions,
   opening_tag_end,
@@ -470,12 +470,13 @@ export function content_manifest(
   }
   visit(tokens, { text: normalized, offsets })
   const used_ids = new Set([...manifest.anchors.map(({ id }) => id), ...reserved_ids])
+  const next_suffixes = new Map<string, number>()
   for (const heading of headings.toSorted(
     (left, right) => left.range.start.offset - right.range.start.offset,
   )) {
     const base = slugify_heading(heading.text)
     if (heading.id === undefined && !base) continue
-    const id = heading.id ?? unique_heading_id(base, used_ids)
+    const id = heading.id ?? reserve_heading_id(base, used_ids, next_suffixes)
     const { token, insertion, link_insertion, ...content } = heading
     manifest.headings.push({ ...content, id })
     if (insertion !== undefined || link_insertion !== undefined) {

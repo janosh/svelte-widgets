@@ -1,5 +1,6 @@
 // Shared heading text, Markdown IDs, and opt-in dynamic DOM enhancement.
 import { decodeHTML } from 'entities/decode'
+import { reserve_heading_id } from './internal/heading-ids.ts'
 import {
   mask_svelte_expressions,
   strip_svelte_expressions,
@@ -56,27 +57,52 @@ export const slugify_heading = (text: string): string =>
     .replaceAll(/[^\p{L}\p{M}\p{N}_]+/gu, `-`)
     .replaceAll(/^-|-$/gu, ``) // trim leading/trailing dashes
 
-// The next suffix to try per base id, so a changelog repeating `### Fixes` per release doesn't
-// count up from 1 for each
-const next_suffixes = new WeakMap<Set<string>, Map<string, number>>()
+const id_cursors = new WeakMap<
+  Set<string>,
+  {
+    tail: SetIterator<string>
+    size: number
+    suffixes: Map<string, number>
+  }
+>()
 
-// Allocates and reserves an id in one step. Every heading-id producer shares this `-1`,
-// `-2`, ... collision policy, including collisions with already suffixed slugs.
+// Reserve the first free id, including holes left by earlier deletions.
 export function unique_heading_id(base_id: string, used_ids: Set<string>): string {
   const base = base_id || `section`
-  let id = base
-  if (used_ids.has(id)) {
-    const suffixes = next_suffixes.get(used_ids) ?? new Map<string, number>()
-    next_suffixes.set(used_ids, suffixes)
-    let suffix = suffixes.get(base) ?? 1
-    // the caller cleared or pruned the set since
-    if (!used_ids.has(`${base}-${suffix - 1}`)) suffix = 1
-    do id = `${base}-${suffix++}`
-    while (used_ids.has(id))
-    suffixes.set(base, suffix)
+  if (!used_ids.has(base)) {
+    used_ids.add(base)
+    return base
   }
-  used_ids.add(id)
-  return id
+  // Only a native Set can undo a tentative insertion without notifying observers.
+  if (
+    used_ids.add !== Set.prototype.add ||
+    used_ids.delete !== Set.prototype.delete ||
+    used_ids.values !== Set.prototype.values
+  )
+    return reserve_heading_id(base, used_ids)
+
+  let cursor = id_cursors.get(used_ids)
+  if (!cursor) {
+    // Avoid walking a large pre-filled set for a single collision.
+    if (!used_ids.has(`${base}-1`)) return reserve_heading_id(base, used_ids)
+    cursor = { tail: used_ids.values(), size: 0, suffixes: new Map() }
+    id_cursors.set(used_ids, cursor)
+  }
+  const id = reserve_heading_id(base, used_ids, cursor.suffixes)
+  // Set iterators see later insertions until exhausted. Stop at our new id, the
+  // last entry, so the next call sees only additions since this one. Counting
+  // those catches a deletion even if another insertion kept the size unchanged.
+  let expected = cursor.size
+  for (const added of cursor.tail) {
+    expected++
+    if (added === id) break
+  }
+  cursor.size = used_ids.size
+  if (expected === used_ids.size) return id
+
+  id_cursors.delete(used_ids)
+  used_ids.delete(id)
+  return reserve_heading_id(base, used_ids)
 }
 
 const link_svg = `<svg width="16" height="16" viewBox="0 0 16 16" aria-label="Link to heading" role="img"><path d="M7.775 3.275a.75.75 0 0 0 1.06 1.06l1.25-1.25a2 2 0 1 1 2.83 2.83l-2.5 2.5a2 2 0 0 1-2.83 0 .75.75 0 0 0-1.06 1.06 3.5 3.5 0 0 0 4.95 0l2.5-2.5a3.5 3.5 0 0 0-4.95-4.95l-1.25 1.25zm-4.69 9.64a2 2 0 0 1 0-2.83l2.5-2.5a2 2 0 0 1 2.83 0 .75.75 0 0 0 1.06-1.06 3.5 3.5 0 0 0-4.95 0l-2.5 2.5a3.5 3.5 0 0 0 4.95 4.95l1.25-1.25a.75.75 0 0 0-1.06-1.06l-1.25 1.25a2 2 0 0 1-2.83 0z" fill="currentColor"/></svg>`
@@ -151,6 +177,7 @@ export const heading_anchors =
     const add_anchors = () => {
       // ids already in the document, collected only once a heading lacks one
       let used_ids: Set<string> | undefined
+      const next_suffixes = new Map<string, number>()
       const headings = selector
         ? node.querySelectorAll(selector)
         : [...node.children].flatMap((child) =>
@@ -173,7 +200,7 @@ export const heading_anchors =
           const base_id = slugify_heading(text.trim())
           if (!base_id) continue
           used_ids ??= new Set([...document.querySelectorAll(`[id]`)].map(({ id }) => id))
-          heading.id = unique_heading_id(base_id, used_ids)
+          heading.id = reserve_heading_id(base_id, used_ids, next_suffixes)
         }
         if (anchor) anchor.href = fragment_href(heading.id)
         else

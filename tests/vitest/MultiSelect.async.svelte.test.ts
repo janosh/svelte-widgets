@@ -52,6 +52,19 @@ async function mount_deferred_open(
   return load
 }
 
+class Remote {
+  get on_open() {
+    return false
+  }
+  get batch_size() {
+    return 2
+  }
+  get debounce_ms() {
+    return 0
+  }
+  fetch = vi.fn(async () => ({ options: [], has_more: false }))
+}
+
 const reopen = () => mouseup(`div.multiselect`)
 
 // Dynamic options loading tests (https://github.com/janosh/svelte-widgets/discussions/342)
@@ -81,6 +94,19 @@ describe(`load_options feature`, () => {
     vi.spyOn(ul, `scrollTop`, `get`).mockReturnValue(250) // 500-250-200=50 < 100 threshold
     ul.dispatchEvent(new Event(`scroll`))
   }
+
+  test(`reads inherited loader settings on open and while typing`, async () => {
+    vi.useFakeTimers()
+    const load_options = new Remote()
+    mount_multiselect({ load_options, open: true })
+    await tick()
+    expect(load_options.fetch).not.toHaveBeenCalled()
+    await type_search_text(`abc`)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(load_options.fetch).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ search: `abc`, offset: 0, limit: 2 }),
+    )
+  })
 
   test.each([
     [`function shorthand`, null, 50],

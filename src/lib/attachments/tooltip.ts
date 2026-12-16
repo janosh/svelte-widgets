@@ -133,13 +133,11 @@ const aria_label_tooltip = (trigger: HTMLElement): string | null =>
 
 // Adds or removes one id among the trigger's other aria-describedby tokens
 const toggle_description = (element: Element, id: string, described: boolean): void => {
-  const tokens = new Set(
-    element.getAttribute(`aria-describedby`)?.split(/\s+/u).filter(Boolean),
-  )
-  if (tokens.has(id) === described) return
-  if (described) tokens.add(id)
-  else tokens.delete(id)
-  if (tokens.size > 0) element.setAttribute(`aria-describedby`, [...tokens].join(` `))
+  const tokens =
+    element.getAttribute(`aria-describedby`)?.split(/\s+/u).filter(Boolean) ?? []
+  if (tokens.includes(id) === described) return
+  const updated = described ? [...tokens, id] : tokens.filter((token) => token !== id)
+  if (updated.length) element.setAttribute(`aria-describedby`, updated.join(` `))
   else element.removeAttribute(`aria-describedby`)
 }
 
@@ -584,6 +582,8 @@ const create_tooltip_manager = (doc: Document) => {
       surface.setAttribute(`popover`, `manual`)
       surface.showPopover({ source: trigger })
     } else surface.removeAttribute(`popover`)
+    // A fresh tooltip starts at the top. Live updates keep the user's scroll position.
+    content_el.scrollTop = 0
     toggle_description(trigger, surface.id, true)
     opening.open = true
     active_observer.observe(trigger, {

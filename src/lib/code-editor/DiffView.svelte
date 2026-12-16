@@ -148,11 +148,12 @@
     const rows: DisplayRow[] = []
     if (!result) return rows
     const push_row = (row: Exclude<DisplayRow, { kind: `gap` }>) => {
-      if (row_layout === `side-by-side`) rows.push(row)
+      if (row_layout === `side-by-side`) return void rows.push(row)
+      const { kind, old, new: next } = row
       // Context appears once; changes appear delete then insert with one gutter each.
-      else if (row.kind !== `equal` && row.old && row.new)
-        rows.push({ ...row, new: null }, { ...row, old: null })
-      else if (row.old || row.new) rows.push(row)
+      if (kind !== `equal` && old && next)
+        rows.push({ kind, old, new: null }, { kind, old: null, new: next })
+      else if (old || next) rows.push(row)
     }
     const push_gap = (gap_idx: number, skipped: number, starts: [number, number]) => {
       if (skipped <= 0) return

@@ -28,6 +28,24 @@ const range_bounds = (range: StaticRangeInit): [string, number, string, number] 
 ]
 
 describe(`search_text`, () => {
+  it(`reuses folded text across queries without retaining stale offsets or nodes`, () => {
+    const root = render(`<p>Cafe\u0301 café</p>`)
+    for (const query of [`cafe`, `fé`, `fe`, `cafe`]) {
+      const initial = query.startsWith(`c`) ? 0 : 2
+      const ranges = ranges_of(root, query)
+      expect(
+        ranges.map(({ startOffset, endOffset }) => [startOffset, endOffset]),
+      ).toEqual([
+        [initial, 5],
+        [6 + initial, 10],
+      ])
+      expect(ranges[0].startContainer).toBe(root.firstElementChild?.firstChild)
+      root.innerHTML = `<p>Cafe\u0301 café</p>`
+    }
+    root.textContent = `Café`
+    expect(ranges_of(root, `cafe`)[0].endOffset).toBe(4)
+  })
+
   it.each([
     [`<li>ab<p>c<b>d</b></p></li>`, `cd`, `p`],
     [`<li>ab<p>cd</p>ef</li>`, `ef`, `li`],

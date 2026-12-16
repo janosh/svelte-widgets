@@ -316,6 +316,7 @@
   const NO_SPANS: SpanList = []
   // The current matches in a line. Serialized, so `keep_unchanged` compares it by value
   const line_matches = (line_from: number, line_length: number): string => {
+    if (!search_matches.length) return ``
     const matches: LineMatch[] = []
     for (
       let idx = lower_bound(
@@ -329,7 +330,7 @@
       const current = idx === current_match
       matches.push({ from: from - line_from, to: to - line_from, current })
     }
-    return JSON.stringify(matches)
+    return matches.length ? JSON.stringify(matches) : ``
   }
   type VisibleRow = {
     line_idx: number
@@ -358,8 +359,10 @@
     previous_rows = new Map(rows.map((row) => [row.line_idx, row]))
     return rows
   })
-  const row_tokens = ({ text, spans, matches }: VisibleRow): RenderedToken[] =>
-    mark_matches(render_tokens(text, spans), JSON.parse(matches))
+  const row_tokens = ({ text, spans, matches }: VisibleRow): RenderedToken[] => {
+    const tokens = render_tokens(text, spans)
+    return matches ? mark_matches(tokens, JSON.parse(matches)) : tokens
+  }
   // per-key, so moving the caret to another line re-runs only the two gutter rows it changes
   const is_caret_line = create_key_selector(() => caret_line)
   const total_height = $derived(line_count * line_height)
