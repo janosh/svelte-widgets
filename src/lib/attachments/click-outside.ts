@@ -89,17 +89,8 @@ const is_scrollbar_press = (event: Event): boolean => {
 // closes an outside trigger opened on the same gesture's pointerdown. Neither mode fixes
 // `open = !open` on the control itself — put those in `inside`.
 export const dismiss_on_outside_press = (options: DismissOptions = {}): (() => void) => {
-  const {
-    node,
-    callback,
-    disabled = false,
-    inside = [],
-    scope,
-    escape = false,
-    dismiss_on = `press`,
-  } = options
-
-  if (disabled) return () => {} // avoids registering an unused listener
+  const { node, callback, inside = [], scope } = options
+  if (options.disabled) return () => {} // avoids registering an unused listener
 
   const inside_nodes = [node, ...inside].filter((item) => item instanceof Element)
   // Empty entries would make the joined selector invalid and throw on every press
@@ -153,16 +144,16 @@ export const dismiss_on_outside_press = (options: DismissOptions = {}): (() => v
     dismiss({ focus_inside: false, via: `pointer`, event })
   }
 
-  const wait_for_release = dismiss_on === `release`
+  const wait_for_release = options.dismiss_on === `release`
   const listeners = new AbortController()
   const capture = { capture: true, signal: listeners.signal }
-  const press_event = wait_for_release ? `click` : `pointerdown`
-  document.addEventListener(press_event, handle_press, capture)
-  if (wait_for_release) {
+  if (!wait_for_release) document.addEventListener(`pointerdown`, handle_press, capture)
+  else {
+    document.addEventListener(`click`, handle_press, capture)
     document.addEventListener(`pointerdown`, remember_press, capture)
     document.addEventListener(`pointercancel`, forget_press, capture)
   }
-  const unregister_escape = escape
+  const unregister_escape = options.escape
     ? escape_layer(
         (event) => dismiss({ focus_inside: focus_is_inside(), via: `escape`, event }),
         { consume: true },

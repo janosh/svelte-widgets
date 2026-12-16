@@ -418,6 +418,25 @@ describe(`Masonry order modes`, () => {
     expect(as_columns()).toBe(`1 | 3`)
   })
 
+  // every loaded image resizes a card: rebuilding all columns each time re-measured every card
+  test(`order=balanced-stable keeps its columns without a rebuild when a card resizes`, async () => {
+    const get_id = vi.fn(Number)
+    mount_masonry({
+      items: make_items(6),
+      order: `balanced-stable`,
+      calc_cols: () => 3,
+      get_id,
+    })
+    await tick()
+    get_id.mockClear()
+    const [card] = item_els()
+    set_offset_height(card, 5000)
+    resize_observers.resize(card)
+    await tick()
+    expect(get_id).not.toHaveBeenCalled()
+    expect(as_columns()).toBe(`0,3 | 1,4 | 2,5`)
+  })
+
   test(`order=balanced-stable ignores zero estimated heights`, () => {
     mock_height = 0
     mount_masonry({

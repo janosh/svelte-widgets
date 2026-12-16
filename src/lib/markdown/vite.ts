@@ -12,22 +12,18 @@ import {
 import { is_markdown_file } from './meta.ts'
 import { source_map } from './source-map.ts'
 import type { ContentManifest } from './content.ts'
+import { evict_oldest } from '../utils.ts'
 
 // `page.md?toc` and `page.md?metadata` load as JSON modules from a parse, without
 // compiling the page component, so layouts can glob them without bundling every page.
 const QUERY_MODULES = [
   {
     query: `toc`,
-    prefix: `\0widgets-toc:`,
     emit: ({ manifest }: MarkdownDocument) =>
       manifest.headings.map(({ id, depth, text }) => ({ id, level: depth, title: text })),
   },
-  {
-    query: `metadata`,
-    prefix: `\0widgets-metadata:`,
-    emit: ({ metadata }: MarkdownDocument) => metadata,
-  },
-]
+  { query: `metadata`, emit: ({ metadata }: MarkdownDocument) => metadata },
+].map((module) => ({ ...module, prefix: `\0widgets-${module.query}:` }))
 const MODULE_ID = /\.widgets-example-[a-f\d]+-[a-f\d]+-\d+\.svelte(?:\?|$)/u
 
 const drop_examples = (modules: Map<string, string>, filename: string): void => {
@@ -90,22 +86,17 @@ export function markdown_vite(
         // so a burst larger than the cache cannot start duplicate computations.
         const pending = Promise.resolve()
           .then(() => highlight(code, language))
-          .then(
-            (result) => {
-              if (pending_highlights.get(key) !== pending) return result
-              pending_highlights.delete(key)
+          .then((result) => {
+            // unless closeBundle cleared the caches meanwhile
+            if (pending_highlights.get(key) === pending) {
+              evict_oldest(highlights, highlight_cache_size)
               highlights.set(key, result)
-              if (highlights.size > highlight_cache_size) {
-                const oldest = highlights.keys().next().value
-                if (oldest !== undefined) highlights.delete(oldest)
-              }
-              return result
-            },
-            (error: unknown) => {
-              if (pending_highlights.get(key) === pending) pending_highlights.delete(key)
-              throw error
-            },
-          )
+            }
+            return result
+          })
+          .finally(() => {
+            if (pending_highlights.get(key) === pending) pending_highlights.delete(key)
+          })
         pending_highlights.set(key, pending)
         return pending
       }),

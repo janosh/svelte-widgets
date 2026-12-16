@@ -172,6 +172,15 @@ describe(`slugify_heading`, () => {
       [`foo`, `foo`, `foo-1`].map((base_id) => unique_heading_id(base_id, used_ids)),
     ).toEqual([`foo`, `foo-1`, `foo-1-1`])
     expect([...used_ids]).toEqual([`foo`, `foo-1`, `foo-1-1`])
+    // skips ids added since the last collision
+    used_ids.add(`foo-2`).add(`foo-4`)
+    expect([`foo`, `foo`].map((base_id) => unique_heading_id(base_id, used_ids))).toEqual(
+      [`foo-3`, `foo-5`],
+    )
+    used_ids.clear()
+    expect([`foo`, `foo`].map((base_id) => unique_heading_id(base_id, used_ids))).toEqual(
+      [`foo`, `foo-1`],
+    )
     expect(unique_heading_id(``, new Set([`section`]))).toBe(`section-1`)
   })
 })

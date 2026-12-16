@@ -2677,6 +2677,47 @@ describe(`DataTable`, () => {
       expect(summary_cells()).toEqual(filtered)
     })
 
+    // parsed text is reused per row index across data updates, so a cell that changed, moved or
+    // dropped out must not keep the number of the text it replaced
+    it(`re-reads text cells whose row changed, moved or left`, async () => {
+      const score_rows = (...scores: string[]) =>
+        scores.map((Score, idx) => ({ Name: `row ${idx}`, Score }))
+      const column_prefs: Record<string, ColumnPrefs> = {
+        Score: { filter: { kind: `numeric`, min: 2 } },
+      }
+      const props = $state({
+        data: score_rows(`1 ± 0.1`, `2 ± 0.1`, `30 ± 0.1`),
+        columns: plain_columns(`Name`, `Score`),
+        summary: [`mean`, `count`] as SummaryStat[],
+        column_prefs,
+      })
+      mount_table(props)
+      for (const [scores, shown, mean] of [
+        [[`1 ± 0.1`, `2 ± 0.1`, `30 ± 0.1`], [`2 ± 0.1`, `30 ± 0.1`], `16`],
+        [[`1 ± 0.1`, `8 ± 0.1`, `30 ± 0.1`], [`8 ± 0.1`, `30 ± 0.1`], `19`], // same index, new text
+        [[`30 ± 0.1`, `1 ± 0.1`, `8 ± 0.1`], [`30 ± 0.1`, `8 ± 0.1`], `19`], // reordered
+        [[`n/a`, `1 ± 0.1`, `8 ± 0.1`, `4 ± 0.1`], [`8 ± 0.1`, `4 ± 0.1`], `6`], // number to missing, longer
+        [[`6 ± 0.1`], [`6 ± 0.1`], `6`], // missing to number, shorter
+        [[`6 ± 0.1`, `1 ± 0.1`, `10 ± 0.1`], [`6 ± 0.1`, `10 ± 0.1`], `8`], // a dropped row's index returns
+      ] as const) {
+        props.data = score_rows(...scores)
+        await tick()
+        expect(col_values(`Score`), scores.join(`, `)).toEqual(shown)
+        expect(texts(`tfoot .summary-row td`), scores.join(`, `)).toEqual([
+          `mean`,
+          mean,
+          `count`,
+          String(shown.length),
+        ])
+      }
+      // one word makes the column text: no statistics, left-aligned
+      props.column_prefs = {}
+      props.data = score_rows(`6 ± 0.1`, `word`)
+      await tick()
+      expect(texts(`tfoot .summary-row td`)).toEqual([`mean`, ``, `count`, ``])
+      expect(cell_at(0, 1).classList.contains(`numeric-col`)).toBe(false)
+    })
+
     // JSON writes -Infinity and Infinity alike (null), which kept the old filter cached
     it(`re-filters when a bound swaps between -Infinity and Infinity`, async () => {
       const props = $state({

@@ -98,7 +98,7 @@ describe(`focus_trap`, () => {
     const surface = create_element()
     surface.innerHTML = `
       <button id="three" tabindex="3"></button><button id="one" tabindex="1"></button>
-      <button id="plain"></button><button disabled></button><button tabindex="-1"></button>
+      <button id="plain"></button><div tabindex="none"></div><button disabled></button><button tabindex="-1"></button>
       <input type="hidden" style="display: block"><button style="visibility: collapse"></button>
       <input type="radio" name="choice"><input id="checked" type="radio" name="choice" checked>
       <form><input type="radio" name="choice"><input id="form-checked" type="radio" name="choice" checked></form>

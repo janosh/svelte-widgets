@@ -1,5 +1,76 @@
 <script lang="ts" module>
+  import { clamp, lower_bound } from '../utils'
+  import type { RenderedToken } from './tokens'
+  import type { EditorSelection } from './types'
+
   let next_doc_seq = 0
+  const OVERSCAN_ROWS = 8
+  const TOKEN_CACHE_LINES = 2048
+  const CONTEXT_CHECK_CHARS = 32
+  const SEARCH_MATCH_LIMIT = 5000
+  // Text metrics a hidden measuring line copies from the textarea
+  const MEASURED_STYLES =
+    `font-family font-size font-style font-weight font-variant-ligatures
+    line-height letter-spacing word-spacing tab-size direction`.split(/\s+/)
+  // Which way an input type edits away from a collapsed caret. `diff`: drops and transposes
+  // edit away from the selection too (the drop point, the swapped pair), so their range
+  // comes from diffing the textarea against the model
+  const INPUT_SHAPES = Object.entries({
+    replace: `insertText insertCompositionText insertFromComposition insertReplacementText
+      insertFromPaste insertFromPasteAsQuotation insertFromYank insertLineBreak
+      insertParagraph deleteByComposition deleteByCut deleteContent`,
+    backward: `deleteContentBackward deleteWordBackward deleteSoftLineBackward
+      deleteHardLineBackward`,
+    forward: `deleteContentForward deleteWordForward deleteSoftLineForward
+      deleteHardLineForward`,
+    around: `deleteEntireSoftLine`,
+    diff: `insertFromDrop deleteByDrag insertTranspose`,
+  })
+  const input_shape = (input_type: string): string | undefined =>
+    INPUT_SHAPES.find(([, types]) => types.split(/\s+/).includes(input_type))?.[0]
+  const HISTORY_GROUPS = new Map([
+    [`insertText`, `insert`],
+    [`deleteContentBackward`, `backspace`],
+    [`deleteContentForward`, `delete`],
+  ])
+  const ordered = ({ anchor, head }: EditorSelection): [number, number] =>
+    anchor <= head ? [anchor, head] : [head, anchor]
+  const dom_selection = ({
+    selectionStart: start,
+    selectionEnd: end,
+    selectionDirection: direction,
+  }: HTMLTextAreaElement): EditorSelection =>
+    direction === `backward` ? { anchor: end, head: start } : { anchor: start, head: end }
+  // A line's search matches, in offsets from its start
+  type LineMatch = { from: number; to: number; current: boolean }
+  const mark_matches = (
+    tokens: RenderedToken[],
+    matches: LineMatch[],
+  ): RenderedToken[] => {
+    let match_idx = 0
+    return tokens.flatMap(({ start, text, css }) => {
+      const pieces: RenderedToken[] = []
+      const end = start + text.length
+      let position = start
+      const append = (to: number, piece_css: string): void => {
+        if (to <= position) return
+        const piece = text.slice(position - start, to - start)
+        pieces.push({ start: position, text: piece, css: piece_css })
+        position = to
+      }
+      for (; match_idx < matches.length && matches[match_idx].from < end; match_idx++) {
+        const { from, to, current } = matches[match_idx]
+        append(from, css)
+        append(
+          Math.min(end, to),
+          `${css} editor-search-match${current ? ` current` : ``}`,
+        )
+        if (to > end) break // its rest is in the next token
+      }
+      append(end, css)
+      return pieces
+    })
+  }
 </script>
 
 <script lang="ts">
@@ -15,7 +86,7 @@
     is_composing,
   } from '../attachments/shared'
   import { merge_defaults, CODE_EDITOR_LABELS, type CodeEditorLabels } from '../labels'
-  import { clamp, clamp_integer, lower_bound, to_error } from '../utils'
+  import { clamp_integer, to_error } from '../utils'
   import {
     auto_close_pair,
     auto_indent_newline,
@@ -36,15 +107,14 @@
     update_editor_matches,
   } from './search'
   import type { EditorMatch } from './search'
-  import { create_key_selector } from '../internal/key-selector.svelte.ts'
-  import { render_tokens, type RenderedToken } from './tokens'
+  import { create_key_selector, keep_unchanged } from '../internal/key-selector.svelte.ts'
+  import { render_tokens } from './tokens'
   import { resolve_editor_backend } from './types'
   import type {
     CodeEditorOptions,
     EditorBackend,
     EditorDocumentInfo,
     EditorModel,
-    EditorSelection,
     EditorTransaction,
     EditorUpdate,
     SpanList,
@@ -52,16 +122,8 @@
   } from './types'
 
   const keyboard_help_id = $props.id()
-  const OVERSCAN_ROWS = 8
-  const TOKEN_CACHE_LINES = 2048
-  const CONTEXT_CHECK_CHARS = 32
-  const SEARCH_MATCH_LIMIT = 5000
   const graphemes = new Intl.Segmenter(undefined, { granularity: `grapheme` })
   const words = new Intl.Segmenter(undefined, { granularity: `word` })
-  // Text metrics a hidden measuring line copies from the textarea
-  const MEASURED_STYLES =
-    `font-family font-size font-style font-weight font-variant-ligatures
-    line-height letter-spacing word-spacing tab-size direction`.split(/\s+/)
   let {
     model,
     options = {},
@@ -114,10 +176,10 @@
   let show_replace = $state(false)
   const search_options = $state({ case_sensitive: false, whole_word: false })
   let target_line = $state(1)
-  let current_selection = $state<EditorSelection>({ anchor: 0, head: 0 })
+  let current_selection = $state.raw<EditorSelection>({ anchor: 0, head: 0 })
   let saving = $state(false)
-  let local_model_update = false
-  let refreshing_input = false
+  // While one of model and textarea is updated from the other, the echo is ignored
+  let syncing = false
   let tab_moves_focus = false
   let preferred_column: number | null = null
   let preferred_head = -1
@@ -126,7 +188,6 @@
   let composition_range: EditorSelection | null = null
   const in_composition = (input_type: string): boolean =>
     composing || input_type.includes(`Composition`)
-  let unregister_escape: (() => void) | undefined
   type InputSnapshot = EditorSelection & {
     input_type: string
     value_length: number
@@ -156,20 +217,14 @@
       ? line_comment_token(model.uri)
       : options.line_comment,
   )
-  const show_line_numbers = $derived(options.line_numbers ?? true)
   const editing_disabled = $derived(read_only || !doc_info?.editable)
-  const ordered = ({ anchor, head }: EditorSelection): [number, number] =>
-    anchor <= head ? [anchor, head] : [head, anchor]
   type SearchResult = { matches: EditorMatch[]; truncated: boolean; revision: number }
   // Keeps at most SEARCH_MATCH_LIMIT matches; collecting one more marks the list truncated
-  const capped = (matches: EditorMatch[], revision: number): SearchResult => {
-    const truncated = matches.length > SEARCH_MATCH_LIMIT
-    return {
-      matches: truncated ? matches.slice(0, SEARCH_MATCH_LIMIT) : matches,
-      truncated,
-      revision,
-    }
-  }
+  const capped = (matches: EditorMatch[], revision: number): SearchResult => ({
+    matches: matches.slice(0, SEARCH_MATCH_LIMIT),
+    truncated: matches.length > SEARCH_MATCH_LIMIT,
+    revision,
+  })
   const search_all = (): SearchResult => {
     const matches: EditorMatch[] = []
     if (search_panel === `find`)
@@ -202,6 +257,8 @@
     search_result.truncated &&
       ordered(current_selection)[0] >= search_matches[SEARCH_MATCH_LIMIT - 1].to,
   )
+  const select = (anchor: number, head = anchor): void =>
+    model.set_selection({ anchor, head })
   const report_error = (error: unknown): void => {
     const message = to_error(error).message
     error_message = message
@@ -212,15 +269,6 @@
     token_cache.delete(line_idx)
     token_cache.set(line_idx, entry)
   }
-  const touch_tokens = (start: number, end: number): boolean => {
-    let complete = true
-    for (let line_idx = start; line_idx < end; line_idx++) {
-      const cached = token_cache.get(line_idx)
-      complete &&= cached?.fresh === true
-      if (cached) touch(line_idx, cached)
-    }
-    return complete
-  }
   // Lines before the first edit keep fresh spans. Later ones become stale: shifted by the
   // edit's line delta, they keep painting until re-highlighted. Dropping them repainted
   // every row below the caret unstyled on each keystroke until the backend answered.
@@ -228,23 +276,21 @@
     active_model: EditorModel,
     transaction: EditorTransaction,
   ): void => {
-    const { edits } = transaction
-    token_revision += 1
     const line_delta = active_model.line_count - cached_line_count
     cached_line_count = active_model.line_count
     // `validate_edits` rejects `from < previous_end`, so edits ascend; text before the first
     // is identical in both documents, so this line index means the same either side of it.
-    const first_line = active_model.line_at(edits[0].from).line_idx
-    // Even one character can open a multiline comment/string and change later tokens.
+    const first_line = active_model.line_at(transaction.edits[0].from).line_idx
     const entries = [...token_cache]
     token_cache.clear()
     // Re-insert in LRU order. Lines swallowed by a deletion map at or above the edit and
     // are dropped rather than overwrite the edited line's own spans.
-    for (const [line_idx, { spans, fresh }] of entries) {
+    for (const [line_idx, entry] of entries) {
       const next_idx = line_idx > first_line ? line_idx + line_delta : line_idx
-      if (line_idx < first_line) token_cache.set(line_idx, { spans, fresh })
-      else if (line_idx === first_line || next_idx > first_line)
-        token_cache.set(next_idx, { spans, fresh: false })
+      // Even one character can open a multiline comment/string and change later tokens.
+      if (line_idx >= first_line) entry.fresh = false
+      if (line_idx <= first_line || next_idx > first_line)
+        token_cache.set(next_idx, entry)
     }
   }
   const receive_spans = ({ start_line, revision, spans }: HighlightSpansEvent): void => {
@@ -267,100 +313,56 @@
   // equal across sub-row scrolls, so row rebuilds and the token LRU touch re-run only when
   // a row enters or leaves
   const { start: window_start, end: window_end } = $derived(line_window(line_count))
-  const search_tokens = (tokens: RenderedToken[], line_from: number): RenderedToken[] => {
-    if (search_matches.length === 0) return tokens
-    let match_idx = lower_bound(
-      search_matches.length,
-      (idx) => search_matches[idx].to > line_from,
-    )
-    return tokens.flatMap((token) => {
-      const pieces: RenderedToken[] = []
-      let start = line_from + token.start
-      const end = start + token.text.length
-      const append = (to: number, css = token.css): void => {
-        if (to <= start) return
-        pieces.push({
-          start: start - line_from,
-          text: token.text.slice(
-            start - line_from - token.start,
-            to - line_from - token.start,
-          ),
-          css,
-        })
-        start = to
-      }
-      while (match_idx < search_matches.length && search_matches[match_idx].from < end) {
-        const match = search_matches[match_idx]
-        append(Math.max(start, match.from))
-        append(
-          Math.min(end, match.to),
-          `${token.css} editor-search-match${match_idx === current_match ? ` current` : ``}`,
-        )
-        if (match.to > end) break
-        match_idx += 1
-      }
-      append(end)
-      return pieces
-    })
-  }
-  // A line's search matches relative to its start, the current one starred: exactly what
-  // search_tokens renders into it, independent of edits elsewhere and of other matches
-  const line_matches_key = (from: number, length: number): string => {
-    let key = ``
-    let idx = lower_bound(search_matches.length, (pos) => search_matches[pos].to > from)
+  const NO_SPANS: SpanList = []
+  // The current matches in a line. Serialized, so `keep_unchanged` compares it by value
+  const line_matches = (line_from: number, line_length: number): string => {
+    const matches: LineMatch[] = []
     for (
-      ;
-      idx < search_matches.length && search_matches[idx].from < from + length;
+      let idx = lower_bound(
+        search_matches.length,
+        (match_idx) => search_matches[match_idx].to > line_from,
+      );
+      idx < search_matches.length && search_matches[idx].from < line_from + line_length;
       idx++
     ) {
-      const match = search_matches[idx]
-      key += `${match.from - from}:${match.to - from}${idx === current_match ? `*` : ``},`
+      const { from, to } = search_matches[idx]
+      const current = idx === current_match
+      matches.push({ from: from - line_from, to: to - line_from, current })
     }
-    return key
+    return JSON.stringify(matches)
   }
-  type VisibleRow = { line_idx: number; top: number; tokens: RenderedToken[] }
-  // Each row with the inputs it was built from: a row whose line text, highlight spans and
-  // own search matches are unchanged is reused with its tokens, so a keystroke (searching
-  // or not) re-tokenizes and re-renders only its own line, not every visible one
-  let built_rows = new Map<number, { inputs: unknown[]; row: VisibleRow }>()
-  const NO_SPANS: never[] = []
+  type VisibleRow = {
+    line_idx: number
+    top: number
+    text: string
+    spans: SpanList
+    matches: string
+  }
+  // A row whose line text, highlight spans and own search matches are unchanged is reused,
+  // so a keystroke (searching or not) re-tokenizes and re-renders only its own line
+  let previous_rows = new Map<number, VisibleRow>()
   const visible_rows = $derived.by(() => {
     void model_revision
     void token_revision
-    const built = new Map<number, { inputs: unknown[]; row: VisibleRow }>()
     const rows = Array.from({ length: window_end - window_start }, (_unused, offset) => {
       const line_idx = window_start + offset
-      const line = model.line(line_idx)
-      const spans = token_cache.get(line_idx)?.spans ?? NO_SPANS
-      const inputs = [
-        line.text,
-        spans,
-        line_height,
-        line_matches_key(line.from, line.text.length),
-      ]
-      const previous = built_rows.get(line_idx)
-      const row = previous?.inputs.every((input, idx) => input === inputs[idx])
-        ? previous.row
-        : {
-            line_idx,
-            top: line_idx * line_height,
-            tokens: search_tokens(render_tokens(line.text, spans), line.from),
-          }
-      built.set(line_idx, { inputs, row })
-      return row
+      const { from, text } = model.line(line_idx)
+      return keep_unchanged(previous_rows.get(line_idx), {
+        line_idx,
+        top: line_idx * line_height,
+        text,
+        spans: token_cache.get(line_idx)?.spans ?? NO_SPANS,
+        matches: line_matches(from, text.length),
+      })
     })
-    built_rows = built
+    previous_rows = new Map(rows.map((row) => [row.line_idx, row]))
     return rows
   })
+  const row_tokens = ({ text, spans, matches }: VisibleRow): RenderedToken[] =>
+    mark_matches(render_tokens(text, spans), JSON.parse(matches))
   // per-key, so moving the caret to another line re-runs only the two gutter rows it changes
   const is_caret_line = create_key_selector(() => caret_line)
   const total_height = $derived(line_count * line_height)
-  const dom_selection = ({
-    selectionStart: start,
-    selectionEnd: end,
-    selectionDirection: direction,
-  }: HTMLTextAreaElement): EditorSelection =>
-    direction === `backward` ? { anchor: end, head: start } : { anchor: start, head: end }
   const set_dom_selection = (
     area: HTMLTextAreaElement,
     { anchor, head }: EditorSelection,
@@ -377,14 +379,14 @@
       area.setSelectionRange(start, end, direction)
     rendered_selection = dom_selection(area)
   }
-  const reveal_selection = (): void => {
-    const port = scrollport
-    if (!port) return
-    const top = model.line_at(model.selection.head).line_idx * line_height
-    if (top < scroll_top) scroll_top = top
-    else if (top + line_height > scroll_top + port.clientHeight)
-      scroll_top = Math.max(0, top + line_height - port.clientHeight)
-    port.scrollTop = scroll_top
+  const sync = (update: () => void): void => {
+    const outer = syncing
+    syncing = true
+    try {
+      update()
+    } finally {
+      syncing = outer
+    }
   }
   // Native input owns only visible lines and explicit selections. A selection spanning
   // the document deliberately expands this window so native copy/cut and AT keep working.
@@ -392,7 +394,14 @@
   const refresh_input = (reveal = false): boolean => {
     const area = textarea
     if (!area || composing || input_pending()) return false
-    if (reveal) reveal_selection()
+    if (reveal && scrollport) {
+      const head_top = model.line_at(model.selection.head).line_idx * line_height
+      const { clientHeight: height } = scrollport
+      if (head_top < scroll_top) scroll_top = head_top
+      else if (head_top + line_height > scroll_top + height)
+        scroll_top = Math.max(0, head_top + line_height - height)
+      scrollport.scrollTop = scroll_top
+    }
     // read the model directly: line_count only refreshes on a revision bump
     const window = line_window(model.line_count)
     const [from, to] = ordered(model.selection)
@@ -415,17 +424,14 @@
     // Svelte's next render, and stale window geometry can swallow an arrow-key movement.
     area.style.top = `${window.start * line_height}px`
     area.style.height = `${Math.max(1, window.end - window.start) * line_height}px`
-    refreshing_input = true
-    try {
+    sync(() => {
       if (stale) {
         const value = model.slice(slice_from, slice_to)
         changed = area.value !== value
         if (changed) area.value = value
       }
       set_dom_selection(area, model.selection)
-    } finally {
-      refreshing_input = false
-    }
+    })
     // The outer viewport owns scrolling; the native field must not introduce a second offset.
     area.scrollTop = 0
     area.scrollLeft = 0
@@ -472,7 +478,7 @@
         if (search_panel === `find`) patch_search(update.transaction)
         active.apply_transaction(update.transaction)
       }
-      if (!local_model_update) refresh_input(true)
+      if (!syncing) refresh_input(true)
       on_update?.(update)
     })
     queueMicrotask(() => {
@@ -517,9 +523,14 @@
     // Arriving spans are what make an uncached window cached, so the LRU touch below must
     // re-run then; `model_revision` no longer covers it, hence a signal of its own.
     void token_revision
-    const [start, end] = [window_start, window_end] // tracked: the untrack below hides its reads
-    const cached = untrack(() => touch_tokens(start, end))
-    if (doc_info?.highlightable && !cached) active_client?.request_highlight(start, end)
+    let complete = true
+    for (let line_idx = window_start; line_idx < window_end; line_idx++) {
+      const cached = token_cache.get(line_idx)
+      complete &&= cached?.fresh === true
+      if (cached) touch(line_idx, cached)
+    }
+    if (doc_info?.highlightable && !complete)
+      active_client?.request_highlight(window_start, window_end)
   })
   const measure_overlay_width = (): void => {
     const area = textarea
@@ -546,22 +557,6 @@
     // Untracked: it writes `overlay_width`, and reading that back re-ran this whole effect.
     untrack(measure_overlay_width)
   })
-  const on_focus = (): void => {
-    // Escape is fully consumed here, never reaching outer layers such as a host dialog.
-    unregister_escape ??= escape_layer(
-      () => {
-        if (search_panel) close_search()
-        else tab_moves_focus = true
-      },
-      { consume: true },
-    )
-  }
-  const on_blur = (): void => {
-    unregister_escape?.()
-    unregister_escape = undefined
-    tab_moves_focus = false
-  }
-  onDestroy(on_blur)
   // The textarea still shows the selection refresh_input last set on it
   const shows_rendered = (area: HTMLTextAreaElement): boolean => {
     const { anchor, head } = dom_selection(area)
@@ -581,32 +576,23 @@
     const { anchor, head } = dom_selection(area)
     return { anchor: input_from + anchor, head: input_from + head }
   }
-  const update_locally = (update: () => void): void => {
-    local_model_update = true
-    try {
-      update()
-    } finally {
-      local_model_update = false
-    }
-  }
   const sync_selection = (): void => {
     const area = textarea
-    if (!area || local_model_update || refreshing_input || input_pending()) return
-    update_locally(() => model.set_selection(selection_of(area)))
+    if (!area || syncing || input_pending()) return
+    sync(() => model.set_selection(selection_of(area)))
   }
   const on_before_input = (event: InputEvent): void => {
     const area = textarea
     if (!area) return
     const { inputType: input_type } = event
-    if (editing_disabled) {
+    if (
+      editing_disabled ||
+      input_type === `historyUndo` ||
+      input_type === `historyRedo`
+    ) {
       event.preventDefault()
       before_snapshot = null
-      return
-    }
-    if (input_type === `historyUndo` || input_type === `historyRedo`) {
-      event.preventDefault()
-      before_snapshot = null
-      ;(input_type === `historyUndo` ? model.undo : model.redo)()
+      if (!editing_disabled) (input_type === `historyUndo` ? model.undo : model.redo)()
       return
     }
     const composition = in_composition(input_type) ? composition_range : null
@@ -627,33 +613,6 @@
       refresh_input()
     }, 0)
   }
-  // `diff`: drops and transposes edit away from the snapshot selection (the drop point, the
-  // swapped pair), so their range comes from diffing the textarea against the model
-  type InputShape = `replace` | `backward` | `forward` | `around` | `diff`
-  const INPUT_TYPES: Record<InputShape, string> = {
-    replace: ` insertText insertCompositionText insertFromComposition insertReplacementText insertFromPaste insertFromPasteAsQuotation insertFromYank insertLineBreak insertParagraph deleteByComposition deleteByCut deleteContent `,
-    backward: ` deleteContentBackward deleteWordBackward deleteSoftLineBackward deleteHardLineBackward `,
-    forward: ` deleteContentForward deleteWordForward deleteSoftLineForward deleteHardLineForward `,
-    around: ` deleteEntireSoftLine `,
-    diff: ` insertFromDrop deleteByDrag insertTranspose `,
-  }
-  const input_shape = (input_type: string): InputShape | undefined =>
-    ([`replace`, `backward`, `forward`, `around`, `diff`] as const).find((shape) =>
-      INPUT_TYPES[shape].includes(` ${input_type} `),
-    )
-  // lengths of the shared prefix and the (non-overlapping) shared suffix of two strings
-  const common_affixes = (before: string, after: string): [number, number] => {
-    let prefix = 0
-    while (prefix < before.length && before[prefix] === after[prefix]) prefix += 1
-    let suffix = 0
-    while (
-      suffix < before.length - prefix &&
-      suffix < after.length - prefix &&
-      before.at(-suffix - 1) === after.at(-suffix - 1)
-    )
-      suffix += 1
-    return [prefix, suffix]
-  }
   const derive_input_edit = (
     before: InputSnapshot,
     next_value: string,
@@ -665,37 +624,37 @@
       throw new Error(
         `Editor input length mismatch: textarea=${before.value_length}, window=${input_to - input_from}`,
       )
-    if (shape === `diff`) {
-      const [prefix, suffix] = common_affixes(
-        model.slice(input_from, input_to),
-        next_value,
-      )
-      return {
-        from: input_from + prefix,
-        to: input_to - suffix,
-        insert: next_value.slice(prefix, next_value.length - suffix),
-      }
-    }
     let [from, to] = ordered(before)
     const delta = next_value.length - before.value_length
-    if (before.input_type === `insertReplacementText` && from === to) {
-      const window_from = Math.max(input_from, from - CONTEXT_CHECK_CHARS)
-      const window_to = Math.min(input_to, to + CONTEXT_CHECK_CHARS)
+    if (
+      shape === `diff` ||
+      (before.input_type === `insertReplacementText` && from === to)
+    ) {
+      const context = shape === `diff` ? Infinity : CONTEXT_CHECK_CHARS
+      const window_from = Math.max(input_from, from - context)
+      const window_to = Math.min(input_to, to + context)
       const old_window = model.slice(window_from, window_to)
       const new_window = next_value.slice(
         window_from - input_from,
         window_to + delta - input_from,
       )
-      const [prefix_length, suffix_length] = common_affixes(old_window, new_window)
+      const shortest = Math.min(old_window.length, new_window.length)
+      let prefix = 0
+      while (prefix < shortest && old_window[prefix] === new_window[prefix]) prefix += 1
+      let suffix = 0
+      while (
+        suffix < shortest - prefix &&
+        old_window.at(-suffix - 1) === new_window.at(-suffix - 1)
+      )
+        suffix += 1
       if (
-        (prefix_length === 0 && window_from > input_from) ||
-        (suffix_length === 0 && window_to < input_to)
+        (prefix === 0 && window_from > input_from) ||
+        (suffix === 0 && window_to < input_to)
       )
         throw new Error(`Replacement exceeds ${CONTEXT_CHECK_CHARS}-character context`)
-      from = window_from + prefix_length
-      to = window_to - suffix_length
-    }
-    if (from === to && shape === `around`) {
+      from = window_from + prefix
+      to = window_to - suffix
+    } else if (from === to && shape === `around`) {
       from = ordered(next_selection)[0]
       to = from - delta
     } else if (from === to && shape !== `replace`) {
@@ -724,12 +683,15 @@
       insert: next_value.slice(from - input_from, from + insert_length - input_from),
     }
   }
-  const history_group = (input_type: string): string | null => {
-    if (in_composition(input_type)) return `composition-${composition_seq}`
-    if (input_type === `insertText`) return `insert`
-    if (input_type === `deleteContentBackward`) return `backspace`
-    if (input_type === `deleteContentForward`) return `delete`
-    return null
+  // Undoes what a rejected edit left in the textarea
+  const restore_input = (
+    area: HTMLTextAreaElement,
+    selection: EditorSelection,
+    error: unknown,
+  ): void => {
+    area.value = model.slice(input_from, input_to)
+    set_dom_selection(area, selection)
+    report_error(error)
   }
   const on_input = (): void => {
     const area = textarea
@@ -742,39 +704,35 @@
     const snapshot = before_snapshot
     try {
       if (!snapshot) throw new Error(`Input arrived without a beforeinput snapshot`)
-      update_locally(() => {
+      sync(() => {
         const next_selection = selection_of(area, false)
         const edit = derive_input_edit(snapshot, area.value, next_selection)
-        const unchanged =
-          edit.to - edit.from === edit.insert.length &&
-          model.slice(edit.from, edit.to) === edit.insert
-        if (unchanged) model.set_selection(next_selection)
+        const composition = in_composition(snapshot.input_type)
+        if (model.slice(edit.from, edit.to) === edit.insert)
+          model.set_selection(next_selection)
         else
           model.transact([edit], {
             selection: next_selection,
             source: `input`,
-            history_group: history_group(snapshot.input_type),
+            history_group: composition
+              ? `composition-${composition_seq}`
+              : HISTORY_GROUPS.get(snapshot.input_type),
           })
-        if (in_composition(snapshot.input_type))
-          composition_range = {
-            anchor: edit.from,
-            head: edit.from + edit.insert.length,
-          }
-        input_to += edit.insert.length - (edit.to - edit.from)
-        if (snapshot.input_type === `insertFromComposition`) composition_range = null
+        const insert_end = edit.from + edit.insert.length
+        input_to += insert_end - edit.to
+        if (composition)
+          composition_range =
+            snapshot.input_type === `insertFromComposition`
+              ? null
+              : { anchor: edit.from, head: insert_end }
       })
     } catch (error) {
-      area.value = model.slice(input_from, input_to)
-      if (snapshot) set_dom_selection(area, snapshot)
-      report_error(error)
+      restore_input(area, snapshot ?? model.selection, error)
     } finally {
       before_snapshot = null
     }
     sync_selection()
     refresh_input(true)
-  }
-  const on_scroll = (): void => {
-    if (scrollport) scroll_top = scrollport.scrollTop
   }
   const on_composition_start = (): void => {
     composing = true
@@ -821,22 +779,24 @@
     event.preventDefault()
     const { from, to, insert, anchor, head } = edit
     if (from === to && insert === ``) {
-      model.set_selection({ anchor, head })
+      select(anchor, head)
       return
     }
     try {
-      update_locally(() =>
+      sync(() =>
         model.transact([{ from, to, insert }], { selection: { anchor, head }, source }),
       )
     } catch (error) {
-      area.value = model.slice(input_from, input_to)
-      set_dom_selection(area, model.selection)
-      report_error(error)
+      restore_input(area, model.selection, error)
       return
     }
     refresh_input(true)
   }
-  const measure_line = (text: string): { element: HTMLDivElement; node: Text } => {
+  // `measure`s a line laid out like the textarea's, in a hidden element of its own
+  const measure_line = (
+    text: string,
+    measure: (element: HTMLDivElement, node: Text) => number,
+  ): number => {
     const area = textarea
     if (!area) throw new Error(`Cannot measure editor text before mounting`)
     const style = getComputedStyle(area)
@@ -849,28 +809,26 @@
     const node = area.ownerDocument.createTextNode(text || `\u200B`)
     element.append(node)
     area.ownerDocument.body.append(element)
-    return { element, node }
-  }
-  const column_at = (text: string, offset: number): number => {
-    const { element, node } = measure_line(text)
     try {
+      return measure(element, node)
+    } finally {
+      element.remove()
+    }
+  }
+  const column_at = (text: string, offset: number): number =>
+    measure_line(text, (element, node) => {
       const range = node.ownerDocument.createRange()
       range.setStart(node, offset)
       range.collapse(true)
       // A bidi boundary can have two caret boxes. Native selection uses the paragraph's
       // leading affinity; getBoundingClientRect() only returns the first box here.
-      const rtl = element.style.direction === `rtl`
-      const positions = Array.from(range.getClientRects(), (rect) =>
-        rtl ? rect.right : rect.left,
-      )
-      return (
-        (rtl ? Math.max(...positions) : Math.min(...positions)) -
-        element.getBoundingClientRect().left
-      )
-    } finally {
-      element.remove()
-    }
-  }
+      const rects = [...range.getClientRects()]
+      const caret_x =
+        element.style.direction === `rtl`
+          ? Math.max(...rects.map(({ right }) => right))
+          : Math.min(...rects.map(({ left }) => left))
+      return caret_x - element.getBoundingClientRect().left
+    })
   const reveal_horizontal_selection = (): void => {
     const area = textarea
     const port = scrollport
@@ -893,12 +851,9 @@
   }
   const offset_at_column = (text: string, target: number): number => {
     if (!text) return 0
-    const { element, node } = measure_line(text)
-    try {
-      const target_column = Math.max(
-        0,
-        Math.min(target, element.getBoundingClientRect().width - 0.5),
-      )
+    return measure_line(text, (element, node) => {
+      const { width } = element.getBoundingClientRect()
+      const target_column = Math.max(0, Math.min(target, width - 0.5))
       // Keep the queried caret on screen even when a horizontally scrolled line is wider
       // than the viewport. Moving the measuring surface does not change its line layout.
       element.style.left = `${Math.min(0, node.ownerDocument.documentElement.clientWidth / 2 - target_column)}px`
@@ -911,9 +866,7 @@
         throw new Error(`Cannot hit-test editor line at column ${target}`)
       // Browser hit-testing owns bidi/shaping; clamp to a complete grapheme boundary.
       return graphemes.segment(text).containing(caret.offset)?.index ?? text.length
-    } finally {
-      element.remove()
-    }
+    })
   }
   let pointer_selection: { anchor: number; client_x: number; client_y: number } | null =
     null
@@ -955,7 +908,7 @@
       scroll_top = port.scrollTop
     }
     const head = pointer_offset(selection.client_x, selection.client_y)
-    update_locally(() => model.set_selection({ anchor: selection.anchor, head }))
+    sync(() => select(selection.anchor, head))
     refresh_input()
     if (outside || outside_x)
       selection_frame = requestAnimationFrame(update_pointer_selection)
@@ -989,25 +942,20 @@
     const offset = pointer_offset(event.clientX, event.clientY)
     const line = model.line_at(offset)
     if (event.detail >= 3) {
-      model.set_selection({
-        anchor: line.from,
-        head: Math.min(model.length, line.to + 1),
-      })
+      select(line.from, Math.min(model.length, line.to + 1))
       return
     }
     // a click past the line end lands on its length, which no segment contains
     const word = words
       .segment(line.text)
       .containing(Math.min(offset - line.from, line.text.length - 1))
-    if (word)
-      model.set_selection({
-        anchor: line.from + word.index,
-        head: line.from + word.index + word.segment.length,
-      })
+    if (!word) return
+    const word_from = line.from + word.index
+    select(word_from, word_from + word.segment.length)
   }
   const select_match = (match: EditorMatch | undefined): boolean => {
     if (!match) return false
-    model.set_selection({ anchor: match.from, head: match.to })
+    select(match.from, match.to)
     return true
   }
   const select_nearest_match = (): void => {
@@ -1089,8 +1037,7 @@
       line_number > model.line_count
     )
       return false
-    const head = model.line(line_number - 1).from
-    model.set_selection({ anchor: head, head })
+    select(model.line(line_number - 1).from)
     close_search()
     return true
   }
@@ -1124,86 +1071,74 @@
     event.stopPropagation()
     return true
   }
+  // Where a navigation key moves the caret from `head`, null for other keys
+  const navigation_target = (event: KeyboardEvent, head: number): number | null => {
+    const [, kind, direction] =
+      /^(?<kind>Arrow|Page)(?<direction>Up|Down)$/.exec(event.key) ?? []
+    const edge = event.key === `Home` || event.key === `End`
+    const command = event.metaKey || event.ctrlKey
+    const back = event.key === `Home` || direction === `Up`
+    if ((command && edge) || (event.metaKey && kind === `Arrow`))
+      return back ? 0 : model.length
+    const vertical = kind === `Arrow` && !command && !event.altKey
+    if (!vertical && !edge && kind !== `Page`) return null
+    const line = model.line_at(head)
+    if (edge) return back ? line.from : line.to
+    if (head !== preferred_head) preferred_column = null
+    const column = preferred_column ?? column_at(line.text, head - line.from)
+    const distance = vertical ? 1 : Math.max(1, Math.floor(viewport_height / line_height))
+    const target_idx = line.line_idx + (back ? -distance : distance)
+    let target = target_idx < 0 ? 0 : model.length
+    if (target_idx >= 0 && target_idx < model.line_count) {
+      const { from, text } = model.line(target_idx)
+      target = from + offset_at_column(text, column)
+    }
+    if (vertical) [preferred_column, preferred_head] = [column, target]
+    return target
+  }
   const on_keydown = (event: KeyboardEvent): void => {
     const area = textarea
-    if (!area || is_composing(event)) return
-    if (handle_search_shortcut(event)) return
+    if (!area || is_composing(event) || handle_search_shortcut(event)) return
     const release_focus = tab_moves_focus
     tab_moves_focus = false
     // Leave Tab native (moving focus) when it cannot indent or follows Escape.
     if (event.key === `Tab` && (editing_disabled || release_focus)) return
-    const command_modifier = event.metaKey || event.ctrlKey
-    const lower_key = event.key.toLowerCase()
-    const vertical =
-      !command_modifier &&
-      !event.altKey &&
-      (event.key === `ArrowUp` || event.key === `ArrowDown`)
-    if (!vertical) preferred_column = null
-    if (command_modifier && lower_key === `a`) {
+    const command = event.metaKey || event.ctrlKey
+    const plain = !command && !event.altKey
+    const key = event.key.toLowerCase()
+    // Only consecutive plain arrow keys share a column
+    if (!plain || !/^arrow(?:up|down)$/.test(key)) preferred_column = null
+    if (command && key === `a`) {
       event.preventDefault()
-      model.set_selection({ anchor: 0, head: model.length })
+      select(0, model.length)
       return
     }
     const selection = selection_of(area)
-    const move_caret = (head: number): void =>
-      model.set_selection({ anchor: event.shiftKey ? selection.anchor : head, head })
-    if (
-      (command_modifier && (event.key === `Home` || event.key === `End`)) ||
-      (event.metaKey && (event.key === `ArrowUp` || event.key === `ArrowDown`))
-    ) {
+    const head = navigation_target(event, selection.head)
+    if (head !== null) {
       event.preventDefault()
-      move_caret(event.key === `Home` || event.key === `ArrowUp` ? 0 : model.length)
-      return
-    }
-    if (vertical || event.key === `PageUp` || event.key === `PageDown`) {
-      event.preventDefault()
-      const line = model.line_at(selection.head)
-      if (vertical && selection.head !== preferred_head) preferred_column = null
-      const column = preferred_column ?? column_at(line.text, selection.head - line.from)
-      if (vertical) preferred_column = column
-      const direction = event.key === `ArrowUp` || event.key === `PageUp` ? -1 : 1
-      const distance = vertical
-        ? 1
-        : Math.max(1, Math.floor(viewport_height / line_height))
-      const target_idx = line.line_idx + direction * distance
-      let head = target_idx < 0 ? 0 : model.length
-      if (target_idx >= 0 && target_idx < model.line_count) {
-        const target = model.line(target_idx)
-        head = target.from + offset_at_column(target.text, column)
-      }
-      if (vertical) preferred_head = head
-      move_caret(head)
-      return
-    }
-    if (event.key === `Home` || event.key === `End`) {
-      event.preventDefault()
-      const line = model.line_at(selection.head)
-      move_caret(event.key === `Home` ? line.from : line.to)
+      select(event.shiftKey ? selection.anchor : head, head)
       return
     }
     // Recenter before native navigation/deletion reaches either edge of the input slice.
     // A character typed inside the slice needs none: on_input refreshes after the edit.
     sync_selection()
-    const typed = !command_modifier && [...event.key].length === 1
-    if (!typed || selection_outside_input()) refresh_input(true)
+    if (command || [...event.key].length > 1 || selection_outside_input())
+      refresh_input(true)
     if (editing_disabled) return
-    if (
-      command_modifier &&
-      !event.altKey &&
-      (lower_key === `z` || (!event.metaKey && lower_key === `y`))
-    ) {
+    if (command && !event.altKey && (key === `z` || (!event.metaKey && key === `y`))) {
       event.preventDefault()
-      ;(lower_key === `y` || event.shiftKey ? model.redo : model.undo)()
+      ;(key === `y` || event.shiftKey ? model.redo : model.undo)()
       return
     }
-    if (lower_key === `s` && command_modifier && !event.altKey && on_save) {
+    if (command && !event.altKey && key === `s` && on_save) {
       event.preventDefault()
       void save()
       return
     }
     const [selection_start, selection_end] = ordered(selection_of(area))
     const state: EditorState = { model, selection_start, selection_end }
-    if (event.key === `Tab`) {
+    if (key === `tab`) {
       event.preventDefault() // a no-op dedent must not move focus
       // A space unit dedents a leading tab or up to tab_size spaces, even when Tab inserts \t
       apply_command(
@@ -1212,12 +1147,11 @@
           ? dedent_selection(state, ` `.repeat(tab_size))
           : indent_selection(state, indent),
       )
-    } else if (event.key === `Enter` && !command_modifier && !event.altKey)
-      apply_command(event, auto_indent_newline(state, indent))
-    else if (event.key === `/` && command_modifier && comment_token)
+    } else if (key === `/` && command && comment_token)
       apply_command(event, toggle_line_comment(state, comment_token))
-    else if (!command_modifier && !event.altKey)
-      apply_command(event, auto_close_pair(state, event.key), `input`)
+    else if (plain && key === `enter`)
+      apply_command(event, auto_indent_newline(state, indent))
+    else if (plain) apply_command(event, auto_close_pair(state, event.key), `input`)
   }
   export const focus = (): void => textarea?.focus()
   export const undo = (): boolean => model.undo()
@@ -1276,15 +1210,15 @@
                 : msg.match_position(current_match + 1, search_matches.length)
               : msg.no_matches}
           </span>
-          {#each [-1, 1] as const as direction}
+          {#each [[-1, `↑`, `Shift+Enter / Shift+F3`, msg.previous_match], [1, `↓`, `Enter / F3`, msg.next_match]] as const as [direction, arrow, keys, label]}
             <button
               type="button"
-              aria-label={direction === -1 ? msg.previous_match : msg.next_match}
-              title={direction === -1 ? `Shift+Enter / Shift+F3` : `Enter / F3`}
+              aria-label={label}
+              title={keys}
               disabled={!search_matches.length}
               onclick={() => find_next(direction)}
             >
-              {direction === -1 ? `↑` : `↓`}
+              {arrow}
             </button>
           {/each}
         {:else}
@@ -1369,7 +1303,7 @@
     <div class="editor-error" role="alert">{error_message}</div>
   {/if}
   <div class="editor-body">
-    {#if show_line_numbers}
+    {#if options.line_numbers ?? true}
       <div
         class="gutter"
         aria-hidden="true"
@@ -1394,7 +1328,7 @@
     <div
       class="content"
       bind:this={scrollport}
-      onscroll={on_scroll}
+      onscroll={(event) => (scroll_top = event.currentTarget.scrollTop)}
       bind:clientHeight={viewport_height}
       bind:clientWidth={viewport_width}
     >
@@ -1411,7 +1345,7 @@
         style:height={`${total_height}px`}
         style:min-width={`${overlay_width}px`}>{#each visible_rows as row (row.line_idx)}<div
             class="line"
-            style:top={`${row.top}px`}>{#each row.tokens as token (token.start)}<span
+            style:top={`${row.top}px`}>{#each row_tokens(row) as token (token.start)}<span
                 class={token.css}>{token.text}</span
               >{/each}</div>{/each}</pre>
       <textarea
@@ -1423,11 +1357,19 @@
         autocomplete="off"
         bind:this={textarea}
         {...{ autocorrect: `off` }}
+        {@attach (node) =>
+          // Escape is fully consumed here, never reaching outer layers such as a host dialog
+          escape_layer(
+            () => {
+              if (search_panel) close_search()
+              else tab_moves_focus = true
+            },
+            { consume: true, while_focused: node },
+          )}
         onbeforeinput={on_before_input}
-        onblur={on_blur}
+        onblur={() => (tab_moves_focus = false)}
         oncompositionend={on_composition_end}
         oncompositionstart={on_composition_start}
-        onfocus={on_focus}
         oninput={on_input}
         onkeydown={on_keydown}
         onkeyup={() => {

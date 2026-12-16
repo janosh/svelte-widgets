@@ -66,12 +66,11 @@
     else for (const key of changed_keys.slice()) reset_key(key)
     await tick()
     if (focused && !focused.isConnected && section_element) {
-      const target =
-        section_element.querySelector<HTMLElement>(
-          `input:not(:disabled), select:not(:disabled), textarea:not(:disabled), button:not(:disabled), [tabindex="0"]`,
-        ) ?? section_element
-      if (target === section_element) target.tabIndex = -1
-      target.focus()
+      const control = section_element.querySelector<HTMLElement>(
+        `:is(input, select, textarea, button):not(:disabled), [tabindex="0"]`,
+      )
+      if (!control) section_element.tabIndex = -1
+      ;(control ?? section_element).focus()
     }
   })
 
@@ -174,7 +173,7 @@
         let reset_button = row.querySelector<HTMLButtonElement>(RESET_SELECTOR)
         if (!reset_button) {
           reset_button = document.createElement(`button`)
-          reset_button.setAttribute(`type`, `button`)
+          reset_button.type = `button`
           reset_button.className = `setting-reset-button`
           reset_button.innerHTML = `<svg viewBox="${Reset.viewBox}" width="1em" height="1em" fill="currentColor" aria-hidden="true"><path d="${Reset.d}" /></svg>`
           // Resolve the key at click time so a row that changes data-key needs no rewiring

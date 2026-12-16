@@ -13,7 +13,6 @@ import {
   DATE_ONLY_RE,
   is_absent,
   key_text_sort_val,
-  MISSING_PLACEHOLDERS,
   parse_datetime_text,
   present_key,
   read_number,
@@ -93,6 +92,8 @@ const START_TAG_RE =
 const ATTR_RE = /* @__PURE__ */ new RegExp(HTML_ATTR_SRC, `g`)
 const SORT_VALUE_HINT_RE = /sort-value/i
 
+const visible_text = (html: string): string => html_to_text(html).trim()
+
 // Visible text of a cell, as it renders, searches and copies: markup stripped and decoded,
 // dates as ISO, objects as JSON, null/undefined/NaN/invalid dates ``. Placeholders such as
 // `n/a` keep their text here; value_text reads them as missing.
@@ -102,7 +103,7 @@ export const cell_text = (val: CellVal): string => {
   if (typeof val === `number`) return String(val)
   if (val instanceof Date) return val.toISOString()
   if (typeof val === `object`) return JSON.stringify(val)
-  return html_to_text(String(val)).trim()
+  return visible_text(String(val))
 }
 
 // A cell's trimmed data-sort-value: undefined without one, null for a blank or placeholder one
@@ -136,7 +137,7 @@ const get_data_sort_value = (val: string): string | null | undefined => {
 // text), or no attribute and blank or placeholder text (`n/a`, `—`, a bare icon).
 const sort_text = (val: string): string | null => {
   const sort_attr = get_data_sort_value(val)
-  return sort_attr === undefined ? present_key(html_to_text(val).trim()) : sort_attr
+  return sort_attr === undefined ? present_key(visible_text(val)) : sort_attr
 }
 
 // Whether a cell is missing, the one test sort, numeric detection, filters, summaries and data
@@ -147,15 +148,14 @@ export const is_missing = (val: CellVal): boolean =>
   typeof val === `string` ? sort_text(val) === null : is_absent(val)
 
 // A cell's value as text, for filters and data exports: `` exactly when is_missing, else its
-// visible text, falling back on its data-sort-value when it shows none (an icon). Mirrors
-// sort_text's branches, inlined to decode once: keep in sync (pinned by an it.each).
+// visible text, falling back on its data-sort-value when it shows none (an icon). Follows
+// sort_text's branches but decodes once: keep in sync (pinned by an it.each).
 export const value_text = (val: CellVal): string => {
   if (typeof val !== `string`) return cell_text(val)
   const sort_attr = get_data_sort_value(val)
   if (sort_attr === null) return ``
-  const text = html_to_text(val).trim()
-  if (sort_attr === undefined) return MISSING_PLACEHOLDERS.has(text) ? `` : text
-  return text || sort_attr
+  const text = visible_text(val)
+  return sort_attr === undefined ? (present_key(text) ?? ``) : text || sort_attr
 }
 
 // The one numeric reading of a cell, shared by sorting, coloring, filters and summaries: an
@@ -280,7 +280,7 @@ export const parse_datetime_val = (
     return col.datetime_format ? normalize_timestamp(val) : null
   if (typeof val !== `string`) return null
   if (get_data_sort_value(val) === null) return null // marked missing, whatever its text
-  const parsed_text = parse_datetime_text(html_to_text(val).trim())
+  const parsed_text = parse_datetime_text(visible_text(val))
   if (parsed_text !== null || !col.datetime_format) return parsed_text
   // a missing visible text (no data-sort-value) reads Number(null), 0: no timestamp
   return normalize_timestamp(Number(sort_text(val)))
@@ -297,7 +297,7 @@ export function infer_datetime_kind(
   let has_date_value = false
   for (const val of sample) {
     if (parse_datetime_val(val, col) === null) continue
-    if (typeof val === `string` && DATE_ONLY_RE.test(html_to_text(val).trim()))
+    if (typeof val === `string` && DATE_ONLY_RE.test(visible_text(val)))
       has_date_value = true
     else return `datetime`
   }

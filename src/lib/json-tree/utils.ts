@@ -7,33 +7,6 @@ type NodeKey = JsonChild[`key`] | null
 // the words in collapsed previews, from JsonTree's merged labels
 type PreviewLabels = Pick<JsonTreeLabels, `n_keys` | `anonymous_function`>
 
-// Circular-safe JSON.stringify that keeps Maps, Sets, Errors and RegExps readable instead of
-// emitting `{}` for them at any depth
-function safe_stringify(val: unknown): string | undefined {
-  // Objects JSON.stringify is currently inside, each paired with the value it replaced
-  const ancestors: { holder: object; source: object }[] = []
-  return JSON.stringify(
-    val,
-    function (this: object, _key: string, inner: unknown) {
-      if (typeof inner === `bigint`) return `${inner}n`
-      if (typeof inner === `symbol`) return inner.toString()
-      if (typeof inner === `function`) return `[Function: ${inner.name || `anonymous`}]`
-      if (typeof inner !== `object` || inner === null) return inner
-      while (ancestors.length && ancestors.at(-1)?.holder !== this) ancestors.pop()
-      if (ancestors.some(({ source }) => source === inner)) return `[Circular]`
-      const type = get_value_type(inner)
-      const replaced =
-        type === `map` || type === `set`
-          ? Array.from(inner as Iterable<unknown>)
-          : (format_special_value(inner, type) ?? inner)
-      if (typeof replaced === `object`)
-        ancestors.push({ holder: replaced, source: inner })
-      return replaced
-    },
-    2,
-  )
-}
-
 export function get_value_type(value: unknown): JsonValueType {
   if (value === null) return `null`
   const type = typeof value
@@ -130,11 +103,9 @@ export function relative_path_segments(
   path: string,
   root_label?: string,
 ): (string | number)[] {
-  if (!root_label || !path.startsWith(root_label)) return parse_path(path)
-  const rest = path.slice(root_label.length)
-  if (rest !== `` && !rest.startsWith(`.`) && !rest.startsWith(`[`))
-    return parse_path(path)
-  return parse_path(rest)
+  const rest =
+    root_label && path.startsWith(root_label) ? path.slice(root_label.length) : path
+  return parse_path(/^(?:$|[.[])/.test(rest) ? rest : path)
 }
 
 // Resolve a dot/bracket path (optionally prefixed by root_label) against root, boxed so a
@@ -185,18 +156,14 @@ export function is_folded(
 
 // String form of a non-container value, or null for strings/functions/containers
 function format_special_value(value: unknown, type: JsonValueType): string | null {
-  if (type === `undefined`) return `undefined`
-  if (type === `null`) return `null`
-  if (type === `number` || type === `boolean`) return String(value)
+  if (type === `string` || type === `function` || is_expandable_type(type)) return null
   if (type === `bigint`) return `${value}n`
-  if (type === `symbol`) return (value as symbol).toString()
   if (type === `date`) {
     const date = value as Date
     return Number.isNaN(date.getTime()) ? `Invalid Date` : date.toISOString()
   }
-  if (type === `regexp`) return (value as RegExp).toString()
   if (type === `error`) return `${(value as Error).name}: ${(value as Error).message}`
-  return null // not a special type
+  return String(value)
 }
 
 // Clipboard text for a value: strings verbatim, other leaves as displayed, containers as
@@ -208,9 +175,27 @@ export function serialize_for_copy(value: unknown): string {
   return format_special_value(value, type) ?? to_json(value)
 }
 
-// Valid JSON text for any value (a file export): cycles become "[Circular]", non-JSON leaves
-// their display strings, and a bare undefined `null`
-export const to_json = (value: unknown): string => safe_stringify(value) ?? `null`
+// Valid JSON text for any value (a file export): cycles become "[Circular]", Maps and Sets
+// arrays, other non-JSON leaves their display strings at any depth, and a bare undefined `null`
+export function to_json(value: unknown): string {
+  // Objects JSON.stringify is currently inside, each paired with the value it replaced
+  const ancestors: { holder: object; source: object }[] = []
+  const replacer = function (this: object, _key: string, inner: unknown) {
+    const type = get_value_type(inner)
+    if (type === `bigint` || type === `symbol`) return format_special_value(inner, type)
+    if (typeof inner === `function`) return `[Function: ${inner.name || `anonymous`}]`
+    if (typeof inner !== `object` || inner === null) return inner
+    while (ancestors.length && ancestors.at(-1)?.holder !== this) ancestors.pop()
+    if (ancestors.some(({ source }) => source === inner)) return `[Circular]`
+    const replaced =
+      type === `map` || type === `set`
+        ? Array.from(inner as Iterable<unknown>)
+        : (format_special_value(inner, type) ?? inner)
+    if (typeof replaced === `object`) ancestors.push({ holder: replaced, source: inner })
+    return replaced
+  }
+  return JSON.stringify(value, replacer, 2) ?? `null`
+}
 
 // Inline preview of a collapsed node or leaf
 export function format_preview(
@@ -234,14 +219,19 @@ export function format_preview(
 
 // Case-insensitive match of query against a node's key or its displayed leaf text. Paths
 // are not matched: every descendant of a matching key (and of the root label) would match.
-export function node_matches_search(
+export const node_matches_search = (
   key: NodeKey,
   value: unknown,
   query: string,
   labels: PreviewLabels,
+): boolean => query !== `` && matches_lowercase(key, value, query.toLowerCase(), labels)
+
+function matches_lowercase(
+  key: NodeKey,
+  value: unknown,
+  lower_query: string,
+  labels: PreviewLabels,
 ): boolean {
-  if (!query) return false
-  const lower_query = query.toLowerCase()
   if (key !== null && String(key).toLowerCase().includes(lower_query)) return true
   const type = get_value_type(value)
   if (is_expandable_type(type)) return false
@@ -295,8 +285,9 @@ export function find_matching_paths(
 ): string[] {
   const matches: string[] = []
   if (!query) return matches
+  const lower_query = query.toLowerCase()
   walk_tree(value, current_path, sort_keys, (val, path, key) => {
-    if (node_matches_search(key, val, query, labels)) matches.push(path)
+    if (matches_lowercase(key, val, lower_query, labels)) matches.push(path)
     return true
   })
   return matches
@@ -326,20 +317,18 @@ export function values_equal(val_a: unknown, val_b: unknown): boolean {
   return String(val_a) === String(val_b)
 }
 
-// JSON number grammar: Number() also accepts `0x1F`, `+5` and `007`, silently turning hex
-// codes and leading-zero IDs (zip codes) into different numbers
-const JSON_NUMBER_RE = /^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$/
+// JSON's literals but strings. Number() also accepts `0x1F`, `+5` and `007`, silently turning
+// hex codes and leading-zero IDs (zip codes) into different numbers.
+const JSON_LITERAL_RE =
+  /^(?:null|true|false|-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?)$/
 
 // Typed value of an edited string: JSON numbers, booleans and null are detected, the rest
-// stays text
+// (and numbers past the largest double) stays text
 export function parse_edited_value(text: string): unknown {
   const trimmed = text.trim()
-  if (trimmed === `null`) return null
-  if (trimmed === `true`) return true
-  if (trimmed === `false`) return false
-  const num = Number(trimmed)
-  if (JSON_NUMBER_RE.test(trimmed) && Number.isFinite(num)) return num
-  return text
+  if (!JSON_LITERAL_RE.test(trimmed)) return text
+  const parsed: unknown = JSON.parse(trimmed)
+  return parsed === Infinity || parsed === -Infinity ? text : parsed
 }
 
 // Replace an existing dot/bracket path, copying its ancestors and sharing untouched branches.
@@ -380,18 +369,13 @@ export function set_at_path(
 }
 
 const URL_RE = /^https?:\/\/\S+$/
-
-const HEX_COLOR_RE = /^#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i
-const FUNC_COLOR_RE = /^(?:rgba?|hsla?|oklch|oklab|lch|lab|color)\([^)]*\)$/i
+// Semicolons are rejected so the value can't inject declarations
+const CSS_COLOR_RE =
+  /^(?:#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})|(?:rgba?|hsla?|oklch|oklab|lch|lab|color)\([^);]*\))$/i
 
 export const is_url = (str: string): boolean => URL_RE.test(str.trim())
-
-// Swatch-worthy CSS color; semicolons are rejected so the value can't inject declarations
-export function is_css_color(str: string): boolean {
-  const trimmed = str.trim()
-  if (trimmed.includes(`;`)) return false
-  return HEX_COLOR_RE.test(trimmed) || FUNC_COLOR_RE.test(trimmed)
-}
+// Swatch-worthy CSS color
+export const is_css_color = (str: string): boolean => CSS_COLOR_RE.test(str.trim())
 
 // Rough serialized byte size; subtrees past max_depth count a flat 10 so large trees stay cheap
 export function estimate_byte_size(
@@ -401,15 +385,11 @@ export function estimate_byte_size(
 ): number {
   if (current_depth >= max_depth) return 10
   const type = get_value_type(value)
-  if (type === `null`) return 4
-  if (type === `undefined`) return 9
-  if (type === `boolean`) return value ? 4 : 5
-  if (type === `number` || type === `bigint`) return String(value).length
   if (type === `string`) return (value as string).length + 2
   if (type === `function`) return 20
   if (type === `date`) return 24
-  if (type === `symbol` || type === `regexp` || type === `error`)
-    return String(format_special_value(value, type)).length
+  if (type === `number` || type === `bigint`) return String(value).length
+  if (!is_expandable_type(type)) return String(format_special_value(value, type)).length
   // Collections: 2 bracket bytes plus each child with a per-entry overhead (object keys
   // `"key": `, Map keys a flat 10, array/Set separators 1)
   const child_size = (val: unknown) =>
@@ -442,9 +422,9 @@ export function build_ghost_map(
   for (const [diff_path, entry] of diff_map) {
     if (entry.status !== `removed`) continue
     const segments = relative_path_segments(diff_path, root_label)
-    if (segments.length === 0) continue
-    const parent_path = segments.slice(0, -1).reduce<string>(build_path, root_label)
-    const key = segments[segments.length - 1]
+    const key = segments.pop()
+    if (key === undefined) continue
+    const parent_path = segments.reduce<string>(build_path, root_label)
     const ghosts = ghost_map.get(parent_path) ?? []
     ghosts.push({ key, value: entry.old_value, path: diff_path })
     ghost_map.set(parent_path, ghosts)

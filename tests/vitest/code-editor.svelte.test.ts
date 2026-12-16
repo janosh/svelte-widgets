@@ -673,9 +673,12 @@ test.each<
   ],
   [
     `input without beforeinput`,
-    (textarea) => {
+    (textarea, model) => {
+      model.set_selection({ anchor: 6, head: 11 })
       textarea.value = `!${textarea.value}`
       textarea.dispatchEvent(new InputEvent(`input`, { bubbles: true }))
+      // resetting the textarea's value moved its caret to the end, and the model's with it
+      expect(model.selection).toEqual({ anchor: 6, head: 11 })
     },
     1,
     [`Input arrived without a beforeinput snapshot`],

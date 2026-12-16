@@ -705,6 +705,13 @@ describe(`Svelte integration`, () => {
         { generated: 7, original: 0, length: 6 },
       ]).mappings,
     ).toBe(`OAAA,CAAC,CAAC,CAAC,CAAC,CAAC`)
+    // spans over several lines, starting mid-line and mapping back to an earlier offset
+    expect(
+      source_map(`ab\ncd\n`, `<ab cd\n>x\ncd\n`, `page.md`, [
+        { generated: 1, original: 0, length: 6 },
+        { generated: 10, original: 2, length: 4 },
+      ]).mappings,
+    ).toBe(`CAAA,CAAC,CAAC,CACF,CAAC,CAAC;;AADA,CACF,CAAC;`)
   })
 
   // Escaped braces in alt text, titles and URLs stay literal while unescaped ones remain

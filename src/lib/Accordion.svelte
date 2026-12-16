@@ -2,7 +2,7 @@
   import type { Snippet } from 'svelte'
   import type { HTMLAttributes } from 'svelte/elements'
   import type { AccordionItem, SelectionProps } from './types'
-  import { selection_values } from './internal/selection'
+  import { selection_values, toggle_value } from './internal/selection'
   import { chain_handlers } from './utils'
   import { step_focus } from './shortcuts'
 
@@ -40,9 +40,7 @@
     const is_open = open_set.has(item.value)
     if (!multiple && is_open && !collapsible) return
     const next_value = multiple
-      ? is_open
-        ? open_values.filter((entry) => entry !== item.value)
-        : [...open_values, item.value]
+      ? toggle_value(open_values, item.value)
       : is_open
         ? null
         : item.value

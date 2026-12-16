@@ -175,7 +175,6 @@ export function create_worker_client<
     held_tokens = [] // a replacement worker starts empty: every input is sent afresh
     active_id = null
     clearTimeout(abandon_timer)
-    abandon_timer = undefined
     // that end has now happened: unmounted, the client keeps its next worker like an unmounted one
     if (pending.size === 0) end_when_idle = false
   }
@@ -342,7 +341,6 @@ export function create_worker_client<
       if (retained_inputs) {
         active_id = null
         clearTimeout(abandon_timer)
-        abandon_timer = undefined
         post_next()
       }
       if (end_when_idle) end_if_idle()

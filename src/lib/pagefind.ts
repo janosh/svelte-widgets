@@ -4,7 +4,7 @@ import type {
   LoadOptionsResult,
   PageSearchNavigateDetails,
 } from './types'
-import { slug_to_title } from './utils'
+import { slug_to_title, to_error } from './utils'
 
 type PagefindSubResult = { title: string; url: string; plain_excerpt: string }
 
@@ -172,11 +172,7 @@ export const create_pagefind_loader = (
         actions = page_actions.flat()
         const failure = settled_results.find((result) => result.status === `rejected`)
         // Publish successes now; retry fills their gaps without downloading them again.
-        cache.error =
-          failure &&
-          (failure.reason instanceof Error
-            ? failure.reason
-            : new Error(String(failure.reason)))
+        cache.error = failure && to_error(failure.reason)
         if (cache.error) break
         cache.next_result_idx += result_batch.length
       }

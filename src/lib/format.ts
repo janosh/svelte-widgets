@@ -1,4 +1,5 @@
-import { evict_oldest } from './utils'
+import { clamp, evict_oldest } from './utils'
+
 // Binary-prefixed file size, e.g. 1536 -> `1.5 KiB`.
 const BYTE_UNITS = [`B`, `KiB`, `MiB`, `GiB`, `TiB`, `PiB`] as const
 export const format_bytes = (bytes?: number): string => {
@@ -93,25 +94,7 @@ const cached_format = (
 const SPEC_RE =
   /^(?:(?<fill>.)?(?<align>[<>=^]))?(?<sign>[+\-( ])?(?<symbol>[$#])?(?<zero>0)?(?<width>\d+)?(?<comma>,)?(?:\.(?<precision>\d+))?(?<trim>~)?(?<type>[a-z%])?$/i
 // SI prefixes from yocto (1e-24) to yotta (1e24); `s` clamps to this range
-const SI_PREFIXES = [
-  `y`,
-  `z`,
-  `a`,
-  `f`,
-  `p`,
-  `n`,
-  `µ`,
-  `m`,
-  ``,
-  `k`,
-  `M`,
-  `G`,
-  `T`,
-  `P`,
-  `E`,
-  `Z`,
-  `Y`,
-] as const
+const SI_PREFIXES = `y,z,a,f,p,n,µ,m,,k,M,G,T,P,E,Z,Y`.split(`,`)
 const MINUS = `−` // U+2212, as d3 writes it
 
 // [digits, exponent] of finite, nonzero x at `precision` significant digits (all when
@@ -132,7 +115,7 @@ const format_rounded = (value: number, precision: number, si = false): string =>
   if (!Number.isFinite(value) || value === 0)
     return si ? value.toPrecision(precision) : String(value)
   const [coefficient, exponent] = exponent_parts(value, precision)
-  const power = si ? Math.max(-8, Math.min(8, Math.floor(exponent / 3))) : 0
+  const power = si ? clamp(Math.floor(exponent / 3), -8, 8) : 0
   const prefix = si ? SI_PREFIXES[power + 8] : ``
   const point = exponent - power * 3 + 1
   if (point <= 0) {
@@ -173,19 +156,23 @@ const FORMAT_TYPES: Record<string, (x: number, precision: number) => string> = {
   x: (x) => Math.round(x).toString(16),
 }
 
+// Index of the first non-digit at or after `start`
+const digits_end = (text: string, start = 0): number => {
+  for (let idx = start; idx < text.length; idx++) {
+    const code = text.codePointAt(idx) ?? 0
+    if (code < 48 || code > 57) return idx
+  }
+  return text.length
+}
+
 // Drop insignificant trailing fraction zeros: 1.2000k -> 1.2k, 1.000e+3 -> 1e+3
 const trim_zeros = (text: string): string => {
-  let [dot_idx, last_zero] = [-1, -1]
-  for (let idx = 1; idx < text.length; idx++) {
-    const char = text[idx]
-    if (char === `.`) [dot_idx, last_zero] = [idx, idx]
-    else if (char === `0`) {
-      if (dot_idx === 0) dot_idx = idx
-      last_zero = idx
-    } else if (!Number(char)) break // neither digit nor dot: the exponent or SI suffix starts
-    else if (dot_idx > 0) dot_idx = 0
-  }
-  return dot_idx > 0 ? text.slice(0, dot_idx) + text.slice(last_zero + 1) : text
+  const dot = text.indexOf(`.`)
+  if (dot === -1) return text
+  const end = digits_end(text, dot + 1) // where the fraction ends: the exponent or SI suffix
+  let kept = end
+  while (text[kept - 1] === `0`) kept--
+  return text.slice(0, kept === dot + 1 ? dot : kept) + text.slice(end)
 }
 
 // Comma-group integer digits in threes, capped at `width` characters for zero padding
@@ -206,18 +193,11 @@ const group_thousands = (digits: string, width: number): string => {
 const compile_spec = (spec: string): ((value: number) => string) => {
   const groups = SPEC_RE.exec(spec)?.groups
   if (!groups) throw new Error(`format_num: invalid format spec "${spec}"`)
-  const { symbol, width: width_str, precision: precision_str } = groups
-  let [fill, align, zero, comma] = [
-    groups.fill ?? ` `,
-    groups.align ?? `>`,
-    groups.zero !== undefined,
-    groups.comma !== undefined,
-  ]
-  const sign = groups.sign ?? `-`
-  const width = width_str === undefined ? undefined : Number(width_str)
+  const { symbol, sign = `-`, width: width_str, precision: precision_str } = groups
+  let { fill = ` `, align = `>`, type = `` } = groups
+  let [zero, comma, trim] = [groups.zero, groups.comma, groups.trim].map(Boolean)
+  const width = width_str === undefined ? 0 : Number(width_str)
   let precision = precision_str === undefined ? undefined : Number(precision_str)
-  let trim = groups.trim !== undefined
-  let type = groups.type ?? ``
   // `n` is `,g`; no type is `~g` at 12 significant digits unless a precision is given.
   // d3 also reads unknown types as `.12~g`, which would silently misformat a typo'd spec
   if (type === `n`) [comma, type] = [true, `g`]
@@ -248,8 +228,8 @@ const compile_spec = (spec: string): ((value: number) => string) => {
     precision === undefined
       ? 6
       : /[gprs]/.test(type)
-        ? Math.max(1, Math.min(21, precision))
-        : Math.max(0, Math.min(20, precision))
+        ? clamp(precision, 1, 21)
+        : clamp(precision, 0, 20)
 
   return (value: number): string => {
     let [body, value_prefix, value_suffix] = [``, prefix, suffix]
@@ -282,24 +262,19 @@ const compile_spec = (spec: string): ((value: number) => string) => {
       if (negative && sign === `(`) value_suffix += `)`
       // split the groupable integer digits from the fraction, exponent or suffix after them
       if (maybe_suffix) {
-        for (let idx = 0; idx < body.length; idx++) {
-          const code = body.codePointAt(idx) ?? 0
-          if (code < 48 || code > 57) {
-            value_suffix = body.slice(idx) + value_suffix
-            body = body.slice(0, idx)
-            break
-          }
-        }
+        const split = digits_end(body)
+        value_suffix = body.slice(split) + value_suffix
+        body = body.slice(0, split)
       }
     }
     if (comma && !zero && body.length > 3) body = group_thousands(body, Infinity)
     const length = value_prefix.length + body.length + value_suffix.length
-    let padding = width !== undefined && length < width ? fill.repeat(width - length) : ``
+    let padding = length < width ? fill.repeat(width - length) : ``
     // zero padding is grouped along with the digits
     if (comma && zero) {
       body = group_thousands(
         padding + body,
-        padding && width !== undefined ? width - value_suffix.length : Infinity,
+        padding ? width - value_suffix.length : Infinity,
       )
       padding = ``
     }

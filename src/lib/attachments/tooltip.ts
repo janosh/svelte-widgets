@@ -54,17 +54,13 @@ type TooltipRegistration = {
 type ActiveTooltip = {
   registration: TooltipRegistration
   trigger: HTMLElement
-  pointer_trigger: boolean
-  pointer_surface: boolean
-  focus: boolean
+  // what keeps it up: the pointer on the trigger or on the surface, focus in the trigger
+  held_by: Set<`pointer` | `surface` | `focus`>
   open: boolean
   // Why a still-active tooltip was hidden: an Escape holds until the interaction ends, a
   // press only until the pointer leaves the trigger
   dismissed: `escape` | `pointer` | false
 }
-
-// `dismiss` keeps the tooltip active but hidden (see ActiveTooltip.dismissed)
-type HideOptions = { dismiss?: ActiveTooltip[`dismissed`]; notify?: boolean }
 
 const TOOLTIP_SOURCE_SELECTOR = `[title], [aria-label], [data-title]`
 const TOOLTIP_CONTENT_ATTRIBUTES = [`title`, `aria-label`, `data-title`]
@@ -95,9 +91,7 @@ const TOOLTIP_CSS_VARS = [
 // how an ending interaction names its close: focus becomes blur, pointer keeps its name
 const CLOSE_REASON = { pointer: `pointer`, focus: `blur` } as const
 
-// how far the arrow's fill reaches into the surface past its base (see sync_arrow_styles)
-const ARROW_OVERLAP_PX = 1
-
+// the surface side the arrow hangs off and its rotation
 const ARROW_PLACEMENT: Record<Placement, readonly [Placement, number]> = {
   top: [`bottom`, 135],
   bottom: [`top`, 315],
@@ -108,42 +102,27 @@ const ARROW_PLACEMENT: Record<Placement, readonly [Placement, number]> = {
 const handled_tooltip_events = new WeakSet<Event>()
 
 const is_transparent = (color: string): boolean =>
-  [``, `transparent`, `rgba(0, 0, 0, 0)`].includes(color.trim())
+  [``, `transparent`, `rgba(0, 0, 0, 0)`].includes(color)
 // Computed colors give alpha as rgba()'s 4th argument or after a slash (color(), oklch()), and
 // omit it when opaque
 const is_opaque = (color: string): boolean => {
-  if (is_transparent(color)) return false
-  const alpha = /(?:^rgba\(.*,|\/)\s*(?<value>[\d.]+)(?<percent>%?)\s*\)$/u.exec(
-    color.trim(),
-  )?.groups
-  return !alpha || Number(alpha.value) >= (alpha.percent ? 100 : 1)
+  const alpha = /(?:^rgba\(.*,|\/)\s*(?<value>[\d.]+)\s*\)$/u.exec(color)?.groups?.value
+  return !is_transparent(color) && Number(alpha ?? 1) >= 1
 }
 
-const tooltip_trigger = (options: TooltipOptions): TooltipTrigger =>
-  options.trigger ?? `hover-focus`
-const accepts_tooltip_trigger = (
-  options: TooltipOptions,
-  trigger: `hover` | `focus`,
-): boolean => [trigger, `hover-focus`].includes(tooltip_trigger(options))
+const accepts_trigger = (
+  { trigger = `hover-focus` }: TooltipOptions,
+  kind: `hover` | `focus`,
+): boolean => trigger === kind || trigger === `hover-focus`
 
-// A detached or non-rendering trigger anchors nothing. `checkVisibility` covers detachment,
-// `display: none` and `content-visibility` alike.
-const is_trigger_visible = (trigger: HTMLElement): boolean => trigger.checkVisibility()
-
-const changed_attribute_names = (records: MutationRecord[], skip?: string): string[] =>
-  records.flatMap(({ attributeName }) =>
-    attributeName && attributeName !== skip ? [attributeName] : [],
-  )
-
-const described_by_tokens = (element: Element): string[] =>
-  (element.getAttribute(`aria-describedby`) ?? ``).split(/\s+/u).filter(Boolean)
-
-const first_nonempty = (...values: (string | null | undefined)[]): string | null =>
-  values.find((value): value is string => Boolean(value)) ?? null
-
+const collapse_ws = (text: string | null) => text?.replaceAll(/\s+/g, ` `).trim() ?? ``
 // A tooltip repeating its trigger's text adds nothing, unless the trigger or a descendant
 // overflows (ellipsis, clipping), where it reveals the hidden part
-const collapse_ws = (text: string | null) => text?.replaceAll(/\s+/g, ` `).trim() ?? ``
+const repeats_visible_text = (trigger: HTMLElement, content: string): boolean =>
+  collapse_ws(content) === collapse_ws(trigger.textContent) &&
+  ![trigger, ...trigger.querySelectorAll<HTMLElement>(`*`)].some(
+    (el) => el.scrollWidth > el.clientWidth || el.scrollHeight > el.clientHeight,
+  )
 // aria-label names a control for assistive tech. As tooltip text it only helps an icon-only
 // trigger: one showing its own text, or a checkbox/radio beside its label, already says it
 const aria_label_tooltip = (trigger: HTMLElement): string | null =>
@@ -151,33 +130,28 @@ const aria_label_tooltip = (trigger: HTMLElement): string | null =>
   trigger.matches(`input:is([type=checkbox], [type=radio])`)
     ? null
     : trigger.getAttribute(`aria-label`)
-const repeats_visible_text = (trigger: HTMLElement, content: string): boolean =>
-  collapse_ws(content) === collapse_ws(trigger.textContent) &&
-  ![trigger, ...trigger.querySelectorAll<HTMLElement>(`*`)].some(
-    (el) => el.scrollWidth > el.clientWidth || el.scrollHeight > el.clientHeight,
+
+// Adds or removes one id among the trigger's other aria-describedby tokens
+const toggle_description = (element: Element, id: string, described: boolean): void => {
+  const tokens = new Set(
+    element.getAttribute(`aria-describedby`)?.split(/\s+/u).filter(Boolean),
   )
-
-const add_description = (element: Element, id: string): void => {
-  const tokens = described_by_tokens(element)
-  if (!tokens.includes(id)) tokens.push(id)
-  element.setAttribute(`aria-describedby`, tokens.join(` `))
-}
-
-const remove_description = (element: Element, id: string): void => {
-  const tokens = described_by_tokens(element).filter((token) => token !== id)
-  if (tokens.length > 0) element.setAttribute(`aria-describedby`, tokens.join(` `))
+  if (tokens.has(id) === described) return
+  if (described) tokens.add(id)
+  else tokens.delete(id)
+  if (tokens.size > 0) element.setAttribute(`aria-describedby`, [...tokens].join(` `))
   else element.removeAttribute(`aria-describedby`)
 }
 
 // visual viewport (so an on-screen keyboard shrinks it), clipped to any boundary element
-const resolve_boundary = (options: TooltipOptions, doc: Document) => {
+const resolve_boundary = ({ boundary }: TooltipOptions, doc: Document) => {
   const view = doc.defaultView
   const visual = view?.visualViewport
   const [left, top] = [visual?.offsetLeft ?? 0, visual?.offsetTop ?? 0]
   const right = left + (visual?.width ?? view?.innerWidth ?? 0)
   const bottom = top + (visual?.height ?? view?.innerHeight ?? 0)
-  if (!(options.boundary instanceof Element)) return { top, left, right, bottom }
-  const limit = options.boundary.getBoundingClientRect()
+  if (!(boundary instanceof Element)) return { top, left, right, bottom }
+  const limit = boundary.getBoundingClientRect()
   return {
     top: Math.max(top, limit.top),
     left: Math.max(left, limit.left),
@@ -187,69 +161,61 @@ const resolve_boundary = (options: TooltipOptions, doc: Document) => {
 }
 
 const sync_arrow_styles = (
-  tooltip_el: HTMLElement,
+  surface: HTMLElement,
+  arrow: HTMLElement,
   placement: Placement,
   trigger_rect: DOMRect,
-  tooltip_rect: { width: number; height: number },
+  surface_size: { width: number; height: number },
   left: number,
   top: number,
 ): void => {
-  const arrow = tooltip_el.querySelector<HTMLElement>(`.custom-tooltip-arrow`)
-  if (!arrow) return
-  const styles = getComputedStyle(tooltip_el)
-  const background = styles.backgroundColor.trim()
+  const styles = getComputedStyle(surface)
+  const background = styles.backgroundColor
   const arrow_px = css_px(styles.getPropertyValue(`--tooltip-arrow-size`), 6)
   const [inset_side, rotation_deg] = ARROW_PLACEMENT[placement]
   const vertical = placement === `top` || placement === `bottom`
-  const dimension = vertical ? tooltip_rect.width : tooltip_rect.height
-  const anchor_center = vertical
-    ? (trigger_rect.left + trigger_rect.right) / 2 - left
-    : (trigger_rect.top + trigger_rect.bottom) / 2 - top
-  // clamp keeps the tip off a curve, so it measures the two corners flanking the side the
-  // arrow hangs off, in cross-axis order. Arrow tracks that edge (here and for its border
-  // below), which only a consumer stylesheet can make differ from a fixed side: every
-  // --tooltip-* shorthand sets all four alike.
-  const corner_radius = (corner: string) =>
-    css_px(styles.getPropertyValue(`border-${corner}-radius`))
-  const [start_corner, end_corner] = vertical
-    ? [`${inset_side}-left`, `${inset_side}-right`]
-    : [`top-${inset_side}`, `bottom-${inset_side}`]
-  const min_center = arrow_px + corner_radius(start_corner)
-  const max_center = dimension - arrow_px - corner_radius(end_corner)
+  const [dimension, anchor_center] = vertical
+    ? [surface_size.width, (trigger_rect.left + trigger_rect.right) / 2 - left]
+    : [surface_size.height, (trigger_rect.top + trigger_rect.bottom) / 2 - top]
+  // Keep the tip off a curve: the radii of the two corners flanking the side the arrow hangs
+  // off, in cross-axis order. Only a consumer stylesheet makes corners (or the borders below)
+  // differ, every --tooltip-* shorthand sets all four alike.
+  const [min_center, end_inset] = (vertical ? [`left`, `right`] : [`top`, `bottom`]).map(
+    (side) => {
+      const corner = vertical ? `${inset_side}-${side}` : `${side}-${inset_side}`
+      return arrow_px + css_px(styles.getPropertyValue(`border-${corner}-radius`))
+    },
+  )
+  const max_center = dimension - end_inset
   const cross_axis_center =
     max_center < min_center ? dimension / 2 : clamp(anchor_center, min_center, max_center)
   const fill_color = is_transparent(background)
     ? `var(--tooltip-bg, light-dark(#fff, #2a2a2e))`
     : background
-  // Width the border occupies in layout. `border_width` below is the painted width — the
-  // same measurement zeroed on a see-through color — which is what the arrow draws; a
-  // transparent border still takes up layout, so the two differ.
+  // A transparent border still takes up layout, but the arrow only continues a painted one,
+  // at its edge's width
   const layout_border = (side: string) =>
     css_px(styles.getPropertyValue(`border-${side}-width`))
-  // the arrow paints the border of the edge it continues, at that edge's width
   const border_color = styles.getPropertyValue(`border-${inset_side}-color`)
   const border_width = is_transparent(border_color) ? 0 : layout_border(inset_side)
   const arrow_side = (arrow_px + border_width) * Math.SQRT2
   // The kept triangle's legs (the square's top and right sides) draw the outline; its base
   // sits on the surface's inner border edge, so its fill hides the surface border there. With
   // no margin, device-pixel snapping could stop the fill at the outer edge and leave the border
-  // as a seam across the base, so the clip reaches ARROW_OVERLAP_PX past the base into the
-  // surface, over the other two sides, kept transparent so the overlap is fill on fill. Only
-  // an opaque surface hides that strip: over a translucent or transparent one it would show.
-  const overlap = is_opaque(background) ? ARROW_OVERLAP_PX * Math.SQRT2 : 0 // along a side
-  const clip = overlap
+  // as a seam across the base, so the clip reaches 1px past the base into the surface (√2 along
+  // a side), over the other two sides, kept transparent so the overlap is fill on fill. Only an
+  // opaque surface hides that strip: over a translucent or transparent one it would show.
+  const overlap = Math.SQRT2
+  const clip = is_opaque(background)
     ? `polygon(0 0, 100% 0, 100% 100%, calc(100% - ${overlap}px) 100%, 0 ${overlap}px)`
     : `polygon(0 0, 100% 0, 100% 100%)`
-  arrow.style.cssText = `position: absolute; box-sizing: border-box; width: ${arrow_side}px; height: ${arrow_side}px; pointer-events: none; background: ${fill_color}; border: ${border_width}px solid transparent; border-top-color: ${border_color}; border-right-color: ${border_color}; clip-path: ${clip}; transform: rotate(${rotation_deg}deg);`
-  const set = (property: string, value: string) =>
-    arrow.style.setProperty(property, value)
-  // insets resolve against the padding box, measurements above are border-box, so both
-  // axes add the surface's border back
+  // Insets resolve against the padding box, the measurements above are border-box, so both
+  // axes add the surface's border back. On the main axis the square's center sits on the border
+  // edge, so the tip clears the surface by exactly `arrow_px`.
   const cross_side = vertical ? `left` : `top`
-  set(cross_side, `${cross_axis_center - arrow_side / 2 - layout_border(cross_side)}px`)
-  // main axis: the square's center sits on the border edge, so the tip clears the surface
-  // by exactly `arrow_px` and the painted border covers the overlap
-  set(inset_side, `${-arrow_side / 2 - (layout_border(inset_side) - border_width)}px`)
+  const cross_inset = cross_axis_center - arrow_side / 2 - layout_border(cross_side)
+  const main_inset = -arrow_side / 2 - (layout_border(inset_side) - border_width)
+  arrow.style.cssText = `position: absolute; box-sizing: border-box; width: ${arrow_side}px; height: ${arrow_side}px; pointer-events: none; background: ${fill_color}; border: ${border_width}px solid transparent; border-top-color: ${border_color}; border-right-color: ${border_color}; clip-path: ${clip}; transform: rotate(${rotation_deg}deg); ${cross_side}: ${cross_inset}px; ${inset_side}: ${main_inset}px;`
 }
 
 // A title is often an icon button's only accessible name, so while one is stripped it names
@@ -259,32 +225,54 @@ const release_title_name = (trigger: HTMLElement): void => {
   title_names.get(trigger)?.release()
   title_names.delete(trigger)
 }
-const strip_title = (trigger: HTMLElement, title: string): void => {
-  trigger.removeAttribute(`title`)
-  if (title_names.get(trigger)?.title === title) return
-  release_title_name(trigger)
-  if (title.trim())
-    title_names.set(trigger, { title, release: fallback_name(title)(trigger) })
-}
 const restore_title = (trigger: HTMLElement, title: string): void => {
   if (!trigger.hasAttribute(`title`)) trigger.setAttribute(`title`, title)
   release_title_name(trigger)
 }
-
 const remember_and_strip_title = (
-  registration: TooltipRegistration,
+  { original_titles }: TooltipRegistration,
   trigger: HTMLElement,
-): string | null => {
+): string | undefined => {
   const title = trigger.getAttribute(`title`)
-  if (title === null) return registration.original_titles.get(trigger) ?? null
-  registration.original_titles.set(trigger, title)
-  strip_title(trigger, title)
+  if (title === null) return original_titles.get(trigger)
+  original_titles.set(trigger, title)
+  trigger.removeAttribute(`title`)
+  if (title_names.get(trigger)?.title !== title) {
+    release_title_name(trigger)
+    if (title.trim())
+      title_names.set(trigger, { title, release: fallback_name(title)(trigger) })
+  }
   return title
 }
 
+const registration_target = (
+  { root, delegate_selector, original_titles }: TooltipRegistration,
+  event_target: EventTarget | null,
+): HTMLElement | null => {
+  if (!(event_target instanceof Element) || !root.contains(event_target)) return null
+  if (!delegate_selector) return root
+  let candidate: Element | null = event_target
+  while (candidate) {
+    // A trigger whose title this registration already holds no longer matches the default
+    // selector, so past ownership counts too.
+    if (
+      candidate instanceof HTMLElement &&
+      (candidate.matches(delegate_selector) || original_titles.has(candidate))
+    )
+      return candidate
+    candidate = candidate === root ? null : candidate.parentElement
+  }
+  return null
+}
+
+const tooltip_managers = new WeakMap<
+  Document,
+  ReturnType<typeof create_tooltip_manager>
+>()
+
 // one manager per document, so a module counter keeps their surface ids unique
 let tooltip_count = 0
-const create_tooltip_manager = (doc: Document, on_empty: () => void) => {
+const create_tooltip_manager = (doc: Document) => {
   let registration_count = 0
   let active: ActiveTooltip | null = null
   const surface = doc.createElement(`div`)
@@ -295,101 +283,60 @@ const create_tooltip_manager = (doc: Document, on_empty: () => void) => {
   content_el.className = `tooltip-content`
   const arrow_el = doc.createElement(`div`)
   arrow_el.className = `custom-tooltip-arrow`
+  // undefined while none is pending
   let open_timeout: ReturnType<typeof setTimeout> | undefined
   let close_timeout: ReturnType<typeof setTimeout> | undefined
-  // subscriptions that live exactly as long as the tooltip is open; collecting their
-  // stoppers means opening can't start one that closing forgets
+  // subscriptions that live exactly as long as the tooltip is open
   let stop_open_effects: (() => void)[] = []
   let last_closed_at = -Infinity
-  let last_input_was_touch = false
   // A mouse press focuses what it lands on: that focus is no request for help (browsers keep
   // :focus-visible off for it), so it opens no hover-focus tooltip until a key is pressed
-  let last_input_was_mouse_press = false
-
-  const compact_balanced_tooltip = () => {
-    const can_compact =
-      surface.style.width === `max-content` && surface.style.textWrap === `balance`
-    if (can_compact) shrink_to_text(surface, content_el)
-  }
-
-  // `hidden` alone loses to the inline `display` the surface context sets, so both go.
-  const hide_surface = () => {
-    surface.hidden = true
-    surface.style.display = `none`
-  }
-
-  // Every exit path releases the observers and Escape layer of the open tooltip.
-  const stop_open_subscriptions = () => {
-    active_observer.disconnect()
-    removal_observer.disconnect()
-    for (const stop of stop_open_effects.splice(0)) stop()
-  }
+  let last_press: `touch` | `mouse` | null = null
 
   const clear_open_timeout = () => {
     clearTimeout(open_timeout)
     open_timeout = undefined
   }
-  // reset so the Escape layer can tell a pending close from none
   const clear_close_timeout = () => {
     clearTimeout(close_timeout)
     close_timeout = undefined
   }
 
   const track_input = (event: PointerEvent | KeyboardEvent) => {
-    const is_pointer = event instanceof PointerEvent
-    last_input_was_touch = is_pointer && event.pointerType === `touch`
-    last_input_was_mouse_press = is_pointer && !last_input_was_touch
-    if (!active || !is_pointer) return
+    if (!(event instanceof PointerEvent)) {
+      last_press = null
+      return
+    }
+    last_press = event.pointerType === `touch` ? `touch` : `mouse`
     // A press dismisses a hover tooltip that would otherwise hang over whatever it opened
     // (and take its clicks); re-entering the trigger brings it back. Only a focus-only
     // tooltip stays, since there the press's focus is the show state.
-    if (tooltip_trigger(active.registration.options) === `focus`) return
-    if (event.composedPath().includes(active.trigger)) {
-      hide_active(`pointer`, { dismiss: `pointer` })
-    }
+    if (
+      active &&
+      active.registration.options.trigger !== `focus` &&
+      event.composedPath().includes(active.trigger)
+    )
+      hide_active(`pointer`, `pointer`)
   }
   doc.addEventListener(`pointerdown`, track_input, true)
   doc.addEventListener(`keydown`, track_input, true)
 
   surface.addEventListener(`pointerenter`, () => {
-    if (!active || !accepts_tooltip_trigger(active.registration.options, `hover`)) return
-    active.pointer_surface = true
+    if (!active || !accepts_trigger(active.registration.options, `hover`)) return
+    active.held_by.add(`surface`)
     clear_close_timeout()
   })
   surface.addEventListener(`pointerleave`, () => {
-    if (!active) return
-    active.pointer_surface = false
+    active?.held_by.delete(`surface`)
     close_if_interaction_ended(`pointer`)
   })
 
-  const release_delegated_title = (
-    registration: TooltipRegistration,
-    trigger: HTMLElement,
-  ): void => {
-    const title = registration.original_titles.get(trigger)
-    if (!registration.delegate_selector || title === undefined) return
-    restore_title(trigger, title)
-    registration.original_titles.delete(trigger)
-  }
-
-  const resolve_content = (
-    registration: TooltipRegistration,
-    trigger: HTMLElement,
-  ): string | null => {
-    const { content } = registration.options
-    if (content !== undefined) {
-      return first_nonempty(typeof content === `function` ? content(trigger) : content)
-    }
-    return first_nonempty(
-      remember_and_strip_title(registration, trigger),
-      aria_label_tooltip(trigger),
-      trigger.getAttribute(`data-title`),
-    )
-  }
-
-  // wipes the previous owner's inline styles, so nothing leaks between triggers
-  const reset_surface_styles = () => {
-    surface.style.cssText = `
+  // Rebuilds the surface's inline styles from scratch, so nothing leaks between triggers.
+  // Ordering is the contract: the consumer's `style` is the last word, and the scheme
+  // fallback judges vars every earlier step may have set.
+  const apply_surface_context = (trigger: HTMLElement, options: TooltipOptions): void => {
+    const { style } = surface
+    style.cssText = `
       position: fixed; inset: auto; margin: 0; z-index: var(--tooltip-z-index, 9999);
       opacity: 0; display: inline-block; box-sizing: border-box; width: max-content;
       max-width: min(var(--tooltip-max-width, 280px), var(--tooltip-available-width, calc(100dvw - 16px)));
@@ -406,87 +353,86 @@ const create_tooltip_manager = (doc: Document, on_empty: () => void) => {
     content_el.style.cssText = `
       max-height: var(--tooltip-max-height, min(50dvh, 480px)); overflow-y: auto;
     `
-  }
 
-  // theme vars, typography and writing direction come from the trigger, so the surface
-  // reads as part of what it describes rather than as page chrome
-  const inherit_trigger_styles = (trigger: HTMLElement) => {
+    // theme vars, typography and writing direction come from the trigger, so the surface
+    // reads as part of what it describes rather than as page chrome
     const trigger_styles = getComputedStyle(trigger)
     for (const css_var_name of TOOLTIP_CSS_VARS) {
       const value = trigger_styles.getPropertyValue(css_var_name).trim()
-      if (value) surface.style.setProperty(css_var_name, value)
+      if (value) style.setProperty(css_var_name, value)
     }
-    if (!surface.style.getPropertyValue(`--tooltip-font-family`)) {
-      surface.style.setProperty(`--tooltip-font-family`, trigger_styles.fontFamily)
-    }
-    surface.style.fontStyle = trigger_styles.fontStyle
-    surface.style.fontWeight = trigger_styles.fontWeight
-    surface.style.letterSpacing = trigger_styles.letterSpacing
+    if (!style.getPropertyValue(`--tooltip-font-family`))
+      style.setProperty(`--tooltip-font-family`, trigger_styles.fontFamily)
+    style.fontStyle = trigger_styles.fontStyle
+    style.fontWeight = trigger_styles.fontWeight
+    style.letterSpacing = trigger_styles.letterSpacing
     // `closest` matches the trigger itself first, covering its own lang/dir
-    const nearest = (attribute: string, ...rest: (string | undefined)[]) =>
-      first_nonempty(
-        trigger.closest(`[${attribute}]`)?.getAttribute(attribute),
-        ...rest,
-      ) ?? ``
-    surface.lang = nearest(`lang`, doc.documentElement.lang)
-    surface.dir = nearest(`dir`, doc.documentElement.dir, trigger_styles.direction)
-  }
+    const nearest = (name: `lang` | `dir`) =>
+      [trigger.closest(`[${name}]`)?.getAttribute(name), doc.documentElement[name]].find(
+        Boolean,
+      )
+    surface.lang = nearest(`lang`) ?? ``
+    surface.dir = nearest(`dir`) ?? trigger_styles.direction
 
-  // A page going dark through CSS vars alone resolves the default light-dark() background
-  // to light while inheriting near-white text, so follow the OS preference unless the page
-  // declares a scheme or the trigger overrides either var.
-  const apply_color_scheme_fallback = () => {
+    // the base rules already wrap; only `nowrap` has to undo them
+    const { wrap = `balance` } = options
+    style.textWrap = wrap === `normal` ? `wrap` : wrap
+    if (wrap === `nowrap`)
+      Object.assign(style, { whiteSpace: `nowrap`, overflowWrap: `normal` })
+    if (matchMedia(`(prefers-reduced-motion: reduce)`).matches) style.transition = `none`
+    if (options.style) style.cssText += options.style
+
+    // A page going dark through CSS vars alone resolves the default light-dark() background
+    // to light while inheriting near-white text, so follow the OS preference unless the page
+    // declares a scheme or the trigger overrides either var.
     const body_styles = getComputedStyle(doc.body)
     if (body_styles.colorScheme && body_styles.colorScheme !== `normal`) return
-    const overrides_page = (css_var: string) => {
-      const value = surface.style.getPropertyValue(css_var)
-      return value && value !== body_styles.getPropertyValue(css_var).trim()
+    for (const css_var of [`--tooltip-bg`, `--text-color`]) {
+      const value = style.getPropertyValue(css_var)
+      if (value && value !== body_styles.getPropertyValue(css_var).trim()) return
     }
-    if (overrides_page(`--tooltip-bg`) || overrides_page(`--text-color`)) return
-    surface.style.setProperty(`color-scheme`, `light dark`)
-    surface.style.setProperty(`--text-color`, `light-dark(#222, #eee)`)
+    style.setProperty(`color-scheme`, `light dark`)
+    style.setProperty(`--text-color`, `light-dark(#222, #eee)`)
   }
 
-  // Ordering is the contract: the consumer's `style` is the last word, and the scheme
-  // fallback judges vars every earlier step may have set.
-  const apply_surface_context = (trigger: HTMLElement, options: TooltipOptions): void => {
-    reset_surface_styles()
-    inherit_trigger_styles(trigger)
-    // base rules already wrap; only `nowrap` has to undo them
-    const wrap = options.wrap ?? `balance`
-    surface.style.textWrap = wrap === `normal` ? `wrap` : wrap
-    if (wrap === `nowrap`) {
-      surface.style.whiteSpace = `nowrap`
-      surface.style.overflowWrap = `normal`
-    }
-    if (matchMedia(`(prefers-reduced-motion: reduce)`).matches) {
-      surface.style.transition = `none`
-    }
-    if (options.style) surface.style.cssText += options.style
-    apply_color_scheme_fallback()
-  }
-
-  const render_active_content = (): boolean => {
-    if (!active) return false
-    const content = resolve_content(active.registration, active.trigger)
-    if (!content || repeats_visible_text(active.trigger, content)) return false
+  // Fills the recycled surface; false when there is nothing worth showing
+  const render_content = ({ registration, trigger }: ActiveTooltip): boolean => {
+    const { content: source, show_arrow = true } = registration.options
+    const content =
+      source === undefined
+        ? [
+            remember_and_strip_title(registration, trigger),
+            aria_label_tooltip(trigger),
+            trigger.getAttribute(`data-title`),
+          ].find(Boolean)
+        : typeof source === `function`
+          ? source(trigger)
+          : source
+    if (!content || repeats_visible_text(trigger, content)) return false
     content_el.textContent = content
+    // re-inserting the mounted content would reset its scroll position
+    if (content_el.parentNode !== surface) surface.replaceChildren(content_el)
+    if (show_arrow) surface.append(arrow_el)
+    else arrow_el.remove()
     return true
   }
 
   const position_active = (): void => {
     if (!active?.open) return
-    if (!is_trigger_visible(active.trigger)) return hide_active(`visibility`)
-    const { options } = active.registration
+    const { trigger, registration } = active
+    const { options } = registration
+    // checkVisibility covers detachment, `display: none` and `content-visibility` alike
+    if (!trigger.checkVisibility()) return hide_active(`visibility`)
     const boundary = resolve_boundary(options, doc)
-    const viewport_padding = options.viewport_padding ?? 8
+    const { viewport_padding = 8 } = options
     const available_width = `${Math.max(0, boundary.right - boundary.left - viewport_padding * 2)}px`
     const previous_available = surface.style.getPropertyValue(`--tooltip-available-width`)
     if (previous_available && previous_available !== available_width)
-      apply_surface_context(active.trigger, options)
+      apply_surface_context(trigger, options)
     surface.style.setProperty(`--tooltip-available-width`, available_width)
-    compact_balanced_tooltip()
-    const trigger_rect = active.trigger.getBoundingClientRect()
+    if (surface.style.width === `max-content` && surface.style.textWrap === `balance`)
+      shrink_to_text(surface, content_el)
+    const trigger_rect = trigger.getBoundingClientRect()
     // a zero-area rect carries no position, so it never counts as scrolled away
     const has_area =
       trigger_rect.right > trigger_rect.left || trigger_rect.bottom > trigger_rect.top
@@ -496,9 +442,9 @@ const create_tooltip_manager = (doc: Document, on_empty: () => void) => {
       trigger_rect.bottom <= boundary.top ||
       trigger_rect.top >= boundary.bottom
     if (has_area && off_screen) return hide_active(`visibility`)
-    const tooltip_rect = surface.getBoundingClientRect()
+    const surface_rect = surface.getBoundingClientRect()
     // only placement and offset differ from compute_position's defaults
-    const { top, left, placement } = compute_position(trigger_rect, tooltip_rect, {
+    const { top, left, placement } = compute_position(trigger_rect, surface_rect, {
       placement: options.placement ?? `auto`,
       offset: options.offset ?? 12,
       align: options.align,
@@ -508,75 +454,87 @@ const create_tooltip_manager = (doc: Document, on_empty: () => void) => {
       padding: viewport_padding,
       boundary,
     })
-    const view = doc.defaultView
-    const add_scroll = options.strategy !== `fixed` && !surface.hasAttribute(`popover`)
-    surface.style.position = add_scroll ? `absolute` : `fixed`
-    surface.style.left = `${left + (add_scroll ? (view?.scrollX ?? 0) : 0)}px`
-    surface.style.top = `${top + (add_scroll ? (view?.scrollY ?? 0) : 0)}px`
+    // absolute positioning offsets from the page origin
+    const absolute = options.strategy !== `fixed` && !surface.hasAttribute(`popover`)
+    const scroll_view = absolute ? doc.defaultView : null
+    surface.style.position = absolute ? `absolute` : `fixed`
+    surface.style.left = `${left + (scroll_view?.scrollX ?? 0)}px`
+    surface.style.top = `${top + (scroll_view?.scrollY ?? 0)}px`
     surface.dataset.placement = placement
-    sync_arrow_styles(surface, placement, trigger_rect, tooltip_rect, left, top)
+    if (options.show_arrow !== false)
+      sync_arrow_styles(
+        surface,
+        arrow_el,
+        placement,
+        trigger_rect,
+        surface_rect,
+        left,
+        top,
+      )
     surface.style.opacity =
       surface.style.getPropertyValue(`--tooltip-opacity`).trim() || `1`
   }
 
+  // The one exit: hides the surface and releases everything an open or pending tooltip holds.
+  // `dismissed` keeps it active but hidden (see ActiveTooltip.dismissed); `via: null` closes
+  // without telling on_close.
   function hide_active(
-    via: TooltipCloseVia,
-    { dismiss = false, notify = true }: HideOptions = {},
+    via: TooltipCloseVia | null,
+    dismissed: ActiveTooltip[`dismissed`] = false,
   ): void {
     const closing = active
     clear_open_timeout()
     clear_close_timeout()
-    stop_open_subscriptions()
+    active_observer.disconnect()
+    removal_observer.disconnect()
+    for (const stop of stop_open_effects.splice(0)) stop()
     if (!closing) return
-    const was_open = closing.open
+    const { registration, trigger, open: was_open } = closing
     closing.open = false
-    closing.dismissed = dismiss
-    remove_description(closing.trigger, surface.id)
+    closing.dismissed = dismissed
+    toggle_description(trigger, surface.id, false)
     if (surface.hasAttribute(`popover`) && surface.matches(`:popover-open`))
       surface.hidePopover()
-    hide_surface()
-    if (dismiss) {
-      closing.pointer_surface = false
+    // `hidden` alone loses to the inline `display` the surface context sets, so both go
+    surface.hidden = true
+    surface.style.display = `none`
+    if (dismissed) {
+      closing.held_by.delete(`surface`)
       // The pointer may stay on the trigger, and the press that dismissed it can flip its
       // title (collapse ⇄ expand): keep stripping it, else the native tooltip shows meanwhile
-      active_observer.observe(closing.trigger, {
-        attributes: true,
-        attributeFilter: [`title`],
-      })
+      active_observer.observe(trigger, { attributes: true, attributeFilter: [`title`] })
     } else {
-      release_delegated_title(closing.registration, closing.trigger)
+      const title = registration.original_titles.get(trigger)
+      if (registration.delegate_selector && title !== undefined) {
+        restore_title(trigger, title)
+        registration.original_titles.delete(trigger)
+      }
       active = null
     }
-    if (was_open) last_closed_at = Date.now()
-    if (was_open && notify)
-      closing.registration.options.on_close?.({ trigger: closing.trigger, via })
+    if (!was_open) return
+    last_closed_at = performance.now()
+    if (via) registration.options.on_close?.({ trigger, via })
   }
 
   // A custom element can restore `title` from attributeChangedCallback, so strip until it
-  // stops coming back. Returns attributes those synchronous rounds also changed, or null
-  // if the trigger won.
-  const restrip_title = (observed: ActiveTooltip): string[] | null => {
-    const { original_titles } = observed.registration
-    let title = observed.trigger.getAttribute(`title`)
-    if (title === null) {
-      original_titles.delete(observed.trigger)
-      release_title_name(observed.trigger)
-      return []
+  // stops coming back; false if the trigger won.
+  const restrip_title = ({ registration, trigger }: ActiveTooltip): boolean => {
+    if (!trigger.hasAttribute(`title`)) {
+      registration.original_titles.delete(trigger)
+      release_title_name(trigger)
+      return true
     }
-    for (let strip_count = 0; title !== null; strip_count += 1) {
-      if (strip_count >= 10) return null
-      original_titles.set(observed.trigger, title)
-      strip_title(observed.trigger, title)
-      title = observed.trigger.getAttribute(`title`)
-    }
-    return changed_attribute_names(active_observer.takeRecords(), `title`)
+    for (let tries = 0; tries < 10 && trigger.hasAttribute(`title`); tries++)
+      remember_and_strip_title(registration, trigger)
+    active_observer.takeRecords() // our own writes
+    return !trigger.hasAttribute(`title`)
   }
 
   // Re-applies the open surface's context (rebuilt from scratch, so it covers class, style,
   // lang and dir changes), optionally re-renders its content, then repositions.
-  const refresh_open = ({ trigger, registration }: ActiveTooltip, render: boolean) => {
-    apply_surface_context(trigger, registration.options)
-    if (render && !render_active_content()) return hide_active(`visibility`)
+  const refresh_open = (opened: ActiveTooltip, render: boolean) => {
+    if (render && !render_content(opened)) return hide_active(`visibility`)
+    apply_surface_context(opened.trigger, opened.registration.options)
     position_active()
   }
 
@@ -584,27 +542,21 @@ const create_tooltip_manager = (doc: Document, on_empty: () => void) => {
     const observed = active
     // a cleaned registration's own title restore must not be re-stripped
     if (!observed || observed.registration.cleaned) return
-    const changed_attributes = changed_attribute_names(mutations)
-    if (changed_attributes.includes(`title`)) {
-      const also_changed = restrip_title(observed)
-      if (!also_changed) {
-        // throwing would only reach the global error handler, so give up loudly and
-        // leave the native title in place rather than loop forever
-        console.error(
-          `tooltip title could not be stripped from <${observed.trigger.tagName.toLowerCase()}>`,
-        )
-        return hide_active(`visibility`, { notify: false })
-      }
-      changed_attributes.push(...also_changed)
+    const changed = new Set(mutations.map(({ attributeName }) => attributeName))
+    if (changed.has(`title`) && !restrip_title(observed)) {
+      // throwing would only reach the global error handler, so give up loudly and
+      // leave the native title in place rather than loop forever
+      console.error(
+        `tooltip title could not be stripped from <${observed.trigger.tagName.toLowerCase()}>`,
+      )
+      return hide_active(null)
     }
     // a dismissed tooltip only keeps its trigger's title stripped until the pointer leaves
     if (!observed.open) return
-    const content_changed = changed_attributes.some((attribute) =>
-      TOOLTIP_CONTENT_ATTRIBUTES.includes(attribute),
-    )
     refresh_open(
       observed,
-      content_changed && observed.registration.options.content === undefined,
+      observed.registration.options.content === undefined &&
+        TOOLTIP_CONTENT_ATTRIBUTES.some((attribute) => changed.has(attribute)),
     )
   })
 
@@ -616,42 +568,31 @@ const create_tooltip_manager = (doc: Document, on_empty: () => void) => {
     if (active?.open && !active.trigger.isConnected) hide_active(`visibility`)
   })
 
-  // Fill the recycled surface and show it. Top-layer mode degrades to absolute positioning
-  // without the Popover API rather than throwing on every hover.
-  const fill_surface = (options: TooltipOptions) => {
-    surface.replaceChildren(content_el)
-    if (options.show_arrow !== false) surface.append(arrow_el)
-  }
-  const mount_surface = (trigger: HTMLElement, options: TooltipOptions) => {
-    fill_surface(options)
+  const show_active = (via: TooltipOpenVia): void => {
+    clear_open_timeout()
+    const opening = active
+    if (!opening?.trigger.checkVisibility() || !render_content(opening)) return
+    const { trigger, registration } = opening
+    const { options } = registration
+    apply_surface_context(trigger, options)
     surface.hidden = false
     if (!surface.isConnected) doc.body.append(surface)
-    const top_layer = (options.strategy ?? `top-layer`) === `top-layer`
-    if (top_layer && typeof surface.showPopover === `function`) {
+    // top-layer mode degrades to absolute positioning without the Popover API rather than
+    // throwing on every hover
+    const { strategy = `top-layer` } = options
+    if (strategy === `top-layer` && typeof surface.showPopover === `function`) {
       surface.setAttribute(`popover`, `manual`)
       surface.showPopover({ source: trigger })
     } else surface.removeAttribute(`popover`)
-  }
-
-  const show_active = (via: TooltipOpenVia): void => {
-    clear_open_timeout()
-    if (!active || active.dismissed || active.open || !is_trigger_visible(active.trigger))
-      return
-    const opening = active
-    const { options } = opening.registration
-    apply_surface_context(opening.trigger, options)
-    if (!render_active_content()) return hide_surface()
-    mount_surface(opening.trigger, options)
-    add_description(opening.trigger, surface.id)
+    toggle_description(trigger, surface.id, true)
     opening.open = true
-    opening.dismissed = false
-    active_observer.observe(opening.trigger, {
+    active_observer.observe(trigger, {
       attributes: true,
       attributeFilter: TOOLTIP_OBSERVED_ATTRIBUTES,
     })
     removal_observer.observe(doc.body, { childList: true, subtree: true })
     stop_open_effects = [
-      auto_update_position(opening.trigger, surface, position_active),
+      auto_update_position(trigger, surface, position_active),
       // Pointer and focus already left a closing tooltip, so Escape dismisses it early but
       // still belongs to whatever the user moved on to, e.g. the pane this trigger opened.
       escape_layer((event) => {
@@ -661,53 +602,51 @@ const create_tooltip_manager = (doc: Document, on_empty: () => void) => {
         }
         event.preventDefault()
         event.stopPropagation()
-        hide_active(`escape`, { dismiss: `escape` })
+        hide_active(`escape`, `escape`)
         return true
       }),
     ]
     // before positioning, which may hide again and must report a close that follows an
     // open rather than one out of nowhere
-    options.on_open?.({ trigger: opening.trigger, via })
+    options.on_open?.({ trigger, via })
     position_active()
-  }
-
-  const request_open = (reason: `pointer` | `focus`): void => {
-    clear_close_timeout() // re-entering during the close delay supersedes it
-    if (!active || active.dismissed || active.open) return
-    const { options } = active.registration
-    const elapsed_since_close = Date.now() - last_closed_at
-    const warm =
-      elapsed_since_close >= 0 && elapsed_since_close <= (options.skip_delay_ms ?? 300)
-    const delay = reason === `pointer` && !warm ? (options.open_delay_ms ?? 100) : 0
-    // show_active clears the pending timer itself, so an immediate open supersedes it
-    if (delay === 0) return show_active(reason)
-    // `pointerover` refires on every crossing between the trigger's own children, so a
-    // pending open keeps its original deadline instead of restarting forever
-    open_timeout ??= setTimeout(() => show_active(reason), delay)
   }
 
   function close_if_interaction_ended(reason: `pointer` | `blur`): void {
     if (!active) return
     clear_close_timeout()
-    if (active.pointer_trigger || active.pointer_surface || active.focus) return
-    clear_open_timeout()
-    if (active.dismissed || !active.open) {
-      stop_open_subscriptions()
-      release_delegated_title(active.registration, active.trigger)
-      active = null
-      return
-    }
-    close_timeout = setTimeout(
-      () => hide_active(reason),
-      active.registration.options.close_delay_ms ?? 100,
-    )
+    if (active.held_by.size > 0) return
+    if (!active.open) return hide_active(reason)
+    const { close_delay_ms = 100 } = active.registration.options
+    close_timeout = setTimeout(() => hide_active(reason), close_delay_ms)
   }
 
-  const activate = (
+  const enter_trigger = (
     registration: TooltipRegistration,
-    trigger: HTMLElement,
+    event: Event,
     reason: `pointer` | `focus`,
   ): void => {
+    const { options } = registration
+    // nested tooltip containers both see the event; the innermost to claim it wins, and
+    // only claims kinds its trigger accepts, so a focus-only one leaves hovers to its parent
+    if (
+      options.disabled ||
+      handled_tooltip_events.has(event) ||
+      !accepts_trigger(options, reason === `pointer` ? `hover` : `focus`)
+    )
+      return
+    const trigger = registration_target(registration, event.target)
+    if (!trigger) return
+    handled_tooltip_events.add(event)
+    if (reason === `pointer`) {
+      if (`pointerType` in event && event.pointerType === `touch`) return
+      if (last_press === `touch`) last_press = null
+    } else if (options.trigger !== `focus`) {
+      // A tap focuses after suppressing hover; opening on that focus is opt-in.
+      if (last_press === `mouse` || (last_press === `touch` && !options.touch_focus))
+        return
+    }
+
     // One surface serves the document, so the newest interaction takes it; a previous
     // tooltip is preempted like any other and hears the close via on_close.
     if (active && (active.registration !== registration || active.trigger !== trigger))
@@ -716,58 +655,40 @@ const create_tooltip_manager = (doc: Document, on_empty: () => void) => {
     active ??= {
       registration,
       trigger,
-      pointer_trigger: false,
-      pointer_surface: false,
-      focus: false,
+      held_by: new Set(),
       open: false,
       dismissed: false,
     }
-    if (reason === `pointer`) active.pointer_trigger = true
-    else active.focus = true
-    request_open(reason)
-  }
-
-  const enter_pointer = (
-    registration: TooltipRegistration,
-    trigger: HTMLElement,
-    pointer_type: string,
-  ): void => {
-    if (pointer_type === `touch`) return
-    if (!accepts_tooltip_trigger(registration.options, `hover`)) return
-    last_input_was_touch = false
-    activate(registration, trigger, `pointer`)
+    active.held_by.add(reason)
+    clear_close_timeout() // re-entering during the close delay supersedes it
+    if (active.dismissed || active.open) return
+    const { open_delay_ms = 100, skip_delay_ms = 300 } = options
+    const warm = performance.now() - last_closed_at <= skip_delay_ms
+    if (reason === `focus` || warm || open_delay_ms === 0) return show_active(reason)
+    // `pointerover` refires on every crossing between the trigger's own children, so a
+    // pending open keeps its original deadline instead of restarting forever
+    open_timeout ??= setTimeout(() => show_active(reason), open_delay_ms)
   }
 
   const leave_trigger = (
     registration: TooltipRegistration,
-    event: PointerEvent | FocusEvent,
+    event: Event,
     reason: `pointer` | `focus`,
   ): void => {
-    if (!active || active.registration !== registration) return
-    const entered = event.relatedTarget instanceof Node ? event.relatedTarget : null
-    if (entered && active.trigger.contains(entered)) return // moving within the trigger
-    // crossing onto the hoverable surface hands the interaction over rather than ending it
-    if (reason === `pointer` && entered && surface.contains(entered)) {
-      active.pointer_trigger = false
-      active.pointer_surface = true
-      return clear_close_timeout()
-    }
+    if (active?.registration !== registration) return
+    const entered =
+      `relatedTarget` in event && event.relatedTarget instanceof Node
+        ? event.relatedTarget
+        : null
+    if (active.trigger.contains(entered)) return // moving within the trigger
+    active.held_by.delete(reason)
     if (reason === `pointer`) {
-      active.pointer_trigger = false
+      // crossing onto the hoverable surface hands the interaction over rather than ending it
+      if (surface.contains(entered)) active.held_by.add(`surface`)
       // a press hid it while focus kept it active: re-entering the trigger shows it again
-      if (active.dismissed === `pointer`) active.dismissed = false
-    } else active.focus = false
+      else if (active.dismissed === `pointer`) active.dismissed = false
+    }
     close_if_interaction_ended(CLOSE_REASON[reason])
-  }
-
-  const enter_focus = (registration: TooltipRegistration, trigger: HTMLElement): void => {
-    const { options } = registration
-    if (!accepts_tooltip_trigger(options, `focus`)) return
-    // A tap focuses after suppressing hover; opening on that focus is opt-in.
-    if (last_input_was_touch && options.trigger !== `focus` && !options.touch_focus)
-      return
-    if (last_input_was_mouse_press && options.trigger !== `focus`) return
-    activate(registration, trigger, `focus`)
   }
 
   const register = (registration: TooltipRegistration): (() => void) => {
@@ -778,14 +699,14 @@ const create_tooltip_manager = (doc: Document, on_empty: () => void) => {
     // change (mounted top-layer or not), a trigger mode refusing the interaction holding it
     // open or a new target leave it to the old release's close.
     const { root, options } = registration
+    const { strategy = `top-layer` } = options
     const adopted = active
     if (
       adopted?.registration.cleaned &&
       adopted.registration.root === root &&
       !options.disabled &&
-      (options.strategy ?? `top-layer`) ===
-        (adopted.registration.options.strategy ?? `top-layer`) &&
-      accepts_tooltip_trigger(options, adopted.focus ? `focus` : `hover`) &&
+      strategy === (adopted.registration.options.strategy ?? `top-layer`) &&
+      accepts_trigger(options, adopted.held_by.has(`focus`) ? `focus` : `hover`) &&
       registration_target(registration, adopted.trigger) === adopted.trigger
     ) {
       remember_and_strip_title(registration, adopted.trigger)
@@ -793,10 +714,7 @@ const create_tooltip_manager = (doc: Document, on_empty: () => void) => {
       // copy; class/style/lang/dir records dropped with it are covered by refresh_open
       active_observer.takeRecords()
       adopted.registration = registration
-      if (adopted.open) {
-        fill_surface(options)
-        refresh_open(adopted, true)
-      }
+      if (adopted.open) refresh_open(adopted, true)
     }
     const release = () => {
       if (active?.registration === registration) hide_active(`visibility`)
@@ -805,7 +723,7 @@ const create_tooltip_manager = (doc: Document, on_empty: () => void) => {
       doc.removeEventListener(`pointerdown`, track_input, true)
       doc.removeEventListener(`keydown`, track_input, true)
       surface.remove()
-      on_empty()
+      tooltip_managers.delete(doc)
     }
     return () => {
       if (registration.cleaned) return
@@ -822,59 +740,22 @@ const create_tooltip_manager = (doc: Document, on_empty: () => void) => {
     }
   }
 
-  return { register, enter_pointer, leave_trigger, enter_focus }
-}
-
-const tooltip_managers = new WeakMap<
-  Document,
-  ReturnType<typeof create_tooltip_manager>
->()
-
-const get_tooltip_manager = (doc: Document) => {
-  const existing = tooltip_managers.get(doc)
-  if (existing) return existing
-  const manager = create_tooltip_manager(doc, () => tooltip_managers.delete(doc))
-  tooltip_managers.set(doc, manager)
-  return manager
-}
-
-const registration_target = (
-  registration: TooltipRegistration,
-  event_target: EventTarget | null,
-): HTMLElement | null => {
-  const { root, delegate_selector, original_titles } = registration
-  if (!(event_target instanceof Element) || !root.contains(event_target)) return null
-  if (!delegate_selector) return root
-  // Walk up to the root. A trigger whose title this registration already holds no longer
-  // matches the default selector, so past ownership counts too.
-  let candidate: Element | null = event_target
-  while (candidate) {
-    if (
-      candidate instanceof HTMLElement &&
-      (candidate.matches(delegate_selector) || original_titles.has(candidate))
-    ) {
-      return candidate
-    }
-    candidate = candidate === root ? null : candidate.parentElement
-  }
-  return null
+  return { register, enter_trigger, leave_trigger }
 }
 
 export const tooltip =
   (options: TooltipOptions = {}): Attachment =>
   (node: Element): (() => void) | undefined => {
     if (!(node instanceof HTMLElement)) return undefined
-    if (
-      options.trigger !== undefined &&
-      ![`hover-focus`, `hover`, `focus`].includes(options.trigger)
-    )
+    const { content, trigger = `hover-focus` } = options
+    if (![`hover-focus`, `hover`, `focus`].includes(trigger))
       throw new Error(
-        `tooltip trigger must be hover-focus, hover, or focus; got ${options.trigger}`,
+        `tooltip trigger must be hover-focus, hover, or focus; got ${trigger}`,
       )
 
-    const has_root_source =
-      options.content !== undefined || node.matches(TOOLTIP_SOURCE_SELECTOR)
-    const delegate = options.delegate ?? !has_root_source
+    const delegate =
+      options.delegate ??
+      (content === undefined && !node.matches(TOOLTIP_SOURCE_SELECTOR))
     const delegate_selector =
       typeof delegate === `string` ? delegate : delegate ? TOOLTIP_SOURCE_SELECTOR : null
     // Throws the native SyntaxError naming the selector here rather than on first hover
@@ -889,42 +770,23 @@ export const tooltip =
     }
     if (!delegate_selector) remember_and_strip_title(registration, node)
 
-    const manager = get_tooltip_manager(node.ownerDocument)
-    const unregister = manager.register(registration)
+    const doc = node.ownerDocument
+    let manager = tooltip_managers.get(doc)
+    if (!manager) tooltip_managers.set(doc, (manager = create_tooltip_manager(doc)))
+    const { register, enter_trigger, leave_trigger } = manager
+    const unregister = register(registration)
 
-    // nested tooltip containers both see the event; the innermost to claim it wins, and
-    // only claims kinds its trigger accepts, so a focus-only one leaves hovers to its parent
-    const claim = (event: Event, kind: `hover` | `focus`): HTMLElement | null => {
-      if (
-        options.disabled ||
-        handled_tooltip_events.has(event) ||
-        !accepts_tooltip_trigger(options, kind)
-      )
-        return null
-      const trigger = registration_target(registration, event.target)
-      if (trigger) handled_tooltip_events.add(event)
-      return trigger
+    const listeners = {
+      pointerover: (event: Event) => enter_trigger(registration, event, `pointer`),
+      focusin: (event: Event) => enter_trigger(registration, event, `focus`),
+      pointerout: (event: Event) => leave_trigger(registration, event, `pointer`),
+      focusout: (event: Event) => leave_trigger(registration, event, `focus`),
     }
-    const on_pointer_over = (event: PointerEvent) => {
-      const trigger = claim(event, `hover`)
-      if (trigger) manager.enter_pointer(registration, trigger, event.pointerType)
-    }
-    const on_focus_in = (event: FocusEvent) => {
-      const trigger = claim(event, `focus`)
-      if (trigger) manager.enter_focus(registration, trigger)
-    }
-    const leave = (reason: `pointer` | `focus`) => (event: PointerEvent | FocusEvent) =>
-      manager.leave_trigger(registration, event, reason)
-
-    const listeners = new AbortController()
-    const { signal } = listeners
-    node.addEventListener(`pointerover`, on_pointer_over, { signal })
-    node.addEventListener(`focusin`, on_focus_in, { signal })
-    node.addEventListener(`pointerout`, leave(`pointer`), { signal })
-    node.addEventListener(`focusout`, leave(`focus`), { signal })
-
+    // removed one by one: an AbortSignal tripled the cost of attaching each tooltip
+    const entries = Object.entries(listeners)
+    for (const [type, listener] of entries) node.addEventListener(type, listener)
     return () => {
-      listeners.abort()
+      for (const [type, listener] of entries) node.removeEventListener(type, listener)
       unregister()
     }
   }

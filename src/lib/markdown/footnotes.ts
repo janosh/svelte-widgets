@@ -1,13 +1,14 @@
 import type { Token, TokenizerAndRendererExtension } from 'marked'
-import { fragment_href } from '../heading-anchors.ts'
+import { fragment_href, unique_heading_id } from '../heading-anchors.ts'
 import { escape_attribute } from '../highlight/hast.ts'
 import {
   child_tokens,
+  token_range,
   walk_tokens,
   type ContentManifestDraft,
   type TokenSource,
 } from './content.ts'
-import { DiagnosticError } from './diagnostics.ts'
+import { DiagnosticError, make_diagnostic } from './diagnostics.ts'
 import { closes_fence, opens_fence } from './strict.ts'
 
 // GitHub footnotes: `[^label]` references a `[^label]: text` definition anywhere, numbered by
@@ -56,8 +57,6 @@ const normalize = (label: string): string => label.toLowerCase()
 // sr-only heading, without a heading that tables of contents or heading anchors would pick up
 const label_id = `footnote-label`
 const label_html = `<span id="${label_id}" hidden>Footnotes</span>`
-const base_ref_id = (label: string, occurrence: number): string =>
-  occurrence === 1 ? `fnref-${label}` : `fnref-${label}-${occurrence}`
 
 // A definition's lines from src: the rest of its first line, lines indented 4+ spaces (blank
 // lines too when one follows) and lazy lines continuing a paragraph. Returns raw and the
@@ -104,7 +103,8 @@ function definition_extent(src: string, head: string): { raw: string; body: stri
   }
 }
 
-export function create_footnotes() {
+// `rendering` is false while the manifest is analysed
+export function create_footnotes(rendering: () => boolean) {
   // defined labels, for inline lexing (which runs after block lexing)
   const labels = new Set<string>()
   // filled by resolve from the final token tree: re-lexed passes leave stale tokens
@@ -161,6 +161,8 @@ export function create_footnotes() {
         } satisfies Reference
       },
       renderer(token) {
+        // a footnote number isn't part of a heading's, link's or paragraph's text
+        if (!rendering()) return ``
         const { label, number, id } = token as Reference
         return `<sup><a href="${escape_attribute(fragment_href(`fn-${label}`))}" id="${escape_attribute(fragment_href(id).slice(1))}" data-footnote-ref aria-describedby="${label_id}">${number}</a></sup>`
       },
@@ -213,11 +215,8 @@ export function create_footnotes() {
     const used_ids = new Set<string>()
     for (const [label, refs] of references)
       for (const reference of refs) {
-        const base = base_ref_id(label, reference.occurrence)
-        let id = base
-        for (let suffix = 1; used_ids.has(id); suffix++) id = `${base}-${suffix}`
-        used_ids.add(id)
-        reference.id = id
+        const suffix = reference.occurrence === 1 ? `` : `-${reference.occurrence}`
+        reference.id = unique_heading_id(`fnref-${label}${suffix}`, used_ids)
       }
     const renders = (token: Token) =>
       definitions.get((token as unknown as Definition).label) === token &&
@@ -247,23 +246,18 @@ export function create_footnotes() {
     manifest: ContentManifestDraft,
     positions: Map<Token, TokenSource>,
   ) {
-    const range_of = (token: Definition | Reference) => {
-      const range = positions.get(token)?.range
-      if (!range)
-        throw new Error(`Missing source position for ${token.type} ${token.label}`)
-      return range
-    }
     if (out_of_scope.length)
       throw new DiagnosticError(
-        out_of_scope.map((definition) => ({
-          code: `footnote`,
-          severity: `error`,
-          message: `Footnote [^${definition.label}] uses Svelte markup inside a Svelte block, but footnotes render after the document, outside that block: move the definition out of the block`,
-          range: range_of(definition),
-        })),
+        out_of_scope.map((definition) =>
+          make_diagnostic(
+            `footnote`,
+            `Footnote [^${definition.label}] uses Svelte markup inside a Svelte block, but footnotes render after the document, outside that block: move the definition out of the block`,
+            token_range(positions, definition),
+          ),
+        ),
       )
     for (const { id, token } of anchors())
-      manifest.anchors.push({ id, range: range_of(token) })
+      manifest.anchors.push({ id, range: token_range(positions, token) })
   }
 
   // The closing footnotes section, rendering each referenced definition's blocks with

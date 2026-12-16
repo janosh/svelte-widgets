@@ -56,8 +56,11 @@
     // Query each kept group was last revealed for: refreshes for unrelated DOM changes must not
     // re-open a group the user collapsed mid-search, only a new query does
     const revealed_for = new Map<HTMLDetailsElement, string>()
-    type SearchEntry = { node: HTMLElement; text: string }
-    let index: { containers: SearchEntry[]; rows: SearchEntry[] } | undefined
+    // lineage: the row and its ancestors up to the search root
+    type Row = { node: HTMLElement; text: string; lineage: HTMLElement[] }
+    let index:
+      | { containers: { node: HTMLElement; text: string }[]; rows: Row[] }
+      | undefined
 
     const restore_visibility = (): void => {
       for (const element of root.querySelectorAll(`[${HIDDEN_ATTR}]`)) {
@@ -77,24 +80,11 @@
         : container.previousElementSibling?.querySelector(`.section-title, h4`)
       )?.textContent ?? ``
 
-    // Ancestor-chain walks against a Set, rather than pairwise `contains`: the old shape cost
-    // rows x containers plus rows x hits node comparisons per keystroke.
-    function* ancestors_of(node: HTMLElement): Generator<HTMLElement> {
-      for (let cur = node.parentElement; cur; cur = cur.parentElement) {
-        yield cur
-        if (cur === root) return // walks stop at the search root itself
-      }
-    }
-    const has_ancestor_in = (node: HTMLElement, marked: Set<HTMLElement>): boolean => {
-      for (const ancestor of ancestors_of(node)) if (marked.has(ancestor)) return true
-      return false
-    }
-    // Stops at an already-marked node, whose own ancestors are therefore marked too.
-    const mark_ancestors = (node: HTMLElement, marked: Set<HTMLElement>): void => {
-      for (const ancestor of ancestors_of(node)) {
-        if (marked.has(ancestor)) break
-        marked.add(ancestor)
-      }
+    const lineage_of = (node: HTMLElement): HTMLElement[] => {
+      const lineage = [node]
+      for (let cur = node; cur !== root && cur.parentElement; cur = cur.parentElement)
+        lineage.push(cur.parentElement)
+      return lineage
     }
 
     const refresh = (): void => {
@@ -117,6 +107,7 @@
           text: [node.dataset.label, node.textContent, node.dataset.description].join(
             ` `,
           ),
+          lineage: lineage_of(node),
         })),
       }
       const { containers, rows } = index
@@ -127,29 +118,25 @@
       // even though no row repeats that name in its own text.
       const titled = new Set<HTMLElement>()
       for (const { node, text } of containers) if (matches(text)) titled.add(node)
-      const hits = new Set<HTMLElement>()
-      for (const { node, text } of rows) {
-        if (titled.has(node) || has_ancestor_in(node, titled) || matches(text))
-          hits.add(node)
-      }
-      const hit_ancestors = new Set<HTMLElement>()
-      for (const hit of hits) mark_ancestors(hit, hit_ancestors)
+      const hits = rows.filter(
+        ({ lineage, text }) => lineage.some((node) => titled.has(node)) || matches(text),
+      )
+      const hit_nodes = new Set(hits.map(({ node }) => node))
+      const above_hits = new Set(hits.flatMap(({ lineage }) => lineage))
 
       // A match keeps its ancestors and descendants visible, so a keyed wrapper matching on
       // its own label does not leave the rows nested inside it filtered out.
-      const visible = new Set<HTMLElement>()
-      for (const { node: row } of rows) {
-        // an ancestor of a hit, the hit itself, or nested inside one
-        const show = hits.has(row) || hit_ancestors.has(row) || has_ancestor_in(row, hits)
-        row.toggleAttribute(HIDDEN_ATTR, !show)
+      const visible = rows.filter(({ node, lineage }) => {
+        const show =
+          above_hits.has(node) || lineage.some((ancestor) => hit_nodes.has(ancestor))
+        node.toggleAttribute(HIDDEN_ATTR, !show)
         // A row the caller hid stays hidden, so it must not count as a match either
-        if (show && !row.closest(`[hidden]`)) visible.add(row)
-      }
-      const containers_with_visible = new Set<HTMLElement>()
-      for (const row of visible) mark_ancestors(row, containers_with_visible)
+        return show && !node.closest(`[hidden]`)
+      })
+      const kept = new Set(visible.flatMap(({ lineage }) => lineage))
 
       for (const { node: container } of containers) {
-        const keep = visible.has(container) || containers_with_visible.has(container)
+        const keep = kept.has(container)
         container.toggleAttribute(HIDDEN_ATTR, !keep)
         if (container instanceof HTMLDetailsElement) {
           if (keep && !container.open && revealed_for.get(container) !== trimmed_query) {
@@ -164,7 +151,7 @@
         }
       }
 
-      match_count = visible.size
+      match_count = visible.length
     }
 
     // `hidden` is watched so a row the caller hides mid-search drops out of the count, and

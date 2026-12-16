@@ -11,7 +11,10 @@ export const composed_parent = (element: Element): Element | null => {
   const parent = element.assignedSlot ?? element.parentElement
   if (parent) return parent
   const root = element.getRootNode()
-  return root instanceof ShadowRoot ? root.host : null
+  // partial DOM shims lack the ShadowRoot global
+  return typeof ShadowRoot !== `undefined` && root instanceof ShadowRoot
+    ? root.host
+    : null
 }
 
 // Ancestry across shadow roots and slots, which Node.contains stops at
@@ -59,6 +62,15 @@ export const is_focus_available = (element: Element): boolean => {
     current = composed_parent(current)
   }
   return true
+}
+
+export const observe_resize = (
+  elements: Element[],
+  on_resize: ResizeObserverCallback,
+): (() => void) => {
+  const observer = new ResizeObserver(on_resize)
+  for (const element of elements) observer.observe(element)
+  return () => observer.disconnect()
 }
 
 // Computed CSS lengths resolve to `<number>px`; strip the unit so Number() coerces. Empty
@@ -301,7 +313,9 @@ const has_spoken_text = (element: HTMLElement): boolean => {
 // text, an image (or named icon) inside it, or a title
 const named_otherwise = (element: HTMLElement): boolean =>
   element.hasAttribute(`aria-labelledby`) ||
-  (`labels` in element &&
+  // reading `labels` walks the whole document, and one only applies by id or by enclosing
+  ((element.id !== `` || element.closest(`label`) !== null) &&
+    `labels` in element &&
     element.labels instanceof NodeList &&
     element.labels.length > 0) ||
   has_spoken_text(element) ||

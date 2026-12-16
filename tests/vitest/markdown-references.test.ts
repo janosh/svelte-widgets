@@ -4,7 +4,7 @@ import {
   render_source as render_markdown,
 } from './markdown-helpers'
 import { compile } from 'svelte/compiler'
-import { describe, expect, test } from 'vite-plus/test'
+import { describe, expect, onTestFinished, test, vi } from 'vite-plus/test'
 
 const bibliography = {
   doe2020: {
@@ -132,6 +132,19 @@ describe(`Scientific Markdown references`, () => {
     await expect(
       compile_markdown(source, { filename: `paper.md`, references: true }),
     ).rejects.toThrow(message)
+  })
+
+  // URL.parse needs Safari 18, above the library's 17.4
+  test(`links a bibliography URL without URL.parse`, async () => {
+    vi.spyOn(URL, `parse`).mockImplementation(() => {
+      throw new TypeError(`URL.parse is not a function`)
+    })
+    onTestFinished(() => void vi.restoreAllMocks())
+    const good = { title: `Good`, url: `https://example.org/a` }
+    const html = await render_markdown(`[@good]`, {
+      references: { bibliography: { good } },
+    })
+    expect(html).toContain(`<a href="https://example.org/a">Good</a>`)
   })
 
   test(`rejects unsafe citation URLs and remains opt-in`, async () => {

@@ -15,7 +15,7 @@
     step_range_coordinate,
     type RangeScale,
   } from './range-slider'
-  import { clamp } from './utils'
+  import { chain_handlers, clamp } from './utils'
 
   // The wrapping label names the number input; the slider needs its own accessible label.
   let {
@@ -86,7 +86,11 @@
   let slider_value = $derived(value ?? min)
   let range_editing = false
   let keyboard_value: number | undefined
+  type InputEvent = { currentTarget: HTMLInputElement }
+  const preview = ({ currentTarget }: InputEvent) => commit_input(currentTarget, false)
+  const finalize = ({ currentTarget }: InputEvent) => commit_input(currentTarget, true)
   const commit_input = (input: HTMLInputElement, final: boolean): void => {
+    if (!final && input.type === `number`) draft = input.value
     if (input.disabled || input.readOnly) return
     let next = keyboard_value ?? input.valueAsNumber
     if (input.type === `range`) {
@@ -169,19 +173,9 @@
     step={scale === `log` ? `any` : step}
     value={draft}
     aria-label={number_props?.['aria-label'] ?? number_label}
-    oninput={(event) => {
-      draft = event.currentTarget.value
-      commit_input(event.currentTarget, false)
-      number_props?.oninput?.(event)
-    }}
-    onchange={(event) => {
-      commit_input(event.currentTarget, true)
-      number_props?.onchange?.(event)
-    }}
-    onblur={(event) => {
-      commit_input(event.currentTarget, true)
-      number_props?.onblur?.(event)
-    }}
+    oninput={chain_handlers(preview, number_props?.oninput)}
+    onchange={chain_handlers(finalize, number_props?.onchange)}
+    onblur={chain_handlers(finalize, number_props?.onblur)}
     onkeydown={(event) => {
       if (event.key === `Enter`) commit_input(event.currentTarget, true)
       if (event.key === `Escape`) draft = String(value ?? ``)
@@ -204,18 +198,9 @@
     aria-valuenow={scale === `log` ? slider_value : range_props?.['aria-valuenow']}
     aria-valuetext={range_props?.['aria-valuetext'] ??
       (scale === `log` ? String(slider_value) : undefined)}
-    oninput={(event) => {
-      commit_input(event.currentTarget, false)
-      range_props?.oninput?.(event)
-    }}
-    onchange={(event) => {
-      commit_input(event.currentTarget, true)
-      range_props?.onchange?.(event)
-    }}
-    onkeydown={(event) => {
-      range_props?.onkeydown?.(event)
-      log_keydown(event)
-    }}
+    oninput={chain_handlers(preview, range_props?.oninput)}
+    onchange={chain_handlers(finalize, range_props?.onchange)}
+    onkeydown={chain_handlers(range_props?.onkeydown, log_keydown)}
   />
 </label>
 

@@ -1,7 +1,7 @@
 <script lang="ts" generics="Value extends string = string">
   import type { Snippet } from 'svelte'
   import type { ButtonGroupOption, SelectionProps } from './types'
-  import { selection_values } from './internal/selection'
+  import { selection_values, toggle_value } from './internal/selection'
   import { chain_handlers } from './utils'
   import { step_focus } from './shortcuts'
   import type { HTMLAttributes, HTMLButtonAttributes } from 'svelte/elements'
@@ -78,11 +78,7 @@
 
   function select(next_value: Value) {
     if (!multiple && value === next_value) return
-    value = multiple
-      ? selected_set.has(next_value)
-        ? selected_values.filter((entry) => entry !== next_value)
-        : [...selected_values, next_value]
-      : next_value
+    value = multiple ? toggle_value(selected_values, next_value) : next_value
     ;(on_change as ((value: Value | Value[] | null) => void) | undefined)?.(value)
   }
 

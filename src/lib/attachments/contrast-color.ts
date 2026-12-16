@@ -28,13 +28,14 @@ const color_fn = (name: string, channels: string[], sep: string, alpha_sep: stri
     String.raw`^${name}a?\(\s*${channels.join(sep)}(?:${alpha_sep}${NUMBER}(%?))?\s*\)$`,
     `u`,
   )
-const RGB_SYNTAXES = [
-  /* @__PURE__ */ color_fn(`rgb`, [NUMBER, NUMBER, NUMBER], COMMA, COMMA),
-  /* @__PURE__ */ color_fn(`rgb`, [NUMBER, NUMBER, NUMBER], SPACE, SLASH),
-]
-// legacy hsl() needs `%` on saturation and lightness, the modern syntax takes plain numbers too
+// every syntax captures the same groups: first channel, its unit (an empty group for rgb()),
+// second and third channel, alpha and its `%`
+const RGB = [`${NUMBER}()`, NUMBER, NUMBER]
 const HUE = `${NUMBER}(deg|grad|rad|turn)?`
-const HSL_SYNTAXES = [
+const COLOR_SYNTAXES = [
+  /* @__PURE__ */ color_fn(`rgb`, RGB, COMMA, COMMA),
+  /* @__PURE__ */ color_fn(`rgb`, RGB, SPACE, SLASH),
+  // legacy hsl() needs `%` on saturation and lightness, the modern syntax takes plain numbers too
   /* @__PURE__ */ color_fn(`hsl`, [HUE, `${NUMBER}%`, `${NUMBER}%`], COMMA, COMMA),
   /* @__PURE__ */ color_fn(`hsl`, [HUE, `${NUMBER}%?`, `${NUMBER}%?`], SPACE, SLASH),
 ]
@@ -76,25 +77,18 @@ export const parse_color_literal = (color: string): Rgba | null => {
     )
     return [red, green, blue, alpha / 255]
   }
-  const read_alpha = (alpha = `1`, percent = ``) =>
-    clamp(Number(alpha) / (percent ? 100 : 1), 1)
-  for (const syntax of RGB_SYNTAXES) {
+  for (const syntax of COLOR_SYNTAXES) {
     const match = syntax.exec(lower)
     if (!match) continue
-    const [, red, green, blue, alpha, percent] = match
-    const channels = [red, green, blue].map((channel) => clamp(Number(channel), 255))
-    return [...channels, read_alpha(alpha, percent)] as Rgba
-  }
-  for (const syntax of HSL_SYNTAXES) {
-    const match = syntax.exec(lower)
-    if (!match) continue
-    const [, hue, unit, sat, light, alpha, percent] = match
-    const [saturation, lightness] = [sat, light].map((part) =>
-      clamp(Number(part) / 100, 1),
-    )
-    const degrees = Number(hue) * (unit ? DEGREES_PER[unit] : 1)
-    const channels = hsl_to_rgb(degrees, saturation, lightness)
-    return [...channels, read_alpha(alpha, percent)] as Rgba
+    const [, first, unit, second, third, alpha = `1`, percent] = match
+    const channels = lower.startsWith(`rgb`)
+      ? [first, second, third].map((channel) => clamp(Number(channel), 255))
+      : hsl_to_rgb(
+          Number(first) * (unit ? DEGREES_PER[unit] : 1),
+          clamp(Number(second) / 100, 1),
+          clamp(Number(third) / 100, 1),
+        )
+    return [...channels, clamp(Number(alpha) / (percent ? 100 : 1), 1)] as Rgba
   }
   return null
 }

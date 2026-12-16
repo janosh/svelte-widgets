@@ -317,6 +317,34 @@ describe(`tooltip manager`, () => {
     },
   )
 
+  it(`reads disabled from the options on each event`, () => {
+    const options: TooltipOptions = { content: `Late`, disabled: true }
+    const element = create_element(`button`)
+    attach_tooltip(element, options)
+    pointer_over(element)
+    expect(visible_text()).toBeNull()
+    options.disabled = false
+    pointer_over(element)
+    expect(visible_text()).toBe(`Late`)
+  })
+
+  // a re-inserted element loses its scroll position
+  it(`keeps the content element mounted when an open tooltip's text changes`, async () => {
+    const { element } = register_tooltip(`Before`)
+    pointer_over(element)
+    const content = doc_query(`.tooltip-content`)
+    const removed: Node[] = []
+    const observer = new MutationObserver((records) =>
+      removed.push(...records.flatMap((record) => [...record.removedNodes])),
+    )
+    observer.observe(doc_query(`.custom-tooltip`), { childList: true })
+    onTestFinished(() => observer.disconnect())
+    element.title = `After`
+    await vi.advanceTimersByTimeAsync(20)
+    expect(visible_text()).toBe(`After`)
+    expect(removed).not.toContain(content)
+  })
+
   // Svelte re-attaches when `disabled` flips, so that's what each toggle simulates here
   it(`disabled holds the title, never opens, and closes an open tooltip`, async () => {
     const outer = create_element()

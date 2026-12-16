@@ -253,6 +253,21 @@ describe(`export_figure as SVG`, () => {
     },
   )
 
+  // Inkscape metadata: a plain Element, which has no `.style` to clean
+  test(`exports foreign-namespace elements with a style attribute`, async () => {
+    const svg = make_svg(`0 0 10 10`)
+    const view = document.createElementNS(`urn:ink`, `ink:view`)
+    Object.defineProperty(view, `style`, { value: undefined })
+    view.cloneNode = () => {
+      const clone = document.createElementNS(`urn:ink`, `ink:view`)
+      clone.setAttribute(`style`, `cursor:pointer`)
+      return Object.defineProperty(clone, `style`, { value: undefined })
+    }
+    view.setAttribute(`style`, `cursor:pointer`)
+    svg.append(view)
+    expect(await svg_markup(svg)).toContain(`ink:view`)
+  })
+
   // CairoSVG renders a root with an inline height: auto blank, so the sizing stays out of it
   test(`scales the root by an @media rule on its own id, never its inline style`, async () => {
     const named = `<svg id="fig" viewBox="0 0 10 10" style="overflow: visible"><rect id="box" width="5" height="5"/></svg>`

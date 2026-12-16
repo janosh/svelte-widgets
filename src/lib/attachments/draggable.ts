@@ -18,25 +18,28 @@ export interface DraggableOptions {
   on_drag_end?: (event: PointerEvent) => void
 }
 
+const AXES = {
+  x: {
+    start: `left`,
+    end: `right`,
+    client: `clientX`,
+    offset: `offsetLeft`,
+    margin: `marginLeft`,
+  },
+  y: {
+    start: `top`,
+    end: `bottom`,
+    client: `clientY`,
+    offset: `offsetTop`,
+    margin: `marginTop`,
+  },
+} as const
+
 export const draggable =
   (options: DraggableOptions = {}): Attachment =>
   (node: Element): (() => void) | undefined => {
     const { handle_selector, axis = `both`, bounds } = options
     if (options.disabled || !(node instanceof HTMLElement)) return undefined
-    const [move_x, move_y] = [axis !== `y`, axis !== `x`]
-
-    let dragging = false
-    let stop_pointer_follow: (() => void) | undefined
-    let start = { x: 0, y: 0 }
-    // pointer delta range keeping the node inside `bounds`
-    const unbounded = {
-      min_x: -Infinity,
-      max_x: Infinity,
-      min_y: -Infinity,
-      max_y: Infinity,
-    }
-    let limits = unbounded
-    const initial = { left: 0, top: 0 }
 
     const drag_handle = handle_selector
       ? node.querySelector<HTMLElement>(handle_selector)
@@ -45,6 +48,10 @@ export const draggable =
       console.warn(`Draggable: handle not found with selector "${handle_selector}"`)
       return undefined
     }
+
+    const axes = axis === `both` ? [AXES.x, AXES.y] : [AXES[axis]]
+    let dragging = false
+    let stop_pointer_follow: (() => void) | undefined
 
     const on_pointerdown = (event: PointerEvent) => {
       // `dragging` bars a second primary pointer mid-drag (mouse while a touch is down),
@@ -57,55 +64,55 @@ export const draggable =
       // one against its offset parent. A relative or promoted-static node is already in
       // flow, where offsetLeft would double its position, so continue from its insets.
       const styles = getComputedStyle(node)
-      const origin =
-        styles.position === `fixed`
-          ? node.getBoundingClientRect()
-          : styles.position === `absolute`
-            ? { left: node.offsetLeft, top: node.offsetTop }
-            : { left: css_px(styles.left), top: css_px(styles.top) }
-      if (styles.position === `static`) node.style.position = `relative`
+      const { position } = styles
+      const rect = node.getBoundingClientRect()
       // Rect and offsetLeft report the border edge, but left/top place the margin edge, so
-      // an out-of-flow node with margins would jump by them on the first press. The in-flow
-      // branch read the insets themselves and is already in that space.
-      const out_of_flow = [`fixed`, `absolute`].includes(styles.position)
-      initial.left = origin.left - (out_of_flow ? css_px(styles.marginLeft) : 0)
-      initial.top = origin.top - (out_of_flow ? css_px(styles.marginTop) : 0)
-
-      if (move_x) {
-        node.style.left = `${initial.left}px`
-        node.style.right = `auto` // Prevent conflict with left
+      // an out-of-flow node with margins would jump by them on the first press
+      const origin_along = ({ start, offset, margin }: (typeof axes)[number]) =>
+        position === `fixed`
+          ? rect[start] - css_px(styles[margin])
+          : position === `absolute`
+            ? node[offset] - css_px(styles[margin])
+            : css_px(styles[start])
+      const moves = axes.map((along) => ({
+        ...along,
+        origin: origin_along(along),
+        press: event[along.client],
+        // pointer delta range keeping the node inside `bounds`
+        min: -Infinity,
+        max: Infinity,
+      }))
+      if (position === `static`) node.style.position = `relative`
+      for (const { start, end, origin } of moves) {
+        node.style[start] = `${origin}px`
+        node.style[end] = `auto` // prevent conflict with the start inset
       }
-      if (move_y) {
-        node.style.top = `${initial.top}px`
-        node.style.bottom = `auto`
-      }
 
-      limits = unbounded
       const boundary = bounds === `parent` ? node.parentElement : bounds
       const bounds_rect =
         boundary instanceof Element ? boundary.getBoundingClientRect() : boundary
       // A box-less Element (not an explicit zero-sized rect) cannot contain anything.
-      if (
-        bounds_rect &&
-        (!(boundary instanceof Element) ||
-          bounds_rect.left !== bounds_rect.right ||
-          bounds_rect.top !== bounds_rect.bottom)
-      ) {
+      const box_less =
+        boundary instanceof Element &&
+        bounds_rect?.left === bounds_rect?.right &&
+        bounds_rect?.top === bounds_rect?.bottom
+      if (bounds_rect && !box_less) {
         // after normalizing inset styles, which can move a node positioned from its right
         // or bottom edge
         const node_rect = node.getBoundingClientRect()
-        const min_x = bounds_rect.left - node_rect.left
-        const min_y = bounds_rect.top - node_rect.top
-        limits = {
-          min_x,
-          max_x: Math.max(min_x, bounds_rect.right - node_rect.right),
-          min_y,
-          max_y: Math.max(min_y, bounds_rect.bottom - node_rect.bottom),
+        for (const move of moves) {
+          const { start, end } = move
+          move.min = bounds_rect[start] - node_rect[start]
+          move.max = Math.max(move.min, bounds_rect[end] - node_rect[end])
         }
       }
-      start = { x: event.clientX, y: event.clientY }
       drag_handle.style.cursor = `grabbing`
 
+      const on_pointermove = (move_event: PointerEvent) => {
+        for (const { start, client, origin, press, min, max } of moves)
+          node.style[start] = `${origin + clamp(move_event[client] - press, min, max)}px`
+        options.on_drag?.(move_event)
+      }
       options.on_drag_start?.(event)
       stop_pointer_follow = follow_pointer(
         drag_handle,
@@ -113,18 +120,6 @@ export const draggable =
         on_pointermove,
         on_pointerup,
       )
-    }
-
-    const on_pointermove = (event: PointerEvent) => {
-      if (move_x) {
-        const delta_x = clamp(event.clientX - start.x, limits.min_x, limits.max_x)
-        node.style.left = `${initial.left + delta_x}px`
-      }
-      if (move_y) {
-        const delta_y = clamp(event.clientY - start.y, limits.min_y, limits.max_y)
-        node.style.top = `${initial.top + delta_y}px`
-      }
-      options.on_drag?.(event)
     }
 
     const on_pointerup = (event: PointerEvent) => {
@@ -136,10 +131,7 @@ export const draggable =
     }
 
     // restore consumer inline styles on teardown rather than blanking them
-    const previous_styles = {
-      cursor: drag_handle.style.cursor,
-      touchAction: drag_handle.style.touchAction,
-    }
+    const { cursor, touchAction } = drag_handle.style
     drag_handle.addEventListener(`pointerdown`, on_pointerdown)
     drag_handle.style.cursor = `grab`
     drag_handle.style.touchAction = `none` // else the browser pans and the drag never moves
@@ -147,6 +139,6 @@ export const draggable =
     return () => {
       stop_pointer_follow?.()
       drag_handle.removeEventListener(`pointerdown`, on_pointerdown)
-      Object.assign(drag_handle.style, previous_styles)
+      Object.assign(drag_handle.style, { cursor, touchAction })
     }
   }

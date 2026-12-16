@@ -1,6 +1,7 @@
 // Theme helpers free of runes and Svelte imports, so workers and plain-JS bootstraps (embedded
 // notebook widgets) can import them. theme.svelte.ts layers the reactive mode on top.
 import { parse_color_literal, probe_color } from './attachments/contrast-color'
+import { composed_parent } from './attachments/shared'
 
 export const THEME_MODES = [`light`, `dark`, `system`] as const
 export type ThemeMode = (typeof THEME_MODES)[number]
@@ -51,16 +52,11 @@ export const declared_color_scheme = (element: Element): ColorScheme | null => {
   return scheme === `dark` || scheme === `light` ? scheme : null
 }
 
-// The element, its ancestors and, across shadow boundaries, the shadow hosts above it
+// The element and everything it renders inside, slots and shadow hosts included
 const composed_ancestors = (node: Element): Element[] => {
   const chain: Element[] = []
-  for (let current: Element | null = node; current;) {
+  for (let current: Element | null = node; current; current = composed_parent(current))
     chain.push(current)
-    const root = current.getRootNode()
-    current =
-      current.parentElement ??
-      (typeof ShadowRoot !== `undefined` && root instanceof ShadowRoot ? root.host : null)
-  }
   return chain
 }
 
@@ -121,11 +117,8 @@ const changed_style_props = (
   after: string | null,
 ): Set<string> => {
   const [old_decls, new_decls] = [style_declarations(before), style_declarations(after)]
-  const changed = new Set<string>()
-  for (const [name, value] of old_decls)
-    if (new_decls.get(name) !== value) changed.add(name)
-  for (const name of new_decls.keys()) if (!old_decls.has(name)) changed.add(name)
-  return changed
+  const names = [...old_decls.keys(), ...new_decls.keys()]
+  return new Set(names.filter((name) => old_decls.get(name) !== new_decls.get(name)))
 }
 
 const handle_theme_records = (records: MutationRecord[]): void => {

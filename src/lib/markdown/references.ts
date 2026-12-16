@@ -6,8 +6,13 @@ import {
 } from 'marked'
 import { escape_attribute, escape_braces } from '../highlight/hast.ts'
 import { decode_entities } from '../heading-anchors.ts'
-import { walk_tokens, type ContentManifestDraft, type TokenSource } from './content.ts'
-import { DiagnosticError, type SourceRange } from './diagnostics.ts'
+import {
+  token_range,
+  walk_tokens,
+  type ContentManifestDraft,
+  type TokenSource,
+} from './content.ts'
+import { DiagnosticError, make_diagnostic, type SourceRange } from './diagnostics.ts'
 import { parse_meta } from './meta.ts'
 
 export type Citation = {
@@ -57,6 +62,19 @@ const navigation_label = (resolved: Target): string => {
 const citation_url = (citation: Citation): string | undefined =>
   citation.url ??
   (citation.doi === undefined ? undefined : `https://doi.org/${citation.doi}`)
+// Records come from config or JSON, so their declared types aren't trusted
+const is_valid_citation = ({
+  title,
+  authors = [],
+  year = ``,
+  url = ``,
+  doi = ``,
+}: Citation): boolean =>
+  [title, url, doi].every((text) => typeof text === `string`) &&
+  title.trim() !== `` &&
+  Array.isArray(authors) &&
+  authors.every((author) => typeof author === `string`) &&
+  (typeof year === `string` || Number.isFinite(year))
 const reference_key = `[A-Za-z0-9][A-Za-z0-9_.:-]*`
 // Caption text of an image's alt tokens: Markdown escapes and emphasis resolve to their
 // text, while expressions, math and raw HTML stay as authored (rendered literally).
@@ -215,7 +233,7 @@ export function scientific_references(
             number: kind === `equation` ? ++equations : ++figures,
             target: key,
             token,
-            ...(label === undefined ? {} : { label }),
+            ...(label && { label }),
             ...(reference.caption === undefined
               ? {}
               : { caption: decode_entities(reference.caption) }),
@@ -239,19 +257,7 @@ export function scientific_references(
           issues.push({ token, message: `Unresolved reference ${key}` })
           continue
         }
-        if (
-          typeof citation.title !== `string` ||
-          !citation.title.trim() ||
-          (citation.authors !== undefined &&
-            (!Array.isArray(citation.authors) ||
-              citation.authors.some((author) => typeof author !== `string`))) ||
-          (citation.year !== undefined &&
-            typeof citation.year !== `string` &&
-            typeof citation.year !== `number`) ||
-          (typeof citation.year === `number` && !Number.isFinite(citation.year)) ||
-          (citation.url !== undefined && typeof citation.url !== `string`) ||
-          (citation.doi !== undefined && typeof citation.doi !== `string`)
-        ) {
+        if (!is_valid_citation(citation)) {
           issues.push({ token, message: `Invalid bibliography record ${key}` })
           continue
         }
@@ -270,18 +276,16 @@ export function scientific_references(
       .map((resolved) => {
         const { citation } = resolved
         let url = citation_url(citation)
-        if (url !== undefined) {
-          try {
-            const parsed = new URL(url)
-            if (parsed.protocol !== `http:` && parsed.protocol !== `https:`)
-              throw new Error(`Unsupported protocol`)
-          } catch {
-            issues.push({
-              token: resolved.token,
-              message: `Invalid bibliography URL for ${resolved.key}: ${url}`,
-            })
-            url = undefined
-          }
+        // not URL.parse (Safari 18): the library's floor is Safari 17.4
+        if (
+          url !== undefined &&
+          !(URL.canParse(url) && /^https?:$/u.test(new URL(url).protocol))
+        ) {
+          issues.push({
+            token: resolved.token,
+            message: `Invalid bibliography URL for ${resolved.key}: ${url}`,
+          })
+          url = undefined
         }
         const title = url
           ? `<a href="${escape_attribute(url)}">${escape_attribute(citation.title)}</a>`
@@ -304,11 +308,7 @@ export function scientific_references(
     manifest: ContentManifestDraft,
     positions: Map<Token, TokenSource>,
   ): void => {
-    const at = (token: Token): SourceRange => {
-      const position = positions.get(token)?.range
-      if (!position) throw new Error(`Missing source position for ${token.type}`)
-      return position
-    }
+    const at = (token: Token) => token_range(positions, token)
     const ids = new Set(manifest.anchors.map(({ id }) => id))
     for (const { token, ...resolved } of targets.values()) {
       if (ids.has(resolved.target))
@@ -363,15 +363,14 @@ export function scientific_references(
       }
     if (issues.length)
       throw new DiagnosticError(
-        issues.map(({ token, message, related }) => ({
-          code: `reference`,
-          severity: `error`,
-          message,
-          range: at(token),
-          ...(related
-            ? { related: [{ message: `First definition`, range: at(related) }] }
-            : {}),
-        })),
+        issues.map(({ token, message, related }) =>
+          make_diagnostic(
+            `reference`,
+            message,
+            at(token),
+            related && [{ message: `First definition`, range: at(related) }],
+          ),
+        ),
       )
   }
   return {

@@ -91,7 +91,7 @@
   $effect(() => () => clearTimeout(search_debounce_timeout))
   // Paths expanded explicitly (overrides auto-fold thresholds)
   let force_expanded = $state(new SvelteSet<string>())
-  // Index into sorted_matches (-1 means no selection)
+  // Index into matches (-1 means no selection)
   let current_match_index = $state(-1)
   let content_element = $state<HTMLDivElement>()
   // the right-clicked node and where its menu sits, null while the menu is closed
@@ -149,24 +149,28 @@
       if (search_input_value === search_query) return
       search_query = search_input_value
       current_match_index = -1 // a new query restarts at its first match
-      // queueMicrotask lets derived sorted_matches update before expand_to_matches runs
+      // queueMicrotask lets the derived matches update before expand_to_matches runs
       queueMicrotask(() => expand_to_matches())
     }, 150)
   }
 
-  // Matching paths in render order (find_matching_paths walks children in display order)
-  const sorted_matches = $derived(
-    search_query
-      ? find_matching_paths(value, search_query, msg, root_path, sort_keys)
-      : [],
+  // Matching paths in render order
+  const matches = $derived(
+    find_matching_paths(value, search_query, msg, root_path, sort_keys),
   )
-  const current_match_path = $derived(sorted_matches[current_match_index] ?? null)
+  const current_match_path = $derived(matches[current_match_index] ?? null)
+
+  // The containers `path` sits in, outermost first
+  const get_containers = (path: string): string[] => [
+    ...(root_label ? [] : [root_path]), // an unlabeled root isn't listed
+    ...get_ancestor_paths(path, root_path),
+  ]
 
   // Expand ancestors so the current match is rendered, then scroll it into view
   async function reveal_current_match(): Promise<void> {
     const match_path = current_match_path
     if (!match_path || !content_element) return
-    set_collapsed(get_ancestor_paths(match_path, root_path), () => false)
+    set_collapsed(get_containers(match_path), () => false)
     await tick()
     content_element
       .querySelector(`[data-path="${CSS.escape(match_path)}"]`)
@@ -175,21 +179,18 @@
 
   // Expand ancestors of every match when the query changes and select the first one
   async function expand_to_matches(): Promise<void> {
-    if (sorted_matches.length === 0) {
+    if (matches.length === 0) {
       current_match_index = -1
       return
     }
-    set_collapsed(
-      new Set(sorted_matches.flatMap((path) => get_ancestor_paths(path, root_path))),
-      () => false,
-    )
-    if (current_match_index < 0 || current_match_index >= sorted_matches.length)
+    set_collapsed(new Set(matches.flatMap(get_containers)), () => false)
+    if (current_match_index < 0 || current_match_index >= matches.length)
       current_match_index = 0
     await reveal_current_match()
   }
 
   function step_match(delta: number): void {
-    const count = sorted_matches.length
+    const count = matches.length
     if (count === 0) return
     current_match_index = (current_match_index + delta + count) % count
     void reveal_current_match()
@@ -228,16 +229,18 @@
   const collapse_children_only = (path: string) =>
     set_collapsed(get_descendants(path), (descendant) => descendant !== path)
 
-  // Collapse every expandable path at depth >= level and force-expand the rest
+  // Collapse every expandable path at depth >= level and force-expand the rest. Collapsing all
+  // leaves an unlabeled root (whose path isn't listed) as it is.
   function collapse_to_level(level: number): void {
-    const new_collapsed = new SvelteSet<string>()
-    const new_expanded = new SvelteSet<string>()
-    for (const path of collect_all_paths(value, root_path)) {
-      const depth = relative_path_segments(path, root_label).length
-      ;(depth >= level ? new_collapsed : new_expanded).add(path)
-    }
-    collapsed_paths = new_collapsed
-    force_expanded = new_expanded
+    const expanded = collect_all_paths(value, root_path, level)
+    const shown = new Set(expanded)
+    const deeper =
+      level === Infinity
+        ? []
+        : collect_all_paths(value, root_path).filter((path) => !shown.has(path))
+    if (!root_label && level > 0) expanded.push(root_path)
+    collapsed_paths = new SvelteSet(deeper)
+    force_expanded = new SvelteSet(expanded)
     hoist_hidden_focus()
   }
   const expand_all = () => collapse_to_level(Infinity)
@@ -258,9 +261,7 @@
   // focus along if it was on a node (not e.g. on the "Collapse all" button)
   function hoist_hidden_focus(): void {
     if (focused_path === null || focused_path === root_path) return
-    const ancestors = get_ancestor_paths(focused_path, root_path)
-    if (!root_label) ancestors.unshift(root_path) // an unlabeled root isn't listed
-    const hidden_by = ancestors.find((path) =>
+    const hidden_by = get_containers(focused_path).find((path) =>
       is_folded(
         value_at(path),
         relative_path_segments(path, root_label).length,
@@ -288,24 +289,26 @@
   // Rendered node paths in document order, for keyboard navigation and range selection
   const rendered_paths = (): string[] =>
     Array.from(
-      content_element?.querySelectorAll<HTMLElement>(`.json-node:not(.ghost)`) ?? [],
-      (node) => node.dataset.path ?? ``,
+      content_element?.querySelectorAll(`.json-node:not(.ghost)`) ?? [],
+      (node) => node.getAttribute(`data-path`) ?? ``,
     )
 
+  // anchor: the copied element, beside which the feedback shows
   async function copy_to_clipboard(
     path: string,
     text: string,
-    anchor: EventTarget | null | undefined, // the copied element; feedback shows beside it
+    anchor: EventTarget | null | undefined,
   ): Promise<void> {
-    if (
-      await copy_text(text, {
-        anchor: anchor instanceof Element ? anchor : undefined,
-        labels: { success: msg.copied, error: msg.copy_failed },
-      })
-    ) {
-      on_copy?.(path, text)
-    }
+    const copied = await copy_text(text, {
+      anchor: anchor instanceof Element ? anchor : undefined,
+      labels: { success: msg.copied, error: msg.copy_failed },
+    })
+    if (copied) on_copy?.(path, text)
   }
+  const copy_value: JsonTreeContext[`copy_value`] = (path, val, anchor) =>
+    copy_to_clipboard(path, serialize_for_copy(val), anchor)
+  const copy_path: JsonTreeContext[`copy_path`] = (path, anchor) =>
+    copy_to_clipboard(path, path, anchor)
 
   const diff_map = $derived(
     compare_value === undefined ? null : compute_diff(compare_value, value, root_path),
@@ -332,12 +335,12 @@
       {
         id: `copy_value`,
         label: msg.copy_value,
-        action: () => copy_to_clipboard(path, serialize_for_copy(node_value), row),
+        action: () => copy_value(path, node_value, row),
       },
       {
         id: `copy_path`,
         label: msg.copy_path,
-        action: () => copy_to_clipboard(path, path, row),
+        action: () => copy_path(path, row),
       },
       ...(expandable ? [fold_action] : []),
       {
@@ -379,7 +382,7 @@
     untrack(hoist_hidden_focus)
   })
 
-  const context: JsonTreeContext = {
+  set_json_tree_context({
     get settings() {
       return settings
     },
@@ -411,9 +414,8 @@
     collapse_children_only,
     set_focused,
     toggle_select,
-    copy_value: (path, val, anchor) =>
-      copy_to_clipboard(path, serialize_for_copy(val), anchor),
-    copy_path: (path, anchor) => copy_to_clipboard(path, path, anchor),
+    copy_value,
+    copy_path,
     show_context_menu: (event, path, ctx_value, expandable, is_collapsed) => {
       if (ui.node_actions === false) return
       event.preventDefault()
@@ -433,8 +435,7 @@
     get on_change() {
       return on_change
     },
-  }
-  set_json_tree_context(context)
+  })
 
   function handle_tree_keydown(event: KeyboardEvent) {
     // the context menu (rendered in the tree) owns its keys, e.g. Escape keeps the selection
@@ -502,17 +503,18 @@
   }
 </script>
 
-{#snippet header_btn(
+{#snippet icon_btn(
   title: string,
   onclick: (event: MouseEvent) => void,
   content: IconData | string,
-  active = false,
+  class_name?: string,
+  size = 14,
 )}
-  <button type="button" {title} {onclick} class:active {@attach tooltip()}>
+  <button type="button" {title} {onclick} class={class_name} {@attach tooltip()}>
     {#if typeof content === `string`}
       {content}
     {:else}
-      <Icon icon={content} style="width: 14px; height: 14px" />
+      <Icon icon={content} style="width: {size}px; height: {size}px" />
     {/if}
   </button>
 {/snippet}
@@ -542,55 +544,45 @@
           class="search-input"
         />
         {#if search_input_value}
-          <button
-            type="button"
-            class="clear-search"
-            onclick={clear_search}
-            title={msg.clear_search}
-            {@attach tooltip()}
-          >
-            <Icon icon={Close} style="width: 12px; height: 12px" />
-          </button>
+          {@render icon_btn(msg.clear_search, clear_search, Close, `clear-search`, 12)}
         {/if}
       </div>
-      {#if search_query && sorted_matches.length > 0}
+      {#if search_query && matches.length > 0}
         <div class="match-nav">
           {#each MATCH_NAV as [delta, label_key, icon] (delta)}
-            <button
-              type="button"
-              class="nav-btn"
-              onclick={() => step_match(delta)}
-              title={msg[label_key]}
-              {@attach tooltip()}
-            >
-              <Icon {icon} style="width: 12px; height: 12px" />
-            </button>
+            {@render icon_btn(
+              msg[label_key],
+              () => step_match(delta),
+              icon,
+              `nav-btn`,
+              12,
+            )}
           {/each}
           <span class="match-count">
-            {msg.match_position(current_match_index + 1, sorted_matches.length)}
+            {msg.match_position(current_match_index + 1, matches.length)}
           </span>
         </div>
       {/if}
       <div class="controls">
-        {@render header_btn(
+        {@render icon_btn(
           show_data_types ? msg.hide_data_types : msg.show_data_types,
           () => (show_data_types = !show_data_types),
           `T`,
-          show_data_types,
+          show_data_types ? `active` : undefined,
         )}
-        {@render header_btn(
+        {@render icon_btn(
           show_array_indices ? msg.hide_array_indices : msg.show_array_indices,
           () => (show_array_indices = !show_array_indices),
           `#`,
-          show_array_indices,
+          show_array_indices ? `active` : undefined,
         )}
       </div>
       <div class="divider"></div>
       <div class="controls">
-        {@render header_btn(msg.expand_all, expand_all, ChevronExpand)}
-        {@render header_btn(msg.collapse_all, collapse_all, ChevronCollapse)}
+        {@render icon_btn(msg.expand_all, expand_all, ChevronExpand)}
+        {@render icon_btn(msg.collapse_all, collapse_all, ChevronCollapse)}
         {#each [1, 2, 3] as level (level)}
-          {@render header_btn(
+          {@render icon_btn(
             msg.collapse_to_level(level),
             () => collapse_to_level(level),
             String(level),
@@ -599,12 +591,12 @@
       </div>
       <div class="divider"></div>
       <div class="controls">
-        {@render header_btn(
+        {@render icon_btn(
           msg.copy_json,
           (event) => copy_to_clipboard(`[root]`, to_json(value), event.currentTarget),
           Copy,
         )}
-        {@render header_btn(msg.download_json, download_json, Download)}
+        {@render icon_btn(msg.download_json, download_json, Download)}
       </div>
     </header>
   {/if}
@@ -614,9 +606,7 @@
       <button
         type="button"
         class="copy-path-btn"
-        onclick={(event) =>
-          focused_path &&
-          copy_to_clipboard(focused_path, focused_path, event.currentTarget)}
+        onclick={(event) => focused_path && copy_path(focused_path, event.currentTarget)}
         title={msg.copy_focused_path}
         {@attach tooltip()}
       >
@@ -643,11 +633,7 @@
             type="button"
             class="pinned-path"
             onclick={(event) =>
-              copy_to_clipboard(
-                pinned_path,
-                serialize_for_copy(value_at(pinned_path)),
-                event.currentTarget,
-              )}
+              copy_value(pinned_path, value_at(pinned_path), event.currentTarget)}
             title={msg.copy_pinned_value}
             {@attach tooltip()}
           >

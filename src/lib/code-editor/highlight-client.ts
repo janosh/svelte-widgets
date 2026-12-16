@@ -21,8 +21,9 @@ export interface HighlightClientOptions {
   // Debounce for viewport requests, so scrolling sends one highlight call per pause.
   highlight_interval_ms?: number
 }
+// `abort` marks an open: a close rejects it, while edits and resyncs just drop, as they do
+// when a newer snapshot supersedes them
 interface QueuedTask {
-  kind?: `edit` | `resync`
   run: () => Promise<void>
   abort?: (error: Error) => void
 }
@@ -37,14 +38,13 @@ export const create_highlight_client = (options: HighlightClientOptions) => {
   } = options
   let disposed = false
   let queue: QueuedTask[] = []
-  let queue_head = 0
   let pump_promise: Promise<void> | null = null
   let close_promise: Promise<void> | null = null
-  let highlight_timer: ReturnType<typeof setTimeout> | null = null
+  let highlight_timer: ReturnType<typeof setTimeout> | undefined
   let pending_window: { start_line: number; end_line: number } | null = null
   let backend_synced = true
   let active_request: number | null = null
-  let cancellation: Promise<void> = Promise.resolve()
+  let cancellation: Promise<unknown> = Promise.resolve()
   let next_request_id = 0
   const report = (error: unknown): void => {
     if (disposed) return
@@ -55,9 +55,7 @@ export const create_highlight_client = (options: HighlightClientOptions) => {
     }
   }
   const drain = async (): Promise<void> => {
-    while (queue_head < queue.length) await queue[queue_head++].run()
-    queue = []
-    queue_head = 0
+    for (let task = queue.shift(); task; task = queue.shift()) await task.run()
   }
   const pump = (): Promise<void> => {
     pump_promise ??= drain().finally(() => {
@@ -72,19 +70,14 @@ export const create_highlight_client = (options: HighlightClientOptions) => {
         `Backend ${kind} revision mismatch: expected ${expected}, received ${applied}`,
       )
   }
-  const clear_highlight_timer = (): void => {
-    if (highlight_timer !== null) clearTimeout(highlight_timer)
-    highlight_timer = null
-  }
   const closed_error = (): Error =>
     new Error(`Editor document ${doc_id} was closed before the request ran`)
   const enqueue = (task: QueuedTask): void => {
-    if (disposed) {
-      task.abort?.(closed_error())
-      return
+    if (disposed) task.abort?.(closed_error())
+    else {
+      queue.push(task)
+      void pump()
     }
-    queue.push(task)
-    void pump()
   }
   const settled = async (): Promise<void> => {
     for (let running = pump_promise; running; running = pump_promise) await running
@@ -93,25 +86,17 @@ export const create_highlight_client = (options: HighlightClientOptions) => {
     const request_id = active_request
     active_request = null
     if (request_id === null) return
-    try {
-      const pending = Promise.resolve(backend.cancel_highlight({ doc_id, request_id }))
-      cancellation = Promise.allSettled([cancellation, pending]).then(() => undefined)
-    } catch {
-      // Cancellation is best-effort; revision checks still reject the result.
-    }
+    // Best-effort: revision checks still reject the result of a failed cancellation
+    const cancel = async () => backend.cancel_highlight({ doc_id, request_id })
+    // dropping the results: each would otherwise hold the one before it
+    cancellation = Promise.allSettled([cancellation, cancel()]).then(() => undefined)
   }
   const enqueue_resync = (): Promise<void> => {
     if (disposed) return Promise.resolve()
     backend_synced = false
-    // Keep queued opens; the snapshot below supersedes pending edits and resyncs.
-    // Drop only edit/resync tasks: other kinds (opens, future ones) must still run.
-    const pending = queue
-      .splice(queue_head)
-      .filter(({ kind }) => kind !== `edit` && kind !== `resync`)
     // Snapshot now: edits queued behind this task expect the backend at this revision.
     const args = { doc_id, revision: model.revision, text: model.text() }
     const task: QueuedTask = {
-      kind: `resync`,
       run: async () => {
         try {
           check_revision(`resync`, args.revision, await backend.set_text(args))
@@ -121,7 +106,7 @@ export const create_highlight_client = (options: HighlightClientOptions) => {
         }
       },
     }
-    queue.push(task, ...pending)
+    queue = [task, ...queue.filter(({ abort }) => abort)]
     return pump()
   }
   const apply_transaction = (transaction: EditorTransaction): void => {
@@ -135,7 +120,6 @@ export const create_highlight_client = (options: HighlightClientOptions) => {
       expected_length: model.length,
     }
     enqueue({
-      kind: `edit`,
       run: async () => {
         try {
           check_revision(`edit`, transaction.revision, await backend.apply_edits(args))
@@ -175,11 +159,8 @@ export const create_highlight_client = (options: HighlightClientOptions) => {
     if (disposed) return
     pending_window = { start_line, end_line }
     cancel_highlight()
-    clear_highlight_timer()
-    highlight_timer = setTimeout(() => {
-      highlight_timer = null
-      void run_highlight()
-    }, highlight_interval_ms)
+    clearTimeout(highlight_timer)
+    highlight_timer = setTimeout(() => void run_highlight(), highlight_interval_ms)
   }
   const open = (): Promise<OpenDocResult> =>
     new Promise((resolve, reject) => {
@@ -204,10 +185,10 @@ export const create_highlight_client = (options: HighlightClientOptions) => {
   const close = (): Promise<void> =>
     (close_promise ??= (async () => {
       disposed = true
-      clear_highlight_timer()
+      clearTimeout(highlight_timer)
       pending_window = null
       cancel_highlight()
-      for (const task of queue.splice(queue_head)) task.abort?.(closed_error())
+      for (const task of queue.splice(0)) task.abort?.(closed_error())
       await settled()
       await cancellation
       await backend.close_doc({ doc_id })

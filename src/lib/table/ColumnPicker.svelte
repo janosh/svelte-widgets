@@ -9,6 +9,7 @@
   import { merge_defaults } from '../labels'
   import Popover from '../Popover.svelte'
   import { COLUMN_PICKER_LABELS, type ColumnPickerLabels } from './labels'
+  import { toggle_value } from '../internal/selection'
   import { track_open } from '../internal/open-state.svelte.ts'
   import type { ColumnPopoverCloseVia, ColumnPopoverOpenVia, TableColumn } from './types'
 
@@ -135,9 +136,7 @@
     return `repeat(${Math.min(max_grid_columns, preferred)}, max-content)`
   }
   const toggle_group = (name: string) => {
-    collapsed_groups = collapsed_groups.includes(name)
-      ? collapsed_groups.filter((group) => group !== name)
-      : [...collapsed_groups, name]
+    collapsed_groups = toggle_value(collapsed_groups, name)
   }
 
   let trigger_el = $state<HTMLButtonElement>()

@@ -1,10 +1,8 @@
 <script lang="ts" generics="Row extends object, Prefs extends ColumnPrefs = ColumnPrefs">
-  // Sortable, filterable, resizable data table built from this package's table pieces: header
-  // sort (Shift for multi-sort), per-column filters, a column picker, search, pagination or
-  // row virtualization, drag/keyboard cell selection with copy, column drag reorder, drag or
-  // keyboard column resizing, left/right pinned columns, summary rows and export. Hosts own
-  // number formatting, HTML rendering and cell colors through props (see MatterViz's
-  // HeatmapTable for a color-scale wrapper).
+  // Data table with header sort (Shift for multi-sort), per-column filters, a column picker,
+  // search, pagination or row virtualization, drag/keyboard cell selection with copy, column
+  // reordering, resizing and pinning, summary rows and export. Hosts own number formatting, HTML
+  // rendering and cell colors through props (see MatterViz's HeatmapTable).
   import { prefersReducedMotion } from 'svelte/motion'
   import { SvelteMap } from 'svelte/reactivity'
   import ActionMenu from '../ActionMenu.svelte'
@@ -12,6 +10,7 @@
   import ExportPanel from '../ExportPanel.svelte'
   import Icon from '../Icon.svelte'
   import { tooltip } from '../attachments/index'
+  import { observe_resize } from '../attachments/shared'
   import { copy_text, FileExportState } from '../browser/index'
   import { export_sections, figure_sources, type ExportSources } from '../export'
   import { DEFAULT_PNG_DPI } from '../figure-export'
@@ -24,9 +23,12 @@
     clamp,
     html_to_text,
     is_plain_object,
+    make_change_detector,
     same_while_equal,
     with_defaults,
   } from '../utils'
+  import { create_key_selector } from '../internal/key-selector.svelte.ts'
+  import { toggle_value } from '../internal/selection'
   import { virtual_window } from '../virtual'
   import ColumnFilter from './ColumnFilter.svelte'
   import ColumnPicker from './ColumnPicker.svelte'
@@ -137,8 +139,7 @@
 
   // Split rendered markup at a grapheme boundary, retaining inline formatting on both sides.
   // A link crossing the split is split inside itself, so it stays one link (one hover state,
-  // accessible name and tab stop) and nodes beside it (e.g. a marker) stay unclipped. Only
-  // these HTML-owned nodes move; Svelte cell snippets stay untouched.
+  // accessible name and tab stop) and nodes beside it (e.g. a marker) stay unclipped.
   function ellipsize_html(element: HTMLSpanElement) {
     const text = element.textContent ?? ``
     if (text.length <= MIDDLE_ELLIPSIS_MIN_LENGTH) return
@@ -168,10 +169,9 @@
     element.dataset.title = text
   }
 
-  // Keyed cell access is internal; callers can use ordinary typed row interfaces. With row_key,
-  // a row equal to its id's previous one keeps that object: a live refresh (a trajectory
-  // frame's fresh rows) then re-renders only the rows whose values changed. Plain objects
-  // only: own keys and values are all a cell can read of them (a class row's getters aren't).
+  // With row_key, a row equal to its id's previous one keeps that object, so a live refresh
+  // re-renders only the rows whose values changed. Plain objects only: own keys and values are
+  // all a cell can read of them (a class row's getters aren't).
   const same_row = (old: RowData, row: RowData) => {
     if (old === row) return true
     if (!is_plain_object(old) || !is_plain_object(row)) return false
@@ -184,12 +184,9 @@
   let prev_rows = new Map<RowId, Row & RowData>()
   const data = $derived.by(() => {
     const rows = input_data as (Row & RowData)[]
-    if (row_key === undefined) {
-      prev_rows.clear()
-      return rows
-    }
     const prev = prev_rows
     prev_rows = new Map()
+    if (row_key === undefined) return rows
     return rows.map((row) => {
       const id = get_row_id(row)
       if (prev_rows.has(id)) throw new Error(`Duplicate row id: ${id}`)
@@ -202,21 +199,22 @@
 
   const join_styles = (...parts: (string | null | undefined)[]): string | undefined =>
     parts.filter(Boolean).join(`; `) || undefined
-  // Elementwise === of two lists, for the memoized deriveds below
   const same_parts = (parts: readonly unknown[], prev: readonly unknown[]): boolean =>
     parts.length === prev.length && parts.every((part, idx) => part === prev[idx])
+  // Hands back the previous list while the next one holds the same items in the same order, so
+  // a derived list notifies its readers only on a real change
+  const keep_list = <Item>() => {
+    let last: Item[] = []
+    return (next: Item[]): Item[] => (same_parts(next, last) ? last : (last = next))
+  }
 
   // Discovered columns keep their identity while the same keys are found, so a data update
   // doesn't rebuild every column view (and with it every cell)
-  let discovered: Column<Row>[] = []
+  const keep_discovered = same_while_equal<Column<Row>[]>()
   let columns = $derived.by(() => {
-    let resolved = given_columns
-    if (resolved.length === 0) {
-      const found = discover_columns<Row>(data)
-      const id_list = (list: Column<Row>[]) => list.map((col) => col.id)
-      if (!same_parts(id_list(found), id_list(discovered))) discovered = found
-      resolved = discovered
-    }
+    const resolved = given_columns.length
+      ? given_columns
+      : keep_discovered(discover_columns<Row>(data))
     const ids = new Set<string>()
     for (const col of resolved) {
       if (!col.id || ids.has(col.id))
@@ -248,8 +246,7 @@
     with_defaults(search, { placeholder: msg.search_placeholder, expanded: false }),
   )
   let search_expanded = $derived(search_config?.expanded ?? false)
-  // A boolean of its own, so data updates that stay on one side of the threshold keep
-  // virtual_config's identity
+  // Its own derived, so data updates on one side of the threshold keep virtual_config
   let virtual_on = $derived(virtual ?? data.length > VIRTUAL_ROW_THRESHOLD)
   let virtual_config = $derived(
     pagination_config
@@ -269,11 +266,8 @@
     summary === true ? [`mean`] : summary === false ? [] : summary,
   )
 
-  // the toolbar button is ColumnPicker's trigger, so it shares that label
-  let columns_label = $derived(msg.column_picker.trigger ?? COLUMN_PICKER_LABELS.trigger)
   let export_pane_open = $state(false)
-  // outlive the pane's content, which unmounts on close: the typed name, the picked folder
-  // and the image options stay as the user left them
+  // these outlive the pane's content, which unmounts on close
   const export_state = new FileExportState(() => export_filename)
   let export_dpi = $state(DEFAULT_PNG_DPI)
   let export_opaque = $state(false)
@@ -283,9 +277,6 @@
   let header_popover = $state<{ kind: PopoverKind; col_id: string } | null>(null)
   const popover_open = (kind: PopoverKind, col_id: string): boolean =>
     header_popover?.kind === kind && header_popover.col_id === col_id
-  const toggle_popover = (kind: PopoverKind, col_id: string) => {
-    header_popover = popover_open(kind, col_id) ? null : { kind, col_id }
-  }
   // A close clears the entry only while this popover still owns it, never a newer one
   const set_popover = (kind: PopoverKind, col_id: string, open: boolean) => {
     if (open) header_popover = { kind, col_id }
@@ -293,16 +284,13 @@
   }
 
   // === Per-column preferences ===
-  // Everything the user tunes per column lives in the bindable column_prefs record, so a
-  // host can persist and restore it wholesale. Reads fall back to the column's config.
   const prefs_of = (col_id: string): ColumnPrefs => column_prefs[col_id] ?? {}
   function set_pref<Key extends keyof ColumnPrefs>(
     col_id: string,
     key: Key,
     value: ColumnPrefs[Key],
   ) {
-    // Rebuild without the key rather than deleting it, so clearing a pref leaves no
-    // undefined-valued entry behind for hosts that serialize column_prefs
+    // rebuilt without a cleared key: hosts that serialize column_prefs see no undefined entry
     const { [key]: _dropped, ...kept } = prefs_of(col_id)
     // Prefs extends ColumnPrefs, so a copy with one ColumnPrefs field changed still is one
     const next = (value === undefined ? kept : { ...kept, [key]: value }) as Prefs
@@ -313,11 +301,10 @@
 
   // === Column identity and order ===
   let columns_by_id = $derived(new Map(columns.map((col) => [col.id, col])))
-  const key_of_id = (col_id: string): string => columns_by_id.get(col_id)?.key ?? col_id
   const cell_key = (col: Column<Row>): string => col.key ?? col.id
 
   // column_order first (stale IDs skipped), then any column it doesn't mention. Groups are made
-  // contiguous: the header emits one colspan per group, so a split group mislabels its members.
+  // contiguous, as the header emits one colspan per group.
   let ordered_columns = $derived.by(() => {
     const ordered = [...new Set(column_order)]
       .map((identifier) => columns_by_id.get(identifier))
@@ -332,17 +319,14 @@
       return members
     })
   })
-  // Write the resolved order back to the bindable prop so hosts persist a complete, valid list.
-  // Only on a real change: a fresh array reference would re-trigger this effect forever. Left
-  // alone while columns are empty, so a persisted order survives until the data arrives.
+  // Write the resolved order back so hosts persist a complete, valid list. Only on a real change:
+  // a fresh array would re-trigger this effect forever. Left alone while columns are empty, so a
+  // persisted order survives until the data arrives.
   $effect(() => {
     if (columns.length === 0) return
     const new_order = ordered_columns.map((col) => col.id)
     if (!same_parts(new_order, column_order)) column_order = new_order
   })
-  // Kept while the same columns show in the same order: the mount-time column_order write-back
-  // (a fresh but equal ordered_columns) then re-scans no column statistics
-  let prev_visible_columns: Column<Row>[] = []
   // hidden_columns, else the columns hidden by default
   let hidden_ids = $derived(
     new Set(
@@ -350,11 +334,12 @@
         columns.filter((col) => col.visible === false).map((col) => col.id),
     ),
   )
-  let visible_columns = $derived.by(() => {
-    const next = ordered_columns.filter((col) => !hidden_ids.has(col.id))
-    if (same_parts(next, prev_visible_columns)) return prev_visible_columns
-    return (prev_visible_columns = next)
-  })
+  // Kept, so the mount-time column_order write-back (a fresh but equal ordered_columns)
+  // re-scans no column statistics
+  const keep_visible = keep_list<Column<Row>>()
+  let visible_columns = $derived(
+    keep_visible(ordered_columns.filter((col) => !hidden_ids.has(col.id))),
+  )
   let has_group_header = $derived(visible_columns.some((col) => col.group))
   // Cells rendered before the data columns: the select checkbox and the row number
   let leading_cols = $derived((show_row_select ? 1 : 0) + (show_row_numbers ? 1 : 0))
@@ -363,20 +348,7 @@
   const stop_event = (event: Event) => event.stopPropagation()
 
   // === Date/time columns ===
-  let datetime_column_kinds = $derived.by(() => {
-    const kinds = new Map<string, `date` | `time` | `datetime`>()
-    const sample = data.slice(0, 25)
-    for (const col of columns) {
-      const data_key = cell_key(col)
-      const kind = infer_datetime_kind(
-        col,
-        sample.map((row) => row[data_key]),
-      )
-      if (kind) kinds.set(col.id, kind)
-    }
-    return kinds
-  })
-  // Ticks once a minute while any column shows relative times so "Xm ago" cells stay fresh.
+  // Ticks once a minute while any column shows relative times
   let relative_now_ms = $state(Date.now())
   // A boolean, so the timer restarts only when relative mode toggles, not per view rebuild
   let shows_relative = $derived.by(() => cols.some((view) => view.dt_mode === `relative`))
@@ -398,67 +370,62 @@
   }
 
   // Every column's cells read as numbers once per data change (NaN where a cell has none),
-  // shared by alignment, column colors and the column statistics, which re-parsed every
-  // cell on each search keystroke (~290 ms at 50k x 30). `all_numeric`: every cell is numeric
-  // or missing (is_missing: n/a, —, blank, a bare icon), so a `timeout` cell makes it text.
-  // Row-major: a column-at-a-time pass walks every row object per column, and those
-  // scattered loads cost ~8x the parsing (50k x 30: 155 -> 19 ms, mount 480 -> 250 ms).
+  // shared by alignment, column colors, statistics and numeric filters. `all_numeric`: every
+  // cell is numeric or missing (is_missing), so a `timeout` cell makes the column text.
+  // Row-major: a pass per column walks every row object again, and those scattered loads cost
+  // ~8x the parsing. Text equal to the same row's on the previous pass keeps its number, so a
+  // live refresh parses only what it changed (50k x 30, one row replaced: 173 -> 38 ms).
+  type ParsedColumn = {
+    cells: CellVal[]
+    nums: Float64Array
+    any_numeric: boolean
+    all_numeric: boolean
+  }
+  let prev_parsed = new Map<string, ParsedColumn>()
   let parsed_columns = $derived.by(() => {
-    const cols = [...new Set(columns.map(cell_key))].map((key) => ({
-      key,
-      nums: new Float64Array(data.length),
-      any_numeric: false,
-      all_numeric: true,
-    }))
+    const cols = [...new Set(columns.map(cell_key))].map((key) => {
+      const nums = new Float64Array(data.length)
+      const parsed: ParsedColumn = {
+        cells: [],
+        nums,
+        any_numeric: false,
+        all_numeric: true,
+      }
+      return { key, parsed, prev: prev_parsed.get(key) }
+    })
     for (let row_idx = 0; row_idx < data.length; row_idx++) {
       const row = data[row_idx]
-      for (const col of cols) {
-        const val = row[col.key]
-        const num = parse_numeric_val(val)
-        col.nums[row_idx] = num ?? NaN
-        if (num !== null) col.any_numeric = true
-        else if (col.all_numeric && !is_missing(val)) col.all_numeric = false
+      for (const { key, parsed, prev } of cols) {
+        const val = row[key]
+        const num =
+          typeof val === `string` && val === prev?.cells[row_idx]
+            ? prev.nums[row_idx]
+            : (parse_numeric_val(val) ?? NaN)
+        parsed.cells.push(val)
+        parsed.nums[row_idx] = num
+        if (!Number.isNaN(num)) parsed.any_numeric = true
+        else if (parsed.all_numeric && !is_missing(val)) parsed.all_numeric = false
       }
     }
-    return new Map(cols.map((col) => [col.key, col]))
-  })
-
-  // Right-align all-numeric columns (not dates or custom cells). Checks every row, not a
-  // sample, since a column may turn to text near the end.
-  let numeric_columns = $derived.by(() => {
-    const is_numeric = (col: Column<Row>) => {
-      const parsed = parsed_columns.get(cell_key(col))
-      return (
-        !datetime_column_kinds.has(col.id) &&
-        !col.cell &&
-        parsed?.any_numeric &&
-        parsed.all_numeric
-      )
-    }
-    return new Set(columns.filter(is_numeric).map((col) => col.id))
+    return (prev_parsed = new Map(cols.map(({ key, parsed }) => [key, parsed])))
   })
 
   // === Filtering ===
-  // Per-column filters over all columns (hiding one mustn't change which rows show). Cached
-  // by content since column_prefs also holds widths: else each resize pointermove would
-  // re-filter every row and wipe the cell selection.
+  // Over all columns (hiding one mustn't change which rows show). Cached by content, as
+  // column_prefs also holds widths: else each resize pointermove would re-filter every row and
+  // wipe the cell selection.
   const keep_filters = same_while_equal<{ key: string; filter: ColumnFilterValue }[]>()
   let active_filters = $derived(
     keep_filters(
-      columns
-        // plain copies: column_prefs is a deep proxy, read per row and filter otherwise
-        .map((col) => ({
-          key: cell_key(col),
-          filter: $state.snapshot(prefs_of(col.id).filter),
-        }))
-        .filter((entry): entry is { key: string; filter: ColumnFilterValue } =>
-          Boolean(entry.filter),
-        ),
+      columns.flatMap((col) => {
+        // a plain copy: column_prefs is a deep proxy, read per row and filter otherwise
+        const filter = $state.snapshot(prefs_of(col.id).filter)
+        return filter ? [{ key: cell_key(col), filter }] : []
+      }),
     ),
   )
-
-  // A keystroke re-filters every row and rebuilds one d3 scale per column (60 ms at 10k x 30).
-  // Clearing applies at once, since waiting reads as a hang.
+  // A keystroke re-filters every row and recolors every column. Clearing applies at once, since
+  // waiting reads as a hang.
   let debounced_query = $state(untrack(() => search_query))
   $effect(() => {
     const query = search_query
@@ -467,13 +434,12 @@
     return () => clearTimeout(timer)
   })
 
-  // Searched values and their lowercased text (filled lazily once a query reaches a cell) per
-  // row object. An entry outlives data updates while its row's searched values are unchanged,
-  // so a live refresh re-reads only replaced or edited rows (50k x 30, one row replaced under a
-  // query: 537 -> 132 ms). Objects and Dates can change inside, so their text is never cached.
+  // Searched values and their lowercased text (filled once a query reaches a cell) per row
+  // object, kept across data updates while those values are unchanged (50k x 30, one row
+  // replaced under a query: 537 -> 132 ms). Objects and Dates can change inside, so their text
+  // is never cached.
   type SearchEntry = { values: CellVal[]; text: string[] }
   const search_cache = new WeakMap<object, SearchEntry>()
-  // Only a nonempty query needs this index. A column filter alone reads its own keys.
   let search_index = $derived.by(() => {
     const keys = search_config?.keys ?? columns.map(cell_key)
     return data.map((row) => {
@@ -488,8 +454,8 @@
     })
   })
 
-  // One compiled test per filter, rebuilt when the filters or data change. Numeric filters
-  // read the column's parsed numbers by row index, so a search keystroke re-parses no cell.
+  // Numeric filters read the column's parsed numbers by row index, so a search keystroke
+  // re-parses no cell
   const nan_to_null = (num: number): number | null => (Number.isNaN(num) ? null : num)
   let filter_tests = $derived(
     active_filters.map(
@@ -506,7 +472,7 @@
     ),
   )
 
-  // Keep the original indices for column statistics. No filters means no index to build.
+  // `idxs` (the rows' places in `data`, for column statistics) is unset when nothing filters
   let { rows: filtered_data, idxs: filtered_row_idxs } = $derived.by(() => {
     const query = debounced_query.toLowerCase().trim()
     const tests = filter_tests
@@ -537,11 +503,12 @@
   })
 
   // === Sorting ===
-  // `sort` holds column IDs; the row sort reads their data keys
+  // `sort` holds column IDs (those of removed columns are skipped); the row sort reads data keys
   let sort_criteria = $derived(
-    sort
-      .filter(({ column }) => columns_by_id.has(column)) // skip entries for removed columns
-      .map(({ column, dir }) => ({ column: key_of_id(column), dir })),
+    sort.flatMap(({ column, dir }) => {
+      const col = columns_by_id.get(column)
+      return col ? [{ column: cell_key(col), dir }] : []
+    }),
   )
   let sorted_data = $derived(
     sort_criteria.length === 0
@@ -573,8 +540,7 @@
     else sort = []
   }
 
-  // Header click, or Enter/Space while it has focus, sorts — unless a drag is in progress,
-  // whose release would otherwise register as a click
+  // Not while a column is dragged, whose release would otherwise register as a click
   function activate_header(event: MouseEvent | KeyboardEvent, col: Column<Row>) {
     if (drag_col_id) return
     if (event instanceof KeyboardEvent) {
@@ -582,16 +548,6 @@
       event.preventDefault()
     }
     sort_rows(col, event)
-  }
-
-  // Sort arrow for an actively sorted column, plus its 1-based place under multi-sort
-  const sort_indicator = (
-    col_id: string,
-  ): { ascending: boolean; rank: number | null } | null => {
-    const idx = sort.findIndex((entry) => entry.column === col_id)
-    return idx === -1
-      ? null
-      : { ascending: sort[idx].dir === `asc`, rank: sort.length > 1 ? idx + 1 : null }
   }
 
   // === Pagination and row virtualisation ===
@@ -604,9 +560,8 @@
   })
   let total_pages = $derived(Math.max(1, Math.ceil(sorted_data.length / page_size)))
   let page = $derived(Math.min(current_page, total_pages))
-  // The size picker stays while some size (or the current one) splits the rows, so picking a
-  // size that fits them all can be undone; once every size fits, no pick would change anything.
-  // The current size is always an option: else the select showed a size the table didn't use.
+  // Shown while some size (or the current one) splits the rows, so picking a size that fits them
+  // all can be undone. The current size is always an option: else the select shows another.
   let page_sizes = $derived.by(() => {
     const sizes = pagination_config?.page_sizes
     if (!sizes || sorted_data.length <= Math.min(page_size, ...sizes)) return null
@@ -635,8 +590,7 @@
   )
   let virtual_range = $derived({ start: virtual_start, end: virtual_end })
 
-  // The rows on screen: the scroller's own box, which virtualization always bounds (see
-  // .table-scroll.virtual). Scroll events only read offsets; clientHeight can force layout.
+  // Scroll events only read offsets, as clientHeight can force layout
   const sync_viewport = (measure_size = false) => {
     if (!scroll_el || !virtual_config) return
     scroll_top = scroll_el.scrollTop
@@ -675,18 +629,15 @@
     const el = scroll_el
     const table = el?.querySelector(`:scope > table`)
     if (!el || !table) return
-    const observer = new ResizeObserver(() => {
+    return observe_resize([el, table], () => {
       y_overflow = el.scrollHeight - el.clientHeight > 1
     })
-    observer.observe(el)
-    observer.observe(table)
-    return () => observer.disconnect()
   })
   // Track scroll-container resizes (e.g. dashboard card resizing)
   $effect(() => {
     if (!virtual_config || !scroll_el) return
     let observed_width: number | undefined
-    const observer = new ResizeObserver(([entry]) => {
+    return observe_resize([scroll_el], ([entry]) => {
       const next_width = entry?.contentRect.width
       const width_changed = observed_width !== undefined && next_width !== observed_width
       observed_width = next_width
@@ -696,23 +647,17 @@
       if (width_changed || !row_height_measured)
         row_height_measured = measure_row_height()
     })
-    observer.observe(scroll_el)
-    return () => observer.disconnect()
   })
-  // A new query or filter scrolls to the top, else an old scroll_top lands past the matches.
-  // Seeded so the first run isn't mistaken for a filter change.
-  let prev_narrowing: unknown[] = untrack(() => [debounced_query, active_filters])
+  // A new query or filter scrolls to the top, else an old scroll_top lands past the matches
+  const narrowing = $derived([debounced_query, active_filters])
+  const narrowing_changed = make_change_detector()
   $effect(() => {
-    const narrowing = [debounced_query, active_filters]
-    const narrowed = narrowing.some((part, idx) => part !== prev_narrowing[idx])
-    prev_narrowing = narrowing
-    if (!narrowed || !virtual_config || !scroll_el) return
+    if (!narrowing_changed(narrowing) || !virtual_config || !scroll_el) return
     scroll_el.scrollTop = 0
     sync_viewport()
   })
 
-  // Window of sorted_data rendered in the DOM (one page, or the virtual window). `start` is
-  // the absolute index of the first rendered row (row numbering, cell-selection coordinates).
+  // Window of sorted_data rendered in the DOM: one page, or the virtual window
   let display_range = $derived.by(() => {
     if (!pagination_config) return virtual_range
     const start = (page - 1) * page_size
@@ -724,8 +669,8 @@
   let spacer_bottom = $derived((sorted_data.length - virtual_range.end) * avg_row_height)
 
   // === Column statistics and colors ===
-  // One numeric pass per visible column, shared by color scales, summary row, best-cell
-  // highlighting and data bars, carrying its resolved color domain. Quantiles only on request.
+  // One numeric pass per visible column, shared by colors, summary rows, best-cell rings and
+  // data bars. Quantiles only on request.
   let needs_median = $derived(summary_stats.includes(`median`))
   let column_stats = $derived.by(() => {
     const stats = new Map<string, ColumnStats & { domain: [number, number] }>()
@@ -741,13 +686,13 @@
       if (!col_stats) continue
       let domain = resolve_domain(col_stats, col.normalize)
       const group = col.domain_group
-      const shared_domain = group && groups.get(group)
-      if (shared_domain) {
-        // Earlier columns retain this tuple, so widening it updates the whole group.
-        shared_domain[0] = Math.min(shared_domain[0], domain[0])
-        shared_domain[1] = Math.max(shared_domain[1], domain[1])
-        domain = shared_domain
-      } else if (group) groups.set(group, domain)
+      if (group) {
+        // one tuple for the whole group, so widening it here updates the earlier columns too
+        const shared = groups.get(group) ?? domain
+        shared[0] = Math.min(shared[0], domain[0])
+        shared[1] = Math.max(shared[1], domain[1])
+        groups.set(group, (domain = shared))
+      }
       stats.set(col.id, { ...col_stats, domain })
     }
     return stats
@@ -759,23 +704,17 @@
     const pref = prefs_of(col.id).pinned
     return pref === undefined ? (col.pin ?? null) : pref
   }
-  // Offset the second sticky header row by the first row's height
   let group_header_height = $state(0)
-  // Pinned columns stack from their edge, so each must clear the measured widths of the ones
-  // before it on that side. Headers report their width through this attachment.
+  // Pinned columns stack from their edge, each clearing the measured widths of those before it
   let pinned_widths = $state<Record<string, number>>({})
   const track_pinned_width = (header_cell: HTMLElement) => {
     const col_id = header_cell.dataset.colId ?? ``
     const measure = () => (pinned_widths[col_id] = header_cell.offsetWidth)
     measure()
-    const observer = new ResizeObserver(measure)
-    observer.observe(header_cell)
-    return () => observer.disconnect()
+    return observe_resize([header_cell], measure)
   }
-  // Angled header labels report their unrotated size and where their column's center sits:
-  // the header row grows to the tallest one, and the table reserves room on its right for
-  // labels that rise past the last column, and on its left for a steep label's own height
-  // swinging back past a narrow first column
+  // How far angled header labels rise (the header row grows to the tallest), reach right past
+  // the last column, and swing back left of a narrow first one (the table reserves that room)
   type AngledLabel = { rise: number; reach: number; back: number }
   const angled_labels = new SvelteMap<string, AngledLabel>()
   const track_angled_label =
@@ -800,11 +739,10 @@
         angled_labels.set(col_id, prev)
       }
       measure()
-      const observer = new ResizeObserver(measure)
       // the table too: another column resizing moves this one without resizing it
-      for (const el of [label, header_cell, table]) observer.observe(el)
+      const unobserve = observe_resize([label, header_cell, table], measure)
       return () => {
-        observer.disconnect()
+        unobserve()
         angled_labels.delete(col_id)
       }
     }
@@ -828,13 +766,10 @@
   })
 
   // === Column view model ===
-  // Per-column cell inputs, resolved once per column rather than per cell (a 60x30 window is
-  // 1800 cells). Views are cached by column id and survive data updates; every field is its
-  // own derived signal, so a cell re-runs only when a field it reads changes value. New data
-  // rebuilds column_stats, but a column keeps its color stats, and with them its color
-  // function and bar domain, while they are equal: an edit that moves no range repaints one
-  // cell, with no caching needed in the host's column_color.
-  // (Fields are $derived.by closures: they read `col`, which the constructor assigns.)
+  // Per-column cell inputs, resolved once per column rather than per cell. Views are cached by
+  // column id and survive data updates; each field is its own signal, so a cell re-runs only
+  // when a field it reads changes value. ($derived.by closures, as they read `col`, which the
+  // constructor assigns.)
   type ColorFn = (num: number | null) => CellColor
   class ColumnView {
     col: Column<Row>
@@ -843,11 +778,20 @@
       this.col = col
       this.id = col.id
     }
-    key = $derived.by(() => cell_key(this.col))
-    bar = $derived.by(() => this.col.render_as === `bar` || this.col.render_as === `both`)
-    numeric = $derived.by(() => numeric_columns.has(this.id))
+    get key() {
+      return cell_key(this.col)
+    }
+    get bar() {
+      return this.col.render_as === `bar` || this.col.render_as === `both`
+    }
+    // Right-aligned: every cell is numeric or missing, and no dates or custom cells
+    numeric = $derived.by(() => {
+      const parsed = parsed_columns.get(this.key)
+      return Boolean(
+        !this.dt_kind && !this.col.cell && parsed?.any_numeric && parsed.all_numeric,
+      )
+    })
     width = $derived.by(() => prefs_of(this.id).width)
-    // Every cell of the column carries these, from group header to summary row
     pin = $derived.by(() => pin_offsets[this.id])
     pin_class = $derived.by(() => this.pin && [`pinned`, `pinned-${this.pin.side}`])
     pin_style = $derived.by(() => this.pin && `${this.pin.side}: ${this.pin.offset}px`)
@@ -871,13 +815,19 @@
         this.pin_style,
       ),
     )
-    dt_kind = $derived.by(() => datetime_column_kinds.get(this.id))
-    dt_options = $derived.by(() => this.dt_kind && DATETIME_MODES_BY_KIND[this.dt_kind])
-    dt_mode = $derived.by((): DateTimeFormatMode | null => {
-      if (!this.dt_kind || !this.dt_options) return null
+    dt_kind = $derived.by(() =>
+      infer_datetime_kind(
+        this.col,
+        data.slice(0, 25).map((row) => row[this.key]),
+      ),
+    )
+    dt_options = $derived.by(() =>
+      this.dt_kind ? DATETIME_MODES_BY_KIND[this.dt_kind] : [],
+    )
+    dt_mode = $derived.by((): DateTimeFormatMode | undefined => {
       const selected =
         prefs_of(this.id).datetime_format ?? this.col.datetime_format ?? this.dt_kind
-      return this.dt_options.includes(selected) ? selected : this.dt_options[0]
+      return this.dt_options.find((mode) => mode === selected) ?? this.dt_options[0]
     })
     better = $derived.by(() => better_of(this.col))
     // A new object on every data update: cells read the narrower fields below instead
@@ -887,23 +837,16 @@
         ? this.stats[this.better === `lower` ? `min` : `max`]
         : null,
     )
-    // Kept while its numbers are equal, so the derivations below re-run only on a change
-    #color_stats: ColorStats | undefined
+    // Kept while its numbers are equal, so an edit that moves no range repaints one cell, with
+    // no caching needed in the host's column_color
+    #keep_color_stats = same_while_equal<ColorStats | undefined>()
     color_stats = $derived.by(() => {
-      const [prev, stats] = [this.#color_stats, this.stats]
-      if (!stats) return (this.#color_stats = undefined)
+      const { stats } = this
+      if (!stats) return this.#keep_color_stats(undefined)
       const { min, max, min_positive, domain } = stats
-      const same =
-        prev &&
-        same_parts(
-          [min, max, min_positive, ...domain],
-          [prev.min, prev.max, prev.min_positive, ...prev.domain],
-        )
       // a copy of the domain: a domain_group shares (and widens) one tuple
-      if (!same) this.#color_stats = { min, max, min_positive, domain: [...domain] }
-      return this.#color_stats
+      return this.#keep_color_stats({ min, max, min_positive, domain: [...domain] })
     })
-    domain = $derived.by(() => this.color_stats?.domain)
     // Undefined when the host paints nothing here (or the column holds no number)
     color = $derived.by((): ColorFn | undefined =>
       this.color_stats ? column_color?.(this.col, this.color_stats) : undefined,
@@ -920,11 +863,16 @@
     return views
   })
 
+  // ±Infinity sort and filter as numbers but have no color or bar length
+  const finite_num = (val: CellVal): number | null => {
+    const num = parse_numeric_val(val)
+    return num !== null && Number.isFinite(num) ? num : null
+  }
   // Fraction of the column's domain a value fills, for in-cell data bars. Clamped so a
   // quantile-clipped domain saturates instead of overflowing the cell.
   const bar_fraction = (num: number | null, view: ColumnView): number | null => {
-    if (num === null || !view.domain) return null
-    const [lower, upper] = view.domain
+    if (num === null || !view.color_stats) return null
+    const [lower, upper] = view.color_stats.domain
     // A zero-width domain (all values equal) has no worse end, whichever end is better
     if (upper === lower) return 1
     const frac = (num - lower) / (upper - lower)
@@ -970,7 +918,6 @@
     if (drag_col_group() === target_col.group) move_column_to(drag_col_id, target_col.id)
     reset_drag_state()
   }
-  // Remove `col_id` from column_order and reinsert it at `target_id`'s position
   function move_column_to(col_id: string, target_id: string) {
     const from = column_order.indexOf(col_id)
     const target = column_order.indexOf(target_id)
@@ -995,28 +942,34 @@
   // Not the page or virtual window: coordinates are absolute, so scrolling/paging keeps them.
   // Rows are compared by id under row_key, else by object, so a live refresh that keeps
   // every row in place (fresh values, same ids and order) keeps the selection.
-  let prev_row_identities: unknown[] = []
-  let row_identities = $derived.by(() => {
-    const next = sorted_data.map((row) => (row_key === undefined ? row : get_row_id(row)))
-    if (same_parts(next, prev_row_identities)) return prev_row_identities
-    return (prev_row_identities = next)
-  })
+  const keep_identities = keep_list<unknown>()
+  let row_identities = $derived(
+    keep_identities(
+      row_key === undefined ? sorted_data : sorted_data.map((row) => get_row_id(row)),
+    ),
+  )
 
   // active_cell clamped to rendered cells, else an off-page anchor would leave every cell at
   // tabindex=-1 and drop the table out of the tab order. Its row is also the clickable rows'
   // tab stop, so the table is one Tab stop, not one per row.
-  let tab_stop = $derived.by(() => {
-    if (display_rows.length === 0 || visible_columns.length === 0)
-      return { row: -1, col: -1 }
-    const first_row = display_range.start
-    return {
-      row: clamp(active_cell.row, first_row, first_row + display_rows.length - 1),
-      col: Math.min(active_cell.col, visible_columns.length - 1),
+  const tab_row = $derived(
+    clamp(active_cell.row, display_range.start, display_range.end - 1),
+  )
+  const tab_col = $derived(Math.min(active_cell.col, visible_columns.length - 1))
+  // Key selectors, so a drag, arrow key or linked hover re-runs only the rows it enters or
+  // leaves: comparing in every row checked each cell of an unvirtualized table per move
+  const is_tab_row = create_key_selector(() => tab_row)
+  const is_highlighted = create_key_selector(() => highlighted_row_id)
+  const cell_selected_rows = $derived.by(() => {
+    const rows = new Set<number>()
+    for (const { row_lo, row_hi } of selection.bounds) {
+      const last = Math.min(row_hi, display_range.end - 1)
+      for (let row = Math.max(row_lo, display_range.start); row <= last; row++)
+        rows.add(row)
     }
+    return rows
   })
-  // Cells read numbers, not tab_stop: that is a new object each time the rows change
-  const tab_row = $derived(tab_stop.row)
-  const tab_col = $derived(tab_stop.col)
+  const has_selected_cell = create_key_selector(() => cell_selected_rows)
 
   const is_interactive_cell_target = (target: EventTarget | null): boolean =>
     target instanceof Element && Boolean(target.closest(INTERACTIVE_SELECTOR))
@@ -1025,23 +978,20 @@
   // this table's own rows/cells count (a nested DataTable has the same attributes). tbody
   // comes from currentTarget since bind:this resolves late, after a keydown right at mount.
   type BodyEvent = Event & { currentTarget: HTMLTableSectionElement }
+  const own_closest = (target: EventTarget | null, selector: string, tbody: Element) => {
+    let element = target instanceof Element ? target.closest<HTMLElement>(selector) : null
+    while (element && element.closest(`tbody`) !== tbody)
+      element = element.parentElement?.closest<HTMLElement>(selector) ?? null
+    return element
+  }
   const cell_in = (target: EventTarget | null, tbody: Element): CellPos | null => {
-    let cell_el =
-      target instanceof Element ? target.closest<HTMLElement>(`td[data-row-idx]`) : null
-    while (cell_el && cell_el.parentElement?.parentElement !== tbody) {
-      cell_el = cell_el.parentElement?.closest<HTMLElement>(`td[data-row-idx]`) ?? null
-    }
-    if (!cell_el) return null
-    return { row: Number(cell_el.dataset.rowIdx), col: Number(cell_el.dataset.colIdx) }
+    const dataset = own_closest(target, `td[data-row-idx]`, tbody)?.dataset
+    return dataset ? { row: Number(dataset.rowIdx), col: Number(dataset.colIdx) } : null
   }
   const cell_under = (event: BodyEvent) => cell_in(event.target, event.currentTarget)
   const row_under = ({ target, currentTarget: tbody }: BodyEvent): number | null => {
-    let row_el =
-      target instanceof Element ? target.closest<HTMLElement>(`tr[data-row-idx]`) : null
-    while (row_el && row_el.parentElement !== tbody) {
-      row_el = row_el.parentElement?.closest<HTMLElement>(`tr[data-row-idx]`) ?? null
-    }
-    return row_el ? Number(row_el.dataset.rowIdx) : null
+    const row_el = own_closest(target, `tr[data-row-idx]`, tbody)
+    return row_el && Number(row_el.dataset.rowIdx)
   }
   // Direct children only, for the same reason. These run after a tick, once bind:this is set.
   let tbody_el = $state<HTMLTableSectionElement>()
@@ -1071,18 +1021,9 @@
     hovered_row_data = row_data
     on_row_hover?.(row_data)
   }
-  const handle_body_pointerover = (event: PointerEvent & BodyEvent) => {
-    const row = row_under(event)
-    if (row !== hovered_row) report_hover(row)
-  }
-  const handle_body_pointerleave = () => {
-    if (hovered_row !== null) report_hover(null)
-  }
   $effect(() => {
     void sorted_data
-    untrack(() => {
-      if (hovered_row !== null) report_hover(hovered_row)
-    })
+    untrack(() => report_hover(hovered_row))
   })
   $effect(() => () => {
     if (hovered_row_data !== null) on_row_hover?.(null)
@@ -1139,9 +1080,8 @@
     if (pos && !is_interactive_cell_target(event.target))
       open_column_context_menu(event, cols[pos.col].id)
   }
-  // Drag-select cells and copy them as TSV. Attached to the whole container, so presses on
-  // the controls and context menu keep the selection; a press outside clears it. Cells out of
-  // range read as undefined, which to_tsv skips.
+  // Attached to the whole container, so presses on the controls and context menu keep the
+  // selection. Cells out of range read as undefined, which to_tsv skips.
   const selected_cell_text = (row: number, col: number) => {
     const [row_data, view] = [sorted_data[row], cols[col]]
     return row_data && view ? cell_text(row_data[view.key]) : undefined
@@ -1156,15 +1096,14 @@
   const copy_labels = $derived({ success: msg.copied, error: msg.copy_failed })
   const copy_selected_cells = () =>
     void copy_text(selection.to_tsv(selected_cell_text), { labels: copy_labels })
-  // Every sorted+filtered value of one column (all pages), one per line
-  const copy_column_values = (col_id: string) =>
+  const copy_column_values = (col: Column<Row>) =>
     void copy_text(
-      sorted_data.map((row) => tsv_cell(cell_text(row[key_of_id(col_id)]))).join(`\n`),
+      sorted_data.map((row) => tsv_cell(cell_text(row[cell_key(col)]))).join(`\n`),
       { labels: copy_labels },
     )
 
-  // Arrow keys walk the active cell, Shift+arrow grows the selection rectangle from it,
-  // Alt+Left/Right moves the whole column. Returns whether the key was consumed.
+  // Arrows walk the active cell, Shift+arrow grows the selection from it, Alt+Left/Right moves
+  // the whole column. Returns whether the key was consumed.
   const ARROW_DELTAS: Record<string, [row: number, col: number]> = {
     ArrowUp: [-1, 0],
     ArrowDown: [1, 0],
@@ -1175,7 +1114,7 @@
     const delta = ARROW_DELTAS[event.key]
     if (!delta || is_interactive_cell_target(event.target)) return false
     const [row_step, col_step] = delta
-    // Alt+Up/Down means nothing here; leave it to the browser rather than swallowing it
+    // Alt+Up/Down means nothing here, so the browser keeps it
     if (event.altKey && col_step === 0) return false
     event.preventDefault()
     if (event.altKey) {
@@ -1191,9 +1130,8 @@
     return true
   }
 
-  // Page to a row, or scroll a row outside the virtual window into it, so it exists to
-  // receive focus. `align_bottom` puts the row at the bottom edge, keeping it visible when
-  // travelling downwards.
+  // Page or scroll to a row outside the rendered window, so it exists to receive focus.
+  // `align_bottom` puts it at the bottom edge, for travelling downwards.
   function reveal_row(row: number, align_bottom = false) {
     if (pagination_config) current_page = Math.floor(row / page_size) + 1
     if (!virtual_config || !scroll_el) return
@@ -1203,11 +1141,9 @@
     sync_viewport()
   }
 
-  // Move focus to a cell by absolute coordinates, paging/scrolling it into view first
   function focus_cell(row: number, col: number) {
     reveal_row(row)
     active_cell = { row, col }
-    // The row may not be rendered yet (page flip or virtual window), so wait a tick
     void tick().then(() => own_cell_el(row, col)?.focus())
   }
 
@@ -1224,9 +1160,9 @@
       on_row_click?.(event, sorted_data[abs_idx])
       return
     }
-    if (event.key !== `ArrowDown` && event.key !== `ArrowUp`) return
+    const step = ARROW_DELTAS[event.key]?.[0]
+    if (!step) return
     event.preventDefault()
-    const step = event.key === `ArrowDown` ? 1 : -1
     const target_idx = abs_idx + step
     if (target_idx < 0 || target_idx >= sorted_data.length) return
     reveal_row(target_idx, step > 0)
@@ -1244,24 +1180,6 @@
     context_menu_at = { x: event.clientX, y: event.clientY }
   }
   let context_menu_column = $derived(columns_by_id.get(context_menu_col ?? ``))
-  // A radio section over one pref; re-picking the current option sets `cleared` (undefined
-  // drops the pref, so all radios read unchecked; a null pin overrides a config pin)
-  const pref_section = <Key extends `better` | `pinned`>(
-    col_id: string,
-    title: string,
-    key: Key,
-    current: ColumnPrefs[Key],
-    cleared: ColumnPrefs[Key],
-    options: [NonNullable<ColumnPrefs[Key]>, string][],
-  ): CmdSection<CmdAction> => ({
-    title,
-    selected: current ?? ``,
-    actions: options.map(([id, label]) => ({
-      id,
-      label,
-      action: () => set_pref(col_id, key, current === id ? cleared : id),
-    })),
-  })
   let context_menu_actions = $derived([
     {
       title: msg.copy,
@@ -1269,7 +1187,7 @@
         {
           id: `copy_column`,
           label: msg.copy_column(sorted_data.length),
-          action: () => context_menu_col && copy_column_values(context_menu_col),
+          action: () => context_menu_column && copy_column_values(context_menu_column),
         },
         ...(selection.size > 0
           ? [
@@ -1285,27 +1203,38 @@
     ...(context_menu_column ? column_menu_sections(context_menu_column) : []),
   ])
   function column_menu_sections(col: Column<Row>): CmdSection[] {
+    // A radio section over one pref; re-picking the current option sets `cleared` (undefined
+    // drops the pref, so all radios read unchecked; a null pin overrides a config pin)
+    const pref_section = <Key extends `better` | `pinned`>(
+      title: string,
+      key: Key,
+      current: ColumnPrefs[Key],
+      cleared: ColumnPrefs[Key],
+      options: [NonNullable<ColumnPrefs[Key]>, string][],
+    ): CmdSection<CmdAction> => ({
+      title,
+      selected: current ?? ``,
+      actions: options.map(([id, label]) => ({
+        id,
+        label,
+        action: () => set_pref(col.id, key, current === id ? cleared : id),
+      })),
+    })
     const sections: CmdSection[] = []
     // Better direction only means something for columns holding numbers. Checked over
     // unfiltered data so the toggle doesn't vanish mid-search, and mixed-in "N/A" counts.
     if (allow_better_toggle && parsed_columns.get(cell_key(col))?.any_numeric) {
+      const { better } = prefs_of(col.id)
       sections.push(
-        pref_section(
-          col.id,
-          msg.better_direction,
-          `better`,
-          prefs_of(col.id).better,
-          undefined,
-          [
-            [`higher`, msg.higher_is_better],
-            [`lower`, msg.lower_is_better],
-          ],
-        ),
+        pref_section(msg.better_direction, `better`, better, undefined, [
+          [`higher`, msg.higher_is_better],
+          [`lower`, msg.lower_is_better],
+        ]),
       )
     }
     if (allow_pinning) {
       sections.push(
-        pref_section(col.id, msg.pin_column, `pinned`, pin_of(col), null, [
+        pref_section(msg.pin_column, `pinned`, pin_of(col), null, [
           [`left`, msg.pin_left],
           [`right`, msg.pin_right],
         ]),
@@ -1322,15 +1251,11 @@
         : row_key !== undefined
           ? row[row_key]
           : undefined
-    if (
-      typeof identifier !== `string` &&
-      (typeof identifier !== `number` || !Number.isFinite(identifier))
-    ) {
-      throw new TypeError(
-        `row_key must return a string or finite number; received ${String(identifier)}`,
-      )
-    }
-    return identifier
+    if (typeof identifier === `string`) return identifier
+    if (typeof identifier === `number` && Number.isFinite(identifier)) return identifier
+    throw new TypeError(
+      `row_key must return a string or finite number; received ${String(identifier)}`,
+    )
   }
   // Row ids are checked as `data` reads them. A pre effect, so this error beats a row
   // checkbox's own ("row_key ... received undefined") in naming the misconfiguration.
@@ -1345,15 +1270,11 @@
   )
   const row_each_key = (row: Row, abs_idx: number): unknown =>
     row_key !== undefined ? get_row_id(row) : has_repeated_rows ? abs_idx : row
-  let selected_id_set = $derived(new Set(selected_ids))
+  let selected_id_set = $derived(new Set<unknown>(selected_ids))
   const is_row_selected = (row: Row): boolean => selected_id_set.has(get_row_id(row))
-  // Outside row_attrs: a linked hover moving between rows re-applies no row's attributes
-  const is_highlighted = (row: Row & RowData): boolean =>
-    highlighted_row_id !== null && get_row_id(row) === highlighted_row_id
-  // Shared by the animated and static row loops
-  // is_tab_stop comes from a per-row {@const}: reading tab_row here would re-apply every
-  // row's attributes whenever the tab stop moves
-  const row_attrs = (row: Row & RowData, abs_idx: number, is_tab_stop: boolean) => ({
+  // Shared by the animated and static row loops, which set `hovered` apart from these: a linked
+  // hover moving between rows re-applies no row's attributes
+  const row_attrs = (row: Row & RowData, abs_idx: number) => ({
     style: row.style,
     class: [
       row.class,
@@ -1363,31 +1284,29 @@
       },
     ],
     'data-row-idx': abs_idx,
-    tabindex: on_row_click ? (is_tab_stop ? 0 : -1) : undefined,
+    tabindex: on_row_click ? (is_tab_row(abs_idx) ? 0 : -1) : undefined,
   })
   function toggle_row_select(row: Row) {
     const row_id = get_row_id(row)
-    selected_ids = selected_id_set.has(row_id)
-      ? selected_ids.filter((identifier) => identifier !== row_id)
-      : [...selected_ids, row_id]
+    selected_ids = toggle_value(selected_ids, row_id)
   }
-  // Select-all scope: the current page under pagination, every sorted+filtered row otherwise
-  // (the virtual window is a rendering detail)
-  let select_all_rows = $derived(pagination_config ? display_rows : sorted_data)
+  // Ids the header checkbox covers: the current page, else every sorted+filtered row
+  let select_all_ids = $derived(
+    pagination_config
+      ? row_identities.slice(display_range.start, display_range.end)
+      : row_identities,
+  )
   let all_page_selected = $derived(
     show_row_select &&
-      select_all_rows.length > 0 &&
-      select_all_rows.every(is_row_selected),
+      select_all_ids.length > 0 &&
+      select_all_ids.every((identifier) => selected_id_set.has(identifier)),
   )
   function toggle_select_all() {
-    if (all_page_selected) {
-      const scope_ids = new Set(select_all_rows.map(get_row_id))
-      selected_ids = selected_ids.filter((identifier) => !scope_ids.has(identifier))
-    } else
-      selected_ids = [
-        ...selected_ids,
-        ...select_all_rows.filter((row) => !is_row_selected(row)).map(get_row_id),
-      ]
+    const scope_ids = new Set(select_all_ids)
+    const scope_rows = pagination_config ? display_rows : sorted_data
+    selected_ids = all_page_selected
+      ? selected_ids.filter((identifier) => !scope_ids.has(identifier))
+      : [...new Set([...selected_ids, ...scope_rows.map(get_row_id)])]
   }
 
   // === Export ===
@@ -1398,7 +1317,6 @@
     const selected = data.filter(is_row_selected)
     return sort_criteria.length > 0 ? sort_table_rows(selected, sort_criteria) : selected
   })
-  // Visible cells as plain text read by `read`: the single extraction every exporter builds on
   const table_matrix = (read: (val: CellVal) => string): TableMatrix => ({
     headers: cols.map((view) => html_to_text(view.col.label)),
     rows: export_rows.map((row) => cols.map((view) => read(row[view.key]))),
@@ -1433,12 +1351,7 @@
   )
 
   // === Column picker ===
-  // Keep the bindable `hidden_columns` list authoritative while ColumnPicker edits a projection.
-  // `visible: false` columns are the picker's Reset baseline.
-  function set_column_visible(col_id: string, visible: boolean) {
-    const others = [...hidden_ids].filter((identifier) => identifier !== col_id)
-    hidden_columns = visible ? others : [...others, col_id]
-  }
+  // `visible: false` columns are the picker's Reset baseline
   let toggle_columns = $derived(
     ordered_columns.map((col) => ({
       ...col,
@@ -1453,7 +1366,6 @@
   let resize = $state<{ col_id: string; start_x: number; start_width: number } | null>(
     null,
   )
-  // A column's resize bounds, its own or the default 50-500 px
   const width_bounds = (col?: Column<Row>): [number, number] => [
     col?.min_width ?? 50,
     col?.max_width ?? 500,
@@ -1491,23 +1403,20 @@
     const width = prefs_of(col_id).width ?? event.currentTarget.parentElement?.offsetWidth
     set_pref(col_id, `width`, clamp_width(col_id, (width ?? 100) + step))
   }
-  // Fit the header and rendered cells, including clipped text. Measuring all virtualized
-  // or paged rows would require laying out the whole dataset off-screen.
+  // Fits the header and rendered cells, including clipped text. Measuring the other rows would
+  // lay out the whole dataset off-screen.
   function autofit_column(event: MouseEvent, col_id: string) {
     event.preventDefault()
     event.stopPropagation()
     const col_idx = cols.findIndex((view) => view.id === col_id)
-    const cells = [
-      ...(container_el?.querySelectorAll<HTMLElement>(
-        `:scope > .table-scroll > table > thead th[data-col-id="${CSS.escape(col_id)}"]`,
-      ) ?? []),
-      ...(tbody_el?.querySelectorAll<HTMLElement>(
-        `:scope > tr > td[data-col-idx="${col_idx}"]`,
-      ) ?? []),
-    ]
+    const cells =
+      scroll_el?.querySelectorAll<HTMLElement>(
+        `:scope > table > thead th[data-col-id="${CSS.escape(col_id)}"],
+        :scope > table > tbody > tr > td[data-col-idx="${col_idx}"]`,
+      ) ?? []
     const widest = Math.max(
       0,
-      ...cells.map((element) => {
+      ...Array.from(cells, (element) => {
         let width = element.scrollWidth + element.offsetWidth - element.clientWidth
         const rich = element.querySelector(`.middle-ellipsis-html`)
         if (rich) {
@@ -1659,13 +1568,19 @@ to the delegated tooltip (otherwise plain text, no extra node) -->
             [col.id, col.key, html_to_text(col.label), col.description, col.group]
               .filter(Boolean)
               .join(` `)}
-          on_toggle={(col, visible) => set_column_visible(col.id, visible)}
+          on_toggle={({ id: col_id }, visible) => {
+            const others = [...hidden_ids].filter((identifier) => identifier !== col_id)
+            hidden_columns = visible ? others : [...others, col_id]
+          }}
           labels={msg.column_picker}
         >
           {#snippet trigger({ open })}
             <span
               class={['icon-btn', { active: open }]}
-              {@attach tooltip({ content: columns_label, placement: `top` })}
+              {@attach tooltip({
+                content: msg.column_picker.trigger ?? COLUMN_PICKER_LABELS.trigger,
+                placement: `top`,
+              })}
             >
               <Icon icon={Columns} />
             </span>
@@ -1757,11 +1672,11 @@ to the delegated tooltip (otherwise plain text, no extra node) -->
           <tr class="group-header" bind:clientHeight={group_header_height}>
             {#if show_row_select}<th class="select-col"></th>{/if}
             {#if show_row_numbers}<th class="row-num-col"></th>{/if}
-            {#each cols as { col, id: identifier, pin_class, pin_style } (identifier)}
+            {#each cols as { col, id: identifier, pin_class, pin_style }, col_idx (identifier)}
               {#if !col.group}
                 <th class={pin_class} style={pin_style}></th>
-                <!-- the group header renders once per group, on the group's first column -->
-              {:else if visible_columns.find((one) => one.group === col.group) === col}
+                <!-- once per group, on its first column (ordered_columns keeps groups together) -->
+              {:else if visible_columns[col_idx - 1]?.group !== col.group}
                 <th
                   colspan={visible_columns.filter((one) => one.group === col.group)
                     .length}
@@ -1787,7 +1702,7 @@ to the delegated tooltip (otherwise plain text, no extra node) -->
           {#if show_row_numbers}<th class="row-num-col">{msg.row_number}</th>{/if}
           {#each cols as view (view.id)}
             {@const { col, id: col_id, dt_mode } = view}
-            {@const sorted_by = sort_indicator(col_id)}
+            {@const sort_idx = sort.findIndex((entry) => entry.column === col_id)}
             {@const sortable = col.sortable !== false}
             <th
               data-col-id={col_id}
@@ -1806,11 +1721,7 @@ to the delegated tooltip (otherwise plain text, no extra node) -->
               class:popover-open={header_popover?.col_id === col_id}
               data-drag-side={drag_side(col_id)}
               draggable="true"
-              aria-sort={sort[0]?.column === col_id
-                ? sort[0].dir === `asc`
-                  ? `ascending`
-                  : `descending`
-                : `none`}
+              aria-sort={sort[0]?.column === col_id ? `${sort[0].dir}ending` : `none`}
               ondragstart={(event) => handle_drag_start(event, col_id)}
               ondragover={(event) => handle_drag_over(event, col)}
               ondragleave={() => (drag_over_col_id = null)}
@@ -1829,10 +1740,10 @@ to the delegated tooltip (otherwise plain text, no extra node) -->
               {:else}
                 {@render column_label(col.label, col.description)}
               {/if}
-              {#if sorted_by}
+              {#if sort_idx !== -1}
                 <span style="font-size: 0.8em">
-                  {sorted_by.ascending ? `↓` : `↑`}{#if sorted_by.rank}<sup>
-                      {sorted_by.rank}
+                  {sort[sort_idx]?.dir === `asc` ? `↓` : `↑`}{#if sort.length > 1}<sup>
+                      {sort_idx + 1}
                     </sup>{/if}
                 </span>
               {/if}
@@ -1861,9 +1772,10 @@ to the delegated tooltip (otherwise plain text, no extra node) -->
                 <DateTimeFormatMenu
                   col_label={col.label}
                   mode={dt_mode}
-                  options={view.dt_options ?? []}
+                  options={view.dt_options}
                   open={popover_open(`datetime`, col_id)}
-                  on_toggle={() => toggle_popover(`datetime`, col_id)}
+                  on_toggle={() =>
+                    set_popover(`datetime`, col_id, !popover_open(`datetime`, col_id))}
                   on_change={(mode) => set_pref(col_id, `datetime_format`, mode)}
                   labels={msg}
                 />
@@ -1897,8 +1809,10 @@ to the delegated tooltip (otherwise plain text, no extra node) -->
       <!-- svelte-ignore a11y_no_noninteractive_element_interactions (delegated cell navigation and row actions) -->
       <tbody
         bind:this={tbody_el}
-        onpointerover={on_row_hover ? handle_body_pointerover : undefined}
-        onpointerleave={on_row_hover ? handle_body_pointerleave : undefined}
+        onpointerover={on_row_hover
+          ? (event) => report_hover(row_under(event))
+          : undefined}
+        onpointerleave={on_row_hover ? () => report_hover(null) : undefined}
         onfocusin={handle_body_focusin}
         oncontextmenu={handle_body_contextmenu}
         onkeydown={keyboard_cells || on_row_click
@@ -1909,6 +1823,8 @@ to the delegated tooltip (otherwise plain text, no extra node) -->
       >
         {@render virtual_spacer(spacer_top)}
         {#snippet row_cells(row: Row & RowData, abs_idx: number)}
+          {@const is_tab_stop = is_tab_row(abs_idx)}
+          {@const in_selection = has_selected_cell(abs_idx)}
           {#if show_row_select}
             <td class="select-col">
               <input
@@ -1922,34 +1838,27 @@ to the delegated tooltip (otherwise plain text, no extra node) -->
           {/if}
           {#if show_row_numbers}<td class="row-num-col">{abs_idx + 1}</td>{/if}
           {#each cols as view, col_idx (view.id)}
-            {@const { col } = view}
             {@const val = row[view.key]}
-            <!-- num is parsed lazily: only colors, bars and best-cell rings read it -->
-            {@const num = parse_numeric_val(val)}
-            <!-- ±Infinity sort and filter as numbers but have no color or bar length -->
-            {@const finite = num !== null && Number.isFinite(num) ? num : null}
-            {@const color = view.color ? view.color(finite) : NULL_CELL_COLOR}
-            {@const is_html = is_html_str(val)}
-            {@const date_val = view.dt_mode
-              ? format_datetime_cell(val, col, view.dt_mode)
+            {@const tab_stop_cell = is_tab_stop && tab_col === col_idx}
+            {@const color = view.color ? view.color(finite_num(val)) : NULL_CELL_COLOR}
+            {@const date_text = view.dt_mode
+              ? format_datetime_cell(val, view.col, view.dt_mode)
               : null}
-            <!-- a per-cell boolean: a moved tab stop re-runs two cells' attributes, not all -->
-            {@const tab_stop_cell = tab_row === abs_idx && tab_col === col_idx}
             <td
-              data-col={col.label}
+              data-col={view.col.label}
               data-row-idx={abs_idx}
               data-col-idx={col_idx}
               class={view.pin_class}
               class:numeric-col={view.numeric}
-              class:cell-selected={selection.has(abs_idx, col_idx)}
-              class:best-cell={view.best !== null && num === view.best}
+              class:cell-selected={in_selection && selection.has(abs_idx, col_idx)}
+              class:best-cell={view.best !== null && parse_numeric_val(val) === view.best}
               tabindex={keyboard_cells ? (tab_stop_cell ? 0 : -1) : undefined}
-              style:--cell-bg={col.render_as === `bar` ? null : color.bg}
-              style:color={col.render_as === `bar` ? null : color.text}
+              style:--cell-bg={view.col.render_as === `bar` ? null : color.bg}
+              style:color={view.col.render_as === `bar` ? null : color.text}
               style={view.cell_style}
             >
               {#if view.bar}
-                {@const fraction = bar_fraction(finite, view)}
+                {@const fraction = bar_fraction(finite_num(val), view)}
                 {#if fraction !== null}
                   <!-- behind the cell text. With `both` the cell is already color.bg, so the
                      bar uses the text color to stay visible. -->
@@ -1957,25 +1866,25 @@ to the delegated tooltip (otherwise plain text, no extra node) -->
                     class="data-bar"
                     aria-hidden="true"
                     style:width="{fraction * 100}%"
-                    style:background={col.render_as === `both`
+                    style:background={view.col.render_as === `both`
                       ? `currentColor`
                       : (color.bg ??
                         `var(--accent-color, light-dark(#4a7abf, cornflowerblue))`)}
                   ></span>
                 {/if}
               {/if}
-              {#if col.cell}
-                {@render col.cell({ row, col, val })}
+              {#if view.col.cell}
+                {@render view.col.cell({ row, col: view.col, val })}
               {:else if cell}
-                {@render cell({ row, col, val })}
-              {:else if date_val != null}
-                {@render plain_text(date_val)}
-              {:else if typeof val === `number` && !Number.isNaN(val)}
-                {@render num_text(val, col.format ?? default_num_format)}
+                {@render cell({ row, col: view.col, val })}
               {:else if is_absent(val)}
                 <!-- data-title feeds the delegated tooltip, so no per-cell attachment -->
                 <span data-title={msg.missing_title}>{msg.missing}</span>
-              {:else if typeof val === `string` && !is_html}
+              {:else if date_text !== null}
+                {@render plain_text(date_text)}
+              {:else if typeof val === `number`}
+                {@render num_text(val, view.col.format ?? default_num_format)}
+              {:else if typeof val === `string` && !is_html_str(val)}
                 {@render plain_text(val)}
               {:else}
                 <!-- booleans and objects render their text, as cell_text gives it -->
@@ -1994,11 +1903,11 @@ to the delegated tooltip (otherwise plain text, no extra node) -->
         {:else if !prefersReducedMotion.current && row_animation_ms > 0 && !virtual_config}
           {#each display_rows as row, row_idx (row_each_key(row, display_range.start + row_idx))}
             {@const abs_idx = display_range.start + row_idx}
-            {@const tab_stop_row = tab_row === abs_idx}
             <tr
               animate:flip={{ duration: row_animation_ms }}
-              {...row_attrs(row, abs_idx, tab_stop_row)}
-              class:hovered={is_highlighted(row)}
+              {...row_attrs(row, abs_idx)}
+              class:hovered={highlighted_row_id !== null &&
+                is_highlighted(get_row_id(row))}
             >
               {@render row_cells(row, abs_idx)}
             </tr>
@@ -2006,10 +1915,10 @@ to the delegated tooltip (otherwise plain text, no extra node) -->
         {:else}
           {#each display_rows as row, row_idx (row_each_key(row, display_range.start + row_idx))}
             {@const abs_idx = display_range.start + row_idx}
-            {@const tab_stop_row = tab_row === abs_idx}
             <tr
-              {...row_attrs(row, abs_idx, tab_stop_row)}
-              class:hovered={is_highlighted(row)}
+              {...row_attrs(row, abs_idx)}
+              class:hovered={highlighted_row_id !== null &&
+                is_highlighted(get_row_id(row))}
             >
               {@render row_cells(row, abs_idx)}
             </tr>
@@ -2098,6 +2007,7 @@ to the delegated tooltip (otherwise plain text, no extra node) -->
         <select
           class="page-size-select"
           aria-label={msg.rows_per_page}
+          value={page_size}
           onchange={(event) => {
             page_size = parseInt(event.currentTarget.value, 10)
             current_page = 1
@@ -2105,9 +2015,7 @@ to the delegated tooltip (otherwise plain text, no extra node) -->
           }}
         >
           {#each page_sizes as size (size)}
-            <option value={size} selected={size === page_size}>
-              {msg.page_size(size)}
-            </option>
+            <option value={size}>{msg.page_size(size)}</option>
           {/each}
         </select>
       {/if}

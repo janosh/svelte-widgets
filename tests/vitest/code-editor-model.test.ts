@@ -526,6 +526,13 @@ test(`omitted selections map through sequential edits`, () => {
   model.transact([{ from: 0, to: 6, insert: `` }])
   expect(model.selection).toEqual({ anchor: 0, head: 0 })
 })
+test(`keeps its own copy of a host's selection`, () => {
+  const model = model_of(`abcdef`)
+  const selection = { anchor: 1, head: 5 }
+  model.set_selection(selection)
+  selection.head = 2
+  expect(model.selection).toEqual({ anchor: 1, head: 5 })
+})
 test(`invalid resulting selections leave the model unchanged`, () => {
   const model = model_of(`abc`)
   expect(() =>

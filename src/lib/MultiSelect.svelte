@@ -2,28 +2,22 @@
   // === Imports ===
   import OptionRows from './internal/OptionRows.svelte'
   import {
-    create_option_rows,
+    create_render_keys,
     type OptionGroupRow,
     group_id,
-    group_names,
-    group_options as group_list_options,
     is_integer_at_least,
     matches_query,
-    navigable_options as list_navigable,
     next_option_index,
     option_disabled as is_disabled,
     option_matches,
-    option_row_mounted,
-    option_window,
-    reveal_option_row,
-    validate_option_list_config,
+    reject_config,
   } from './internal/option-list'
+  import { OptionView } from './internal/option-view.svelte.ts'
   import { create_key_selector } from './internal/key-selector.svelte.ts'
   import { create_option_loader } from './internal/option-loader.svelte.ts'
   import { track_open } from './internal/open-state.svelte.ts'
   import { tick, untrack } from 'svelte'
   import { flip } from 'svelte/animate'
-  import type { FocusEventHandler } from 'svelte/elements'
   import {
     click_outside,
     float,
@@ -57,7 +51,6 @@
     get_label,
     get_option_key,
     get_style,
-    has_group,
     is_object,
   } from './utils'
 
@@ -191,73 +184,61 @@
   const write_value = (items: Option[]) => {
     value = mode === `single` ? (items[0] ?? null) : items
   }
-  // any add or remove clears the error styling (reordering via write_value can't); real
-  // validity comes from validity_msg, so an unmet `required` re-flags on the next submit
+  // any add or remove clears the error styling; real validity comes from validity_msg, so an
+  // unmet `required` re-flags on the next submit
   const set_selection = (items: Option[]) => {
     write_value(items)
     invalid = false
   }
 
-  // every string this component renders on its own, overridable key by key for i18n
   const msg = $derived(merge_defaults(MULTI_SELECT_LABELS, labels))
-  // `get_label` returns string | number; coerce once here rather than at each call site
   const label_of = (option_item: Option): string => `${get_label(option_item)}`
 
-  const invalid_config = (message: string): never => {
-    throw new TypeError(`MultiSelect: ${message}`)
-  }
-  const validate_config = (has_grouped_options = options.some(has_group)): void => {
-    if (`selected` in rest) invalid_config(`use value instead of selected`)
-    if (max_select !== null && !is_integer_at_least(max_select, 1))
-      invalid_config(`max_select must be null or a positive integer, got ${max_select}`)
-    if (mode !== `single` && mode !== `multiple`) invalid_config(`unknown mode ${mode}`)
-    if (mode === `single` ? Array.isArray(value) : !Array.isArray(value))
-      invalid_config(
-        `value must be ${mode === `single` ? `an option or null` : `an array`} in ${mode} mode`,
-      )
-    if (mode === `single` && selection_limit !== null)
-      invalid_config(`max_select is only available in multiple mode`)
-    if (max_select && typeof required === `number` && required > max_select)
-      invalid_config(
+  const validate_config = (): void => {
+    const single = mode === `single`
+    const summary = selected_display === `summary`
+    reject_config(`MultiSelect`, [
+      `selected` in rest && `use value instead of selected`,
+      max_select !== null &&
+        !is_integer_at_least(max_select, 1) &&
+        `max_select must be null or a positive integer, got ${max_select}`,
+      !single && mode !== `multiple` && `unknown mode ${mode}`,
+      single === Array.isArray(value) &&
+        `value must be ${single ? `an option or null` : `an array`} in ${mode} mode`,
+      single &&
+        selection_limit !== null &&
+        `max_select is only available in multiple mode`,
+      max_select !== null &&
+        typeof required === `number` &&
+        required > max_select &&
         `max_select=${max_select} < required=${required}, which makes valid form submission impossible`,
-      )
-    if (sort_selected && selected_options_draggable)
-      invalid_config(
+      sort_selected &&
+        selected_options_draggable &&
         `sort_selected cannot be combined with selected_options_draggable because sorting would overwrite the user's order`,
-      )
-    if (selected_display === `input` && mode !== `single`)
-      invalid_config(`selected_display="input" requires mode="single"`)
-    if (selected_display === `summary` && mode === `single`)
-      invalid_config(`selected_display="summary" requires mode="multiple"`)
-    // the summary counts the `options` prop, which remote batches don't fill
-    if (selected_display === `summary` && load_options)
-      invalid_config(`selected_display="summary" can't be combined with load_options`)
-    if (selected_display === `summary` && max_visible_chips !== null)
-      invalid_config(
+      !single &&
+        selected_display === `input` &&
+        `selected_display="input" requires mode="single"`,
+      single && summary && `selected_display="summary" requires mode="multiple"`,
+      // the summary counts the `options` prop, which remote batches don't fill
+      summary &&
+        load_options &&
+        `selected_display="summary" can't be combined with load_options`,
+      summary &&
+        max_visible_chips !== null &&
         `selected_display="summary" renders no chips, drop max_visible_chips`,
-      )
-    if (allow_user_options && !create_option_msg && create_option_msg !== null)
-      invalid_config(
+      allow_user_options &&
+        !create_option_msg &&
+        create_option_msg !== null &&
         `allow_user_options=${allow_user_options} requires a non-empty create_option_msg or explicit null, got ${create_option_msg}`,
-      )
-    if (max_visible_chips !== null && !is_integer_at_least(max_visible_chips, 0))
-      invalid_config(
+      max_visible_chips !== null &&
+        !is_integer_at_least(max_visible_chips, 0) &&
         `max_visible_chips must be null or a non-negative integer, got ${max_visible_chips}`,
-      )
-    validate_option_list_config(
-      {
-        max_options,
-        load_options,
-        virtual_list,
-        sticky_group_headers,
-        has_grouped_options,
-      },
-      `MultiSelect`,
-    )
+    ])
   }
 
   // Initial props must fail before any synchronization effect can normalize them.
   untrack(validate_config)
+  $effect(validate_config)
 
   // === Config normalization ===
   // ARIA combobox ids; `$props.id()` survives hydration when the caller omits `id`
@@ -280,7 +261,7 @@
     config: () => load_options,
     query: () => effective_filter_text,
     open: () => open,
-    element: () => options_list_el,
+    element: () => view.list,
     search_text: () => search_text,
     matching_options: () => matching,
     on_search: () => on_search,
@@ -289,7 +270,7 @@
     load_error = loader.error
   })
 
-  const max_wiggle = create_wiggle({ angle: 20 }) // shakes when the user tries to exceed max_select
+  const max_wiggle = create_wiggle({ angle: 20 }) // shakes on attempts to exceed max_select
   let highlighted_idx: number | null = $state(null) // chip index for arrow-key navigation
   // range_select anchor. Plain (non-$state) since only event handlers read it. Matched by
   // key + label (is_same_option) rather than reference, so it survives option refreshes
@@ -299,20 +280,15 @@
   // max_visible_chips: chips beyond the limit collapse into a "+N more" toggle.
   let is_chip_list_expanded = $state(false)
   const visible_chips = $derived(
-    max_visible_chips !== null && !is_chip_list_expanded
-      ? selected.slice(0, max_visible_chips)
-      : selected,
+    is_chip_list_expanded ? selected : selected.slice(0, max_visible_chips ?? undefined),
   )
-  const hidden_chip_count = $derived(selected.length - visible_chips.length)
-  // keyboard chip navigation must never highlight an unrendered chip — auto-expand
   $effect(() => {
     if (highlighted_idx === null) return
-    if (max_visible_chips !== null && highlighted_idx >= max_visible_chips)
-      is_chip_list_expanded = true
-    // Clamp when selected changes externally (parent prop, select_all)
-    if (highlighted_idx >= selected.length) {
+    // keyboard navigation must never highlight an unrendered chip
+    if (highlighted_idx >= (max_visible_chips ?? Infinity)) is_chip_list_expanded = true
+    // clamp when a parent prop or select_all shrinks the selection
+    if (highlighted_idx >= selected.length)
       highlighted_idx = selected.length > 0 ? selected.length - 1 : null
-    }
   })
 
   // carries an id, not just text: re-assigning the same string leaves the live region's
@@ -323,7 +299,7 @@
     last_announcement = { text, id: ++announcement_count }
   }
 
-  // Clear after announcement so option counts can be announced again.
+  // clears so option counts can be announced again
   $effect(() => {
     if (!last_announcement) return
     const timer = setTimeout(() => (last_announcement = null), 1000)
@@ -331,30 +307,30 @@
   })
 
   // === Derived collections and indexing ===
-  let has_search_text = $derived(search_text.trim().length > 0)
-  let input_committed_label = $derived(
+  const has_search_text = $derived(search_text.trim().length > 0)
+  const input_committed_label = $derived(
     input_display && selected[0] !== undefined ? label_of(selected[0]) : null,
   )
-  let input_text_is_committed = $derived(
+  const input_text_is_committed = $derived(
     input_display && search_text === input_committed_label,
   )
   let show_all_input_options = $state(false)
-  // whitespace-only input maps to `` (it used to filter out every option while also
-  // suppressing the no-match message, leaving a blank dropdown); non-blank input stays raw
-  // so filter_func/load_options/highlighting receive exactly what the user typed
-  let effective_filter_text = $derived(
+  // whitespace-only input counts as empty, else it would filter out every option; non-blank
+  // input stays raw so filter_func and load_options receive exactly what the user typed
+  const effective_filter_text = $derived(
     input_text_is_committed || show_all_input_options || !has_search_text
       ? ``
       : search_text,
   )
 
   const local_matches = $derived.by(() => {
+    const query = effective_filter_text // read once, not per option
     const config = { filter_func, search_matches_groups, fuzzy }
-    return options.filter((opt) => matches_query(opt, effective_filter_text, config))
+    return options.filter((opt) => matches_query(opt, query, config))
   })
-  // `options` and `load_options` compose: local options are filtered client-side and lead
-  // the list (no debounce, no request) while remote batches append behind them, minus any
-  // the server echoes back (e.g. a created option an on_create handler persisted)
+  // `options` and `load_options` compose: local options filter client-side and lead the list,
+  // remote batches (filtered by the server) follow, minus any option the server echoes back,
+  // e.g. one that an on_create handler persisted
   const effective_options = $derived.by(() => {
     if (!loader.config) return options
     const local_keys = new Set(local_matches.map(key))
@@ -363,24 +339,21 @@
       ...loader.options.filter((opt) => !local_keys.has(key(opt))),
     ]
   })
-  // when loading remotely effective_options is already filtered (locals by matches_query,
-  // batches by the server)
   const searched_options = $derived(loader.config ? effective_options : local_matches)
 
-  // Only read the selection when it filters rows, so toggling options in keep-selected mode
-  // doesn't rebuild every group and row. Internal readers use this raw derived: reading the
-  // bindable copy goes through a proxy trap per option per keystroke.
+  // Reads the selection only when it filters rows, so a toggle in keep-selected mode doesn't
+  // rebuild every group and row. Internal readers use this derived: the bindable copy goes
+  // through a proxy trap per option per keystroke.
   const matching = $derived.by((): Option[] => {
-    const keep_selected =
-      Boolean(duplicates) || Boolean(keep_selected_in_dropdown) || input_text_is_committed
-    return keep_selected
-      ? searched_options
-      : searched_options.filter((opt) => !selected_keys_set.has(key(opt)))
+    if (duplicates || keep_selected_in_dropdown || input_text_is_committed)
+      return searched_options
+    const [selected_keys, key_of] = [selected_keys_set, key]
+    if (selected_keys.size === 0) return searched_options
+    return searched_options.filter((opt) => !selected_keys.has(key_of(opt)))
   })
 
-  let form_value = $derived.by(() => {
-    // input mode deliberately submits the visible text, committed or draft: the free-text
-    // combobox contract, pinned by tests
+  const form_value = $derived.by(() => {
+    // input mode submits the visible text, committed or draft: the free-text combobox contract
     if (input_display) return has_search_text ? search_text : null
     return selected.length >= Number(required) ? form_serialize(selected) : null
   })
@@ -401,26 +374,17 @@
     if (is_valid && prev_valid === false) invalid = false
     prev_valid = is_valid
   })
-  let prev_input_committed_label: string | null = null
+  let prev_committed_label: string | null = null
   // keeps search_text in sync with committed selections, external value changes included.
   // onbeforeinput clears input_committed_label ahead of the browser's text mutation, so
   // this pre-effect only ever resets stale committed text.
   $effect.pre(() => {
-    if (input_committed_label !== null && search_text !== input_committed_label) {
-      search_text = input_committed_label
-    } else if (
-      input_display &&
-      input_committed_label === null &&
-      prev_input_committed_label !== null &&
-      search_text === prev_input_committed_label
-    ) {
-      search_text = ``
-    }
-    prev_input_committed_label = input_committed_label
+    if (input_committed_label === null) {
+      if (input_display && search_text === prev_committed_label) search_text = ``
+    } else if (search_text !== input_committed_label) search_text = input_committed_label
+    prev_committed_label = input_committed_label
   })
-  // plain Sets for O(1) lookups: these deriveds are rebuilt wholesale, never mutated in
-  // place, so reactive collections would buy nothing
-  let selected_keys_set = $derived(new Set(selected.map((opt) => key(opt))))
+  const selected_keys_set = $derived(new Set(selected.map((opt) => key(opt))))
   // summary counts distinct keys: selected entries outside `options` (user-created ones)
   // join the total, so it never reads "3 of 2 selected"
   const summary_total = $derived(new Set([...options, ...selected].map(key)).size)
@@ -429,11 +393,32 @@
   const lower_dupes = $derived(duplicates === `case-insensitive`)
   const norm_label = (label: unknown) =>
     lower_dupes ? `${label}`.toLowerCase() : `${label}`
-  let selected_labels_set = $derived(
+  const selected_labels_set = $derived(
     new Set(selected.map((opt) => norm_label(get_label(opt)))),
   )
   const is_label_selected = (label: string): boolean =>
     selected_labels_set.has(norm_label(label))
+  // Where duplicates are allowed, an option is identified by key and label: a custom `key` may
+  // deliberately collapse distinct options onto one key. Counts occurrences once rather than
+  // scanning the selection for every dropdown row or bulk candidate.
+  const option_bag = (items: Option[]) => {
+    const counts = new Map<unknown, Map<unknown, number>>()
+    const shift = (opt: Option, change: 1 | -1): number => {
+      const by_label = counts.get(key(opt)) ?? new Map<unknown, number>()
+      const count = by_label.get(get_label(opt)) ?? 0
+      counts.set(key(opt), by_label.set(get_label(opt), Math.max(0, count + change)))
+      return count
+    }
+    for (const item of items) shift(item, 1)
+    return {
+      has: (opt: Option) => (counts.get(key(opt))?.get(get_label(opt)) ?? 0) > 0,
+      // uses up one occurrence, false when none is left
+      take: (opt: Option) => shift(opt, -1) > 0,
+    }
+  }
+  const selected_bag = $derived(option_bag(selected))
+  const has_selected_option = (opt: Option): boolean =>
+    duplicates === true ? selected_bag.has(opt) : selected_keys_set.has(key(opt))
   const is_option_selected = (opt: Option): boolean =>
     has_selected_option(opt) || (lower_dupes && is_label_selected(label_of(opt)))
   // An option row's own check: per-key when the key alone decides, so a toggle re-runs only
@@ -441,45 +426,39 @@
   // a selector subscription per candidate would cost more than the set lookups it replaces.
   const has_selected_key = create_key_selector(() => selected_keys_set)
   const is_row_selected = (opt: Option): boolean =>
-    duplicates !== true && !lower_dupes
-      ? has_selected_key(key(opt))
-      : is_option_selected(opt)
+    duplicates ? is_option_selected(opt) : has_selected_key(key(opt))
 
-  // identity check for bulk/range ops. Compares label too, since a custom `key` may
-  // deliberately collapse distinct options onto one key.
+  // identity check for single options, as in option_bag
   const is_same_option = (opt_a: Option | null | undefined, opt_b: Option): boolean =>
-    opt_a != null && key(opt_a) === key(opt_b) && get_label(opt_a) === get_label(opt_b)
-  // Key + label is the identity when duplicates are allowed. Count each occurrence once
-  // instead of scanning every selected option for every dropdown row or bulk candidate.
-  const count_options = (items: Option[]) => {
-    const counts = new Map<unknown, Map<string | number, number>>()
-    for (const item of items) {
-      const item_key = key(item)
-      const label = get_label(item)
-      // is_same_option uses strict equality, which never matches NaN.
-      if (Number.isNaN(item_key) || Number.isNaN(label)) continue
-      let label_counts = counts.get(item_key)
-      if (!label_counts) counts.set(item_key, (label_counts = new Map()))
-      label_counts.set(label, (label_counts.get(label) ?? 0) + 1)
-    }
-    return counts
-  }
-  const selected_option_counts = $derived(count_options(selected))
-  const has_selected_option = (opt: Option): boolean =>
-    duplicates === true
-      ? (selected_option_counts.get(key(opt))?.has(get_label(opt)) ?? false)
-      : selected_keys_set.has(key(opt))
+    opt_a != null &&
+    Object.is(key(opt_a), key(opt_b)) &&
+    Object.is(get_label(opt_a), get_label(opt_b))
 
-  const group_options = (items: Option[]) =>
-    group_list_options(items, {
-      collapsed: collapsed_groups,
-      sort: group_sort_order,
-      ungrouped: ungrouped_position,
-    })
-  let grouped_options = $derived(group_options(matching))
-  const rendered_options = $derived(
-    list_navigable(grouped_options, collapsible_groups, max_options),
-  )
+  const view = new OptionView<Option>(`MultiSelect`, {
+    config: () => ({
+      options,
+      matching,
+      key,
+      base_id,
+      load_options,
+      max_options,
+      virtual_list,
+      collapsed_groups,
+      collapsible_groups,
+      group_sort_order,
+      ungrouped_position,
+      sticky_group_headers,
+      on_group_toggle,
+      on_collapse_all,
+      on_expand_all,
+    }),
+    active_index: () => active_index,
+    user_message_active: () => is_user_message_active,
+    write_collapsed: (groups) => (collapsed_groups = groups),
+  })
+  collapse_all_groups = view.collapse_all
+  expand_all_groups = view.expand_all
+  const rendered_options = $derived(view.navigable)
   // `matching` scope needs the full local option set, which remote loading can't provide
   const matching_scope_unavailable = $derived(
     select_all_scope === `matching` && Boolean(load_options),
@@ -491,112 +470,36 @@
     ).filter((option_item) => !is_disabled(option_item)),
   )
 
-  // === Virtualized dropdown rendering ===
-  const has_grouped_options = $derived(
-    grouped_options.some(({ group }) => group !== null),
-  )
-  // flat and grouped lists both virtualize (headers are rows of the same item_height), but
-  // validation rejects sticky grouped headers: one scrolled out of the window can't stay pinned
-  let scroll_top = $state(0)
-  let client_height = $state(0)
-  const build_rows = create_option_rows<Option>()
-  const rows = $derived(
-    build_rows(grouped_options, render_key_assigner(), collapsible_groups, max_options),
-  )
-  // Window of row indices [start, end) to render as DOM nodes
-  const viewport = $derived(
-    option_window(virtual_list, scroll_top, client_height, rows.length),
-  )
-  const row_height = $derived(viewport?.row_height)
-  // Mount the active row before scrollIntoView accounts for leading content like select-all.
-  function reveal_active_row() {
-    if (virtual_list && !is_user_message_active)
-      scroll_top = reveal_option_row(
-        options_list_el,
-        rows,
-        active_index,
-        viewport,
-        scroll_top,
-      )
-  }
-  // keys for the dropdown's keyed {#each}: key(opt) for unique options, so filtering keeps
-  // DOM nodes stable, but repeats (options=['a', 'a']) would crash Svelte with
-  // each_key_duplicate. Repeats get cached symbols — outside the user key namespace (a
-  // string suffix could collide with a real 'a-dup-1') and stable across re-derivations.
-  const dup_key_cache = new Map<unknown, symbol[]>()
-  // One counter per pass, so a key repeated across groups is still disambiguated
-  function render_key_assigner() {
-    const occurrence_counts = new Map<unknown, number>()
-    return (option_item: Option): unknown => {
-      const base_key = key(option_item)
-      const occurrence = occurrence_counts.get(base_key) ?? 0
-      occurrence_counts.set(base_key, occurrence + 1)
-      if (occurrence === 0) return base_key
-      const cached = dup_key_cache.get(base_key) ?? []
-      cached[occurrence - 1] ??= Symbol(`sms-dup-${occurrence}`)
-      dup_key_cache.set(base_key, cached)
-      return cached[occurrence - 1]
-    }
-  }
-  // chips need the same: two selected entries can share a key (`value={['a', 'a']}`).
-  // Symbols beat keying by index, which would defeat move detection on reorder.
-  const chip_render_keys = $derived(visible_chips.map(render_key_assigner()))
-
-  // === Grouping ===
-  // fires on_group_toggle once per group, unlike the bulk collapse_all/expand_all events
-  function set_groups_collapsed(groups: string[], collapsed: boolean) {
-    if (groups.length === 0) return
-    const updated = new Set(collapsed_groups)
-    for (const group of groups) {
-      if (collapsed) updated.add(group)
-      else updated.delete(group)
-    }
-    collapsed_groups = updated
-    for (const group of groups) on_group_toggle?.({ group, collapsed })
-  }
-
-  // exposed via bindable props
-  collapse_all_groups = () => {
-    const groups = group_names(grouped_options)
-    if (groups.length === 0) return
-    collapsed_groups = new Set(groups)
-    on_collapse_all?.({ groups })
-  }
-  expand_all_groups = () => {
-    const groups = [...collapsed_groups]
-    if (groups.length === 0) return
-    collapsed_groups = new Set()
-    on_expand_all?.({ groups })
-  }
+  // two selected entries can share a key (`value={['a', 'a']}`)
+  const start_chip_pass = create_render_keys()
+  const chip_render_keys = $derived.by(() => {
+    const render_key_of = start_chip_pass()
+    return visible_chips.map((opt) => render_key_of(key(opt)))
+  })
 
   // auto-expand groups whose options match. Groups stay untracked, else a group the user
   // collapses mid-search is instantly re-expanded.
   $effect(() => {
     void search_text // re-expand on every edit of a non-blank search
     if (has_search_text && search_expands_collapsed_groups && collapsible_groups)
-      untrack(() => set_groups_collapsed(group_names(grouped_options, true), false))
+      untrack(view.expand_matching)
   })
 
   const placeholder_text = $derived(
     typeof placeholder === `string` ? placeholder : (placeholder?.text ?? null),
   )
-  // the placeholder hides once options are selected, so it names an input the caller left
-  // unnamed (fallback_name yields to any aria-label, aria-labelledby, <label> or title)
-  const placeholder_name = $derived(placeholder_text || null)
   const placeholder_persistent = $derived(
     typeof placeholder === `object` && placeholder?.persistent === true,
   )
 
-  // Both callers pass a fresh array, so sorting cannot mutate the current selection.
-  function sort_selection(items: Option[]): Option[] {
-    if (sort_selected === true) {
-      items.sort((opt_1, opt_2) => label_of(opt_1).localeCompare(label_of(opt_2)))
-    } else if (typeof sort_selected === `function`) items.sort(sort_selected)
-    return items
+  const sort_selection = (items: Option[]): Option[] => {
+    if (!sort_selected) return items
+    return items.toSorted(
+      typeof sort_selected === `function`
+        ? sort_selected
+        : (opt_1, opt_2) => label_of(opt_1).localeCompare(label_of(opt_2)),
+    )
   }
-
-  // Revalidate reactive props and remote option groups after mount.
-  $effect(() => validate_config(has_grouped_options))
 
   const resolved_create_msg = $derived(
     typeof create_option_msg === `function`
@@ -617,12 +520,6 @@
     matching_options = matching
   })
 
-  // Range selection includes a selected anchor that has left matching_options, while
-  // preserving the grouped/sorted order and collapsed-group visibility of the dropdown.
-  const range_navigable_options = $derived(
-    list_navigable(group_options(searched_options), collapsible_groups),
-  )
-
   // plain (non-reactive) trackers: the effect below compares against the previous run
   let previous_active_index = active_index
   let previous_active_option = active_option
@@ -638,15 +535,12 @@
 
   // Keep active state valid and preserve option identity across regrouping/refreshes.
   $effect(() => {
-    if (is_user_message_active) {
-      if (has_user_message) active_index = rendered_options.length
-      else {
-        is_user_message_active = false
-        active_index = null
-      }
-    }
-    if (!is_user_message_active && rendered_options[active_index ?? -1] === undefined)
+    if (is_user_message_active && !has_user_message) {
+      is_user_message_active = false
       active_index = null
+    }
+    if (is_user_message_active) active_index = rendered_options.length
+    else if (rendered_options[active_index ?? -1] === undefined) active_index = null
     const index_changed = active_index !== previous_active_index
     const option_changed = active_option !== previous_active_option
     const filter_changed = effective_filter_text !== previous_filter_text
@@ -656,22 +550,18 @@
       (!filter_changed || option_changed) &&
       previous_option !== null
     ) {
-      let preserved_idx =
-        active_index !== null &&
-        Object.is(rendered_options[active_index], previous_option) &&
-        !is_disabled(previous_option)
+      let preserved_idx: number | null = -1
+      if (!is_disabled(previous_option))
+        preserved_idx = Object.is(rendered_options[active_index ?? -1], previous_option)
           ? active_index
-          : rendered_options.findIndex(
-              (candidate) =>
-                Object.is(candidate, previous_option) && !is_disabled(candidate),
-            )
+          : rendered_options.indexOf(previous_option)
       if (preserved_idx === -1) {
         // fall back to the key, but only when it identifies exactly one row
         const active_key = key(previous_option)
-        const [key_match, ...other_matches] = rendered_options.flatMap((candidate, idx) =>
+        const key_matches = rendered_options.flatMap((candidate, idx) =>
           key(candidate) === active_key && !is_disabled(candidate) ? [idx] : [],
         )
-        if (key_match !== undefined && !other_matches.length) preserved_idx = key_match
+        if (key_matches.length === 1) preserved_idx = key_matches[0]
       }
       active_index = preserved_idx === -1 ? null : preserved_idx
     }
@@ -687,50 +577,31 @@
         active_index = null
     }
     const current_option = rendered_options[active_index ?? -1]
-    const should_auto_activate =
-      active_index === null ||
-      (!is_user_message_active &&
-        (current_option === undefined || is_disabled(current_option))) ||
-      (filter_changed && !option_changed)
+    const activate_first = auto_active_first_option
+      ? active_index === null ||
+        (current_option !== undefined && is_disabled(current_option)) ||
+        (filter_changed && !option_changed)
+      : pending_first_match && active_index === null
     // only while open: a collapsed combobox with an active option would select it on
     // Enter instead of reopening, and point aria-activedescendant at a hidden row
-    if (
-      open &&
-      (auto_active_first_option
-        ? should_auto_activate
-        : pending_first_match && active_index === null)
-    ) {
+    if (open && activate_first) {
       active_index = next_option_index(rendered_options, null, 1)
       if (active_index !== null) is_user_message_active = false
     }
     if (active_index !== null) pending_first_match = false
-    const next_option = is_user_message_active
-      ? null
-      : (rendered_options[active_index ?? -1] ?? null)
+    const next_option = rendered_options[active_index ?? -1] ?? null
     if (option_changed || next_option !== written_active_option)
       active_option = next_option
     written_active_option = next_option
-    if (filter_changed && auto_scroll) untrack(reveal_active_row)
+    if (filter_changed && auto_scroll) untrack(view.reveal_active)
     previous_active_index = active_index
     previous_active_option = active_option
     previous_filter_text = effective_filter_text
   })
 
-  // Selected chips are plain list items, so left/right chip highlighting stays visual.
   const user_message_id = $derived(`${base_id}-user-msg`)
-  // per-key, so an arrow key re-runs only the two option rows it moves between
-  const is_active_idx = create_key_selector(() => active_index)
-  // A virtual list unmounts rows scrolled out of its window, so the active descendant goes
-  // too while active_index survives: Enter still selects it and the next arrow key reveals
-  // it. The user-message row sits outside `rows` and is always mounted.
   const active_option_id = $derived(
-    !open
-      ? null
-      : is_user_message_active
-        ? user_message_id
-        : option_row_mounted(rows, active_index, viewport)
-          ? `${base_id}-opt-${active_index}`
-          : null,
+    open ? (is_user_message_active ? user_message_id : view.active_id) : null,
   )
 
   // false once removing would drop selected below min_select
@@ -751,22 +622,21 @@
     extra_style: string | null | undefined,
   ) => [get_style(opt, style_key), extra_style].filter(Boolean).join(` `) || null
 
-  function get_option_view(option_item: Option) {
+  // One object per option row: each derived that a row reads on its own costs a dependency in
+  // every row a toggle shifts. `active` and `selected` stay out, they change far more often.
+  const option_row = (opt: Option) => {
     const {
-      disabled: option_disabled = null,
+      disabled: row_disabled = null,
       title = null,
       selected_title = null,
       disabled_title = msg.option_disabled,
-    } = is_object(option_item) ? option_item : {}
+    } = is_object(opt) ? opt : {}
     return {
-      disabled: option_disabled,
+      disabled: row_disabled,
       title,
       selected_title,
       disabled_title,
-      // `active` and `selected` deliberately stay out of this object: they track
-      // `active_index` and the selection, and bundling them re-rendered every row on each
-      // arrow key or toggle
-      style: merge_styles(option_item, `option`, li_option_props.style),
+      style: merge_styles(opt, `option`, li_option_props.style),
     }
   }
 
@@ -777,9 +647,7 @@
   // Typed or pasted text naming an option by its label stands for that option, e.g.
   // { label: 2 } for "2". Keys can't match text: they may be values or non-strings.
   const option_named = (text: string) =>
-    effective_options.find(
-      (option_item) => norm_label(label_of(option_item)) === norm_label(text),
-    )
+    effective_options.find((opt) => norm_label(get_label(opt)) === norm_label(text))
   // text naming a disabled option adds nothing; text naming no option becomes a user option
   const add_typed_text = (event: Event) => {
     const match = option_named(search_text)
@@ -804,8 +672,6 @@
     // submitted text is consumed. Pastes never consume it: handle_paste clears it once.
     const submitted_search = search_text
 
-    // dupe check by key, not reference: Svelte proxies break identity. The label check adds
-    // user-typed options, or all of them when duplicates='case-insensitive'.
     const option_key = key(option_to_add)
     // text (typed or pasted) never stands for an object option through its key
     const is_from_options = effective_options.some(
@@ -815,8 +681,8 @@
       !is_from_options &&
       [true, `append`].includes(allow_user_options) &&
       (has_search_text || from_paste)
-    const check_label = duplicates === `case-insensitive` || !is_from_options
-    // closure so the guard can be re-evaluated after an async on_create resolves
+    const check_label = lower_dupes || !is_from_options
+    // by key, not reference: Svelte proxies break identity. Re-evaluated after on_create.
     const is_dupe = () =>
       duplicates !== true &&
       (selected_keys_set.has(key(option_to_add)) ||
@@ -838,43 +704,34 @@
         const sample = effective_options[0] ?? options[0] ?? selected[0]
         const trimmed = label_text.trim()
         const num = Number(trimmed)
+        const is_number =
+          typeof sample === `number` && Number.isFinite(num) && String(num) === trimmed
         option_to_add = (
-          is_object(sample)
-            ? { label: label_text }
-            : typeof sample === `number` &&
-                trimmed !== `` &&
-                Number.isFinite(num) &&
-                String(num) === trimmed
-              ? num
-              : label_text
+          is_object(sample) ? { label: label_text } : is_number ? num : label_text
         ) as Option
       }
-      // Fire on_create — return false to reject, return Option to transform
       if (creating_option) return // an async on_create is already pending
+      // false rejects the option, an option replaces it
       type CreateResult = false | Option | undefined
-      let oncreate_result: CreateResult
-      let was_async = false
+      let created: CreateResult
       try {
-        const raw_result = on_create?.({ option: option_to_add })
+        const result = on_create?.({ option: option_to_add })
         // await thenables, not just native Promises, else a non-native promise gets added
         // as an option object
-        if (typeof (raw_result as PromiseLike<unknown>)?.then === `function`) {
-          was_async = true
-          creating_option = true
-          oncreate_result = await (raw_result as PromiseLike<CreateResult>)
-        } else oncreate_result = raw_result as CreateResult
+        creating_option = typeof (result as PromiseLike<unknown>)?.then === `function`
+        created = (creating_option ? await result : result) as CreateResult
       } catch (error) {
         // sync throws too: this function is async, so an uncaught throw would surface as an
         // unhandled rejection in non-awaiting event handlers
-        const failure = was_async ? `promise rejected` : `threw`
+        const failure = creating_option ? `promise rejected` : `threw`
         console.error(`MultiSelect: on_create ${failure}:`, error)
         return
       } finally {
-        if (was_async) creating_option = false
+        creating_option = false
       }
-      if (oncreate_result === false) return
-      if (is_non_empty_option(oncreate_result)) option_to_add = oncreate_result
-      // Transformations and consumer callbacks can change identity or selection synchronously too.
+      if (created === false) return
+      if (is_non_empty_option(created)) option_to_add = created
+      // even a synchronous callback can change the option's identity or the selection
       if (at_max_capacity() || is_dupe()) return
     }
 
@@ -964,8 +821,8 @@
 
   let suppress_next_focus_open = false
 
-  // the removal unmounts the button that ran it, dropping focus to <body>. Hand focus back
-  // to the input, but only once Svelte has flushed and only if it was genuinely lost.
+  // a handler that unmounts its own button drops focus to <body>: hand it back to the input
+  // once Svelte has flushed
   const with_focus_rescue = (handler: (event: Event) => void) => (event: Event) => {
     const button = event.currentTarget
     handler(event)
@@ -977,7 +834,7 @@
   }
 
   function focus_input_without_open(only_if_internal = false) {
-    const focus_is_internal = focus_within(outer_div) || focus_within(options_list_el)
+    const focus_is_internal = focus_within(outer_div) || focus_within(view.list)
     if (!input || is_active_element(input) || (only_if_internal && !focus_is_internal))
       return
     suppress_next_focus_open = true
@@ -1003,14 +860,14 @@
     }
   }
 
-  // a disabled control has no open list, so no row stays clickable. Disabling closes it
-  // (on_close hears it once) and moves focus out, else a focused select-all row or group
-  // button still takes Enter/Space through the fade-out. A later open=true, even from
-  // on_close, is shut silently by the second effect, so the two can't ping-pong.
+  // Disabling closes the list (on_close hears it once) and moves focus out, else a focused
+  // select-all row or group button still takes Enter/Space through the fade-out. A later
+  // open=true, even from on_close, is shut silently by the second effect, so the two can't
+  // ping-pong.
   $effect(() => {
     if (!disabled) return
     untrack(() => {
-      if (focus_within(options_list_el)) focusable(deep_active_element())?.blur()
+      if (focus_within(view.list)) focusable(deep_active_element())?.blur()
       close_dropdown(`disabled`)
     })
   })
@@ -1042,13 +899,11 @@
 
   function handle_dropdown_after_select() {
     const reached_max = selected.length >= (max_select ?? Infinity)
-    const window_width = globalThis.innerWidth
+    const { innerWidth: window_width } = globalThis
     const should_close =
-      close_dropdown_on_select === true ||
-      close_dropdown_on_select === `retain-focus` ||
-      (close_dropdown_on_select === `if-mobile` &&
-        window_width &&
-        window_width < breakpoint)
+      close_dropdown_on_select === `if-mobile`
+        ? window_width && window_width < breakpoint
+        : close_dropdown_on_select
     if (reached_max || should_close) {
       close_dropdown(`select`, close_dropdown_on_select === `retain-focus`)
     } else input?.focus()
@@ -1067,8 +922,7 @@
       if (allow_user_options && resolved_create_msg) {
         return { type: `create`, msg: resolved_create_msg }
       }
-      // an empty list gets the message even without a query (e.g. a faceted filter whose
-      // loader returns nothing), once external `loading` settles too. matching, not
+      // also without a query, e.g. when a loader returns nothing. matching, not
       // rendered_options: matches hidden in collapsed groups still exist.
       return !load_error && !loading && matching.length === 0 && msg.no_matches
         ? { type: `no-match`, msg: msg.no_matches }
@@ -1082,22 +936,19 @@
   )
 
   // === Keyboard and pointer handlers ===
-  async function handle_arrow_navigation(direction: 1 | -1, event?: KeyboardEvent) {
-    if (range_select) {
-      // anchors on the pre-move position, so an unmodified navigation drops the anchor and
-      // the next Shift+Arrow extends from the cursor, not a range navigated away from
-      if (!event?.shiftKey) range_anchor = null
-      else if (range_anchor === null && active_option) {
-        range_anchor = { option: active_option, idx: active_index }
-      }
-    }
+  async function handle_arrow_navigation(event: KeyboardEvent) {
+    // anchors on the pre-move position, so an unmodified navigation drops the anchor and
+    // the next Shift+Arrow extends from the cursor, not a range navigated away from
+    if (!event.shiftKey) range_anchor = null
+    else if (range_select && range_anchor === null && active_option)
+      range_anchor = { option: active_option, idx: active_index }
 
     if (
       keyboard_expands_collapsed_groups &&
       collapsible_groups &&
       collapsed_groups.size > 0
     ) {
-      set_groups_collapsed(group_names(grouped_options, true), false)
+      view.expand_matching()
       await tick()
     }
 
@@ -1111,27 +962,21 @@
     active_index = next_option_index(
       rendered_options,
       active_index,
-      direction,
+      event.key === `ArrowUp` ? -1 : 1,
       has_user_message,
     )
     if (active_index === null) return
 
     is_user_message_active = has_user_message && active_index === rendered_options.length
-    active_option = is_user_message_active
-      ? null
-      : (rendered_options[active_index] ?? null)
+    active_option = rendered_options[active_index] ?? null
 
     // keyboard navigation only, not mouse hover. Runs before the auto-scroll tick,
     // during which a repeated key press would already have moved the active option.
     on_activate?.({ option: active_option, index: active_index })
-    if (event?.shiftKey && range_select && active_option)
+    if (event.shiftKey && range_select && active_option)
       handle_option_interact(active_option, event, active_index)
 
-    if (auto_scroll) {
-      reveal_active_row()
-      await tick()
-      options_list_el?.querySelector(`li.active`)?.scrollIntoView({ block: `nearest` })
-    }
+    if (auto_scroll) await view.scroll_to_active()
   }
 
   // keydown on the search input; option/header rows use if_enter_or_space instead
@@ -1144,45 +989,33 @@
     const clear_enabled = !input_display && selected.length > 0 && !search_text
     const chip_navigation_enabled = chip_display && clear_enabled
 
-    if (
-      run_hotkeys(
-        event,
+    const hotkeys: [keyof typeof effective_shortcuts, boolean, (event: Event) => void][] =
+      [
         [
-          {
-            keys: effective_shortcuts.select_all ?? [],
-            disabled:
-              !select_all_option ||
-              !multi_select ||
-              matching_scope_unavailable ||
-              select_all_candidates.length === 0,
-            handler: select_all,
-          },
-          {
-            keys: effective_shortcuts.clear_all ?? [],
-            disabled: !clear_enabled,
-            handler: remove_all,
-          },
-          {
-            keys: effective_shortcuts.open ?? [],
-            disabled: open,
-            handler: () => open_dropdown(event, true, true, `shortcut`),
-          },
-          {
-            keys: effective_shortcuts.close ?? [],
-            disabled: !open,
-            handler: () => close_and_clear(`shortcut`),
-          },
-        ].map(({ handler, ...binding }) => ({
-          ...binding,
-          allow_in_inputs: true,
-          handler: () => {
-            event.stopPropagation()
-            handler(event)
-          },
-        })),
-      )
+          `select_all`,
+          Boolean(select_all_option) &&
+            multi_select &&
+            !matching_scope_unavailable &&
+            select_all_candidates.length > 0,
+          select_all,
+        ],
+        [`clear_all`, clear_enabled, remove_all],
+        [`open`, !open, () => open_dropdown(event, true, true, `shortcut`)],
+        [`close`, open, () => close_and_clear(`shortcut`)],
+      ]
+    const ran_hotkey = run_hotkeys(
+      event,
+      hotkeys.map(([shortcut, enabled, handler]) => ({
+        keys: effective_shortcuts[shortcut] ?? [],
+        disabled: !enabled,
+        allow_in_inputs: true,
+        handler: () => {
+          event.stopPropagation()
+          handler(event)
+        },
+      })),
     )
-      return
+    if (ran_hotkey) return
 
     if (
       highlighted_idx !== null &&
@@ -1190,7 +1023,7 @@
     )
       highlighted_idx = null
 
-    // Keep the dropdown available when tabbing forward to its Retry button.
+    // Keep the dropdown open when tabbing forward to its Retry button
     if (event.key === `Tab` && load_error && !event.shiftKey) return
     if (event.key === `Escape` || event.key === `Tab`) {
       // a closed dropdown has nothing to dismiss, so the key belongs to the enclosing pane.
@@ -1199,8 +1032,7 @@
       close_and_clear(event.key === `Escape` ? `escape` : `tab`)
     } else if (event.key === `Enter`) {
       event.stopPropagation()
-      event.preventDefault() // prevent enter key from triggering form submission
-
+      event.preventDefault() // else it submits the form
       // != null (not truthiness) so a falsy numeric option like 0 can be selected via Enter
       if (open && active_option != null) {
         if (is_disabled(active_option)) return
@@ -1222,7 +1054,7 @@
       event.stopPropagation()
       event.preventDefault()
       if (!open) open_dropdown(event, false)
-      await handle_arrow_navigation(event.key === `ArrowUp` ? -1 : 1, event)
+      await handle_arrow_navigation(event)
     } else if (event.key === `Backspace` && chip_navigation_enabled) {
       event.stopPropagation()
       if (can_remove) {
@@ -1230,10 +1062,8 @@
         const target_idx = prev_highlighted ?? selected.length - 1
         const target = selected[target_idx]
         if (target !== undefined) remove(target, event, target_idx)
-        if (prev_highlighted !== null) {
-          highlighted_idx =
-            selected.length === 0 ? null : Math.min(prev_highlighted, selected.length - 1)
-        }
+        if (prev_highlighted !== null && selected.length > 0)
+          highlighted_idx = Math.min(prev_highlighted, selected.length - 1)
       }
     }
   }
@@ -1242,7 +1072,6 @@
     event.stopPropagation()
     highlighted_idx = null
 
-    // keep the first min_select items (all removed when min_select is null)
     const keep_count = min_select ?? 0
     const removed_options = selected.slice(keep_count)
     if (removed_options.length === 0) return
@@ -1251,7 +1080,6 @@
     commit_bulk_removal(selected.slice(0, keep_count), removed_options)
   }
 
-  // shared by remove_all and toggle_selection
   function commit_bulk_removal(kept: Option[], removed: Option[]) {
     set_selection(kept)
     announce(msg.options_removed(removed.length))
@@ -1273,32 +1101,11 @@
     return added
   }
 
-  // used by select_all and group select
-  function batch_add_options(options_to_add: Option[], scope?: SelectAllScope) {
-    const added = apply_bulk_add(options_to_add)
-    if (added.length > 0) {
-      on_select_all?.({ options: added, scope })
-      on_change?.({ options: selected, type: `select_all` })
-    }
-  }
-
   function get_unique_bulk_options(options_to_filter: Option[]): Option[] {
     if (duplicates === true) {
-      const remaining_selected = new Map(
-        [...selected_option_counts].map(([option_key, label_counts]) => [
-          option_key,
-          new Map(label_counts),
-        ]),
-      )
-      return options_to_filter.filter((option_item) => {
-        if (is_disabled(option_item)) return false
-        const label_counts = remaining_selected.get(key(option_item))
-        const label = get_label(option_item)
-        const count = label_counts?.get(label) ?? 0
-        if (count === 0) return true
-        label_counts?.set(label, count - 1)
-        return false
-      })
+      // each selected occurrence stands for one candidate
+      const unclaimed = option_bag(selected)
+      return options_to_filter.filter((opt) => !is_disabled(opt) && !unclaimed.take(opt))
     }
     const seen_keys = new Set(selected_keys_set)
     const seen_labels = new Set(selected_labels_set)
@@ -1332,27 +1139,20 @@
   const select_all = (event: Event) =>
     toggle_selection(select_all_candidates, select_all_deselects, event, select_all_scope)
 
-  function get_select_all_disabled_title(
-    max_reached: boolean,
-    all_selectable_selected: boolean,
-  ) {
-    // the prop wins even when the matching scope is unavailable: returning that message
-    // first meant `null` couldn't suppress the title and nothing could replace it
+  function get_select_all_disabled_title() {
     if (select_all_disabled_title === null) return ``
-    // `max_reached` already implies a non-null max_select; the check re-narrows it for the label
+    const max_reached = at_max_capacity()
     const default_title = matching_scope_unavailable
       ? msg.matching_scope_unavailable
-      : max_reached && max_select !== null && !all_selectable_selected
+      : max_select !== null && max_reached && !all_candidates_selected
         ? msg.max_select_reached(max_select)
         : msg.all_options_selected
-    // the callback also gets the state behind `default_title`, so it can tell the three
-    // disabled reasons apart or wrap the default instead of rebuilding it
     return typeof select_all_disabled_title === `function`
       ? select_all_disabled_title({
           max_reached,
           max_select,
           selected_count: selected.length,
-          all_selectable_selected,
+          all_selectable_selected: all_candidates_selected,
           matching_scope_unavailable,
           default_title,
         })
@@ -1369,25 +1169,22 @@
     scope?: SelectAllScope,
   ) {
     event.stopPropagation()
-    if (!deselect) return batch_add_options(targets, scope)
-    const keys_to_remove = new Set(targets.map((opt) => key(opt)))
-    const identities_to_remove = duplicates === true ? count_options(targets) : null
-    const is_match = (opt: Option) =>
-      duplicates === true
-        ? (identities_to_remove?.get(key(opt))?.has(get_label(opt)) ?? false)
-        : keys_to_remove.has(key(opt))
-    const max_removals =
-      min_select === null ? Infinity : Math.max(0, selected.length - min_select)
-    let n_protected = Math.max(0, selected.filter(is_match).length - max_removals)
-    const removed: Option[] = []
-    const kept: Option[] = []
-    for (const opt of selected) {
-      if (!is_match(opt)) kept.push(opt)
-      else if (n_protected > 0) {
-        n_protected -= 1
-        kept.push(opt)
-      } else removed.push(opt)
+    if (!deselect) {
+      const added = apply_bulk_add(targets)
+      if (added.length === 0) return
+      on_select_all?.({ options: added, scope })
+      on_change?.({ options: selected, type: `select_all` })
+      return
     }
+    const target_keys = new Set(targets.map((opt) => key(opt)))
+    const target_bag = option_bag(duplicates === true ? targets : [])
+    const is_match = (opt: Option) =>
+      duplicates === true ? target_bag.has(opt) : target_keys.has(key(opt))
+    const matched = selected.filter(is_match)
+    const max_removals = selected.length - (min_select ?? 0)
+    let n_protected = Math.max(0, matched.length - max_removals)
+    const removed = matched.slice(n_protected)
+    const kept = selected.filter((opt) => !is_match(opt) || n_protected-- > 0)
     if (removed.length > 0) commit_bulk_removal(kept, removed)
   }
 
@@ -1409,28 +1206,27 @@
     event: Event,
     target_idx_hint?: number | null,
   ): boolean {
-    if (!multi_select) return false
-    const visible_options = range_navigable_options
-    // the hint indexes the dropdown rows, an order-preserving subsequence, so the real
-    // position is at or after it; searching forward keeps indistinguishable rows on the
-    // clicked occurrence. Scan back only if the hint overshot.
-    const index_of = (option_to_find: Option, hint?: number | null): number => {
-      const from = Math.min(hint ?? 0, visible_options.length)
-      const match = (idx: number) => is_same_option(visible_options[idx], option_to_find)
-      for (let idx = from; idx < visible_options.length; idx++) if (match(idx)) return idx
-      for (let idx = from - 1; idx >= 0; idx--) if (match(idx)) return idx
-      return -1
-    }
     // a row past max_options or gone from the list can't be a range endpoint; report it
     // unhandled so the caller still does a plain add rather than swallowing the click
-    if (!rendered_options.some((item) => is_same_option(item, target))) return false
-    const target_idx = index_of(target, target_idx_hint)
-    if (target_idx === -1) return false
+    if (!multi_select || !rendered_options.some((item) => is_same_option(item, target)))
+      return false
+    // includes a selected anchor that has left the dropdown
+    const visible_options = view.keyboard_order(searched_options)
+    // the hint indexes the dropdown rows, an order-preserving subsequence, so the real
+    // position is at or after it: that keeps indistinguishable rows on the clicked
+    // occurrence. Look before it only if the hint overshot.
+    const index_of = (option_to_find: Option, hint?: number | null): number => {
+      const matches = visible_options.flatMap((item, idx) =>
+        is_same_option(item, option_to_find) ? [idx] : [],
+      )
+      return matches.find((idx) => idx >= (hint ?? 0)) ?? matches.at(-1) ?? -1
+    }
     const anchor_idx = range_anchor ? index_of(range_anchor.option, range_anchor.idx) : -1
-    if (anchor_idx < 0) {
+    if (anchor_idx === -1) {
       range_anchor = null
       return false
     }
+    const target_idx = index_of(target, target_idx_hint)
     event.stopPropagation()
     const candidates = visible_options.slice(
       Math.min(anchor_idx, target_idx),
@@ -1465,18 +1261,16 @@
       if (can_remove) remove(opt, event)
     } else void add(opt, event)
     if (!range_select) return
-    // anchor only on an add that landed: a rejected add or a toggle-off leaves no sensible
-    // anchor, and a later Shift+click would extend from a stale position. max_select===1
-    // replaces without growing `selected`, but multi_select is false there anyway.
+    // anchor only on an add that landed: after a rejected add or a toggle-off, a later
+    // Shift+click would extend from a stale position
     range_anchor =
       selected.length > selected_before ? { option: opt, idx: option_idx ?? null } : null
   }
 
   // === Drag, input, and paste handlers ===
   let drag_idx: number | null = $state(null)
-  // chip index captured on dragstart, the authoritative drag source: a drop whose
-  // text/plain doesn't match a drag started on THIS instance is foreign (page text, a chip
-  // from another MultiSelect) and must not reorder
+  // chip index captured on dragstart: a drop whose text/plain doesn't match it is foreign
+  // (page text, a chip from another MultiSelect) and must not reorder
   let drag_start_idx: number | null = null
   const on_chip_drop = (target_idx: number) => (event: DragEvent) => {
     if (!event.dataTransfer) return
@@ -1484,8 +1278,7 @@
     // parseInt yields NaN for empty/foreign drag data; Number('') → 0 would move item 0
     // oxlint-disable-next-line unicorn/prefer-number-coercion
     const start_idx = parseInt(event.dataTransfer.getData(`text/plain`), 10)
-    // NaN/mismatched data never equals the index captured on dragstart, so foreign drops
-    // fall out here; the length check guards `selected` shrinking mid-drag
+    // the length check guards `selected` shrinking mid-drag
     if (start_idx !== drag_start_idx || start_idx >= selected.length) return
     drag_start_idx = null
     const previous = [...selected]
@@ -1508,8 +1301,6 @@
     drag_start_idx = idx
   }
 
-  let options_list_el = $state<HTMLUListElement>()
-
   // shared props for before_input/after_input
   const input_snippet_props = $derived({
     selected,
@@ -1522,37 +1313,26 @@
     search_text,
   })
 
-  // Clear the committed input-mode selection while preserving search_text as a draft
-  function clear_input_committed_selection() {
-    if (selected[0] !== undefined) commit_removal([], selected[0])
-  }
-
-  // clears before the value change so the input_committed_label → search_text sync effect
-  // can't clobber the user's draft on the same tick (ordering matters in real browsers)
+  // Clears the committed input-mode selection, keeping search_text as a draft. Runs on
+  // beforeinput, ahead of the value change, so the pre-effect syncing search_text to the
+  // committed label can't clobber the draft on the same tick (matters in real browsers).
   const handle_input_beforeinput = () => {
     show_all_input_options = false
-    if (input_committed_label !== null) clear_input_committed_selection()
+    if (input_committed_label !== null && selected[0] !== undefined)
+      commit_removal([], selected[0])
   }
 
   const handle_input_input = (event: Event) => {
-    show_all_input_options = false
     if (!open) open_dropdown(event, false, false)
-    // fallback for input events fired without beforeinput (some programmatic value
-    // setters); bind:value has already synced search_text
-    if (input_committed_label !== null && search_text !== input_committed_label) {
-      clear_input_committed_selection()
-    }
-    oninput?.(event as Parameters<NonNullable<typeof oninput>>[0])
+    // some programmatic value setters fire input without beforeinput; bind:value has
+    // already synced search_text
+    if (search_text !== input_committed_label) handle_input_beforeinput()
+    show_all_input_options = false
   }
 
-  const handle_input_focus: FocusEventHandler<HTMLInputElement> = (event) => {
+  const handle_input_focus = (event: FocusEvent) => {
     highlighted_idx = null
     if (!suppress_next_focus_open) open_dropdown(event)
-    onfocus?.(event)
-  }
-
-  const prevent_retain_focus_blur = (event: MouseEvent) => {
-    if (close_dropdown_on_select === `retain-focus`) event.preventDefault()
   }
 
   // patch input.focus() so programmatic focus also opens the dropdown
@@ -1567,9 +1347,9 @@
     return () => Reflect.deleteProperty(node, `focus`)
   }
 
-  const handle_input_blur: FocusEventHandler<HTMLInputElement> = (event) => {
-    // a portalled dropdown must not close on blur: its own clicks blur the input, and
-    // closing first breaks option selection on touch
+  const handle_input_blur = (event: FocusEvent) => {
+    // a portalled dropdown's own clicks blur the input; closing then would break selection
+    // on touch
     // https://github.com/janosh/svelte-widgets/issues/335
     if (
       !portal_params.active &&
@@ -1577,8 +1357,6 @@
         !outer_div?.contains(event.relatedTarget))
     )
       close_dropdown(`blur`)
-
-    onblur?.(event)
   }
 
   // Native onpaste stays synchronous; on_parsed_paste reports async creation completion.
@@ -1594,9 +1372,8 @@
     const rejected: Option[] = []
     const overflow: Option[] = []
     for (const [idx, parsed_option] of parsed.entries()) {
-      // `text.split(',')` yields an empty entry for a trailing separator, and `add` throws
-      // on those: the rejection would stop the loop, drop every later entry and skip
-      // `on_parsed_paste`. Count them as rejected and carry on.
+      // `text.split(',')` yields an empty entry for a trailing separator, on which `add`
+      // would throw
       const match = is_object(parsed_option)
         ? undefined
         : option_named(`${parsed_option}`)
@@ -1689,7 +1466,7 @@
   {@attach click_outside({
     disabled: !open,
     // a portalled dropdown is no longer a descendant of this div
-    inside: [options_list_el],
+    inside: [view.list],
     dismiss_on,
     callback: () => close_dropdown(`pointer`),
   })}
@@ -1783,7 +1560,9 @@
             }}
             onmouseup={(event) => event.stopPropagation()}
           >
-            {is_chip_list_expanded ? msg.show_less : msg.more_chips(hidden_chip_count)}
+            {is_chip_list_expanded
+              ? msg.show_less
+              : msg.more_chips(selected.length - visible_chips.length)}
           </button>
         </li>
       {/if}
@@ -1794,7 +1573,7 @@
       class={input_props.class}
       bind:this={input}
       {@attach patch_focus}
-      {@attach placeholder_name ? fallback_name(placeholder_name) : null}
+      {@attach placeholder_text ? fallback_name(placeholder_text) : null}
       bind:value={search_text}
       {id}
       {disabled}
@@ -1818,14 +1597,11 @@
       }, ondrop)}
       onpaste={chain_handlers(handle_paste, onpaste)}
       onbeforeinput={chain_handlers(handle_input_beforeinput, onbeforeinput)}
-      oninput={handle_input_input}
+      oninput={chain_handlers(handle_input_input, oninput)}
       onmouseup={chain_handlers(open_dropdown, onmouseup)}
-      onkeydown={(event) => {
-        handle_keydown(event) // internal logic first, then forwarded handler
-        onkeydown?.(event)
-      }}
-      onfocus={handle_input_focus}
-      onblur={handle_input_blur}
+      onkeydown={chain_handlers(handle_keydown, onkeydown)}
+      onfocus={chain_handlers(handle_input_focus, onfocus)}
+      onblur={chain_handlers(handle_input_blur, onblur)}
     />
     {@render after_input?.(input_snippet_props)}
   </ul>
@@ -1902,19 +1678,21 @@
       role="listbox"
       aria-multiselectable={multi_select}
       aria-disabled={disabled ? `true` : null}
-      bind:this={options_list_el}
-      bind:clientHeight={client_height}
+      bind:this={view.list}
+      bind:clientHeight={view.client_height}
       onscroll={(event) => {
-        scroll_top = event.currentTarget.scrollTop
+        view.scroll_top = event.currentTarget.scrollTop
         loader.on_scroll(event)
       }}
-      onmousedown={prevent_retain_focus_blur}
+      onmousedown={(event) => {
+        // pressing a row must not blur the input
+        if (close_dropdown_on_select === `retain-focus`) event.preventDefault()
+      }}
     >
       {#if select_all_option && effective_options.length > 0 && multi_select}
-        {@const max_reached = max_select !== null && selected.length >= max_select}
         {@const row_disabled =
           !select_all_deselects &&
-          (max_reached || matching_scope_unavailable || all_candidates_selected)}
+          (at_max_capacity() || matching_scope_unavailable || all_candidates_selected)}
         <li
           {...li_select_all_props}
           class={[`select-all`, li_select_all_props.class, { disabled: row_disabled }]}
@@ -1923,9 +1701,7 @@
           role="option"
           aria-selected={selected.length > 0 && all_candidates_selected}
           aria-disabled={row_disabled || undefined}
-          title={row_disabled
-            ? get_select_all_disabled_title(max_reached, all_candidates_selected)
-            : null}
+          title={row_disabled ? get_select_all_disabled_title() : null}
           tabindex={row_disabled ? -1 : 0}
         >
           {select_all_deselects
@@ -1938,35 +1714,35 @@
       <!-- option <li> shared by the virtual and non-virtual render paths. flat_idx comes in
         positionally so duplicate option values still get unique ids/posinset/hover indices -->
       {#snippet option_li(option_item: Option, flat_idx: number, group: string | null)}
-        {@const view = get_option_view(option_item)}
+        {@const row = option_row(option_item)}
         {@const is_selected = is_row_selected(option_item)}
-        {@const is_active = is_active_idx(flat_idx)}
+        {@const is_active = view.is_active(flat_idx)}
         <li
           {...li_option_props}
           id="{base_id}-opt-{flat_idx}"
           onclick={(event) => handle_option_interact(option_item, event, flat_idx)}
-          title={view.disabled
-            ? view.disabled_title
-            : (is_selected && view.selected_title) || view.title || li_option_props.title}
+          title={row.disabled
+            ? row.disabled_title
+            : (is_selected && row.selected_title) || row.title || li_option_props.title}
           class:selected={is_selected}
           class:active={is_active}
-          class:disabled={view.disabled}
+          class:disabled={row.disabled}
           class={[li_option_props.class, is_active && li_active_option_class]}
           onmousemove={() => {
-            if (view.disabled) return
+            if (row.disabled) return
             // release the user-message row so it cannot pin active_index
             is_user_message_active = false
             active_index = flat_idx
           }}
           role="option"
           aria-selected={is_selected ? `true` : `false`}
-          aria-disabled={view.disabled ? `true` : undefined}
+          aria-disabled={row.disabled ? `true` : undefined}
           aria-describedby={group_id(base_id, group)}
           aria-posinset={flat_idx + 1}
-          aria-setsize={rendered_options.length}
-          style={view.style}
-          style:height={row_height}
-          style:box-sizing={row_height && `border-box`}
+          aria-setsize={view.navigable.length}
+          style={row.style}
+          style:height={view.row_height}
+          style:box-sizing={view.row_height && `border-box`}
           onkeydown={if_enter_or_space((event) =>
             handle_option_interact(option_item, event, flat_idx),
           )}
@@ -1990,7 +1766,7 @@
               idx: flat_idx,
               selected: is_selected,
               active: is_active,
-              disabled: view.disabled ?? false,
+              disabled: row.disabled ?? false,
             })}
           {:else}
             {@render render_label(option_item, flat_idx, `option`)}
@@ -2008,8 +1784,7 @@
         {@const handle_toggle = (event: Event) => {
           // the collapse button sits inside the header, whose own click also toggles
           event.stopPropagation()
-          if (collapsible_groups)
-            set_groups_collapsed([group_name], !collapsed_groups.has(group_name))
+          if (collapsible_groups) view.toggle_group(group_name)
         }}
         <!-- Keep the header presentational. Focus and ARIA belong on the nested button,
              and options cite only the group name, without the count or controls. -->
@@ -2019,8 +1794,8 @@
           class:collapsible={collapsible_groups}
           class:sticky={sticky_group_headers}
           role="presentation"
-          style:height={row_height}
-          style:box-sizing={row_height && `border-box`}
+          style:height={view.row_height}
+          style:box-sizing={view.row_height && `border-box`}
           onclick={handle_toggle}
         >
           <span hidden id={group_id(base_id, group_name)}>{msg.group(group_name)}</span>
@@ -2062,7 +1837,7 @@
           {/if}
         </li>
       {/snippet}
-      <OptionRows {base_id} describe={msg.group} {rows} window={viewport}>
+      <OptionRows {base_id} describe={msg.group} rows={view.rows} window={view.window}>
         {#snippet children(row)}
           {#if row.kind === `option`}
             {@render option_li(row.option, row.flat_idx, row.group)}
@@ -2228,7 +2003,7 @@
     cursor: pointer;
     outline: none;
     padding: 0;
-    margin: 0; /* CSS reset */
+    margin: 0;
     margin-inline-start: 2pt;
   }
   :is(div.multiselect button.default-icon) {
@@ -2237,7 +2012,6 @@
   }
   :is(div.multiselect button.remove-all) {
     margin: 0 2pt;
-    padding: 0;
   }
   :is(div.multiselect button.remove-all:not(.default-icon)) {
     border-radius: 3pt;
@@ -2268,7 +2042,7 @@
     border: none;
     outline: none;
     background: none;
-    /* this + next line fix https://github.com/janosh/svelte-widgets/issues/12 */
+    /* flex + min-width fix https://github.com/janosh/svelte-widgets/issues/12 */
     flex: 1;
     min-width: 2em;
     /* ensure input uses text color and not --sms-selected-text-color */
@@ -2303,7 +2077,7 @@
     opacity: 0;
     pointer-events: none;
   }
-  /* :where() so class props (ul_options_class, li_option_class, li_user_msg_class) win */
+  /* :where() so classes from ul_options_props, li_option_props etc. win */
   :where(ul.options) {
     list-style: none;
     /* float manages top/left/width/position while portalled and open; these are the
@@ -2362,7 +2136,6 @@
     border-inline-start: 1px solid transparent;
   }
   :where(ul.options .user-msg) {
-    /* block so vertical padding applies to the span */
     display: block;
     /* tracks ul.options > li so this row is no taller than an option */
     padding: 2pt 2ex;
@@ -2398,7 +2171,6 @@
     margin-inline-end: 6px;
     accent-color: var(--sms-active-color, cornflowerblue);
   }
-  /* :where() — has the li_select_all_class prop */
   :where(ul.options > li.select-all) {
     border-bottom: var(
       --sms-select-all-border-bottom,
@@ -2426,7 +2198,6 @@
       )
     );
   }
-  /* :where() — has the li_group_header_class prop */
   :where(ul.options > li.group-header) {
     display: flex;
     align-items: center;
@@ -2453,16 +2224,18 @@
       light-dark(rgba(0, 0, 0, 0.05), rgba(255, 255, 255, 0.05))
     );
   }
-  /* the chevron is a real button now, so it needs the <li>'s own look, not a control's */
+  /* a portalled list is outside div.multiselect, whose buttons are reset above */
+  :is(ul.options > li.group-header button:is(.group-select-all, .group-collapse-toggle)) {
+    border: none;
+    background: transparent;
+    cursor: pointer;
+  }
   :is(ul.options > li.group-header button.group-collapse-toggle) {
     display: flex;
     align-items: center;
     margin-inline-start: auto;
     padding: 0;
-    border: none;
-    background: none;
     color: inherit;
-    cursor: pointer;
   }
   :is(ul.options > li.group-header .group-label) {
     flex: 1;
@@ -2499,9 +2272,6 @@
     font-weight: normal;
     text-transform: none;
     color: var(--sms-active-color, cornflowerblue);
-    background: transparent;
-    border: none;
-    cursor: pointer;
     padding: 2pt 4pt;
     margin-inline-start: 8pt;
     border-radius: 3pt;
@@ -2523,7 +2293,6 @@
   :global(::highlight(sms-search-matches)) {
     color: light-dark(#1a8870, #6cc9a8);
   }
-  /* infinite-scroll loading indicator */
   :is(ul.options > li.loading-more) {
     display: flex;
     justify-content: center;

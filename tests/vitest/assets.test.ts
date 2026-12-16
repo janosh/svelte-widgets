@@ -18,6 +18,14 @@ const transform = async (content: string, filename = `/src/page.svelte`) => {
 }
 
 describe(`asset imports`, () => {
+  test.each([
+    `<Img src="./a.png" /><abbr title="./b.png">b</abbr>`,
+    `<script>let { a } = $props()</script>{a}`,
+    `<a href="/page">x</a>`,
+  ])(`leaves a component without local assets as is: %s`, async (source) => {
+    expect((await transform(source)).code).toBe(source)
+  })
+
   test.each([`%FF`, `%C3`, `%E2%82`])(
     `rejects malformed UTF-8 with asset and source context: %s`,
     async (encoded) => {

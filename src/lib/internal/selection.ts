@@ -11,3 +11,6 @@ export function selection_values<Value>(
     `Selection mode=${mode} received incompatible value=${JSON.stringify(value)}`,
   )
 }
+
+export const toggle_value = <Value>(values: readonly Value[], value: Value): Value[] =>
+  values.includes(value) ? values.filter((entry) => entry !== value) : [...values, value]

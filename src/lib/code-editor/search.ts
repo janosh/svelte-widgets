@@ -83,8 +83,8 @@ export function* iterate_editor_matches(
     if (equal(characters[matched], characters[idx])) matched += 1
     prefixes[idx] = matched
   }
-  const starts = new Float64Array(characters.length)
-  const preceding_words = new Uint8Array(whole_word ? characters.length : 0)
+  // Whether a word character precedes each of the last `characters.length` characters
+  const after_word = new Uint8Array(characters.length)
   const word_char = new RegExp(`^${WORD_CHAR}`, `u`)
   // A match can start before `limit` and end up to one query length after it.
   const scan_end = Math.min(model.length, limit + query.length)
@@ -103,25 +103,21 @@ export function* iterate_editor_matches(
     const text = model.slice(cursor, Math.min(model.length, boundary + 3))
     for (const character of text) {
       if (cursor >= boundary) break
-      const ring_idx = character_idx % characters.length
-      starts[ring_idx] = cursor
-      if (whole_word) {
-        preceding_words[ring_idx] = Number(previous_word)
-        previous_word = word_char.test(character)
-      }
+      after_word[character_idx % characters.length] = Number(previous_word)
+      previous_word = whole_word && word_char.test(character)
       cursor += character.length
       character_idx += 1
       while (matched > 0 && !equal(characters[matched], character))
         matched = prefixes[matched - 1]
       if (equal(characters[matched], character)) matched += 1
       if (matched !== characters.length) continue
-      const start_idx = (character_idx - characters.length) % characters.length
-      const from = starts[start_idx]
+      const from = cursor - query.length // case folding keeps every character's length
       if (from >= limit) return
+      const local_end = cursor - window_from
       if (
         whole_word &&
-        (preceding_words[start_idx] ||
-          word_char.test(text.slice(cursor - window_from, cursor - window_from + 2)))
+        (after_word[character_idx % characters.length] ||
+          word_char.test(text.slice(local_end, local_end + 2)))
       ) {
         matched = prefixes[matched - 1]
       } else {

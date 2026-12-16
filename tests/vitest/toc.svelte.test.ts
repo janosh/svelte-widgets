@@ -143,6 +143,32 @@ afterEach(() => {
   Object.defineProperty(style_prototype, `cssText`, css_text_property)
 })
 
+// `bind:headings` to a non-`$state` variable compiles to these accessors
+test(`tracks headings a host binds to a plain variable`, async () => {
+  set_headings(3)
+  const scroll_into_view = spy_scroll_into_view()
+  let headings: HTMLHeadingElement[] = []
+  render(Toc, {
+    dynamic: true,
+    get headings() {
+      return headings
+    },
+    set headings(value) {
+      headings = value
+    },
+  })
+  await tick()
+  expect(headings.map(({ id }) => id)).toEqual([`heading-1`, `heading-2`, `heading-3`])
+  const items = document.querySelectorAll<HTMLElement>(`aside.toc li`)
+  await click(items[1])
+  expect(scroll_into_view).toHaveBeenCalledOnce()
+  expect([...items].map((item) => item.classList.contains(`active`))).toEqual([
+    false,
+    true,
+    false,
+  ])
+})
+
 // every declaration Svelte wrote for `property`, newest last
 const written_style_values = (property: string) =>
   written_css_texts

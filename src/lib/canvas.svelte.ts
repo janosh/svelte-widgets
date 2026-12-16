@@ -16,15 +16,16 @@ export function create_canvas_surface(inputs: {
   draw_overlay?: (frame: CanvasFrame) => void // overlay layer, every frame; clears itself
   repaint_deps: () => unknown // reactive values the draw code reads (rAF reads are untracked)
 }) {
-  let ctx: CanvasRenderingContext2D | null = null
-  let overlay_ctx: CanvasRenderingContext2D | null = null
+  // [base, overlay], as are the contexts
+  const canvases = () => [inputs.canvas(), inputs.overlay_canvas?.()]
+  let contexts: (CanvasRenderingContext2D | null)[] = []
   let dims = $state({ width: 0, height: 0 })
   let frame_id = 0
   let base_is_stale = false
   let disposed = false
 
   function paint(
-    context: CanvasRenderingContext2D | null,
+    context: CanvasRenderingContext2D | null | undefined,
     draw: typeof inputs.draw_overlay,
     clear = false,
   ) {
@@ -49,8 +50,8 @@ export function create_canvas_surface(inputs: {
       const redraw = base_is_stale
       base_is_stale = false
       if (!dims.width || !dims.height) return
-      if (redraw) paint(ctx, inputs.draw, true)
-      paint(overlay_ctx, inputs.draw_overlay)
+      if (redraw) paint(contexts[0], inputs.draw, true)
+      paint(contexts[1], inputs.draw_overlay)
     })
   }
 
@@ -58,8 +59,7 @@ export function create_canvas_surface(inputs: {
     if (disposed) return
     const canvas = inputs.canvas()
     if (!canvas) {
-      ctx = null
-      overlay_ctx = null
+      contexts = []
       dims = { width: 0, height: 0 }
       return
     }
@@ -80,13 +80,13 @@ export function create_canvas_surface(inputs: {
       throw new RangeError(`Canvas height must be finite and non-negative: ${height}`)
     // Assigning even an unchanged backing dimension clears the canvas.
     const [px_width, px_height] = [Math.round(width * dpr), Math.round(height * dpr)]
-    ;[ctx, overlay_ctx] = [canvas, inputs.overlay_canvas?.()].map((layer, idx) => {
+    contexts = canvases().map((layer, idx) => {
       if (!layer) return null
       layer.style.width = `${width}px`
       layer.style.height = `${height}px`
       if (layer.width !== px_width) layer.width = px_width
       if (layer.height !== px_height) layer.height = px_height
-      const existing = idx === 0 ? ctx : overlay_ctx
+      const existing = contexts[idx]
       const context = existing?.canvas === layer ? existing : layer.getContext(`2d`)
       if (context) {
         context.setTransform(dpr, 0, 0, dpr, 0, 0)
@@ -102,32 +102,26 @@ export function create_canvas_surface(inputs: {
   $effect(() => () => {
     disposed = true
     if (frame_id) cancelAnimationFrame(frame_id)
-    ctx = null
-    overlay_ctx = null
+    contexts = []
   })
 
   // CSS content dimensions stay independent of the DPR-scaled backing store.
   $effect(() => {
-    const originals = [inputs.canvas(), inputs.overlay_canvas?.()]
-      .filter((canvas) => canvas !== undefined)
-      .map(({ style }) => {
-        const { width, height, boxSizing } = style
-        style.boxSizing = `content-box`
-        return () => Object.assign(style, { width, height, boxSizing })
-      })
-    return () => {
-      for (const restore of originals) restore()
-    }
+    const originals = canvases().map((layer) => {
+      if (!layer) return undefined
+      const { width, height, boxSizing } = layer.style
+      layer.style.boxSizing = `content-box`
+      return () => Object.assign(layer.style, { width, height, boxSizing })
+    })
+    return () => originals.forEach((restore) => restore?.())
   })
 
   // Figure exports redraw each layer at export resolution instead of upscaling its bitmap
   $effect(() => {
-    const layers = [
-      [inputs.canvas(), inputs.draw],
-      [inputs.overlay_canvas?.(), inputs.draw_overlay],
-    ] as const
-    const cleanups = layers.map(([layer, draw]) =>
-      layer && draw
+    const draws = [inputs.draw, inputs.draw_overlay]
+    const cleanups = canvases().map((layer, idx) => {
+      const draw = draws[idx]
+      return layer && draw
         ? set_export_painter(layer, (target, pixel_ratio) => {
             const { width, height } = untrack(() => dims)
             target.width = Math.max(1, Math.round(width * pixel_ratio))
@@ -137,11 +131,9 @@ export function create_canvas_surface(inputs: {
             context.scale(pixel_ratio, pixel_ratio)
             draw({ ctx: context, width, height })
           })
-        : undefined,
-    )
-    return () => {
-      for (const cleanup of cleanups) cleanup?.()
-    }
+        : undefined
+    })
+    return () => cleanups.forEach((cleanup) => cleanup?.())
   })
 
   // DPR changes need a new media query even when CSS dimensions remain unchanged.
@@ -151,19 +143,15 @@ export function create_canvas_surface(inputs: {
     const observer = new ResizeObserver(resize)
     if (canvas.parentElement) observer.observe(canvas.parentElement)
     const dpr_watch = new AbortController()
+    const { signal } = dpr_watch
     const track_dpr = () => {
-      const query = globalThis.matchMedia?.(
-        `(resolution: ${globalThis.devicePixelRatio}dppx)`,
-      )
-      const listen = { once: true, signal: dpr_watch.signal }
-      query?.addEventListener(
-        `change`,
-        () => {
-          resize()
-          track_dpr()
-        },
-        listen,
-      )
+      const on_change = () => {
+        resize()
+        track_dpr()
+      }
+      globalThis
+        .matchMedia?.(`(resolution: ${globalThis.devicePixelRatio}dppx)`)
+        ?.addEventListener(`change`, on_change, { once: true, signal })
     }
     track_dpr()
     return () => {
@@ -175,7 +163,7 @@ export function create_canvas_surface(inputs: {
   })
   // Mount/height changes need sizing even without a parent resize; writes stay untracked.
   $effect(() => {
-    void [inputs.canvas(), inputs.overlay_canvas?.(), inputs.height?.()]
+    void [canvases(), inputs.height?.()]
     untrack(resize)
   })
   $effect(() => {

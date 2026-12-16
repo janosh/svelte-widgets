@@ -393,6 +393,21 @@ describe(`folding`, () => {
     expect(expanded_paths()).toEqual([``])
   })
 
+  // an unlabeled root's path is empty, and 12 items auto-fold it
+  it(`expand all and search open a folded unlabeled root`, async () => {
+    const value = Array.from({ length: 12 }, (_, idx) => ({ name: `item ${idx}` }))
+    for (const reveal of [
+      () => click(control_group(1)[0]),
+      () => type_search(`item 3`, `1 of 1`),
+    ]) {
+      const unmount = mount_tree({ value })
+      expect(node_at(`[3].name`)).toBeNull()
+      await reveal()
+      expect(node_at(`[3].name`)).toBeInstanceOf(HTMLElement)
+      await unmount()
+    }
+  })
+
   it.each([
     [`expands a collapsed`, 1, [`a.b.c`, `a.d`]],
     [`collapses an expanded`, 10, []],

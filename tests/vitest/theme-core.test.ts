@@ -10,7 +10,7 @@ import {
   type ColorScheme,
 } from '#lib/theme-core.ts'
 import { readFileSync } from 'node:fs'
-import { afterEach, describe, expect, test, vi } from 'vite-plus/test'
+import { afterEach, describe, expect, onTestFinished, test, vi } from 'vite-plus/test'
 import { next_task } from './index'
 
 const stoppers: (() => void)[] = []
@@ -96,6 +96,10 @@ describe(`is_dark_mode + watch_dark_mode`, () => {
     widget.append(canvas)
     document.body.append(widget)
     expect([is_dark_mode(canvas), is_dark_mode()]).toEqual([true, false])
+    // partial DOM shims lack the global
+    vi.stubGlobal(`ShadowRoot`, undefined)
+    onTestFinished(() => void vi.unstubAllGlobals())
+    expect(is_dark_mode(canvas)).toBe(true)
   })
 
   test(`watch_dark_mode reports the element's scheme, never on subscribe, and stops after cleanup`, async () => {
@@ -183,15 +187,26 @@ describe(`watch_theme_changes`, () => {
     },
   )
 
-  test(`a shadow host's class change reaches subscribers inside its shadow root`, async () => {
+  test(`a shadow host's class change reaches subscribers inside its shadow root or slotted into it`, async () => {
     const host = document.createElement(`div`)
     document.body.append(host)
     const inner = document.createElement(`span`)
-    host.attachShadow({ mode: `open` }).append(inner)
-    const on_change = watch(inner)
+    // light-DOM content renders, and inherits its color-scheme, inside the shadow tree's slot
+    const [wrapper, slot] = [`div`, `slot`].map((tag) => document.createElement(tag))
+    wrapper.append(slot)
+    host.attachShadow({ mode: `open` }).append(inner, wrapper)
+    const slotted = document.createElement(`p`)
+    host.append(slotted)
+    Object.defineProperty(slotted, `assignedSlot`, { value: slot }) // absent from happy-dom
+    const [on_change, on_slotted_change] = [watch(inner), watch(slotted)]
     host.classList.add(`dark`)
     await next_task()
     expect(on_change).toHaveBeenCalledOnce()
+    expect(on_slotted_change).toHaveBeenCalledOnce()
+    wrapper.style.colorScheme = `dark`
+    await next_task()
+    expect(on_change).toHaveBeenCalledOnce()
+    expect(on_slotted_change).toHaveBeenCalledTimes(2)
   })
 
   test(`the OS preference flipping notifies every subscriber until it unsubscribes`, () => {

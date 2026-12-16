@@ -57,12 +57,9 @@ const rewrite_block = (
   const lines = model.slice(block_start, block_end).split(`\n`)
   const rewrite_line = make_rewrite(lines)
   if (!rewrite_line) return null
-  let total_delta = 0
-  const next_lines = lines.map((line) => {
-    const next_line = rewrite_line(line)
-    total_delta += next_line.length - line.length
-    return next_line
-  })
+  const next_lines = lines.map(rewrite_line)
+  const insert = next_lines.join(`\n`)
+  const total_delta = insert.length - (block_end - block_start)
   if (total_delta === 0) return null
   const [first_line, next_first_line] = [lines[0], next_lines[0]]
   const next_start =
@@ -70,20 +67,19 @@ const rewrite_block = (
       ? block_start
       : block_start +
         map_rewritten_column(first_line, next_first_line, sel_start - block_start)
-  const last_line_idx = lines.length - 1
-  const [last_line, next_last_line] = [lines[last_line_idx], next_lines[last_line_idx]]
+  const [last_line = ``, next_last_line = ``] = [lines.at(-1), next_lines.at(-1)]
   const last_line_start = block_end - last_line.length
-  const next_last_line_start =
-    last_line_start + total_delta - (next_last_line.length - last_line.length)
   const next_end =
     sel_end > block_end
       ? sel_end + total_delta
-      : next_last_line_start +
+      : block_start +
+        insert.length -
+        next_last_line.length +
         map_rewritten_column(last_line, next_last_line, sel_end - last_line_start)
   return range_edit(
     block_start,
     block_end,
-    next_lines.join(`\n`),
+    insert,
     next_start,
     Math.max(next_start, next_end),
   )
@@ -95,13 +91,8 @@ export const indent_selection: BlockCommand = (state, indent) => {
     return range_edit(sel_start, sel_start, indent, sel_start + indent.length)
   return rewrite_block(state, () => (line) => (line === `` ? line : indent + line))
 }
-const dedent_width = (line: string, indent: string): number => {
-  if (line.startsWith(`\t`)) return 1
-  const unit_width = Math.max(1, indent.length)
-  let width = 0
-  while (width < unit_width && line[width] === ` `) width++
-  return width
-}
+const dedent_width = (line: string, indent: string): number =>
+  line.startsWith(`\t`) ? 1 : line.slice(0, Math.max(1, indent.length)).search(/[^ ]|$/u)
 export const dedent_selection: BlockCommand = (state, indent) =>
   rewrite_block(state, () => (line) => line.slice(dedent_width(line, indent)))
 export const toggle_line_comment: BlockCommand = (state, token) => {

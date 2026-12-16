@@ -137,6 +137,13 @@ describe(`search_text`, () => {
     [`medial sigma query`, `<p>ΟΔΟΣ</p>`, `οδος`, [`ΟΔΟΣ`, 0, `ΟΔΟΣ`, 4]],
     [`reordered combining marks`, `<p>${marks}</p>`, marks, [marks, 0, marks, 3]],
     [`only reordered marks`, `<p>${marks}</p>`, `\u0301\u0328`, [marks, 1, marks, 3]],
+    // canonical order puts the dot below before the circumflex composed into ê
+    [
+      `a mark composed into its letter`,
+      `<p>viê\u0323t</p>`,
+      `\u0302`,
+      [`viê\u0323t`, 2, `viê\u0323t`, 4],
+    ],
     // whitespace runs collapse in both the source and the query
     [`source whitespace runs`, formatted, `form submit`, [`form\n  `, 0, `submit`, 6]],
     [`a padded query`, formatted, `  Form   Submit  `, [`form\n  `, 0, `submit`, 6]],

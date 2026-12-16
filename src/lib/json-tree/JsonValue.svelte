@@ -57,7 +57,6 @@
   // Trimmed string for URL/color detection (avoids using raw whitespace in href/style);
   // non-strings trim to `` which matches neither
   const trimmed_str = $derived(value_type === `string` ? (value as string).trim() : ``)
-  const color_detected = $derived(is_css_color(trimmed_str) ? trimmed_str : null)
 
   function handle_click(event: MouseEvent) {
     event.stopPropagation()
@@ -69,19 +68,13 @@
     } else void ctx.copy_value(path, value, anchor)
   }
 
-  // Strings use custom truncation, others use format_preview
-  const display_value = $derived.by(() => {
-    if (value_type !== `string`) return format_preview(value, ctx.msg)
-    const str = value as string
-    return is_long_string && !is_expanded
-      ? `"${str.slice(0, ctx.settings.max_string_length)}..."`
-      : `"${str}"`
-  })
-
-  function toggle_expand(event: MouseEvent) {
-    event.stopPropagation()
-    is_expanded = !is_expanded
-  }
+  const display_value = $derived(
+    format_preview(
+      value,
+      ctx.msg,
+      is_expanded ? Infinity : ctx.settings.max_string_length,
+    ),
+  )
 
   // === Inline Editing ===
   let editing = $state(false)
@@ -151,8 +144,8 @@
     tabindex="-1"
     title={is_editable ? ctx.msg.edit_hint : undefined}
   >
-    {#if color_detected}
-      <span class="color-swatch" style:background={color_detected}></span>
+    {#if is_css_color(trimmed_str)}
+      <span class="color-swatch" style:background={trimmed_str}></span>
     {/if}
     {#if is_url(trimmed_str)}
       <a
@@ -172,7 +165,10 @@
       <button
         type="button"
         class="expand-btn"
-        onclick={toggle_expand}
+        onclick={(event) => {
+          event.stopPropagation()
+          is_expanded = !is_expanded
+        }}
         title={is_expanded ? ctx.msg.collapse_string : ctx.msg.show_full_string}
       >
         {is_expanded ? `▲` : `...`}
