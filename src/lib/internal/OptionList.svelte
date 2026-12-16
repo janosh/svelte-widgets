@@ -310,8 +310,9 @@
                 onclick={() => toggle_group(row.group)}
                 aria-label={msg.group(row.group)}
                 title={row.collapsed ? msg.expand_group : msg.collapse_group}
-                >{row.collapsed ? `▸` : `▾`}</button
-              >{/if}
+              >
+                {row.collapsed ? `▸` : `▾`}
+              </button>{/if}
           </li>
         {:else}
           {@const disabled_option = disabled || option_disabled(row.option)}
@@ -379,8 +380,10 @@
         onclick={() => {
           input?.focus()
           void loader.load(!loader.options.length)
-        }}>{msg.retry}</button
+        }}
       >
+        {msg.retry}
+      </button>
     </div>{/if}
 </div>
 

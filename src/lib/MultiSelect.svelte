@@ -2121,8 +2121,10 @@
         {disabled}
         onclick={with_focus_rescue(() => {
           void loader.load(!loader.options.length)
-        })}>{msg.retry}</button
+        })}
       >
+        {msg.retry}
+      </button>
     </div>
   {/if}
   <!-- live region: selection changes, else available option count while open -->

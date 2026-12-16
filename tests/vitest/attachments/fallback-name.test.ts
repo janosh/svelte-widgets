@@ -24,6 +24,25 @@ describe(`fallback_name`, () => {
     expect(attach(html).button.getAttribute(`aria-label`)).toBe(expected)
   })
 
+  it.each([
+    [`enclosing label without an id`, `<label>Pick <input></label>`, null],
+    [`label for its id`, `<label for="pick">Pick</label><input id="pick">`, null],
+    [`label for another id`, `<label for="other">Pick</label><input id="pick">`, `Copy`],
+    [`no label and no id`, `<label>Pick</label><input>`, `Copy`],
+  ])(`names an input with %s`, (_case, html, expected) => {
+    const wrapper = document.createElement(`div`)
+    wrapper.innerHTML = html
+    document.body.append(wrapper)
+    const input = wrapper.querySelector(`input`)
+    if (!input) throw new Error(`no input in ${html}`)
+    const cleanup = fallback_name(`Copy`)(input)
+    onTestFinished(() => {
+      cleanup()
+      wrapper.remove()
+    })
+    expect(input.getAttribute(`aria-label`)).toBe(expected)
+  })
+
   it(`follows content changes and removes its label on cleanup`, async () => {
     const { button, cleanup } = attach()
     button.textContent = `Copied`

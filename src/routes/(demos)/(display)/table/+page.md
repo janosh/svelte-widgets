@@ -341,8 +341,9 @@ The same interactions as above with your own markup: Shift/Cmd/Ctrl-drag adds ce
               data-row={row_idx}
               data-col={col_idx}
               class={{ numeric: col.numeric, selected: selection.has(row_idx, col_idx) }}
-              >{row[col.id] ?? `–`}</td
             >
+              {row[col.id] ?? `–`}
+            </td>
           {/each}
         </tr>
       {:else}

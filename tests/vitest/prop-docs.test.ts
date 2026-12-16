@@ -464,7 +464,7 @@ const plugin_hooks = () => {
   void configResolved.call({} as never, { root } as never)
   return {
     resolve_id: (id: string) => resolveId.call({} as never, id, undefined, {} as never),
-    load: (id: string) => load.call({} as never, id),
+    load: (id: string) => load.call({} as never, id, {} as never),
     hot_update: hotUpdate,
   }
 }

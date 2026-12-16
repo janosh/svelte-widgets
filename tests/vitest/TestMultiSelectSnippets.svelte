@@ -23,7 +23,8 @@
         data-active={active}
         data-disabled={disabled}
         data-idx={idx}
-        >{option}
+      >
+        {option}
       </span>
     {/snippet}
   </MultiSelect>
@@ -55,7 +56,8 @@
         class="user-msg-snippet"
         data-search-text={search_text}
         data-msg-type={msg_type}
-        >{msg}
+      >
+        {msg}
       </span>
     {/snippet}
     {#snippet spinner()}
@@ -70,7 +72,8 @@
         data-group={group}
         data-count={options.length}
         data-collapsed={collapsed}
-        >{group}
+      >
+        {group}
       </span>
     {/snippet}
   </MultiSelect>

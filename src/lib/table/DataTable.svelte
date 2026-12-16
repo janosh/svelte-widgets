@@ -1540,8 +1540,10 @@ itself since Safari does not focus a tapped button -->
       style="all: unset; cursor: help"
       title={html_to_text(description)}
       onclick={(event) => event.currentTarget.focus()}
-      {@attach tooltip({ touch_focus: true })}>{@html render_html(label)}</button
+      {@attach tooltip({ touch_focus: true })}
     >
+      {@html render_html(label)}
+    </button>
   {:else}
     {@html render_html(label)}
   {/if}
@@ -1664,8 +1666,9 @@ to the delegated tooltip (otherwise plain text, no extra node) -->
             <span
               class={['icon-btn', { active: open }]}
               {@attach tooltip({ content: columns_label, placement: `top` })}
-              ><Icon icon={Columns} /></span
             >
+              <Icon icon={Columns} />
+            </span>
           {/snippet}
           {#snippet toggle_label({ column })}{@html render_html(column.label)}{/snippet}
           {#snippet description({ column })}
@@ -1820,17 +1823,18 @@ to the delegated tooltip (otherwise plain text, no extra node) -->
                   class="angled-label"
                   style:rotate="-{col.label_angle}deg"
                   {@attach track_angled_label(col_id, col.label_angle)}
-                  >{@render column_label(col.label, col.description)}</span
                 >
+                  {@render column_label(col.label, col.description)}
+                </span>
               {:else}
                 {@render column_label(col.label, col.description)}
               {/if}
               {#if sorted_by}
-                <span style="font-size: 0.8em"
-                  >{sorted_by.ascending ? `↓` : `↑`}{#if sorted_by.rank}<sup
-                      >{sorted_by.rank}</sup
-                    >{/if}</span
-                >
+                <span style="font-size: 0.8em">
+                  {sorted_by.ascending ? `↓` : `↑`}{#if sorted_by.rank}<sup>
+                      {sorted_by.rank}
+                    </sup>{/if}
+                </span>
               {/if}
               {#if show_filters && col.filter !== false}
                 <ColumnFilter
@@ -2101,9 +2105,9 @@ to the delegated tooltip (otherwise plain text, no extra node) -->
           }}
         >
           {#each page_sizes as size (size)}
-            <option value={size} selected={size === page_size}
-              >{msg.page_size(size)}</option
-            >
+            <option value={size} selected={size === page_size}>
+              {msg.page_size(size)}
+            </option>
           {/each}
         </select>
       {/if}

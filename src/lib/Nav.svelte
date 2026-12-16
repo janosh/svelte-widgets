@@ -278,8 +278,10 @@
       class={[{ disabled: route.disabled }, route.class]}
       style={route.style}
       aria-disabled={route.disabled || undefined}
-      {@attach route_tooltip(route)}>{@render item_content(route)}</span
+      {@attach route_tooltip(route)}
     >
+      {@render item_content(route)}
+    </span>
   {:else}
     <a
       {...link_props}
@@ -296,8 +298,10 @@
         (event: MouseEvent) => handle_link_click(event, route),
         link_props?.onclick,
       )}
-      {@attach route_tooltip(route)}>{@render item_content(route)}</a
+      {@attach route_tooltip(route)}
     >
+      {@render item_content(route)}
+    </a>
   {/if}
 {/snippet}
 
@@ -465,9 +469,9 @@
           </div>
         </div>
       {:else}
-        <span class:align-right={route.align === `right`}
-          >{@render default_link(route)}</span
-        >
+        <span class:align-right={route.align === `right`}>
+          {@render default_link(route)}
+        </span>
       {/if}
     {/each}
     {@render children?.({ open, panel_id, routes })}

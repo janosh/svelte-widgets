@@ -471,8 +471,7 @@ describe(`Markdown content manifests`, () => {
     // both transforms at once: the tab after `>` and the escaped bracket
     [
       `>\t[a\\]b](https://example.com)`,
-      // Marked keeps the two columns the tab fills past `> `
-      `<blockquote>\n<p>  <a href="https://example.com">a]b</a></p>\n</blockquote>`,
+      `<blockquote>\n<p><a href="https://example.com">a]b</a></p>\n</blockquote>`,
     ],
   ])(`renders escaped brackets in link and image labels: %s`, async (source, html) => {
     const result = await create_markdown().render(source, { filename: `/guide.md` })

@@ -157,8 +157,10 @@
         type="button"
         aria-label={msg.dismiss}
         title={msg.dismiss}
-        onclick={() => dismiss(item.id)}>&times;</button
+        onclick={() => dismiss(item.id)}
       >
+        &times;
+      </button>
     {/if}
   </div>
 {/snippet}

@@ -272,8 +272,10 @@
               event.stopPropagation()
               void focus_node(node.id)
               toggle_expanded(node)
-            }}>{open ? `▾` : `▸`}</button
-          >{:else}<span aria-hidden="true" style="width: 1.5em"></span>{/if}
+            }}
+          >
+            {open ? `▾` : `▸`}
+          </button>{:else}<span aria-hidden="true" style="width: 1.5em"></span>{/if}
         {#if children}{@render children(node)}{:else}{node.label}{/if}
       </div>
     {/each}

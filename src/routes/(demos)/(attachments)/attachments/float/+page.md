@@ -52,9 +52,9 @@ For a dropdown whose trigger and markup you own, `anchored_popover` shows the el
     {@attach anchored_popover({ anchor: trigger, on_close: () => (open = false) })}
   >
     {#each [`apple`, `pear`, `plum`] as fruit (fruit)}
-      <button role="menuitem" onclick={() => ((picked = fruit), (open = false))}
-        >{fruit}</button
-      >
+      <button role="menuitem" onclick={() => ((picked = fruit), (open = false))}>
+        {fruit}
+      </button>
     {/each}
   </div>
 {/if}

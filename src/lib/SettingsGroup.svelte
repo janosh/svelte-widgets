@@ -30,8 +30,10 @@
 
 {#snippet heading()}
   <span class="group-title" id={title_id}>{title}</span>{#if subtitle}<span
-      class="group-subtitle">{subtitle}</span
-    >{/if}
+      class="group-subtitle"
+    >
+      {subtitle}
+    </span>{/if}
 {/snippet}
 
 {#if collapsible}

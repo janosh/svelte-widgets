@@ -221,7 +221,7 @@ describe(`Breadcrumbs`, () => {
       'aria-label': `Path`,
       class: `custom`,
       id: `trail`,
-    } as Props)
+    })
     const nav = doc_query(`nav#trail`)
     expect(nav.getAttribute(`aria-label`)).toBe(`Path`)
     expect([...nav.classList]).toEqual(expect.arrayContaining([`breadcrumbs`, `custom`]))

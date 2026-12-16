@@ -106,8 +106,8 @@
     on_error: (cause) => (error = String(cause)),
   })}
 >
-  <label
-    >{msg.choose}<input
+  <label>
+    {msg.choose}<input
       type="file"
       {accept}
       {multiple}
@@ -117,8 +117,8 @@
         event.currentTarget.value = ``
         if (incoming.length) void receive(incoming)
       }}
-    /></label
-  >
+    />
+  </label>
   {#if children}{@render children(files)}
   {:else if files.length}
     <ul>
@@ -133,8 +133,10 @@
               files = files.filter((_file, file_idx) => file_idx !== idx)
               if (!files.length) cancel()
               on_remove?.(file)
-            }}>{msg.remove}</button
+            }}
           >
+            {msg.remove}
+          </button>
         </li>
       {/each}
     </ul>

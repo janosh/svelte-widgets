@@ -19,8 +19,9 @@ The `trigger` snippet receives the event handlers and `aria-expanded`/`aria-hasp
 <label>
   Placement
   <select bind:value={placement}>
-    {#each [`top`, `right`, `bottom`, `left`] as side (side)}<option>{side}</option
-      >{/each}
+    {#each [`top`, `right`, `bottom`, `left`] as side (side)}<option>
+        {side}
+      </option>{/each}
   </select>
 </label>
 

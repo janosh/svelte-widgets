@@ -24,9 +24,9 @@
 
 {#each keep_selected_options as [mode, label] (mode)}
   <label>
-    <input type="radio" bind:group={keep_selected_in_dropdown} value={mode} /><code
-      >keep_selected_in_dropdown = {mode}</code
-    >
+    <input type="radio" bind:group={keep_selected_in_dropdown} value={mode} /><code>
+      keep_selected_in_dropdown = {mode}
+    </code>
     &nbsp; <span>{label}</span>
   </label>
 {/each}

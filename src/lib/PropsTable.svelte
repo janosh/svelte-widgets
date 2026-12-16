@@ -114,11 +114,11 @@
                   {:else if fallback}<code>{fallback}</code>{/if}
                 </td>
                 <!-- `code` spans in the source comment render as code (odd parts of the split) -->
-                <td
-                  >{#each description?.split(/`([^`]+)`/) ?? [] as part, idx (idx)}{#if idx % 2}<code
-                        >{part}</code
-                      >{:else}{part}{/if}{/each}</td
-                >
+                <td>
+                  {#each description?.split(/`([^`]+)`/) ?? [] as part, idx (idx)}{#if idx % 2}<code>
+                        {part}
+                      </code>{:else}{part}{/if}{/each}
+                </td>
               </tr>
             {/each}
           </tbody>
@@ -138,8 +138,9 @@
             {#each css_vars as { name: css_var, defaults } (css_var)}
               <li>
                 <code>{css_var}</code>
-                {#each defaults as value (value)}<small><code>{value}</code></small
-                  >{/each}
+                {#each defaults as value (value)}<small>
+                    <code>{value}</code>
+                  </small>{/each}
               </li>
             {/each}
           </ul>

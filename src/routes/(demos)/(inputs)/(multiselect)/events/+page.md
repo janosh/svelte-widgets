@@ -103,10 +103,10 @@ Logs selection, dropdown, search, activation and native input events.
     {#each events as entry}
       <article class="log-entry">
         <header class="entry-header">
-          <span
-            ><span style="color: light-dark(#999, #666)">#{entry.number}</span>
-            <span class="event-name">{entry.event}</span></span
-          >
+          <span>
+            <span style="color: light-dark(#999, #666)">#{entry.number}</span>
+            <span class="event-name">{entry.event}</span>
+          </span>
           <span class="timestamp">{entry.timestamp}</span>
         </header>
         <pre class="log-data">{entry.data}</pre>

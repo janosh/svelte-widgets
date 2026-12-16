@@ -18,8 +18,9 @@ Use it for export options, plot controls or a settings panel hanging off a widge
   <label>
     Resize
     <select bind:value={resize}>
-      {#each [`both`, `width`, `height`, `none`] as mode (mode)}<option>{mode}</option
-        >{/each}
+      {#each [`both`, `width`, `height`, `none`] as mode (mode)}<option>
+          {mode}
+        </option>{/each}
     </select>
   </label>
   <label>Persistent <Toggle bind:checked={persistent} /></label>

@@ -244,9 +244,9 @@
         </button>
       {/if}
     {:else if is_circular}
-      <span style="color: var(--jt-preview, #808080); font-style: italic"
-        >{ctx.msg.circular}</span
-      >
+      <span style="color: var(--jt-preview, #808080); font-style: italic">
+        {ctx.msg.circular}
+      </span>
     {:else}
       <JsonValue {value} {value_type} {path} />
     {/if}
@@ -301,9 +301,9 @@
               {/if}
             </span>
             <span class="colon">:</span>
-            <span style="color: var(--jt-preview, #808080); font-style: italic"
-              >{format_preview(ghost.value, ctx.msg)}</span
-            >
+            <span style="color: var(--jt-preview, #808080); font-style: italic">
+              {format_preview(ghost.value, ctx.msg)}
+            </span>
           </span>
         </div>
       {/each}

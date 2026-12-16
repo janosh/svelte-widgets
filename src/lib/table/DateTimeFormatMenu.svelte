@@ -57,8 +57,9 @@
     })}
   >
     <Icon icon={Calendar} />
-    <span id={label_id} hidden>{labels.datetime_format_for(html_to_text(col_label))}</span
-    >
+    <span id={label_id} hidden>
+      {labels.datetime_format_for(html_to_text(col_label))}
+    </span>
   </button>
   {#if open}
     <select

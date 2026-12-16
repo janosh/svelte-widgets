@@ -295,8 +295,10 @@
     onclick={() => go_to_change(direction)}
     title={label}
     type="button"
-    {@attach tooltip()}>{glyph}</button
+    {@attach tooltip()}
   >
+    {glyph}
+  </button>
 {/snippet}
 
 {#snippet gutter_cell(line_no: number | null, tone: string)}

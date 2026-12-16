@@ -70,8 +70,10 @@ A trail of levels from a root to the current page, rendered as `nav[aria-label] 
   {#snippet item({ item: crumb, current })}
     <span
       style="overflow: hidden; text-overflow: ellipsis"
-      style:font-style={current ? `italic` : null}>{crumb.label}</span
+      style:font-style={current ? `italic` : null}
     >
+      {crumb.label}
+    </span>
     <small>({crumb.count})</small>
   {/snippet}
 </Breadcrumbs>

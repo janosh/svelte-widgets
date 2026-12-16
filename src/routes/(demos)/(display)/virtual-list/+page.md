@@ -44,19 +44,21 @@ Use stable keys when filtering or reordering items. `scroll_to_index` reveals a 
   const filtered = $derived(items.filter((item) => item.name.includes(query)))
 </script>
 
-<label
-  >Filter records <input
+<label>
+  Filter records <input
     bind:value={query}
     oninput={async () => {
       await tick()
       list?.scroll_to_index(0)
     }}
-  /></label
->
+  />
+</label>
 <button
   disabled={!filtered.length}
-  onclick={() => list?.scroll_to_index(filtered.length - 1)}>Jump to last result</button
+  onclick={() => list?.scroll_to_index(filtered.length - 1)}
 >
+  Jump to last result
+</button>
 <p>{filtered.length} results</p>
 {#if filtered.length}
   <VirtualList

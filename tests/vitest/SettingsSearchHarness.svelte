@@ -31,11 +31,12 @@
       <label
         data-key="atom_radius"
         data-description="Radius multiplier for rendered atoms"
-        ><span>Atom radius</span><input type="range" /></label
       >
-      <label data-key="color_scheme" data-description="Element color palette" hidden
-        ><span>Color scheme</span><select></select></label
-      >
+        <span>Atom radius</span><input type="range" />
+      </label>
+      <label data-key="color_scheme" data-description="Element color palette" hidden>
+        <span>Color scheme</span><select></select>
+      </label>
       <!-- no data-key: nothing resets it individually, but search must still find it -->
       <label><span>Sphere segments</span><input type="number" /></label>
       <!-- a keyed wrapper whose own rows are keyed too, so the two nest -->
@@ -51,8 +52,9 @@
       <label
         data-key="rotation_damping"
         data-description="Motion inertia after releasing the pointer"
-        ><span>Damping</span><input type="range" /></label
       >
+        <span>Damping</span><input type="range" />
+      </label>
       <label
         data-key="zoom_speed"
         data-description="Pointer wheel zoom sensitivity"

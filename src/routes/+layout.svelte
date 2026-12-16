@@ -181,9 +181,10 @@
             aria-expanded={reference_open[kind]}
             aria-controls={`${reference_nav_id}-${kind}`}
             onclick={() => (reference_open[kind] = !reference_open[kind])}
-            ><span aria-hidden="true">{reference_open[kind] ? `▾` : `▸`}</span>
-            {title}</button
           >
+            <span aria-hidden="true">{reference_open[kind] ? `▾` : `▸`}</span>
+            {title}
+          </button>
           <div id={`${reference_nav_id}-${kind}`}>
             {#if reference_open[kind]}
               <ul transition:slide={{ duration: 180 }}>
@@ -191,8 +192,10 @@
                   <li>
                     <a
                       href={fragment_href(id)}
-                      onclick={(event) => jump_to_reference(event, target)}>{label}</a
+                      onclick={(event) => jump_to_reference(event, target)}
                     >
+                      {label}
+                    </a>
                   </li>
                 {/each}
               </ul>

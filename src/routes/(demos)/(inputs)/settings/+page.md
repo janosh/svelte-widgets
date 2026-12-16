@@ -59,8 +59,9 @@ Filters the rows below it as you type, hiding sections and groups without a matc
         <label data-key="color_scheme" data-description="Element color palette">
           <span>Color scheme</span>
           <select bind:value={settings.color_scheme}>
-            {#each [`Vesta`, `Jmol`, `Alloy`] as scheme (scheme)}<option>{scheme}</option
-              >{/each}
+            {#each [`Vesta`, `Jmol`, `Alloy`] as scheme (scheme)}<option>
+                {scheme}
+              </option>{/each}
           </select>
         </label>
       </SettingsSection>
@@ -233,8 +234,10 @@ A number input and a slider bound to one value, in a flex `<label>`. `min`, `max
     commit="change"
     label="Logarithmic gain"
     title="Logarithmic gain"
-    bind:value={gain}>Gain</NumberRangeInput
+    bind:value={gain}
   >
+    Gain
+  </NumberRangeInput>
 </div>
 
 <p>radius {radius}, opacity {opacity}, pressure {pressure} bar, gain {gain}</p>

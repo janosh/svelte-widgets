@@ -20,8 +20,8 @@
   }
 </script>
 
-<Heading level={2} id="command-menu-in-a-shadow-root"
-  >Command menu in a shadow root</Heading
->
+<Heading level={2} id="command-menu-in-a-shadow-root">
+  Command menu in a shadow root
+</Heading>
 
 <div id="shadow-host" {@attach in_shadow_root}></div>

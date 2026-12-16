@@ -1238,8 +1238,10 @@
     type="button"
     onclick={() => void open_search()}
     aria-label={msg.find}
-    title={`${msg.find} (Ctrl/Cmd+F)`}><Icon icon={TextSearch} /></button
+    title={`${msg.find} (Ctrl/Cmd+F)`}
   >
+    <Icon icon={TextSearch} />
+  </button>
   {#if search_panel}
     <div
       class="editor-search"
@@ -1264,24 +1266,26 @@
             }}
             onkeydown={on_search_enter((event) => find_next(event.shiftKey ? -1 : 1))}
           />
-          <span role="status"
-            >{search_matches.length
+          <span role="status">
+            {search_matches.length
               ? search_result.truncated
                 ? msg.match_position_truncated(
                     selection_past_cap ? null : current_match + 1,
                     search_matches.length,
                   )
                 : msg.match_position(current_match + 1, search_matches.length)
-              : msg.no_matches}</span
-          >
+              : msg.no_matches}
+          </span>
           {#each [-1, 1] as const as direction}
             <button
               type="button"
               aria-label={direction === -1 ? msg.previous_match : msg.next_match}
               title={direction === -1 ? `Shift+Enter / Shift+F3` : `Enter / F3`}
               disabled={!search_matches.length}
-              onclick={() => find_next(direction)}>{direction === -1 ? `↑` : `↓`}</button
+              onclick={() => find_next(direction)}
             >
+              {direction === -1 ? `↑` : `↓`}
+            </button>
           {/each}
         {:else}
           <input
@@ -1300,36 +1304,42 @@
           type="button"
           aria-label={msg.close_search}
           title="Escape"
-          onclick={close_search}>×</button
+          onclick={close_search}
         >
+          ×
+        </button>
       </div>
       {#if search_panel === `find`}
         <div>
           {#each [[`case_sensitive`, msg.match_case], [`whole_word`, msg.whole_word]] as const as [option, label]}
-            <label
-              ><input
+            <label>
+              <input
                 type="checkbox"
                 checked={search_options[option]}
                 onchange={(event) => {
                   search_options[option] = event.currentTarget.checked
                   select_nearest_match()
                 }}
-              />{label}</label
-            >
+              />{label}
+            </label>
           {/each}
           {#if !editing_disabled}
             <button
               type="button"
               aria-pressed={show_replace}
-              onclick={() => (show_replace = !show_replace)}>{msg.replace}</button
+              onclick={() => (show_replace = !show_replace)}
             >
+              {msg.replace}
+            </button>
           {/if}
           <button
             type="button"
             onclick={() => void open_line_search()}
             aria-label={msg.go_to_line}
-            title={`${msg.go_to_line} (Ctrl/Cmd+G)`}><Icon icon={Hash} /></button
+            title={`${msg.go_to_line} (Ctrl/Cmd+G)`}
           >
+            <Icon icon={Hash} />
+          </button>
         </div>
         {#if show_replace && !editing_disabled}
           <div>
@@ -1343,11 +1353,13 @@
             <button
               type="button"
               disabled={!search_matches.length}
-              onclick={replace_current}>{msg.replace}</button
+              onclick={replace_current}
             >
-            <button type="button" disabled={!search_matches.length} onclick={replace_all}
-              >{msg.replace_all}</button
-            >
+              {msg.replace}
+            </button>
+            <button type="button" disabled={!search_matches.length} onclick={replace_all}>
+              {msg.replace_all}
+            </button>
           </div>
         {/if}
       {/if}

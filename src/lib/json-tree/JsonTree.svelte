@@ -566,9 +566,9 @@
               <Icon {icon} style="width: 12px; height: 12px" />
             </button>
           {/each}
-          <span class="match-count"
-            >{msg.match_position(current_match_index + 1, sorted_matches.length)}</span
-          >
+          <span class="match-count">
+            {msg.match_position(current_match_index + 1, sorted_matches.length)}
+          </span>
         </div>
       {/if}
       <div class="controls">

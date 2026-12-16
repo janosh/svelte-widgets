@@ -240,8 +240,10 @@
             opened = true
             query = ``
             search_input?.focus()
-          }}>×</button
+          }}
         >
+          ×
+        </button>
       {/if}
     {:else}
       <button
@@ -250,8 +252,10 @@
         class="open-search"
         aria-label={msg.search}
         title={msg.search}
-        onclick={open_search}><Icon icon={Search} /></button
+        onclick={open_search}
       >
+        <Icon icon={Search} />
+      </button>
     {/if}
   </div>
   <!-- Observe the caller's rows only: observing the whole component fed its controls (clear
