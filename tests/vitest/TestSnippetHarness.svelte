@@ -22,8 +22,10 @@
         data-testid="action-snippet"
         data-state={state}
         data-disabled={disabled}
-        data-result={typeof result === `string` ? result : ``}>{state}</span
+        data-result={typeof result === `string` ? result : ``}
       >
+        {state}
+      </span>
     {/snippet}
   </ActionButton>
 {:else if props.component === `copy-button`}
@@ -44,14 +46,14 @@
   </FileDetails>
 {:else if props.component === `nav`}
   {@const { component, ...rest } = props}
-  <button data-testid="nav-external-toggle" onclick={() => (nav_open = !nav_open)}
-    >Toggle from parent</button
-  >
+  <button data-testid="nav-external-toggle" onclick={() => (nav_open = !nav_open)}>
+    Toggle from parent
+  </button>
   <Nav {...rest} bind:open={nav_open}>
     {#snippet item({ route, is_active })}
-      <span data-testid="nav-item" data-href={route.href} data-active={is_active}
-        >{route.label}</span
-      >
+      <span data-testid="nav-item" data-href={route.href} data-active={is_active}>
+        {route.label}
+      </span>
     {/snippet}
     {#snippet children({ open, panel_id, routes })}
       <div data-testid="nav-children" data-open={open} data-panel-id={panel_id}>
@@ -68,7 +70,8 @@
         data-kind={kind}
         data-index={index}
         data-total={total}
-        >{item.href}
+      >
+        {item.href}
       </span>
     {/snippet}
     {#snippet between()}

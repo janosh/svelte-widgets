@@ -1,5 +1,4 @@
 import ColumnFilter from '#lib/table/ColumnFilter.svelte'
-import type { ColumnFilterValue } from '#lib/table/types.ts'
 import { type ComponentProps, createRawSnippet, tick } from 'svelte'
 import { describe, expect, test, vi } from 'vite-plus/test'
 import source from '#lib/table/ColumnFilter.svelte?raw'
@@ -8,31 +7,16 @@ import { click, doc_query, fire_input, render } from './index'
 type Props = ComponentProps<typeof ColumnFilter>
 
 describe(`ColumnFilter`, () => {
-  // mounts with `filter` and `open` bound to returned state, like bind:filter / bind:open
-  const mount_filter = (
-    values: unknown[],
-    { open: initially_open = true, ...props }: Partial<Props> = {},
-  ) => {
-    const state = $state<{ filter?: ColumnFilterValue; open: boolean }>({
-      open: initially_open,
-    })
-    render(ColumnFilter, {
+  // mounts open, with every prop bound to the returned state
+  const mount_filter = (values: unknown[], props: Partial<Props> = {}) => {
+    const state = $state<Props>({
       column: `Score`,
       values: () => values,
+      open: true,
+      filter: undefined,
       ...props,
-      get filter() {
-        return state.filter
-      },
-      set filter(filter: ColumnFilterValue | undefined) {
-        state.filter = filter
-      },
-      get open() {
-        return state.open
-      },
-      set open(open: boolean) {
-        state.open = open
-      },
     })
+    render(ColumnFilter, state)
     return state
   }
   const trigger = () => doc_query<HTMLButtonElement>(`.column-filter-trigger`)

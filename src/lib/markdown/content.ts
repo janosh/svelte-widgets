@@ -11,14 +11,15 @@ import {
   has_heading_anchor,
   heading_text,
   slugify_heading,
-  unique_heading_id,
 } from '../heading-anchors.ts'
+import { reserve_heading_id } from '../internal/heading-ids.ts'
 import {
   mask_svelte_expressions,
   opening_tag_end,
 } from '../internal/svelte-expressions.ts'
 
 import {
+  position_locator,
   source_locator,
   DiagnosticError,
   error_diagnostics,
@@ -91,7 +92,7 @@ export type FrontmatterValidator = (
   range: SourceRange,
 ) => Record<string, unknown>
 
-// quote: the raw of a blockquote, whose children locate() aligns line by line
+// The source offset of every character of `text`
 type MappedText = { text: string; offsets: number[] }
 
 export const table_cells = ({ header, rows }: Tokens.Table): Tokens.TableCell[] => [
@@ -119,8 +120,15 @@ export function walk_tokens(
   }
 }
 
-// Marked drops the backslash of `\\|` in table cells and of `\\[` and `\\]` in link and image
-// labels (its outputLink regex) before tokenizing their children
+export function token_range(
+  positions: ReadonlyMap<Token, TokenSource>,
+  token: Token,
+): SourceRange {
+  const source = positions.get(token)
+  if (!source) throw new Error(`Missing source position for ${token.type}`)
+  return source.range
+}
+
 // Whether the character at `index` follows an odd run of backslashes
 export function escaped_at(text: string, index: number): boolean {
   let start = index
@@ -138,8 +146,9 @@ function label_end(raw: string): number {
   }
   return raw.length
 }
-// The text Marked hands the children of `owner` (autolinks keep their backslashes), mapped to
-// source offsets: the parent itself unless a label or table cell unescapes something
+// The text Marked hands the children of `owner`, mapped to source offsets: the parent itself
+// unless that drops the backslash of `\\|` in a table cell or of `\\[` and `\\]` in a link or
+// image label (its outputLink regex; autolinks keep theirs)
 function child_view(parent: MappedText, owner: Token): MappedText {
   const { text } = parent
   const kind = owner.type
@@ -149,7 +158,7 @@ function child_view(parent: MappedText, owner: Token): MappedText {
       : /^(?:link|image)$/u.test(kind) && !(owner as Tokens.Link).autolink
         ? `[]`
         : undefined
-  if (!unescaped || !/\\/u.test(text)) return parent
+  if (!unescaped || !text.includes(`\\`)) return parent
   const unescape_end = kind === `table` ? text.length : label_end(text)
   const view: MappedText = { text: ``, offsets: [] }
   for (let idx = 0; idx < text.length; idx++) {
@@ -178,6 +187,11 @@ function locate(
   parent: MappedText,
   cursor: number,
 ): MappedText & { end: number } {
+  // Most tokens are verbatim slices of their parent
+  if (parent.text.startsWith(raw, cursor)) {
+    const end = cursor + raw.length
+    return { text: raw, offsets: parent.offsets.slice(cursor, end), end }
+  }
   const offsets: number[] = []
   const at = (idx: number) =>
     parent.offsets[Math.min(idx, parent.offsets.length - 1)] ?? 0
@@ -216,6 +230,31 @@ function locate(
   return { text: raw, offsets, end: offset }
 }
 
+const html_attributes =
+  /\s+(?<name>[^\s"'=<>`]+)(?:\s*=\s*(?:"(?<double>[^"]*)"|'(?<single>[^']*)'|(?<bare>[^\s"'=<>`]+)))?/gu
+const html_tags = /<(?<closing>\/?)(?<tag>[a-z][\w:-]*)\b(?:[^>"']|"[^"]*"|'[^']*')*>/giu
+const raw_start = /<!--|<(?<tag>script|style|textarea|title)\b/giu
+
+// Comments and raw element contents are not Markdown or navigable document headings, so
+// they're blanked. A raw element keeps its opening tag, which ends at the first `>`
+// outside quotes and Svelte expressions.
+function blank_raw_elements(text: string, svelte: boolean): string {
+  let [blanked, cursor] = [``, 0]
+  for (const { index, groups } of text.matchAll(raw_start)) {
+    if (index < cursor) continue
+    const tag = groups?.tag
+    const body_start = tag ? opening_tag_end(text, index, svelte) : index
+    if (body_start === -1) continue
+    const closing = tag ? new RegExp(String.raw`<\/${tag}\s*>`, `iu`) : /-->/u
+    const close = closing.exec(text.slice(body_start))
+    if (!close) continue
+    const end = body_start + close.index + close[0].length
+    blanked += text.slice(cursor, body_start) + ` `.repeat(end - body_start)
+    cursor = end
+  }
+  return blanked + text.slice(cursor)
+}
+
 export function content_manifest(
   source: string,
   body: string,
@@ -237,7 +276,11 @@ export function content_manifest(
     examples,
   }: ContentAnalysis,
 ): ContentManifestDraft {
-  const range = source_locator(source, filename)
+  const position = position_locator(source, filename)
+  const range = (start: number, end: number): SourceRange => ({
+    start: position(start),
+    end: position(end),
+  })
   const manifest: ContentManifestDraft = {
     filename,
     metadata,
@@ -259,53 +302,28 @@ export function content_manifest(
   const prose: string[] = []
   const body_offset = source.length - body.length
   const offsets: number[] = []
-  let normalized = ``
-  for (let idx = 0; idx < body.length; idx++) {
-    if (body[idx] === `\r` && body[idx + 1] === `\n`) continue
-    normalized += body[idx] === `\r` ? `\n` : body[idx]
-    offsets.push(body_offset + idx)
-  }
-  const html_attributes =
-    /\s+(?<name>[^\s"'=<>`]+)(?:\s*=\s*(?:"(?<double>[^"]*)"|'(?<single>[^']*)'|(?<bare>[^\s"'=<>`]+)))?/gu
-  // Comments and raw element contents are not Markdown or navigable document headings, so
-  // they're blanked. A raw element keeps its opening tag, which ends at the first `>`
-  // outside quotes and Svelte expressions.
-  const raw_start = /<!--|<(?<tag>script|style|textarea|title)\b/giu
-  const blank_raw_elements = (text: string): string => {
-    let [blanked, cursor] = [``, 0]
-    for (const { index, groups } of text.matchAll(raw_start)) {
-      if (index < cursor) continue
-      const tag = groups?.tag
-      const body_start = tag ? opening_tag_end(text, index, svelte) : index
-      if (body_start === -1) continue
-      const closing = tag ? new RegExp(String.raw`<\/${tag}\s*>`, `iu`) : /-->/u
-      const close = closing.exec(text.slice(body_start))
-      if (!close) continue
-      const end = body_start + close.index + close[0].length
-      blanked += text.slice(cursor, body_start) + ` `.repeat(end - body_start)
-      cursor = end
-    }
-    return blanked + text.slice(cursor)
-  }
+  // Marked reads CRLF and lone CR as LF; a CRLF maps to its LF
+  const normalized = body.replaceAll(/\r\n?/gu, `\n`)
+  for (let idx = 0; idx < body.length; idx++)
+    if (body[idx] !== `\r` || body[idx + 1] !== `\n`) offsets.push(body_offset + idx)
   const interactive_containers: string[] = []
   const scan_html = (mapped: MappedText, token: Token) => {
-    const visible = blank_raw_elements(mapped.text)
+    const visible = blank_raw_elements(mapped.text, svelte)
     // Same-length masks keep a `>` or quote in `onclick={() => go()}` from ending a tag,
     // so attribute and heading offsets index `visible` unchanged
     const markup = svelte ? mask_svelte_expressions(visible) : visible
     let in_pre = false
-    for (const match of markup.matchAll(
-      /<(?<closing>\/?)(?<tag>[a-z][\w:-]*)\b(?:[^>"']|"[^"]*"|'[^']*')*>/giu,
-    )) {
+    for (const match of markup.matchAll(html_tags)) {
       const tag = match[2].toLowerCase()
-      if (tag === `pre`) in_pre = !match[1] && !/\/\s*>$/u.test(match[0])
+      const closes = match[1] !== ``
+      const opens = !closes && !/\/\s*>$/u.test(match[0])
+      if (tag === `pre`) in_pre = opens
       if (!in_pre && (tag === `a` || tag === `button`)) {
-        if (match[1]) {
-          const ancestor = interactive_containers.lastIndexOf(tag)
-          if (ancestor !== -1) interactive_containers.splice(ancestor)
-        } else if (!/\/\s*>$/u.test(match[0])) interactive_containers.push(tag)
+        const ancestor = closes ? interactive_containers.lastIndexOf(tag) : -1
+        if (ancestor !== -1) interactive_containers.splice(ancestor)
+        if (opens) interactive_containers.push(tag)
       }
-      if (match[1]) continue
+      if (closes) continue
       let links_enabled = true
       let id: string | undefined
       for (const attr of match[0].matchAll(html_attributes)) {
@@ -359,16 +377,8 @@ export function content_manifest(
       }
     }
   }
-  // Footnote numbers aren't part of a heading's or link's text, at any depth (`**Title[^1]**`).
-  // Copies, so the rendered heading keeps its reference.
-  const without_refs = (list: Token[]): Token[] =>
-    list.flatMap((token) => {
-      if (token.type === `footnote_ref`) return []
-      if (!(`tokens` in token) || !token.tokens) return [token]
-      return [{ ...token, tokens: without_refs(token.tokens) } as Token]
-    })
   const inline_text = (children: Token[]): string => {
-    const html = parser.Parser.parseInline(without_refs(children), parser.defaults)
+    const html = parser.Parser.parseInline(children, parser.defaults)
     return heading_text(restore(html), svelte)
   }
   const visit = (children: Token[], view: MappedText) => {
@@ -378,31 +388,28 @@ export function content_manifest(
       const raw = token.type === `checkbox` ? token.raw.trimEnd() : token.raw
       const mapped = locate(raw, view, cursor)
       cursor = mapped.end
+      const { offsets: raw_offsets } = mapped
       // ends before any trailing whitespace, which Marked keeps in nested raws (`# H\n` in a
       // quote) but strips at the top level
       const at = range(
-        mapped.offsets[0] ?? view.offsets[cursor] ?? source.length,
-        (mapped.offsets[token.raw.trimEnd().length - 1] ??
-          mapped.offsets.at(-1) ??
+        raw_offsets[0] ?? view.offsets[cursor] ?? source.length,
+        (raw_offsets[token.raw.trimEnd().length - 1] ??
+          raw_offsets.at(-1) ??
           source.length - 1) + 1,
       )
-      const token_source: TokenSource = { range: at, offsets: mapped.offsets }
+      const token_source: TokenSource = { range: at, offsets: raw_offsets }
       positions.set(token, token_source)
       if (token.type === `code`) {
         const code = token as Tokens.Code
-        const first_newline = mapped.text.indexOf(`\n`)
-        const code_map = locate(code.text, mapped, first_newline + 1)
+        const code_map = locate(code.text, mapped, mapped.text.indexOf(`\n`) + 1)
+        // an empty last line has no character: it sits where the located code ends, at the
+        // closing fence or, for an unclosed fence, the end of the token
+        const code_end = raw_offsets[code_map.end] ?? (raw_offsets.at(-1) ?? -1) + 1
         let offset = 0
         const line_positions = code.text.split(`\n`).map((line) => {
-          const result = range(
-            // an empty last line has no character: it sits where the located code ends,
-            // at the closing fence or, for an unclosed fence, the end of the token
-            code_map.offsets[offset] ??
-              mapped.offsets[code_map.end] ??
-              (mapped.offsets.at(-1) ?? -1) + 1,
-          ).start
+          const line_offset = code_map.offsets[offset] ?? code_end
           offset += line.length + 1
-          return result
+          return position(line_offset)
         })
         const { language, info } = fence_info(code)
         let settings: Readonly<FenceSettings>
@@ -419,8 +426,7 @@ export function content_manifest(
           range: at,
           code_range: {
             start: line_positions[0],
-            end: range((code_map.offsets.at(-1) ?? line_positions[0].offset - 1) + 1)
-              .start,
+            end: position((code_map.offsets.at(-1) ?? line_positions[0].offset - 1) + 1),
           },
           line_positions,
         }
@@ -464,12 +470,13 @@ export function content_manifest(
   }
   visit(tokens, { text: normalized, offsets })
   const used_ids = new Set([...manifest.anchors.map(({ id }) => id), ...reserved_ids])
+  const next_suffixes = new Map<string, number>()
   for (const heading of headings.toSorted(
     (left, right) => left.range.start.offset - right.range.start.offset,
   )) {
     const base = slugify_heading(heading.text)
     if (heading.id === undefined && !base) continue
-    const id = heading.id ?? unique_heading_id(base, used_ids)
+    const id = heading.id ?? reserve_heading_id(base, used_ids, next_suffixes)
     const { token, insertion, link_insertion, ...content } = heading
     manifest.headings.push({ ...content, id })
     if (insertion !== undefined || link_insertion !== undefined) {
@@ -507,16 +514,8 @@ export function validate_content(
   options: { assets?: Iterable<string> } = {},
 ): Diagnostic[] {
   const diagnostics: Diagnostic[] = []
-  const report = (
-    code: string,
-    message: string,
-    range: SourceRange,
-    related?: Diagnostic['related'],
-  ) =>
-    diagnostics.push({
-      ...make_diagnostic(code, message, range),
-      ...(related && { related }),
-    })
+  const report = (...args: Parameters<typeof make_diagnostic>) =>
+    diagnostics.push(make_diagnostic(...args))
   const documents = new Map<
     string,
     { filename: string; anchors: Map<string, SourceRange> }

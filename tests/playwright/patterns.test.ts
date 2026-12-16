@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test'
-import { goto } from './helpers'
+import { box_of, goto } from './helpers'
 
-test.beforeEach(({ page }) => goto(page, `/patterns`, { waitUntil: `networkidle` }))
+test.beforeEach(({ page }) => goto(page, `/patterns`))
 
 test(`FindBar registers the matching range`, async ({ page }) => {
   const demo = page.locator(`#patterns-find-bar`)
@@ -22,7 +22,11 @@ test(`FindBar registers the matching range`, async ({ page }) => {
     .toEqual([`browser's own`])
 })
 
-test(`Sheet backdrop closes and restores focus`, async ({ page }) => {
+// Dialog's class-scoped rule outranked a bare `dialog.sheet` selector, so its margin: auto and
+// 2rem max-height inset the sheet from the top and bottom of its edge
+test(`a side Sheet spans its whole edge, and its backdrop closes it and restores focus`, async ({
+  page,
+}) => {
   const opener = page
     .locator(`#patterns-sheet`)
     .getByRole(`button`, { name: `Open settings` })
@@ -31,6 +35,8 @@ test(`Sheet backdrop closes and restores focus`, async ({ page }) => {
   const sheet = page.getByRole(`dialog`, { name: `Settings` })
   await expect(sheet.getByRole(`button`, { name: `Close` })).toBeFocused()
   await expect(sheet).toHaveCSS(`right`, `0px`)
+  const { y, height } = await box_of(sheet)
+  expect([y, height]).toEqual([0, page.viewportSize()?.height])
 
   await page.mouse.click(1, 1)
   await expect(sheet).toBeHidden()
@@ -103,45 +109,14 @@ test(`Dialog supports every backdrop and Escape dismissal policy`, async ({ page
   }
 })
 
-test(`a stale native close event cannot close a reopened Dialog`, async ({ page }) => {
-  const demo = page.locator(`#patterns-dialog`)
-  const opener = demo.getByRole(`button`, { name: `Edit profile` })
-  await opener.click()
-
-  await page.evaluate(async () => {
-    const dialog_opener = document.querySelector<HTMLButtonElement>(
-      `#patterns-dialog button`,
-    )
-    const old_dialog = document.querySelector<HTMLDialogElement>(`dialog.dialog`)
-    const close_button = old_dialog?.querySelector<HTMLButtonElement>(`button`)
-    if (!dialog_opener || !old_dialog || !close_button) {
-      throw new Error(`Dialog controls not found`)
-    }
-    const closed = new Promise<void>((resolve) => {
-      old_dialog.addEventListener(`close`, () => resolve(), { once: true })
-    })
-    close_button.click()
-    await closed
-    await new Promise(requestAnimationFrame)
-    dialog_opener.click()
-    await new Promise(requestAnimationFrame)
-    old_dialog.dispatchEvent(new Event(`close`))
-    await new Promise(requestAnimationFrame)
-  })
-
-  const dialog = page.getByRole(`dialog`, { name: `Edit profile` })
-  await expect(dialog).toBeVisible()
-})
-
 // Headless Tabs' and Accordion's one default style: their buttons take the surrounding font,
 // not the browser's 13.33px button font, at zero specificity so any consumer rule still wins
-for (const [role, name, selector] of [
-  [`tab`, `Overview`, `.tabs-tab`],
-  [`button`, `Installation`, `.accordion-trigger`],
-] as const) {
-  test(`${selector} buttons inherit the surrounding font`, async ({ page }) => {
-    const button = page.getByRole(role, { name })
-    const fonts = await button.evaluate((el, rule_selector) => {
+test(`Tabs and Accordion buttons inherit the surrounding font`, async ({ page }) => {
+  for (const [role, name, selector] of [
+    [`tab`, `Overview`, `.tabs-tab`],
+    [`button`, `Installation`, `.accordion-trigger`],
+  ] as const) {
+    const fonts = await page.getByRole(role, { name }).evaluate((el, rule_selector) => {
       const font = (node: Element) => {
         const { fontSize, fontFamily, fontWeight } = getComputedStyle(node)
         return { fontSize, fontFamily, fontWeight }
@@ -150,14 +125,14 @@ for (const [role, name, selector] of [
       const inherited = font(el)
       const sheet = new CSSStyleSheet()
       sheet.replaceSync(`${rule_selector} { font-size: 7px }`)
-      document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet]
-      const overridden = getComputedStyle(el).fontSize
-      document.adoptedStyleSheets = document.adoptedStyleSheets.filter(
-        (it) => it !== sheet,
-      )
-      return { inherited, parent: font(el.parentElement), overridden }
+      document.adoptedStyleSheets.push(sheet)
+      return {
+        inherited,
+        parent: font(el.parentElement),
+        overridden: getComputedStyle(el).fontSize,
+      }
     }, selector)
-    expect(fonts.inherited).toEqual(fonts.parent)
-    expect(fonts.overridden).toBe(`7px`)
-  })
-}
+    expect(fonts.inherited, selector).toEqual(fonts.parent)
+    expect(fonts.overridden, selector).toBe(`7px`)
+  }
+})

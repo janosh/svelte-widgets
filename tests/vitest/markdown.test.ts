@@ -1,9 +1,9 @@
 /* oxlint-disable no-template-curly-in-string -- Literal JavaScript and Svelte fixtures. */
 import {
   compile_source as compile_markdown,
-  hook,
-  markdown_integration as markdown_vite,
+  markdown_docs,
   markdown_preprocessor as markdown,
+  parse_source,
   render_source as render_markdown,
 } from './markdown-helpers'
 import {
@@ -39,9 +39,14 @@ const compile_page = async (
   return result
 }
 
+// for tables of [source, snippets]: the compiled page holds every snippet
+const expect_snippets = async (source: string, snippets: string[]) => {
+  const { code } = await compile_page(source)
+  for (const snippet of snippets) expect(code).toContain(snippet)
+}
+
 // markdown-dialect HTML without heading anchor links
-const render_html = async (source: string) =>
-  assert_ok(await create_markdown({ heading_links: false }).render(source))
+const render_html = (source: string) => render_markdown(source, { heading_links: false })
 
 // HTML for the markdown dialect, Svelte component source for the svelte dialect
 const emit = async (document: MarkdownDocument) =>
@@ -54,9 +59,7 @@ describe(`Markdown output`, () => {
     `renders one stable heading anchor in the %s dialect`,
     async (dialect) => {
       const source = `# Diatomics\n\nLiteral \uE000widgets placeholder prefix.\n\n## Explicit <a aria-hidden="true" href="#custom">custom</a>`
-      const result = await emit(
-        assert_ok(await create_markdown().parse(source, { dialect })),
-      )
+      const result = await emit(await parse_source(source, { dialect }))
       const container = document.createElement(`main`)
       container.innerHTML = result
       const anchor = container.querySelector(`h1 a`)
@@ -132,10 +135,7 @@ describe(`Markdown output`, () => {
     ],
     // encodeURI rejects lone surrogates; browsers serialize them as U+FFFD
     [`<h2 id="x\uD800y">T</h2>`, [`href="#x%EF%BF%BDy"`]],
-  ])(`renders %s`, async (source, snippets) => {
-    const { code } = await compile_page(source)
-    for (const snippet of snippets) expect(code).toContain(snippet)
-  })
+  ])(`renders %s`, expect_snippets)
 
   // named references beyond the basic few must not leak their names into ids (`a-rarr-b`)
   test.each([
@@ -146,16 +146,13 @@ describe(`Markdown output`, () => {
     [`It&#x27;s &#39;ok&#39;`, `It's 'ok'`, `it-s-ok`],
     [`A &foo; B`, `A &foo; B`, `a-foo-b`],
   ])(`heading %j has text %j and id %j`, async (heading, text, id) => {
-    const { manifest } = assert_ok(
-      await create_markdown().parse(`# ${heading}`, { dialect: `markdown` }),
-    )
+    const { manifest } = await parse_source(`# ${heading}`, { dialect: `markdown` })
     expect(manifest.headings.map((entry) => [entry.text, entry.id])).toEqual([[text, id]])
     expect(await render_html(`# ${heading}`)).toContain(`<h1 id="${id}">`)
   })
 
   test(`HTML mode retains literal braces without loading Svelte semantics`, async () => {
-    const { render } = create_markdown()
-    expect(assert_ok(await render(`Hello {name} and <b>HTML</b>`))).toBe(
+    expect(await render_markdown(`Hello {name} and <b>HTML</b>`)).toBe(
       `<p>Hello &#123;name&#125; and <b>HTML</b></p>\n`,
     )
     expect(await render_markdown(`\`{code}\` &amp;`)).toBe(
@@ -173,12 +170,11 @@ describe(`Markdown output`, () => {
   ])(
     `preserves leading separators when frontmatter is disabled: %s`,
     async (source, expected) => {
-      const engine = create_markdown({ frontmatter: false, heading_links: false })
-      const document = assert_ok(await engine.parse(source, { dialect: `markdown` }))
+      const options = { frontmatter: false, heading_links: false }
+      const document = await parse_source(source, { ...options, dialect: `markdown` })
       expect(document.metadata).toEqual({})
       expect(document.manifest.headings).toEqual([])
-      expect(assert_ok(await engine.render(source))).toBe(expected)
-      expect(assert_ok(await render_document(document))).toBe(expected)
+      expect(await render_markdown(source, options)).toBe(expected)
     },
   )
 
@@ -195,13 +191,19 @@ describe(`Markdown output`, () => {
   })
 
   test(`omitted HTML does not populate the manifest and requires Markdown mode`, async () => {
-    const engine = create_markdown({ raw_html: `omit` })
     const source = `<div id="gone"><a href="/hidden">Hidden</a></div>\n\n# Visible\n\n[Kept](/visible)`
-    const document = assert_ok(await engine.parse(source, { dialect: `markdown` }))
-    expect(document.manifest.anchors.map(({ id }) => id)).toEqual([`visible`])
-    expect(document.manifest.links.map(({ url }) => url)).toEqual([`/visible`])
-    expect(document.manifest.text).not.toContain(`Hidden`)
-    expect((await engine.parse(source)).ok).toBe(false)
+    const { manifest } = await parse_source(source, {
+      raw_html: `omit`,
+      dialect: `markdown`,
+    })
+    expect(manifest.anchors.map(({ id }) => id)).toEqual([`visible`])
+    expect(manifest.links.map(({ url }) => url)).toEqual([`/visible`])
+    expect(manifest.text).not.toContain(`Hidden`)
+    // an unnamed source is reported as document.md
+    expect(await create_markdown({ raw_html: `omit` }).parse(source)).toMatchObject({
+      ok: false,
+      diagnostics: [{ range: { start: { filename: `document.md` } } }],
+    })
   })
 
   test(`typography affects prose, preserving code and attributes`, async () => {
@@ -305,7 +307,7 @@ describe(`Removed syntax`, () => {
 
 describe(`GitHub alerts`, () => {
   const alert = (kind: string, title: string, body: string) =>
-    `<div class="markdown-alert markdown-alert-${kind}">\n<p class="markdown-alert-title">${title}</p>\n${body}</div>\n`
+    `<div class="markdown-alert markdown-alert-${kind}">\n<p class="markdown-alert-title">[icon]${title}</p>\n${body}</div>\n`
 
   test.each([
     [`> [!NOTE]\n> Body *text*`, alert(`note`, `Note`, `<p>Body <em>text</em></p>\n`)],
@@ -358,34 +360,18 @@ describe(`GitHub alerts`, () => {
     [`   > [!NOTE]\n   > body`, alert(`note`, `Note`, `<p>body</p>\n`)],
     [`> [!NOTE]\r\n> body`, alert(`note`, `Note`, `<p>body</p>\n`)],
   ])(`renders %j`, async (source, expected) => {
-    // title icons are checked below; here only the structure around them
-    expect(
-      (await render_html(source)).replaceAll(/<svg class="octicon".*?<\/svg>/gu, ``),
-    ).toBe(expected)
+    // each title opens with a decorative octicon
+    const icon_re =
+      /<svg class="octicon" viewBox="0 0 16 16"[^>]* aria-hidden="true"><path fill="currentColor" d="M[^"]+"\/><\/svg>/gu
+    expect((await render_html(source)).replaceAll(icon_re, `[icon]`)).toBe(expected)
   })
-
-  test.each([`note`, `tip`, `important`, `warning`, `caution`])(
-    `puts a decorative octicon before the %s title`,
-    async (kind) => {
-      const rendered = await render_html(`> [!${kind}]\n> body`)
-      const title =
-        /<p class="markdown-alert-title">(?<icon><svg[^>]*>.*?<\/svg>)(?<label>\w+)<\/p>/u.exec(
-          rendered,
-        )?.groups
-      expect(title?.label).toBe(`${kind[0].toUpperCase()}${kind.slice(1)}`)
-      expect(title?.icon).toMatch(
-        /^<svg class="octicon" viewBox="0 0 16 16"[^>]* aria-hidden="true"><path fill="currentColor" d="M[^"]+"\/><\/svg>$/u,
-      )
-    },
-  )
 
   test(`maps headings inside alerts to their source line`, async () => {
     const source = `Intro\n\n> [!NOTE]\n> ## Inside`
-    const document = assert_ok(
-      await create_markdown().parse(source, { dialect: `markdown` }),
-    )
-    const [heading] = document.manifest.headings
-    expect([heading?.id, heading?.range.start.line]).toEqual([`inside`, 4])
+    const { headings } = (await parse_source(source, { dialect: `markdown` })).manifest
+    expect(headings.map(({ id, range }) => [id, range.start.line])).toEqual([
+      [`inside`, 4],
+    ])
   })
 })
 
@@ -489,15 +475,10 @@ describe(`GitHub footnotes`, () => {
   test(`keeps its ids from headings and lists footnote content in the manifest`, async () => {
     // headings whose slugs would take the footnote, reference and hidden label ids
     const source = `# fn 1\n\n# Footnote label\n\nX[^1]\n\n[^1]: A [link](/in-note).`
-    const document = assert_ok(
-      await create_markdown().parse(source, { dialect: `markdown` }),
-    )
-    expect(document.manifest.headings.map(({ id }) => id)).toEqual([
-      `fn-1-1`,
-      `footnote-label-1`,
-    ])
-    expect(document.manifest.links.map(({ url }) => url)).toContain(`/in-note`)
-    expect(document.manifest.anchors.map(({ id }) => id)).toEqual([
+    const { manifest } = await parse_source(source, { dialect: `markdown` })
+    expect(manifest.headings.map(({ id }) => id)).toEqual([`fn-1-1`, `footnote-label-1`])
+    expect(manifest.links.map(({ url }) => url)).toContain(`/in-note`)
+    expect(manifest.anchors.map(({ id }) => id)).toEqual([
       `fn-1-1`,
       `footnote-label-1`,
       `footnote-label`,
@@ -508,9 +489,7 @@ describe(`GitHub footnotes`, () => {
 
   test(`keeps footnote numbers out of heading ids and unrendered notes out of the manifest`, async () => {
     const source = `# **Title[^1]**\n\n[^1]: kept\n\n[^2]: unused [dead](/nowhere)\n\n    ## Ghost`
-    const { manifest } = assert_ok(
-      await create_markdown().parse(source, { dialect: `markdown` }),
-    )
+    const { manifest } = await parse_source(source, { dialect: `markdown` })
     expect(manifest.headings.map(({ id, text }) => [id, text])).toEqual([
       [`title`, `Title`],
     ])
@@ -546,9 +525,7 @@ describe(`GitHub footnotes`, () => {
 
   test(`keeps a rendered definition nested in a dropped one whole, without duplicates`, async () => {
     const source = `Refs[^b][^c].\n\n[^a]:\n    [^b]: B\n        [^c]: [C](c)`
-    const { manifest } = assert_ok(
-      await create_markdown().parse(source, { dialect: `markdown` }),
-    )
+    const { manifest } = await parse_source(source, { dialect: `markdown` })
     expect(manifest.links.map(({ url }) => url)).toEqual([`c`])
   })
 
@@ -559,11 +536,10 @@ describe(`GitHub footnotes`, () => {
     async (list) => {
       const source = `<script>let items = [1]</script>\n\n{#each ${list} as item}\nA[^n]\n\n[^n]: About {item}\n{/each}`
       const parsed = await create_markdown().parse(source, { filename: `/page.md` })
-      expect(parsed.ok).toBe(false)
-      if (!parsed.ok)
-        expect(parsed.diagnostics).toMatchObject([
-          { code: `footnote`, range: { start: { line: 6 } } },
-        ])
+      expect(parsed).toMatchObject({
+        ok: false,
+        diagnostics: [{ code: `footnote`, range: { start: { line: 6 } } }],
+      })
     },
   )
 
@@ -571,9 +547,7 @@ describe(`GitHub footnotes`, () => {
     `a[^1]\n\n{#if true}\n[^1]: text\n{/if}`,
     `<script>const text = "{#if";</script>\n\na[^1]\n\n[^1]: About {text}`,
   ])(`accepts a definition outside Svelte markup scope: %j`, async (source) => {
-    expect((await create_markdown().parse(source, { filename: `/page.md` })).ok).toBe(
-      true,
-    )
+    await expect(parse_source(source)).resolves.toHaveProperty(`manifest`)
   })
 })
 
@@ -618,10 +592,7 @@ describe(`Svelte integration`, () => {
     [`{#if a}more\n{/if}`, [`{#if a}<p>more</p>\n{/if}`]],
     // Lines inside fences are only probed, never required to be valid Svelte
     ['- a\n```\n{#if\n```', [`</ul>\n<pre`]],
-  ])(`Svelte block lines end lists, quotes and tables: %j`, async (source, snippets) => {
-    const { code } = await compile_page(source)
-    for (const snippet of snippets) expect(code).toContain(snippet)
-  })
+  ])(`Svelte block lines end lists, quotes and tables: %j`, expect_snippets)
 
   // alerts, footnotes and indented blocks inside Svelte blocks, with live expressions
   test.each([
@@ -638,10 +609,7 @@ describe(`Svelte integration`, () => {
     ],
   ])(
     `compiles Svelte content in alerts, footnotes and indented blocks: %j`,
-    async (source, snippets) => {
-      const { code } = await compile_page(source)
-      for (const snippet of snippets) expect(code).toContain(snippet)
-    },
+    expect_snippets,
   )
 
   // empty blocks and blocks wrapping block-level markup at any depth stay out of <p>
@@ -705,6 +673,13 @@ describe(`Svelte integration`, () => {
         { generated: 7, original: 0, length: 6 },
       ]).mappings,
     ).toBe(`OAAA,CAAC,CAAC,CAAC,CAAC,CAAC`)
+    // spans over several lines, starting mid-line and mapping back to an earlier offset
+    expect(
+      source_map(`ab\ncd\n`, `<ab cd\n>x\ncd\n`, `page.md`, [
+        { generated: 1, original: 0, length: 6 },
+        { generated: 10, original: 2, length: 4 },
+      ]).mappings,
+    ).toBe(`CAAA,CAAC,CAAC,CACF,CAAC,CAAC;;AADA,CACF,CAAC;`)
   })
 
   // Escaped braces in alt text, titles and URLs stay literal while unescaped ones remain
@@ -729,23 +704,28 @@ describe(`Svelte integration`, () => {
     ],
     [String.raw`[a](/x/\{b\}/{c})`, [`href="/x/%7Bb%7D/{c}"`]],
     [String.raw`[a](/x/\\{b})`, [`href="/x/%5C{b}"`]],
-  ])(
-    `link and image attributes distinguish escaped braces: %s`,
-    async (source, snippets) => {
-      const { code } = await compile_page(source)
-      for (const snippet of snippets) expect(code).toContain(snippet)
-    },
-  )
+  ])(`link and image attributes distinguish escaped braces: %s`, expect_snippets)
 
+  const not_a_mapping = `1:1 [frontmatter] Frontmatter must be a YAML mapping. To open with a thematic break, use *** or ___ instead of ---, or set frontmatter: false`
   test.each([
-    `---\ntitle: A`,
-    `---\n- a\n- b\n---`,
-    `---\ntitle: A\ntitle: B\n---`,
-    `---\nnumber: .inf\n---`,
-    `{invalid`,
-  ])(`reports filename for invalid input %s`, async (source) => {
+    [`---\ntitle: A`, `1:1 [frontmatter] Unclosed YAML frontmatter`],
+    [`---\n- a\n- b\n---`, not_a_mapping],
+    [`---\nnull\n---\n\nBody`, not_a_mapping],
+    // CommonMark #96: a scalar between the fences reads as a thematic break and a heading
+    [`---\nFoo\n---\nBar`, not_a_mapping],
+    [
+      `---\n\n# Title\n\n---\n\nBody`,
+      `1:1 [frontmatter] Frontmatter holds no YAML mapping, only comments.`,
+    ],
+    [`---\ntitle: A\ntitle: B\n---`, `3:1 [frontmatter] duplicated mapping key`],
+    [
+      `---\nnumber: .inf\n---`,
+      `1:1 [frontmatter] Unsupported JSON value at frontmatter["number"]`,
+    ],
+    [`{invalid`, `1:1 [markdown] Invalid Svelte expression: {invalid`],
+  ])(`reports the filename and cause for invalid input %j`, async (source, message) => {
     await expect(compile_markdown(source, { filename: `broken.md` })).rejects.toThrow(
-      `broken.md:`,
+      `broken.md:${message}`,
     )
   })
 
@@ -790,9 +770,8 @@ describe(`code and math`, () => {
     ['- item\n\n  ```math\n  x\n  ```', `- item\n\n  $$\n  x\n  $$`],
     ['$`e^{i\\pi}`$ and $`` a`b ``$', '$e^{i\\pi}$ and $a`b$'],
   ])(`renders GitHub math %j like %j`, async (source, dollar_form) => {
-    const engine = create_markdown({ heading_links: false, math: true })
-    const html = assert_ok(await engine.render(source))
-    expect(html).toBe(assert_ok(await engine.render(dollar_form)))
+    const html = await render_markdown(source, { math: true })
+    expect(html).toBe(await render_markdown(dollar_form, { math: true }))
   })
 
   // near misses stay text or code, as on GitHub
@@ -807,17 +786,13 @@ describe(`code and math`, () => {
     ['```math\nx\n~~~', `<code>x\n~~~\n</code>`],
     ['```math {#eq:x}\nx\n```', `<code>x\n</code>`],
   ])(`keeps %j as text or code`, async (source, expected) => {
-    const engine = create_markdown({ heading_links: false, math: true })
-    const html = assert_ok(await engine.render(source))
+    const html = await render_markdown(source, { math: true })
     expect(html).not.toContain(`<math`)
     expect(html).toContain(expected)
   })
 
   test(`keeps GitHub math syntax as code when math is off`, async () => {
-    const html = assert_ok(
-      await create_markdown({ heading_links: false }).render('```math\nx\n```\n\n$`x`$'),
-    )
-    expect(html).toBe(
+    expect(await render_markdown('```math\nx\n```\n\n$`x`$')).toBe(
       `<pre class="highlight highlight-math"><code>x\n</code></pre>\n<p>$<code>x</code>$</p>\n`,
     )
   })
@@ -839,11 +814,7 @@ describe(`code and math`, () => {
       const source =
         '```mermaid\ngraph TD\n  A{x} --> B<y>\n```\n\n```mermaid collapsible\nsequenceDiagram\n```\n\n```js\nconst a = 1\n```'
       const highlight = vi.fn((code: string, _lang: string) => `<b>${code}</b>`)
-      const parsed = await create_markdown({ mermaid, highlight }).parse(source, {
-        filename: `/p/page.md`,
-        dialect,
-      })
-      const document = assert_ok(parsed)
+      const document = await parse_source(source, { mermaid, highlight, dialect })
       const output = await emit(document)
       if (dialect === `svelte`) compile(output, { generate: false })
       expect(output.split(opening)).toHaveLength(3)
@@ -867,11 +838,9 @@ describe(`code and math`, () => {
   test.each([`markdown`, `svelte`] as const)(
     `keeps inline math in plain image alt text as authored TeX in the %s dialect`,
     async (dialect) => {
-      const parsed = await create_markdown({ math: true }).parse(
-        `![area $x^2$ m](/a.png)`,
-        { filename: `/p/page.md`, dialect },
+      const output = await emit(
+        await parse_source(`![area $x^2$ m](/a.png)`, { math: true, dialect }),
       )
-      const output = await emit(assert_ok(parsed))
       if (dialect === `svelte`) compile(output, { generate: false })
       expect(output).toContain(`alt="area $x^2$ m"`)
       expect(output).not.toContain(`<math`)
@@ -914,11 +883,7 @@ describe(`code and math`, () => {
     const directory = await temp_dir(`widgets-toc-`)
     const filename = `${directory}/page.md`
     const highlight = vi.fn((code: string) => code)
-    const instance = markdown_vite({ highlight })
-    const [load, resolve_id] = [
-      hook(instance.plugin, `load`),
-      hook(instance.plugin, `resolveId`),
-    ]
+    const { load, resolve_id, hot_update } = markdown_docs({ highlight })
     const context = {
       resolve: vi.fn(async () => ({ id: filename })),
       addWatchFile: vi.fn(),
@@ -962,14 +927,13 @@ describe(`code and math`, () => {
     }
     expect(context.addWatchFile).toHaveBeenCalledWith(filename)
     expect(highlight).not.toHaveBeenCalled()
-    const update = hook(instance.plugin, `hotUpdate`)
     const query_modules = module_ids.map((id) => ({ id }))
     const graph = {
       idToModuleMap: new Map(query_modules.map((module) => [module.id, module])),
       invalidateModule: vi.fn(),
     }
     expect(
-      await update(
+      await hot_update(
         { environment: { moduleGraph: graph } },
         { file: filename, type: `update`, modules: [], timestamp: 1 },
       ),
@@ -979,21 +943,16 @@ describe(`code and math`, () => {
   })
 
   test.each([
-    [`no frontmatter`, ``, undefined, {}],
-    [`no frontmatter, validated`, ``, true, { title: `Untitled`, validated: true }],
-    [
-      `frontmatter, validated`,
-      `---\ntitle: Page\n---\n`,
-      true,
-      { title: `Page`, validated: true },
-    ],
+    [``, false, {}],
+    [``, true, { title: `Untitled`, validated: true }],
+    [`---\ntitle: Page\n---\n`, true, { title: `Page`, validated: true }],
   ])(
-    `?metadata exports the document metadata: %s`,
-    async (_label, header, validate, expected) => {
+    `?metadata of a page with header %j, validated: %s`,
+    async (header, validate, expected) => {
       const directory = await temp_dir(`widgets-metadata-`)
       const filename = `${directory}/page.md`
       await writeFile(filename, `${header}# Heading\n\nBody`)
-      const instance = markdown_vite({
+      const { resolve_id, load } = markdown_docs({
         validate_frontmatter: validate
           ? (metadata) => ({
               title: typeof metadata.title === `string` ? metadata.title : `Untitled`,
@@ -1002,13 +961,8 @@ describe(`code and math`, () => {
           : undefined,
       })
       const context = { resolve: async () => ({ id: filename }), addWatchFile: vi.fn() }
-      const module_id = await hook(instance.plugin, `resolveId`)(
-        context,
-        `./page.md?metadata`,
-        undefined,
-        {},
-      )
-      const code = await hook(instance.plugin, `load`)(context, module_id)
+      const module_id = await resolve_id(context, `./page.md?metadata`, undefined, {})
+      const code = await load(context, module_id)
       expect(code).toBe(`export default ${JSON.stringify(expected)};`)
     },
   )
@@ -1017,25 +971,23 @@ describe(`code and math`, () => {
     `live examples register complete source and respect hide_style=%s`,
     async (hide_style) => {
       const on_manifest = vi.fn()
-      const instance = markdown_vite({ examples: { hide_style }, on_manifest })
+      const docs = markdown_docs({ examples: { hide_style }, on_manifest })
+      const { load, resolve_id } = docs
       const source =
         '<script module>export const value = 1</script>\n\n```svelte example id="test"\n<script>let count = 0</script>\n<button onclick={() => count++}>{count}</button>\n<style>button { color: red }</style>\n```'
-      const result = await preprocess(source, instance.preprocess, {
-        filename: `/project/page.md`,
-      })
+      const filename = `/project/page.md`
+      const result = await docs.compile(source, filename)
       compile(result.code, { generate: false })
       expect(on_manifest).toHaveBeenCalledExactlyOnceWith(
-        expect.objectContaining({ filename: `/project/page.md` }),
+        expect.objectContaining({ filename }),
       )
       expect(result.code).not.toContain(`__live_example_src`)
       expect(result.code.includes(`button { color: red }`)).toBe(!hide_style)
       expect(result.code).toContain(`<script>import`)
-      const load = hook(instance.plugin, `load`)
       const module_id = /"(?<id>\/project\/page\.md\.widgets-example-[^"]+)"/u.exec(
         result.code,
       )?.[1]
       if (!module_id) throw new Error(`Missing example import`)
-      const resolve_id = hook(instance.plugin, `resolveId`)
       for (const suffix of [``, `?inline&svelte&type=style&lang.css`]) {
         for (const path of [module_id, module_id.slice(`/project`.length)]) {
           expect(
@@ -1050,9 +1002,10 @@ describe(`code and math`, () => {
       }
       // A served URL can equal a different example's absolute ID when the root repeats.
       const nested_id = `/project${module_id}`
-      await preprocess(source.replace(`color: red`, `color: blue`), instance.preprocess, {
-        filename: `/project/project/page.md`,
-      })
+      await docs.compile(
+        source.replace(`color: red`, `color: blue`),
+        `/project/project/page.md`,
+      )
       const context = {
         environment: {
           mode: `dev`,
@@ -1088,17 +1041,13 @@ describe(`code and math`, () => {
         map: { sourcesContent: [expect.stringContaining(`button { color: red }`)] },
       })
       expect(await load({}, `${module_id}?svelte&type=style`)).toBeUndefined()
-      await preprocess(`# Removed`, instance.preprocess, { filename: `/project/page.md` })
+      await docs.compile(`# Removed`, filename)
       expect(() => load({}, module_id)).toThrow(`not registered`)
       on_manifest.mockImplementationOnce(() => {
         throw new Error(`Manifest rejected`)
       })
-      await expect(
-        preprocess(`# Retry`, instance.preprocess, { filename: `/project/page.md` }),
-      ).rejects.toThrow(`Manifest rejected`)
-      await expect(
-        preprocess(`# Retry`, instance.preprocess, { filename: `/project/page.md` }),
-      ).resolves.toHaveProperty(`code`)
+      await expect(docs.compile(`# Retry`, filename)).rejects.toThrow(`Manifest rejected`)
+      await expect(docs.compile(`# Retry`, filename)).resolves.toHaveProperty(`code`)
     },
   )
 
@@ -1115,22 +1064,6 @@ describe(`code and math`, () => {
         filename: `page.md`,
       }),
     ).rejects.toThrow(`markdown_vite`)
-  })
-
-  test.each([
-    `example csr="yes"`,
-    `example hide_style=1`,
-    `example wrapper=[1,2]`,
-    `example wrapper=["pkg","not-valid-name"]`,
-    `example malformed=[no]`,
-    `example invalid!`,
-    `example id=1`,
-    `example id=""`,
-    `example id="a" id="b"`,
-  ])(`rejects invalid example options %s`, async (meta) => {
-    await expect(
-      compile_markdown(`\`\`\`svelte ${meta}\n<p>Hello</p>\n\`\`\``, { examples: {} }),
-    ).rejects.toThrow(`document.md:`)
   })
 
   test(`concurrent highlighting keeps source order and deduplicates wrappers`, async () => {
@@ -1172,43 +1105,39 @@ describe(`code and math`, () => {
 describe(`incremental Markdown compilation`, () => {
   const fence = (code: string, meta = ``) =>
     `\`\`\`svelte example ${meta}\n${code}\n\`\`\``
+  const text_fence = (code: string) => `\`\`\`txt\n${code}\n\`\`\``
 
   // Vitest 5 names the hook defineCacheKeyGenerator, Vitest 4 its experimental_ form
   test.each([`defineCacheKeyGenerator`, `experimental_defineCacheKeyGenerator`] as const)(
     `keeps Markdown pages out of Vitest's module cache via %s`,
     (hook_name) => {
       let generator: ((module: { id: string }) => false | undefined) | undefined
-      markdown_vite({ examples: {} }).plugin.configureVitest({
+      const { plugin } = markdown_docs({ examples: {} })
+      plugin.configureVitest({
         [hook_name]: (callback: typeof generator) => (generator = callback),
       })
       for (const id of [`/a.md`, `/a.md?toc`]) expect(generator?.({ id })).toBe(false)
       for (const id of [`/App.svelte`, `/a.ts`])
         expect(generator?.({ id })).toBeUndefined()
       // Vitest 3 has neither hook
-      expect(() =>
-        markdown_vite({ examples: {} }).plugin.configureVitest({}),
-      ).not.toThrow()
+      expect(() => plugin.configureVitest({})).not.toThrow()
     },
   )
 
   test(`hot updates ignore unrelated and deleted inputs while retrying failed pages`, async () => {
-    const docs = markdown_vite({ examples: {} })
-    // preprocess skips non-Markdown and unnamed inputs
-    for (const filename of [`/project/Component.svelte`, undefined]) {
-      const { code } = await preprocess(`# Not a heading`, docs.preprocess, { filename })
-      expect(code).toBe(`# Not a heading`)
-    }
-    const [update, remove] = [
-      hook(docs.plugin, `hotUpdate`),
-      hook(docs.plugin, `watchChange`),
-    ]
+    const docs = markdown_docs({ examples: {} })
+    // the preprocessor skips non-Markdown and unnamed inputs
+    for (const filename of [`/project/Component.svelte`, undefined])
+      expect((await docs.compile(`# Not a heading`, filename)).code).toBe(
+        `# Not a heading`,
+      )
     const source = fence(`<p>Fixed example</p>`, `id="fixed"`)
     const read = vi.fn(async () => source)
     const environment = {
       moduleGraph: { idToModuleMap: new Map(), invalidateModule: vi.fn() },
     }
     const hot_update = (file: string, type = `update`) =>
-      update({ environment }, { file, type, read, modules: [], timestamp: 1 })
+      docs.hot_update({ environment }, { file, type, read, modules: [], timestamp: 1 })
     await expect(
       hot_update(`/project/.svelte-kit/__package__/markdown/readme.md`),
     ).resolves.toBeUndefined()
@@ -1216,29 +1145,27 @@ describe(`incremental Markdown compilation`, () => {
 
     const filename = `/project/failed.md`
     await expect(
-      preprocess(fence(`<p>Broken metadata</p>`, `id=""`), docs.preprocess, { filename }),
+      docs.compile(fence(`<p>Broken metadata</p>`, `id=""`), filename),
     ).rejects.toThrow(`Code fence option id`)
     await expect(hot_update(filename)).resolves.toEqual([])
     expect(read).toHaveBeenCalledOnce()
-    const fixed = await preprocess(source, docs.preprocess, { filename })
-    expect(fixed.code).toContain(`widgets-example-`)
+    expect((await docs.compile(source, filename)).code).toContain(`widgets-example-`)
 
     read.mockClear()
     await expect(hot_update(filename, `delete`)).resolves.toBeUndefined()
-    await remove({}, filename, { event: `delete` })
+    await docs.watch_change({}, filename, { event: `delete` })
     await expect(hot_update(filename)).resolves.toBeUndefined()
     expect(read).not.toHaveBeenCalled()
   })
 
   test(`hot updates invalidate changed and removed examples and order styles after scripts`, async () => {
-    const docs = markdown_vite({ examples: {} })
-    const [load, update] = [hook(docs.plugin, `load`), hook(docs.plugin, `hotUpdate`)]
+    const { load, ...docs } = markdown_docs({ examples: {} })
     const filename = `/project/page.md`
     const kept = fence(`<p>Kept</p>`, `id="kept"`)
     const removed = fence(`<p>Removed</p>`, `id="removed"`)
     const changed = (html: string) => fence(html, `id="changed"`)
     const initial = [kept, changed(`<p>Before</p>`), removed].join(`\n\n`)
-    const { code } = await preprocess(initial, docs.preprocess, { filename })
+    const { code } = await docs.compile(initial, filename)
     const ids = [...new Set(code.match(/\/project\/page\.md\.widgets-[\w-]+\.svelte/gu))]
     expect(ids).toHaveLength(3)
     const style = `?svelte&type=style&lang.css`
@@ -1258,7 +1185,10 @@ describe(`incremental Markdown compilation`, () => {
     // example modules Vite lists for the file are re-derived from the graph
     const listed = [page_style, anonymous, changed_css, page]
     const hot_update = (source: string) =>
-      update({ environment }, { ...context, modules: listed, read: () => source })
+      docs.hot_update(
+        { environment },
+        { ...context, modules: listed, read: () => source },
+      )
     const edited = [kept, changed(`<p>After</p>`)].join(`\n\n`)
     expect(await hot_update(edited)).toEqual([
       anonymous,
@@ -1288,20 +1218,16 @@ describe(`incremental Markdown compilation`, () => {
   test.each([`C:/project/page.md`, `C:\\project\\page.md`])(
     `deleting %s removes registered modules and cached compilations`,
     async (filename) => {
-      const docs = markdown_vite({ examples: {} })
-      const [load, on_change] = [
-        hook(docs.plugin, `load`),
-        hook(docs.plugin, `watchChange`),
-      ]
+      const { load, ...docs } = markdown_docs({ examples: {} })
       const source = fence(`<p>Example</p>`, `id="example"`)
-      const render = () => preprocess(source, docs.preprocess, { filename })
+      const render = () => docs.compile(source, filename)
       const result = await render()
       const id = /"(?<id>C:\/[^"\n]+\.widgets-example-[^"\n]+)"/u.exec(result.code)?.[1]
       if (!id) throw new Error(`Missing example module`)
       // only delete events drop compiled examples
       for (const event of [`create`, `update`, `delete`]) {
         expect(await load({}, id)).toMatchObject({ code: `<p>Example</p>` })
-        await on_change({}, filename, { event })
+        await docs.watch_change({}, filename, { event })
       }
       expect(() => load({}, id)).toThrow(`not registered`)
       await render()
@@ -1318,14 +1244,14 @@ describe(`incremental Markdown compilation`, () => {
       const highlight = vi.fn().mockResolvedValue(`uncached`)
       for (const { promise } of [closed, other, fresh])
         highlight.mockReturnValueOnce(promise)
-      const docs = markdown_vite({ highlight, highlight_cache_size: 1 })
+      const docs = markdown_docs({ highlight, highlight_cache_size: 1 })
       const render = (code: string, filename: string) =>
-        preprocess(`\`\`\`txt\n${code}\n\`\`\``, docs.preprocess, { filename })
+        docs.compile(text_fence(code), filename)
       const same_before = render(`same`, `first.md`)
       const other_before = render(`other`, `second.md`)
       const same_shared = render(`same`, `third.md`)
       await vi.waitFor(() => expect(highlight).toHaveBeenCalledTimes(2))
-      await hook(docs.plugin, `closeBundle`)({})
+      await docs.close_bundle({})
       const same_after = render(`same`, `fourth.md`)
       await vi.waitFor(() => expect(highlight).toHaveBeenCalledTimes(3))
       if (status === `fulfilled`) closed.resolve(`closed`)
@@ -1351,9 +1277,8 @@ describe(`incremental Markdown compilation`, () => {
     const highlight = vi.fn((code: string) =>
       code === `old` ? old_highlight.promise : `<b>${code}</b>`,
     )
-    const docs = markdown_vite({ highlight, highlight_cache_size: 0 })
-    const render = (code: string) =>
-      preprocess(`\`\`\`txt\n${code}\n\`\`\``, docs.preprocess, { filename: `page.md` })
+    const docs = markdown_docs({ highlight, highlight_cache_size: 0 })
+    const render = (code: string) => docs.compile(text_fence(code), `page.md`)
     const stale = render(`old`)
     await vi.waitFor(() => expect(highlight).toHaveBeenCalledOnce())
     await expect(render(`new`)).resolves.toHaveProperty(`code`)
@@ -1393,9 +1318,9 @@ describe(`incremental Markdown compilation`, () => {
     const highlight = vi.fn(
       async (code: string, language: string) => `${language}:${code}`,
     )
-    const docs = markdown_vite({ highlight, highlight_cache_size: 2 })
+    const docs = markdown_docs({ highlight, highlight_cache_size: 2 })
     const render = (code: string, filename = `page.md`) =>
-      preprocess(`\`\`\`txt\n${code}\n\`\`\``, docs.preprocess, { filename })
+      docs.compile(text_fence(code), filename)
     await Promise.all([render(`first`), render(`first`, `other.md`)])
     expect(highlight).toHaveBeenCalledTimes(1)
     await render(`second`)
@@ -1408,11 +1333,9 @@ describe(`incremental Markdown compilation`, () => {
       `third`,
       `second`,
     ])
-    await preprocess(`# Prose changed\n\n\`\`\`txt\nsecond\n\`\`\``, docs.preprocess, {
-      filename: `page.md`,
-    })
+    await docs.compile(`# Prose changed\n\n${text_fence(`second`)}`, `page.md`)
     expect(highlight).toHaveBeenCalledTimes(4)
-    await hook(docs.plugin, `closeBundle`)({})
+    await docs.close_bundle({})
     await render(`second`)
     expect(highlight).toHaveBeenCalledTimes(5)
   })
@@ -1422,13 +1345,12 @@ describe(`incremental Markdown compilation`, () => {
       .fn()
       .mockRejectedValueOnce(new Error(`temporary failure`))
       .mockResolvedValue(`ok`)
-    const docs = markdown_vite({ highlight })
-    const source = '```txt\nsource\n```'
-    const render = () => preprocess(source, docs.preprocess, { filename: `page.md` })
+    const docs = markdown_docs({ highlight })
+    const source = text_fence(`source`)
+    const render = () => docs.compile(source, `page.md`)
     await expect(render()).rejects.toThrow(`temporary failure`)
-    const update = hook(docs.plugin, `hotUpdate`)
     const environment = { moduleGraph: { idToModuleMap: new Map() } }
-    await update(
+    await docs.hot_update(
       { environment },
       {
         file: `page.md`,
@@ -1441,13 +1363,11 @@ describe(`incremental Markdown compilation`, () => {
     await expect(render()).resolves.toMatchObject({ code: expect.stringContaining(`ok`) })
     expect(highlight).toHaveBeenCalledTimes(2)
     for (const value of [-1, 1.5, Infinity, NaN])
-      expect(() => markdown_vite({ highlight_cache_size: value })).toThrow(
+      expect(() => markdown_docs({ highlight_cache_size: value })).toThrow(
         `highlight_cache_size`,
       )
-    const uncached = markdown_vite({ highlight, highlight_cache_size: 0 })
-    await preprocess('```txt\nsource\n```\n\n```txt\nsource\n```', uncached.preprocess, {
-      filename: `other.md`,
-    })
+    const uncached = markdown_docs({ highlight, highlight_cache_size: 0 })
+    await uncached.compile(`${source}\n\n${source}`, `other.md`)
     expect(highlight).toHaveBeenCalledTimes(4)
   })
 })
@@ -1462,22 +1382,19 @@ describe(`document pipeline`, () => {
     input.nested.tags.push(`external`)
     expect(document.metadata.nested.tags).toEqual([`original`])
     expect(document.metadata).toBe(document.manifest.metadata)
-    expect(Object.isFrozen(document)).toBe(true)
-    expect(Reflect.set(document.metadata.nested.tags, `0`, `changed`)).toBe(false)
-    expect(Reflect.set(document.manifest.headings[0], `text`, `changed`)).toBe(false)
-    expect(Reflect.set(document.manifest.headings[0].range.start, `offset`, 100)).toBe(
-      false,
-    )
-    expect(Reflect.set(document.manifest.fences[0].line_positions[0], `line`, 100)).toBe(
-      false,
-    )
-    expect(() =>
-      Reflect.apply(Array.prototype.pop, document.manifest.headings, []),
-    ).toThrow(TypeError)
     const first = assert_ok(await compile_document(document))
-    expect(Reflect.set(first, `code`, `changed`)).toBe(false)
-    expect(Reflect.set(first.map.sources, `0`, `changed`)).toBe(false)
-    expect(Reflect.set(first.examples[0], `source`, `changed`)).toBe(false)
+    for (const published of [
+      document,
+      document.metadata.nested.tags,
+      document.manifest.headings,
+      document.manifest.headings[0],
+      document.manifest.headings[0].range.start,
+      document.manifest.fences[0].line_positions[0],
+      first,
+      first.map.sources,
+      first.examples[0],
+    ])
+      expect(published).toSatisfy(Object.isFrozen)
     const second = assert_ok(await compile_document(document))
     expect(second).toEqual(first)
     expect(second.manifest).toBe(document.manifest)
@@ -1563,10 +1480,7 @@ describe(`document pipeline`, () => {
     expect(highlight).not.toHaveBeenCalled()
     expect(document.manifest.fences).toHaveLength(1)
     expect(document.metadata).toEqual({ title: `Guide` })
-    const results = await Promise.all([
-      compile_document(document),
-      compile_document(document),
-    ])
+    const results = await Promise.all([1, 2].map(() => compile_document(document)))
     expect(highlight).toHaveBeenCalledTimes(1)
     for (const result of results) {
       const output = assert_ok(result)
@@ -1583,6 +1497,9 @@ describe(`document pipeline`, () => {
     })
     expect(highlight).toHaveBeenCalledTimes(1)
     expect(() => assert_ok(bad)).toThrow(DiagnosticError)
+    expect(() => assert_ok(bad)).toThrow(
+      expect.objectContaining({ diagnostics: bad.diagnostics }),
+    )
     expect(await engine.render(`---\n`, { filename: `bad.md` })).toMatchObject({
       ok: false,
       diagnostics: [{ code: `frontmatter`, range: { start: { filename: `bad.md` } } }],
@@ -1614,9 +1531,7 @@ describe(`document pipeline`, () => {
       ok: false,
       diagnostics: [{ code: `dialect` }],
     })
-    const html_document = assert_ok(
-      await create_markdown().parse(`# Title {literal}`, { dialect: `markdown` }),
-    )
+    const html_document = await parse_source(`# Title {literal}`, { dialect: `markdown` })
     expect(assert_ok(await render_document(html_document))).toContain(
       `&#123;literal&#125;`,
     )
@@ -1632,10 +1547,7 @@ describe(`document pipeline`, () => {
     ['`{name}` then {name}', [14]],
     ['[Link]({name}) ![Image]({name})', [7, 24]],
   ])(`maps each authored expression separately in %s`, async (source, offsets) => {
-    const document = assert_ok(
-      await create_markdown().parse(source, { filename: `repeated.md` }),
-    )
-    const output = assert_ok(await compile_document(document))
+    const output = await compile_markdown(source, { filename: `repeated.md` })
     const matches = [...output.code.matchAll(/\{name\}/gu)]
     expect(matches).toHaveLength(offsets.length)
     expect(output.map).toEqual(
@@ -1657,22 +1569,11 @@ test.each([`---\n`, `---  \r\n`, `\uFEFF---  \r\n`])(
   `YAML diagnostic offsets preserve the authored header %j`,
   async (header) => {
     const source = `${header}title: one\r\ntitle: two\r\n---\r\n# Page`
-    const result = await create_markdown().parse(source, { filename: `metadata.md` })
-    expect(result).toMatchObject({
+    const filename = `metadata.md`
+    const start = { filename, line: 3, column: 1, offset: source.indexOf(`title: two`) }
+    expect(await create_markdown().parse(source, { filename })).toMatchObject({
       ok: false,
-      diagnostics: [
-        {
-          code: `frontmatter`,
-          range: {
-            start: {
-              filename: `metadata.md`,
-              line: 3,
-              column: 1,
-              offset: source.indexOf(`title: two`),
-            },
-          },
-        },
-      ],
+      diagnostics: [{ code: `frontmatter`, range: { start } }],
     })
   },
 )

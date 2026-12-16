@@ -12,6 +12,11 @@ import { make_config } from './src/lib/vite-config.ts'
 import { asset_imports } from './src/lib/assets.ts'
 import package_json from './package.json' with { type: 'json' }
 
+// vp check runs tsconfig.json's contentMappers only with this set, else it rejects the key.
+// Remove once https://github.com/oxc-project/oxc/pull/31011 ships in vite-plus.
+if (/[\\/]oxlint(?:\.js)?$/u.test(process.argv[1] ?? ``))
+  process.env.TSRS_LINT_RUN_EXTERNAL_CODE = `1`
+
 await generate_icons()
 
 const base_segment = (process.env.BASE_PATH ?? ``).replaceAll(/^\/+|\/+$/gu, ``)
@@ -99,9 +104,13 @@ const native_svelte_compiler = {
 export default {
   // shared lint/fmt/build/staged, published as svelte-widgets/vite-config
   ...make_config({
+    // Vite+ 1.10 flags early exits like `return void_call()` in void functions.
+    lint: { rules: { '@typescript-eslint/consistent-return': `off` } },
     // generated fixtures compared byte-for-byte
     fmt: { ignorePatterns: [`tests/vitest/fixtures/*.json`] },
     staged: {
+      // --tsgo picks tsrs over the TypeScript 6 that svelte-package still needs
+      '*.{ts,svelte}': `sh -c 'npx svelte-kit sync && npx svelte-check --tsgo --threshold error'`,
       // afterAll is a Vitest API; `fo` is a fixture splitting `foo` across markup;
       // `alle` is German for "all", used by the label-override tests; `startIn` is a File
       // System Access API option; `notin` and `curren` are HTML entity names

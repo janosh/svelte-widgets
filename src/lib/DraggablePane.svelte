@@ -296,11 +296,34 @@
   // page inside its host, so it is kept on screen in fullscreen, above whatever clips it and,
   // where it has one, inside its container (the nearest container-query ancestor).
   const container_gap_px = 4
-  const viewport_shift = (start: number, end: number, viewport_size: number) =>
-    Math.max(
-      container_gap_px - start,
-      Math.min(0, viewport_size - container_gap_px - end),
-    )
+  // The pane's box on screen, its protruding control tab included
+  const visual_rect = (pane_node: HTMLElement) => {
+    const { left, top, right, bottom } = pane_node.getBoundingClientRect()
+    const tab = pane_node.querySelector(`:scope > .control-tab`)?.getBoundingClientRect()
+    return {
+      left,
+      top,
+      right: Math.max(right, tab?.right ?? right),
+      bottom: Math.max(bottom, tab?.bottom ?? bottom),
+    }
+  }
+  // Move the pane by a distance on screen, which a scaled ancestor makes longer or shorter in
+  // the inset's own pixels (`parent_size` is the offset parent's unscaled size). From the
+  // computed inset: offsetLeft/Top round to integers, which can make corrections oscillate.
+  const nudge = (
+    pane_node: HTMLElement,
+    side: `left` | `top`,
+    shift: number,
+    parent_size = 0,
+  ) => {
+    if (Math.abs(shift) < 0.5) return
+    const parent_rect = pane_node.offsetParent?.getBoundingClientRect()
+    const size_on_screen = parent_rect?.[side === `left` ? `width` : `height`] ?? 0
+    const scale = parent_size > 0 ? size_on_screen / parent_size : 1
+    if (scale === 0) return
+    const inset = Number(getComputedStyle(pane_node)[side].slice(0, -2))
+    pane_node.style[side] = `${inset + shift / scale}px`
+  }
 
   $effect(() => {
     if (!open || !pane || position === `fixed`) return
@@ -308,30 +331,17 @@
     let frame_id = 0
     const keep_in_viewport = () => {
       if (!fullscreen_container(pane_element)) return
-      const rect = pane_element.getBoundingClientRect()
-      if (!rect.width || !rect.height) return
-      const tab = pane_element
-        .querySelector(`:scope > .control-tab`)
-        ?.getBoundingClientRect()
-      // offsetLeft/Top round to integers, which can make scaled corrections oscillate.
-      const styles = getComputedStyle(pane_element)
+      const { left, top, right, bottom } = visual_rect(pane_element)
+      if (right === left || bottom === top) return
       const parent = pane_element.offsetParent
-      const parent_rect =
-        parent instanceof HTMLElement ? parent.getBoundingClientRect() : null
-      for (const [start, end, dimension, offset_size, viewport] of [
-        [`left`, `right`, `width`, `offsetWidth`, innerWidth],
-        [`top`, `bottom`, `height`, `offsetHeight`, innerHeight],
-      ] as const) {
-        const visual_end = Math.max(rect[end], tab?.[end] ?? rect[end])
-        const shift = viewport_shift(rect[start], visual_end, viewport)
-        const scale =
-          parent_rect && parent instanceof HTMLElement && parent[offset_size]
-            ? parent_rect[dimension] / parent[offset_size]
-            : 1
-        if (Math.abs(shift) >= 0.5 && scale)
-          pane_element.style[start] =
-            `${Number(styles[start].slice(0, -2)) + shift / scale}px`
-      }
+      const { offsetWidth, offsetHeight } =
+        parent instanceof HTMLElement ? parent : { offsetWidth: 0, offsetHeight: 0 }
+      const shift_within = (start: number, end: number, size: number) =>
+        Math.max(container_gap_px - start, Math.min(0, size - container_gap_px - end))
+      const shift_x = shift_within(left, right, innerWidth)
+      const shift_y = shift_within(top, bottom, innerHeight)
+      nudge(pane_element, `left`, shift_x, offsetWidth)
+      nudge(pane_element, `top`, shift_y, offsetHeight)
     }
     // Not only this component moves the pane in fullscreen: a drag does, and responsive
     // pane_props can rewrite its inline position after fullscreenchange. Keep those on screen
@@ -380,25 +390,13 @@
 
   // Shift the pane sideways just enough to sit inside the container, control tab included
   const shift_into = (pane_element: HTMLElement, container: HTMLElement): void => {
-    const offset_parent = pane_element.offsetParent
-    if (!(offset_parent instanceof HTMLElement)) return
-    const pane_rect = pane_element.getBoundingClientRect()
-    const visual_right =
-      pane_element
-        .querySelector<HTMLElement>(`:scope > .control-tab`)
-        ?.getBoundingClientRect().right ?? pane_rect.right
-    const container_rect = container.getBoundingClientRect()
-    const min_left = container_rect.left + container_gap_px
-    const max_right = container_rect.right - container_gap_px
-    const shift_left = Math.max(min_left - pane_rect.left, 0)
-    const shift_px = Math.min(shift_left, max_right - visual_right)
-    if (Math.abs(shift_px) < 0.5) return
-    const scale_x =
-      offset_parent.clientWidth > 0
-        ? offset_parent.getBoundingClientRect().width / offset_parent.clientWidth
-        : 1
-    if (scale_x === 0) return
-    pane_element.style.left = `${Number(getComputedStyle(pane_element).left.slice(0, -2)) + shift_px / scale_x}px`
+    const { offsetParent } = pane_element
+    if (!(offsetParent instanceof HTMLElement)) return
+    const { left, right } = visual_rect(pane_element)
+    const bounds = container.getBoundingClientRect()
+    const shift_right = Math.max(bounds.left + container_gap_px - left, 0)
+    const shift = Math.min(shift_right, bounds.right - container_gap_px - right)
+    nudge(pane_element, `left`, shift, offsetParent.clientWidth)
   }
 
   // Container width and fullscreen element a manual position was last checked against, kept
@@ -422,13 +420,12 @@
       if (!manual_width) manual_fullscreen = fullscreen_container(pane_element)
       manual_width ||= container.clientWidth
       const narrow_observer = new ResizeObserver(() => {
-        const [width, fullscreen] = [
-          container.clientWidth,
-          fullscreen_container(pane_element),
-        ]
+        const width = container.clientWidth
+        const fullscreen = fullscreen_container(pane_element)
         if (width < manual_width && fullscreen === manual_fullscreen)
           shift_into(pane_element, container)
-        ;[manual_width, manual_fullscreen] = [width, fullscreen]
+        manual_width = width
+        manual_fullscreen = fullscreen
       })
       narrow_observer.observe(container)
       return () => narrow_observer.disconnect()
@@ -450,18 +447,14 @@
       // collapsed the pane.
       const room_above = (bound: HTMLElement) =>
         clip_bottom(bound) - pane_rect.top - container_gap_px
-      const phone = globalThis.innerWidth <= 640
-      if ((phone && container) || clippers.length) {
-        const cap = Math.min(
-          globalThis.innerHeight - 64,
-          phone && container ? Math.max(room_above(container), 150) : Infinity,
-          ...clippers.map(room_above),
-        )
-        const height = `${Math.max(cap, 0)}px`
-        if (pane_element.style.getPropertyValue(`--pane-viewport-clamp`) !== height)
-          pane_element.style.setProperty(`--pane-viewport-clamp`, height)
-      } else if (pane_element.style.getPropertyValue(`--pane-viewport-clamp`))
-        pane_element.style.removeProperty(`--pane-viewport-clamp`)
+      const caps = clippers.map(room_above)
+      if (container && globalThis.innerWidth <= 640)
+        caps.push(Math.max(room_above(container), 150))
+      const cap = Math.max(0, Math.min(globalThis.innerHeight - 64, ...caps))
+      const clamp = caps.length ? `${cap}px` : ``
+      const { style } = pane_element
+      if (style.getPropertyValue(`--pane-viewport-clamp`) !== clamp)
+        style.setProperty(`--pane-viewport-clamp`, clamp) // an empty value removes it
       if (container) shift_into(pane_element, container)
     }
     // the pane's own resizes reach `constrain` through reanchor

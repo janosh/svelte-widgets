@@ -1,5 +1,6 @@
 import {
   afterEach,
+  assert,
   beforeEach,
   describe,
   expect,
@@ -8,7 +9,7 @@ import {
   vi,
 } from 'vite-plus/test'
 import { mermaid_diagrams, render_mermaid } from '#lib/markdown/mermaid.ts'
-import { next_task } from './index'
+import { create_element, next_task } from './index'
 
 const mermaid = vi.hoisted(() => ({
   initialize: vi.fn<(config: Record<string, unknown>) => void>(),
@@ -20,11 +21,26 @@ const mermaid = vi.hoisted(() => ({
 vi.mock(`mermaid`, () => ({ default: mermaid }))
 
 let theme = `default`
-const diagram = (source: string) => {
+const diagram = (source: string, parent: HTMLElement = document.body) => {
   const block = document.createElement(`pre`)
   block.className = `mermaid`
   block.textContent = source
+  parent.append(block)
   return block
+}
+// an element in parent with the attachment on; tests read its rendered diagram's svg
+const attach_diagrams = (
+  parent: HTMLElement,
+  source?: string,
+  config?: Parameters<typeof mermaid_diagrams>[0],
+) => {
+  const container = document.createElement(`div`)
+  if (source) diagram(source, container)
+  parent.append(container)
+  const detach = mermaid_diagrams(config)(container)
+  assert(typeof detach === `function`)
+  onTestFinished(detach)
+  return { container, detach, svg_data: () => container.querySelector(`svg`)?.dataset }
 }
 // Let observer callbacks queue their renders, then wait for the queue: rendering an empty
 // element resolves after all earlier renders without rendering anything itself
@@ -66,7 +82,6 @@ describe(`render_mermaid`, () => {
       document.documentElement.style.colorScheme = scheme
       vi.stubGlobal(`matchMedia`, () => ({ matches: os_dark }))
       const block = diagram(`graph TD\n  A --> B`)
-      document.body.append(block)
       await render_mermaid(block)
       expect(mermaid.initialize).toHaveBeenCalledWith(
         expect.objectContaining({ theme: expected, startOnLoad: false }),
@@ -87,7 +102,6 @@ describe(`render_mermaid`, () => {
     document.documentElement.dataset.theme = `dark`
     document.documentElement.style.colorScheme = `dark`
     const [themed, plain] = [diagram(`graph LR`), diagram(`graph TD`)]
-    document.body.append(themed, plain)
     await render_mermaid(themed, { theme: `forest`, flowchart: { curve: `basis` } })
     expect(mermaid.initialize).toHaveBeenLastCalledWith({
       theme: `forest`,
@@ -102,11 +116,10 @@ describe(`render_mermaid`, () => {
   })
 
   test(`skips blocks already rendered with the current theme and detached blocks`, async () => {
-    const block = diagram(`graph TD`)
-    document.body.append(block)
+    diagram(`graph TD`)
     await render_mermaid(document.body)
     await render_mermaid(document.body)
-    await render_mermaid(diagram(`graph LR`))
+    await render_mermaid(diagram(`graph LR`, document.createElement(`div`)))
     expect(mermaid.render).toHaveBeenCalledTimes(1)
   })
 
@@ -115,7 +128,6 @@ describe(`render_mermaid`, () => {
     onTestFinished(() => error.mockRestore())
     mermaid.render.mockRejectedValueOnce(new Error(`Parse error on line 1`))
     const [broken, valid] = [diagram(`graph <<`), diagram(`graph TD`)]
-    document.body.append(broken, valid)
     await render_mermaid(document.body)
     expect(broken.textContent).toBe(`graph <<`)
     expect(broken.dataset.mermaidError).toBe(`Parse error on line 1`)
@@ -131,11 +143,10 @@ describe(`render_mermaid`, () => {
     mermaid.initialize.mockImplementationOnce(() => {
       throw new Error(`chunk failed to load`)
     })
-    const [first, second] = [diagram(`graph LR`), diagram(`graph TD`)]
-    document.body.append(first)
+    const first = diagram(`graph LR`)
     await expect(render_mermaid(first)).rejects.toThrow(`chunk failed to load`)
     expect(first.querySelector(`svg`)).toBeNull()
-    document.body.append(second)
+    const second = diagram(`graph TD`)
     await render_mermaid(document.body)
     expect(first.querySelector(`svg`)).not.toBeNull()
     expect(second.querySelector(`svg`)).not.toBeNull()
@@ -144,23 +155,19 @@ describe(`render_mermaid`, () => {
 
 describe(`mermaid_diagrams attachment`, () => {
   test(`re-renders from the authored source when the page scheme changes`, async () => {
-    const container = document.createElement(`article`)
-    container.append(diagram(`graph TD\n  A --> B`))
-    document.body.append(container)
-    const detach = mermaid_diagrams({ flowchart: { curve: `basis` } })(container)
+    const flowchart = { curve: `basis` }
+    const source = `graph TD\n  A --> B`
+    const { detach, svg_data } = attach_diagrams(document.body, source, { flowchart })
     await settle()
-    expect(container.querySelector(`svg`)?.dataset.theme).toBe(`default`)
+    expect(svg_data()?.theme).toBe(`default`)
     document.documentElement.style.colorScheme = `dark` // as apply_theme_mode sets it
     await settle()
-    expect(container.querySelector(`svg`)?.dataset).toMatchObject({
-      theme: `dark`,
-      source: `graph TD\n  A --> B`,
-    })
+    expect(svg_data()).toMatchObject({ theme: `dark`, source })
     expect(mermaid.render).toHaveBeenCalledTimes(2)
     expect(mermaid.initialize).toHaveBeenLastCalledWith(
-      expect.objectContaining({ theme: `dark`, flowchart: { curve: `basis` } }),
+      expect.objectContaining({ theme: `dark`, flowchart }),
     )
-    if (typeof detach === `function`) detach()
+    detach()
     document.documentElement.style.colorScheme = `light`
     await next_task()
     expect(mermaid.render).toHaveBeenCalledTimes(2) // detached, so no re-render
@@ -169,26 +176,17 @@ describe(`mermaid_diagrams attachment`, () => {
   // a panel declaring its own scheme beats the page root's, and flipping it re-renders
   test(`follows the color-scheme of a panel around the container`, async () => {
     document.documentElement.style.colorScheme = `light`
-    const panel = document.createElement(`section`)
-    panel.style.colorScheme = `dark`
-    const container = document.createElement(`div`)
-    container.append(diagram(`graph LR`))
-    panel.append(container)
-    document.body.append(panel)
-    const detach = mermaid_diagrams()(container)
-    if (typeof detach === `function`) onTestFinished(detach)
+    const panel = create_element(`section`, { colorScheme: `dark` })
+    const { svg_data } = attach_diagrams(panel, `graph LR`)
     await settle()
-    expect(container.querySelector(`svg`)?.dataset.theme).toBe(`dark`)
+    expect(svg_data()?.theme).toBe(`dark`)
     panel.style.colorScheme = `light`
     await settle()
-    expect(container.querySelector(`svg`)?.dataset.theme).toBe(`default`)
+    expect(svg_data()?.theme).toBe(`default`)
   })
 
   test(`renders diagrams added to the container later`, async () => {
-    const container = document.createElement(`div`)
-    document.body.append(container)
-    const detach = mermaid_diagrams()(container)
-    if (typeof detach === `function`) onTestFinished(detach)
+    const { container } = attach_diagrams(document.body)
     await settle()
     expect(mermaid.render).not.toHaveBeenCalled()
     container.innerHTML = `<p>Intro</p><pre class="mermaid">graph LR</pre>`

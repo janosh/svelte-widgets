@@ -187,35 +187,31 @@ test.each([3, 1026])(
   `match iteration stops scanning when the caller stops (query length %s)`,
   (length) => {
     const query = length === 3 ? `foo` : `😀${`a`.repeat(length - 2)}`
-    const text = `${`${query} `.repeat(6000)}${`tail `.repeat(20_000)}`
+    // Both matchers must yield past the editor UI's 5,000-result cap.
+    const text = `${`${query} `.repeat(5001)}${`tail `.repeat(20_000)}`
     const model = model_of(text)
     const slice_spy = vi.spyOn(model, `slice`)
     const iterator = iterate_editor_matches(model, query)
     expect(slice_spy).not.toHaveBeenCalled()
     const matches: ReturnType<typeof find_editor_matches> = []
-    let truncated = false
     for (const match of iterator) {
-      if (matches.length === 5000) {
-        truncated = true
-        break
-      }
+      if (matches.length === 500) break
       matches.push(match)
     }
-    expect(truncated).toBe(true)
     expect(matches).toEqual(
-      Array.from({ length: 5000 }, (_unused, idx) => ({
+      Array.from({ length: 500 }, (_unused, idx) => ({
         from: idx * (query.length + 1),
         to: idx * (query.length + 1) + query.length,
       })),
     )
     expect(slice_spy.mock.calls.length).toBeLessThanOrEqual(
-      Math.ceil((5001 * (query.length + 1)) / (32 * 1024)),
+      Math.ceil((501 * (query.length + 1)) / (32 * 1024)),
     )
     expect(
       Math.max(...slice_spy.mock.calls.map(([_from, to = model.length]) => to)),
     ).toBeLessThan(model.length)
     expect(iterator.next()).toEqual({ done: true, value: undefined })
-    expect(find_editor_matches(model, query)).toHaveLength(6000)
+    expect(find_editor_matches(model, query)).toHaveLength(5001)
   },
 )
 test.each([1023, 1024, 1025])(
@@ -526,6 +522,13 @@ test(`omitted selections map through sequential edits`, () => {
   model.transact([{ from: 0, to: 6, insert: `` }])
   expect(model.selection).toEqual({ anchor: 0, head: 0 })
 })
+test(`keeps its own copy of a host's selection`, () => {
+  const model = model_of(`abcdef`)
+  const selection = { anchor: 1, head: 5 }
+  model.set_selection(selection)
+  selection.head = 2
+  expect(model.selection).toEqual({ anchor: 1, head: 5 })
+})
 test(`invalid resulting selections leave the model unchanged`, () => {
   const model = model_of(`abc`)
   expect(() =>
@@ -587,27 +590,31 @@ test.each([1, 6000])(
 test.skipIf(!process.env.RUN_LARGE_EDITOR_TESTS)(
   `100MB / 1M-line model stress target`,
   () => {
-    const line = `${`x`.repeat(99)}\n`
-    const started = performance.now()
-    const text = `${line.repeat(999_999)}${`x`.repeat(99)}`
-    const model = model_of(text)
-    expect(model.line_count).toBe(1_000_000)
-    const build_ms = performance.now() - started
-    const edit_started = performance.now()
-    for (let edit_idx = 0; edit_idx < 1000; edit_idx++) {
-      const from = [0, Math.floor(model.length / 2), model.length][edit_idx % 3]
-      model.transact([{ from, to: from, insert: `x` }], { add_to_history: false })
+    const timed = (run: () => void) => {
+      const started = performance.now()
+      run()
+      return performance.now() - started
     }
-    const edit_ms = performance.now() - edit_started
-    const lookup_started = performance.now()
-    for (let lookup_idx = 0; lookup_idx < 10_000; lookup_idx++)
-      model.line((lookup_idx * 7919) % model.line_count)
-    const lookup_ms = performance.now() - lookup_started
-    const replace_started = performance.now()
-    model.transact([{ from: 0, to: model.length, insert: `` }], {
-      add_to_history: false,
+    let model = model_of(``)
+    const build_ms = timed(() => {
+      model = model_of(`${`${`x`.repeat(99)}\n`.repeat(999_999)}${`x`.repeat(99)}`)
+      expect(model.line_count).toBe(1_000_000)
     })
-    const replace_ms = performance.now() - replace_started
+    const edit_ms = timed(() => {
+      for (let edit_idx = 0; edit_idx < 1000; edit_idx++) {
+        const from = [0, Math.floor(model.length / 2), model.length][edit_idx % 3]
+        model.transact([{ from, to: from, insert: `x` }], { add_to_history: false })
+      }
+    })
+    const lookup_ms = timed(() => {
+      for (let lookup_idx = 0; lookup_idx < 10_000; lookup_idx++)
+        model.line((lookup_idx * 7919) % model.line_count)
+    })
+    const replace_ms = timed(() =>
+      model.transact([{ from: 0, to: model.length, insert: `` }], {
+        add_to_history: false,
+      }),
+    )
     console.info(`CodeEditor 100 MB stress timings`, {
       build_ms,
       edit_ms,

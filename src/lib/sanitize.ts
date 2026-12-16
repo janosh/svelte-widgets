@@ -3,19 +3,8 @@
 import DOMPurify from 'dompurify'
 import { evict_oldest, html_to_text, escape_html } from './utils'
 
-const SAFE_TAGS = [
-  `a`,
-  `b`,
-  `i`,
-  `em`,
-  `strong`,
-  `sub`,
-  `sup`,
-  `br`,
-  `span`,
-  `code`,
-  `small`,
-]
+// oxfmt-ignore
+const SAFE_TAGS = [`a`, `b`, `i`, `em`, `strong`, `sub`, `sup`, `br`, `span`, `code`, `small`]
 const SAFE_ATTRS = [`style`, `class`, `title`, `href`, `target`, `rel`]
 const SAFE_TAG_SET = new Set(SAFE_TAGS)
 const SAFE_ATTR_SET = new Set(SAFE_ATTRS)
@@ -29,10 +18,9 @@ const safe_style = (style: string): string =>
     .filter((rule) => SAFE_STYLE_RE.test(rule))
     .join(`;`)
 
-const ensure_token = (value: string, token: string): string => {
-  const tokens = new Set([...value.split(/\s+/).filter(Boolean), token])
-  return [...tokens].join(` `)
-}
+// A rel attribute's distinct tokens with `noopener`, which prevents window.opener attacks
+const with_noopener = (rel: string): string =>
+  [...new Set([...rel.split(/\s+/).filter(Boolean), `noopener`])].join(` `)
 
 // undefined = not yet checked, null = no DOM available, instance = ready
 let purify: ReturnType<typeof DOMPurify> | null | undefined
@@ -45,48 +33,41 @@ function get_purify(): ReturnType<typeof DOMPurify> | null {
   purify = instance
   instance.addHook(`uponSanitizeAttribute`, (node, data) => {
     if (data.attrName === `style`) {
-      const style = safe_style(data.attrValue)
-      if (style) data.attrValue = style
-      else data.keepAttr = false
-    }
-    // force rel="noopener" on links to prevent window.opener attacks
-    if (data.attrName === `href`) {
-      node.setAttribute(`rel`, ensure_token(node.getAttribute(`rel`) ?? ``, `noopener`))
-    }
-    if (data.attrName === `rel`) data.attrValue = ensure_token(data.attrValue, `noopener`)
+      data.attrValue = safe_style(data.attrValue)
+      data.keepAttr &&= data.attrValue !== ``
+    } else if (data.attrName === `href`)
+      node.setAttribute(`rel`, with_noopener(node.getAttribute(`rel`) ?? ``))
+    else if (data.attrName === `rel`) data.attrValue = with_noopener(data.attrValue)
   })
   return instance
 }
 
-// Openers of void / raw-text blocks that must not leak content when tags are removed.
-// `[^<>]*` for the attribute run, not `[^>]*`, which rescans to end of input from every
-// unclosed `<` (quadratic). An attribute value containing `<` then reads as text, the safe
-// direction for an allowlist sanitizer: it is escaped, not passed through.
+// Openers of comments and of void / raw-text blocks that must not leak content when tags are
+// removed. `[^<>]*` for the attribute run, not `[^>]*`, which rescans to end of input from
+// every unclosed `<` (quadratic). An attribute value containing `<` then reads as text, the
+// safe direction for an allowlist sanitizer: it is escaped, not passed through.
 const DANGEROUS_OPENER_RE =
   /<(?<block>script|style|iframe|object|embed|textarea|noscript|template)\b[^<>]*>/gi
+const COMMENT_OPENER_RE = /<!--/g
 
 // Cut every `opener … first closer after it` span, like replacing
 // /opener[\s\S]*?closer/g but linear: that lazy scan ran from each unclosed opener to the
 // end of input (128 KB of `<script>` took 175 ms). A closer search that fails once fails
-// for every later opener of the same kind too, so the kind is not searched again.
-function cut_spans(
-  html: string,
-  opener_re: RegExp,
-  closer_re_for: (opener: RegExpExecArray) => { kind: string; closer_re: RegExp },
-): string {
-  const unclosed = new Set<string>()
+// for every later opener of the same block too, so it is not repeated.
+function cut_spans(html: string, opener_re: RegExp): string {
+  if (html.search(opener_re) === -1) return html
+  const closer_res = new Map<string | undefined, RegExp | null>() // null: no closer left
   let out = ``
   let last = 0
-  opener_re.lastIndex = 0
   for (let opener = opener_re.exec(html); opener; opener = opener_re.exec(html)) {
-    const { kind, closer_re } = closer_re_for(opener)
-    if (unclosed.has(kind)) continue
-    closer_re.lastIndex = opener_re.lastIndex
+    const block = opener.groups?.block.toLowerCase()
+    let closer_re = closer_res.get(block)
+    if (closer_re === null) continue
+    closer_re ??= block ? new RegExp(`</${block}\\s*>`, `gi`) : /-->/g
+    closer_re.lastIndex = opener.index + opener[0].length
     const closer = closer_re.exec(html)
-    if (!closer) {
-      unclosed.add(kind)
-      continue
-    }
+    closer_res.set(block, closer && closer_re)
+    if (!closer) continue
     out += html.slice(last, opener.index)
     last = closer.index + closer[0].length
     opener_re.lastIndex = last
@@ -94,21 +75,6 @@ function cut_spans(
   return out + html.slice(last)
 }
 
-const block_closer_res = new Map<string, RegExp>()
-const strip_dangerous_blocks = (html: string): string =>
-  cut_spans(html, DANGEROUS_OPENER_RE, (opener) => {
-    const kind = (opener.groups?.block ?? ``).toLowerCase()
-    const closer_re = block_closer_res.get(kind) ?? new RegExp(`</${kind}\\s*>`, `gi`)
-    block_closer_res.set(kind, closer_re)
-    return { kind, closer_re }
-  })
-const COMMENT_OPENER_RE = /<!--/g
-const COMMENT_CLOSER_RE = /-->/g
-const strip_comments = (html: string): string =>
-  cut_spans(html, COMMENT_OPENER_RE, () => ({
-    kind: `comment`,
-    closer_re: COMMENT_CLOSER_RE,
-  }))
 // The tag name is matched atomically (lookahead + backreference, as JS has no possessive
 // quantifiers): a backtracking `[\w:-]*\b[^<>]*` re-split `<a-a-a-…` at every `-` and rescanned
 // the rest each time, 15 s for 200 KB. A name ending in `-` or `:` is that whole name (`<b->`
@@ -151,7 +117,7 @@ function filter_attrs(
     out += ` ${name}="${escape_html(raw)}"`
   }
   if (tag === `a` && (has_href || rel)) {
-    out += ` rel="${escape_html(ensure_token(rel, `noopener`))}"`
+    out += ` rel="${escape_html(with_noopener(rel))}"`
   }
   return out
 }
@@ -162,7 +128,10 @@ function sanitize_allowlist_ssr(
   tags: ReadonlySet<string>,
   attrs: ReadonlySet<string>,
 ): string {
-  const without_blocks = strip_comments(strip_dangerous_blocks(html))
+  const without_blocks = cut_spans(
+    cut_spans(html, DANGEROUS_OPENER_RE),
+    COMMENT_OPENER_RE,
+  )
   // Text between the tags is escaped, never copied verbatim. `TAG_RE` needs a closing `>`, so
   // an unterminated tag was not seen as one and survived byte for byte - and SSR emits this
   // into the middle of a page, where the following markup supplies the `>`. That turned
@@ -232,7 +201,7 @@ const is_inert_link = (attrs: string): boolean => {
   }
   // an href gains rel=noopener, so it passes only beside a rel already holding that token
   const rel = values.get(`rel`)
-  return rel === undefined ? !values.has(`href`) : rel === ensure_token(rel, `noopener`)
+  return rel === undefined ? !values.has(`href`) : rel === with_noopener(rel)
 }
 const is_inert_markup = (html: string): boolean => {
   const open: string[] = []

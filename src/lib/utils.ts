@@ -128,18 +128,20 @@ const HTML_TEXT_RE = /* @__PURE__ */ new RegExp(
   String.raw`${HTML_TAG_SRC}|&(?:#(\d+)|#x([\da-f]+)|([a-z][\da-z]+));`,
   `gi`,
 )
-export const html_to_text = (str: string): string =>
-  // without `&` there is no entity to decode: tags drop without a per-match callback
-  !str.includes(`&`)
-    ? strip_html(str)
-    : str.replaceAll(HTML_TEXT_RE, (match, dec?: string, hex?: string, name?: string) => {
-        if (match.startsWith(`<`)) return ``
-        if (name) return (named_entities ??= build_named_entities()).get(name) ?? match
-        const code = hex ? Number.parseInt(hex, 16) : Number(dec)
-        const invalid =
-          code === 0 || (code >= 0xd800 && code <= 0xdfff) || code > 0x10ffff
-        return invalid ? `�` : String.fromCodePoint(code)
-      })
+export const html_to_text = (str: string): string => {
+  // without `&` there is no entity to decode: tags, if any, drop without a per-match callback
+  if (!str.includes(`&`)) return str.includes(`<`) ? strip_html(str) : str
+  return str.replaceAll(
+    HTML_TEXT_RE,
+    (match, dec?: string, hex?: string, name?: string) => {
+      if (match.startsWith(`<`)) return ``
+      if (name) return (named_entities ??= build_named_entities()).get(name) ?? match
+      const code = hex ? Number.parseInt(hex, 16) : Number(dec)
+      const invalid = code === 0 || (code >= 0xd800 && code <= 0xdfff) || code > 0x10ffff
+      return invalid ? `�` : String.fromCodePoint(code)
+    },
+  )
+}
 
 // Escape text for HTML element content and quoted attribute values (also valid XML)
 export const escape_html = (text: string): string =>

@@ -8,11 +8,8 @@ const set_hidden = (hidden: boolean): void => {
 }
 const focus_window = () => globalThis.dispatchEvent(new Event(`focus`))
 
-beforeEach(() => {
-  vi.useFakeTimers()
-})
+beforeEach(() => void vi.useFakeTimers())
 afterEach(() => {
-  vi.useRealTimers()
   Object.defineProperty(document, `hidden`, { configurable: true, value: false })
 })
 

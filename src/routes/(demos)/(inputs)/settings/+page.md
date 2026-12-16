@@ -59,8 +59,9 @@ Filters the rows below it as you type, hiding sections and groups without a matc
         <label data-key="color_scheme" data-description="Element color palette">
           <span>Color scheme</span>
           <select bind:value={settings.color_scheme}>
-            {#each [`Vesta`, `Jmol`, `Alloy`] as scheme (scheme)}<option>{scheme}</option
-              >{/each}
+            {#each [`Vesta`, `Jmol`, `Alloy`] as scheme (scheme)}<option>
+                {scheme}
+              </option>{/each}
           </select>
         </label>
       </SettingsSection>
@@ -94,7 +95,7 @@ Try `camera` to match a group by its title, or `inertia` to match a row by its d
 
 ### `SettingsSection`
 
-A titled region with reset controls for caller-supplied `changed_keys`; the caller owns values, defaults and equality. Keyed rows reserve a reset gutter from the start and show a reset arrow once changed. `on_reset_key(key)` restores one setting. The heading Reset button calls `on_reset`, or `on_reset_key` for each changed key when `on_reset` is omitted.
+A titled region with reset controls for caller-supplied `changed_keys`. The caller owns values, defaults and equality. A lone checkbox can be toggled back directly, so it has no reset arrow or reserved space. Other keyed rows reserve space for a reset arrow that appears once changed. `on_reset_key(key)` restores one setting. The heading Reset button includes checkboxes and calls `on_reset`, or `on_reset_key` for each changed key when `on_reset` is omitted.
 
 A keyed row's `data-description` is extra searchable text for SettingsSearch; SettingsSection doesn't render it.
 
@@ -233,8 +234,10 @@ A number input and a slider bound to one value, in a flex `<label>`. `min`, `max
     commit="change"
     label="Logarithmic gain"
     title="Logarithmic gain"
-    bind:value={gain}>Gain</NumberRangeInput
+    bind:value={gain}
   >
+    Gain
+  </NumberRangeInput>
 </div>
 
 <p>radius {radius}, opacity {opacity}, pressure {pressure} bar, gain {gain}</p>

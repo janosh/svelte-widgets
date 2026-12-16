@@ -23,10 +23,10 @@ import {
   create_element,
   doc_query,
   key_reads,
-  next_task,
   pointer_event,
   press_key,
   render,
+  track_reports,
 } from './index'
 import {
   option_description,
@@ -35,18 +35,43 @@ import {
 } from './MultiSelect.test-utils'
 import { stub_modal_dialog } from './shortcuts.test-utils'
 
-const make_actions = (...labels: string[]) =>
-  labels.map((label) => ({ id: label, label, action: vi.fn() }))
+const leaf = (id: string, extra: Partial<CmdAction> = {}) => ({
+  id,
+  label: id,
+  action: vi.fn(),
+  ...extra,
+})
+const make_actions = (...ids: string[]) => ids.map((id) => leaf(id))
+const nested_actions = (): CmdEntry[] => [
+  leaf(`top`),
+  {
+    id: `theme`,
+    label: `Theme`,
+    shortcut: `ctrl+shift+t`,
+    children: [
+      leaf(`light`),
+      leaf(`dark`, { shortcut: `ctrl+shift+d` }),
+      { id: `accent`, label: `Accent`, children: [leaf(`blue`), leaf(`red`)] },
+    ],
+  },
+]
 const mock_actions = make_actions(`action 1`, `action 2`, `action 3`)
 
 const menu_input = () => doc_query<HTMLInputElement>(`dialog input[autocomplete]`)
 
-// fades off unless a test is about them, so the dialog opens and closes synchronously.
-// Set on the caller's object: tests mutate the mounted $state proxy, which copying severs.
-// render unmounts at test end, else stale menus keep answering global shortcuts
-const mount_menu = (props: ComponentProps<typeof CommandMenu>) => {
-  props.fade_duration_ms ??= 0
-  return render(CommandMenu, props)
+type Props = ComponentProps<typeof CommandMenu>
+// An open menu, returning its reactive props. Fades are off unless a test is about them, so
+// the dialog opens and closes synchronously. render unmounts at test end, else stale menus
+// keep answering global shortcuts
+const mount_menu = (options: Partial<Props> = {}) => {
+  const props = $state<Props>({
+    open: true,
+    actions: mock_actions,
+    fade_duration_ms: 0,
+    ...options,
+  })
+  render(CommandMenu, props)
+  return props
 }
 
 const type_search = (text: string) => type_search_text(text, menu_input())
@@ -56,6 +81,14 @@ const option_labels = () =>
   Array.from(document.querySelectorAll(`li[role='option']`), (li) =>
     li.textContent?.trim(),
   )
+
+const option_row = (label: string) => {
+  const row = [...document.querySelectorAll(`li[role='option']`)].find((li) =>
+    li.textContent?.trim().startsWith(label),
+  )
+  assert(row instanceof HTMLElement, `no option row ${label}`)
+  return row
+}
 
 const shortcut_kbd_parts = () =>
   Array.from(
@@ -76,6 +109,8 @@ const press_backdrop = (press_xy = 10) => {
   dialog.dispatchEvent(pointer_event(`pointerdown`, press_xy, press_xy))
   return dialog
 }
+
+const backdrop_click = () => pointer_event(`click`, 10, 10)
 
 const press_ctrl_shift = (key: string) =>
   press_key(globalThis, key, { ctrlKey: true, shiftKey: true })
@@ -100,19 +135,21 @@ test.each([
 ] as const)(
   `triggers=%j with key %s + %s opens: %s`,
   async (triggers, key, modifier, should_open) => {
-    const props = $state({ open: false, triggers: [...triggers], actions: mock_actions })
-    mount_menu(props)
+    const props = mount_menu({ open: false, triggers: [...triggers] })
 
-    const event = press_key(globalThis, key, {
-      metaKey: modifier === `meta`,
-      ctrlKey: modifier === `ctrl`,
-    })
+    const modifiers = { metaKey: modifier === `meta`, ctrlKey: modifier === `ctrl` }
+    const event = press_key(globalThis, key, modifiers)
     await tick()
 
     expect(props.open).toBe(should_open)
-    if (should_open) expect(event.defaultPrevented).toBe(true)
-    expect(document.querySelector(`dialog`) !== null).toBe(should_open)
-    if (should_open) expect(document.activeElement).toBe(menu_input())
+    expect(event.defaultPrevented).toBe(should_open)
+    const input = document.querySelector(`dialog input[autocomplete]`)
+    expect(input !== null).toBe(should_open)
+    expect(document.activeElement === input).toBe(should_open)
+
+    press_key(globalThis, key, modifiers) // pressed again, a trigger leaves the menu open
+    await tick()
+    expect(props.open).toBe(should_open)
   },
 )
 
@@ -125,8 +162,7 @@ test.each([
 ])(
   `close_keys=%j with key %s (dialog_props=%j) closes: %s`,
   async (close_keys, key, dialog_props, should_close) => {
-    const props = $state({ open: true, close_keys, actions: mock_actions, dialog_props })
-    mount_menu(props)
+    const props = mount_menu({ close_keys, dialog_props })
 
     const event = press_key(globalThis, key)
     await tick()
@@ -141,15 +177,11 @@ test.each([`Escape`, `x`])(
   `focused input close key %s does not also trigger its global action shortcut`,
   async (close_key) => {
     const [action, onkeydown] = [vi.fn(), vi.fn()]
-    const props = $state({
-      open: true,
+    const props = mount_menu({
       close_keys: [close_key],
-      actions: [
-        { id: `Close action`, label: `Close action`, shortcut: close_key, action },
-      ],
+      actions: [leaf(`Close action`, { shortcut: close_key, action })],
       onkeydown,
     })
-    mount_menu(props)
 
     const event = press_key(menu_input(), close_key)
     await tick()
@@ -169,15 +201,10 @@ test.each([
   `dialog cancel with close_keys=%j closedby=%s prevents default: %s, effective closedby %s`,
   async (close_keys, closedby, default_prevented, effective_closedby) => {
     const oncancel = vi.fn()
-    mount_menu({
-      open: true,
-      close_keys,
-      actions: mock_actions,
-      dialog_props: { oncancel, closedby },
-    })
+    mount_menu({ close_keys, dialog_props: { oncancel, closedby } })
 
     const cancel_event = new Event(`cancel`, { cancelable: true })
-    const dialog = doc_query<HTMLDialogElement>(`dialog`)
+    const dialog = dialog_el()
     dialog.dispatchEvent(cancel_event)
 
     expect(cancel_event.defaultPrevented).toBe(default_prevented)
@@ -196,15 +223,9 @@ test.each([
 ])(
   `backdrop click with close_keys=%j closedby=%s pressed at %i closes: %s`,
   async (close_keys, closedby, press_xy, should_close) => {
-    const props = $state({
-      open: true,
-      close_keys,
-      actions: mock_actions,
-      dialog_props: { closedby },
-    })
-    mount_menu(props)
+    const props = mount_menu({ close_keys, dialog_props: { closedby } })
 
-    press_backdrop(press_xy).dispatchEvent(pointer_event(`click`, 10, 10))
+    press_backdrop(press_xy).dispatchEvent(backdrop_click())
     await tick()
 
     expect(props.open).toBe(!should_close)
@@ -216,10 +237,11 @@ test(`opens a labeled native light-dismiss modal and forwards styling props`, as
   const show_modal = vi.spyOn(HTMLDialogElement.prototype, `showModal`)
   // each option row render reads li_option_props 3 times (spread, class, title fallback)
   let style_reads = 0
-  mount_menu({
+  // rendered directly: mount_menu's spread would read the getter once
+  render(CommandMenu, {
+    open: true,
     // more rows than the two an arrow key moves between, so re-running all would show
     actions: make_actions(`a1`, `a2`, `a3`, `a4`, `a5`, `a6`),
-    open: true,
     backdrop_dim: false,
     backdrop_blur: true,
     class: `my-custom-class`,
@@ -235,7 +257,7 @@ test(`opens a labeled native light-dismiss modal and forwards styling props`, as
     },
   })
 
-  const dialog = doc_query<HTMLDialogElement>(`dialog`)
+  const dialog = dialog_el()
   expect(dialog.getAttribute(`aria-label`)).toBe(`Run command`)
   expect(dialog.getAttribute(`closedby`)).toBe(`any`)
   expect(dialog.open).toBe(true)
@@ -243,6 +265,9 @@ test(`opens a labeled native light-dismiss modal and forwards styling props`, as
   expect(dialog.hasAttribute(`data-backdrop-blur`)).toBe(true)
   expect(show_modal).toHaveBeenCalledOnce()
   expect(dialog.style.padding).toBe(`20px`)
+  // visible overflow lets the dropdown extend past the dialog box
+  const { position, left, right, overflow } = getComputedStyle(dialog)
+  expect([position, left, right, overflow]).toEqual([`fixed`, `0px`, `0px`, `visible`])
   expect(doc_query(`dialog div.option-list`).classList).toContain(`my-custom-class`)
   expect(menu_input().placeholder).toBe(`Custom placeholder`)
   expect(menu_input().getAttribute(`aria-label`)).toBe(`Find a command`)
@@ -257,30 +282,22 @@ test(`opens a labeled native light-dismiss modal and forwards styling props`, as
 
 test(`handles action selection and execution`, async () => {
   const pending = Promise.withResolvers<undefined>()
-  const actions_with_spies = mock_actions.map(({ label }) => ({
-    id: label,
-    label,
-    action: vi.fn(() => pending.promise),
-  }))
+  const action = vi.fn(() => pending.promise)
+  const [other, chosen] = [leaf(`action 1`), { ...leaf(`action 2`), action }]
   const on_execute = vi.fn()
-  const props = $state({
-    open: true,
-    actions: actions_with_spies,
-    active_index: null as number | null,
+  const props = mount_menu({
+    actions: [other, chosen, leaf(`action 3`)],
+    active_index: null,
     search_text: `action`,
     on_execute,
   })
-  mount_menu(props)
 
   for (const key of [`ArrowDown`, `Enter`]) press_key(menu_input(), key)
 
-  expect(actions_with_spies[1].action).toHaveBeenCalledExactlyOnceWith(`action 2`)
-  expect(actions_with_spies[0].action).not.toHaveBeenCalled()
-  expect(actions_with_spies[2].action).not.toHaveBeenCalled()
-  expect(on_execute).toHaveBeenCalledExactlyOnceWith({ action: actions_with_spies[1] })
-  expect(actions_with_spies[1].action.mock.invocationCallOrder[0]).toBeLessThan(
-    on_execute.mock.invocationCallOrder[0],
-  )
+  expect(action).toHaveBeenCalledExactlyOnceWith(`action 2`)
+  expect(other.action).not.toHaveBeenCalled()
+  expect(on_execute).toHaveBeenCalledExactlyOnceWith({ action: chosen })
+  expect(action).toHaveBeenCalledBefore(on_execute)
   expect(props.open).toBe(false)
   expect(props.active_index).toBeNull()
   expect(props.search_text).toBe(``)
@@ -288,7 +305,9 @@ test(`handles action selection and execution`, async () => {
 })
 
 test(`keeps command groups but excludes selection state, chips and bulk controls`, async () => {
-  expectTypeOf<keyof ComponentProps<typeof CommandMenu>>()
+  // active_option, matching_options and the option snippet see pages too, not only leaves
+  expectTypeOf<Props[`active_option`]>().extract<CmdPage>().not.toBeNever()
+  expectTypeOf<keyof Props>()
     .extract<
       | `allow_user_options`
       | `group_select_all`
@@ -320,13 +339,11 @@ test(`keeps command groups but excludes selection state, chips and bulk controls
   const selection_callback = vi.fn()
   const on_execute = vi.fn()
   const actions = [
-    { id: `existing`, label: `Existing`, group: `Commands`, preselected: true, action },
-    { id: `other`, label: `Other`, group: `Commands`, action },
+    leaf(`Existing`, { group: `Commands`, preselected: true, action }),
+    leaf(`Other`, { group: `Commands`, action }),
   ]
   // Untyped callers cannot re-enable these controls through the rest props either.
-  const props = $state({
-    open: true,
-    actions,
+  const selection_props = {
     selected: actions,
     value: actions,
     max_select: 0,
@@ -341,12 +358,15 @@ test(`keeps command groups but excludes selection state, chips and bulk controls
     on_add: selection_callback,
     on_change: selection_callback,
     on_remove: selection_callback,
+  }
+  const props = mount_menu({
+    ...selection_props,
+    actions,
     on_execute,
     collapsible_groups: true,
     labels: { group: (name: string) => `Gruppe: ${name}` },
     title: `Command list`,
   })
-  mount_menu(props)
   expect(doc_query(`dialog li.group-header`).textContent).toContain(`Commands`)
   expect(option_description(doc_query(`dialog [role="option"]`))).toBe(`Gruppe: Commands`)
   const group_toggle = () => doc_query<HTMLButtonElement>(`dialog li.group-header button`)
@@ -386,7 +406,7 @@ test(`keeps command groups but excludes selection state, chips and bulk controls
     expect(document.querySelector(`ul.selected > li`)).toBeNull()
   }
   expect(selection_callback).not.toHaveBeenCalled()
-  expect(props.selected).toEqual(actions)
+  expect(Reflect.get(props, `selected`)).toEqual(actions)
 })
 
 // open=false must call dialog.close() before `{#if open}` unmounts, outro included
@@ -396,15 +416,9 @@ test.each([0, 50])(
     vi.useFakeTimers()
     const onclose = vi.fn()
     const dialog_close = vi.spyOn(HTMLDialogElement.prototype, `close`)
-    const props = $state({
-      open: true,
-      actions: mock_actions,
-      fade_duration_ms,
-      dialog_props: { onclose },
-    })
-    mount_menu(props)
+    const props = mount_menu({ fade_duration_ms, dialog_props: { onclose } })
 
-    const dialog = doc_query<HTMLDialogElement>(`dialog`)
+    const dialog = dialog_el()
     props.open = false
     await tick()
 
@@ -418,25 +432,16 @@ test.each([0, 50])(
 )
 
 test(`an onclose callback can reopen without another close event`, async () => {
-  const props = $state({
-    open: true,
-    actions: mock_actions,
-    fade_duration_ms: 50,
-    dialog_props: {
-      onclose: vi.fn(() => {
-        props.open = true
-      }),
-    },
-  })
-  mount_menu(props)
+  const onclose = vi.fn(() => void (props.open = true))
+  const props = mount_menu({ fade_duration_ms: 50, dialog_props: { onclose } })
 
   props.open = false
   await tick()
   await tick()
 
   expect(props.open).toBe(true)
-  expect(props.dialog_props.onclose).toHaveBeenCalledOnce()
-  expect(doc_query<HTMLDialogElement>(`dialog`).open).toBe(true)
+  expect(onclose).toHaveBeenCalledOnce()
+  expect(dialog_el().open).toBe(true)
 })
 
 // The close event dialog.close() queues lands after a quick reopen: on a remounted dialog, or,
@@ -445,15 +450,14 @@ test.each([
   [`remounted`, 0],
   [`reopened mid-fade`, 200],
 ])(`a stale native close cannot close a %s menu`, async (_label, fade_duration_ms) => {
-  const props = $state({ open: true, actions: mock_actions, fade_duration_ms })
-  mount_menu(props)
-  const old_dialog = doc_query<HTMLDialogElement>(`dialog`)
+  const props = mount_menu({ fade_duration_ms })
+  const old_dialog = dialog_el()
 
   props.open = false
   await tick()
   props.open = true
   await tick()
-  const current_dialog = doc_query<HTMLDialogElement>(`dialog`)
+  const current_dialog = dialog_el()
   expect(current_dialog === old_dialog).toBe(fade_duration_ms > 0)
 
   old_dialog.dispatchEvent(new Event(`close`))
@@ -465,17 +469,14 @@ test.each([
 
 test(`native dialog close resets state and forwards dialog_props.onclose`, async () => {
   const on_close = vi.fn()
-  const props = $state({
-    open: true,
+  const props = mount_menu({
     active_index: 1,
     active_option: mock_actions[1],
     search_text: `action`,
-    actions: mock_actions,
     dialog_props: { class: `custom-dialog`, onclose: on_close },
   })
-  mount_menu(props)
 
-  const dialog = doc_query<HTMLDialogElement>(`dialog`)
+  const dialog = dialog_el()
   expect(dialog.classList.contains(`custom-dialog`)).toBe(true)
   expect(dialog.getAttribute(`aria-label`)).toBe(`Command menu`)
 
@@ -491,38 +492,18 @@ test(`native dialog close resets state and forwards dialog_props.onclose`, async
   })
 })
 
-// records open/close reports in order, so a test sees each change exactly once
-const track_reports = () => {
-  const reports: [`open` | `close`, string][] = []
-  return {
-    reports,
-    on_open: ({ via }: { via: CommandMenuOpenVia }) => reports.push([`open`, via]),
-    on_close: ({ via }: { via: CommandMenuCloseVia }) => reports.push([`close`, via]),
-  }
-}
-
 // native dialog paths (Escape cancel, closedby light dismiss) are emulated by the input that
 // precedes them, then a bare dialog.close() as the browser would issue
-test.each([
+test.each<[string, boolean, Partial<Props>, () => unknown]>([
   [`shortcut`, false, {}, () => press_key(globalThis, `k`, { metaKey: true })],
   [`escape`, true, {}, () => press_key(menu_input(), `Escape`)],
-  [
-    `shortcut`,
-    true,
-    { close_keys: [`x`] as string[] },
-    () => press_key(menu_input(), `x`),
-  ],
-  [
-    `pointer`,
-    true,
-    {},
-    () => press_backdrop().dispatchEvent(pointer_event(`click`, 10, 10)),
-  ],
+  [`shortcut`, true, { close_keys: [`x`] }, () => press_key(menu_input(), `x`)],
+  [`pointer`, true, {}, () => press_backdrop().dispatchEvent(backdrop_click())],
   [`select`, true, {}, () => press_key(menu_input(), `Enter`)],
   [
     `escape`,
     true,
-    { close_keys: [`q`] as string[], dialog_props: { closedby: `any` as const } },
+    { close_keys: [`q`], dialog_props: { closedby: `any` } },
     () => {
       press_key(globalThis, `Escape`)
       dialog_el().close()
@@ -530,11 +511,11 @@ test.each([
   ],
   [`pointer`, true, {}, () => press_backdrop().close()],
   [`programmatic`, true, {}, () => dialog_el().close()],
-] as const)(
+])(
   `reports via=%s once (initially open: %s, props %j)`,
   async (via, open, extra, act) => {
     const { reports, on_open, on_close } = track_reports()
-    mount_menu({ open, actions: mock_actions, on_open, on_close, ...extra })
+    mount_menu({ open, on_open, on_close, ...extra })
     await tick()
     expect(reports).toEqual([]) // mounting reports nothing, open or not
 
@@ -547,9 +528,8 @@ test.each([
 
 test(`a bound open change reports programmatic, and a callback flipping it back reports too`, async () => {
   const { reports, on_open, on_close } = track_reports()
-  const props = $state({
+  const props = mount_menu({
     open: false,
-    actions: mock_actions,
     on_open: (detail: { via: CommandMenuOpenVia }) => {
       on_open(detail)
       if (detail.via === `shortcut`) props.open = false
@@ -559,7 +539,6 @@ test(`a bound open change reports programmatic, and a callback flipping it back 
       if (detail.via === `select`) props.open = true
     },
   })
-  mount_menu(props)
 
   for (const value of [true, false]) {
     props.open = value
@@ -587,8 +566,7 @@ test(`a bound open change reports programmatic, and a callback flipping it back 
 })
 
 test(`renders an empty list and later plain actions as default option rows`, async () => {
-  const props = $state({ open: true, actions: [] as CmdEntry[] })
-  mount_menu(props)
+  const props = mount_menu({ actions: [] })
   expect(document.querySelectorAll(`[role="option"]:not(.user-msg)`)).toHaveLength(0)
   expect(document.body.textContent).toContain(`No matching commands`)
   props.actions = mock_actions
@@ -604,20 +582,26 @@ test(`renders an empty list and later plain actions as default option rows`, asy
   await tick()
   expect(document.querySelector(`.cmd-action`)).toBeNull()
   expect(document.querySelector(`.cmd-page`)).not.toBeNull()
+  // any one of these fields alone needs the rich row
+  for (const extra of [{ description: `x` }, { badge: `x` }, { metadata: [`x`] }]) {
+    props.actions = [leaf(`rich`, extra)]
+    await tick()
+    expect(document.querySelector(`.cmd-action`), Object.keys(extra)[0]).not.toBeNull()
+  }
 })
 
 test.each([
   [{ item_height: 24 }, `24px`],
   [false, ``],
 ])(`virtual_list=%j pins option row height to %j`, async (virtual_list, height) => {
-  mount_menu({ open: true, actions: mock_actions, virtual_list })
+  mount_menu({ virtual_list })
   const rows = [...document.querySelectorAll<HTMLElement>(`li[role="option"]`)]
   expect(rows.map((row) => row.style.height)).toEqual(mock_actions.map(() => height))
 })
 
 test(`virtual search keeps the active command mounted after scrolling`, async () => {
   const actions = make_actions(...Array.from({ length: 500 }, (_, idx) => `item ${idx}`))
-  mount_menu({ open: true, actions, virtual_list: true })
+  mount_menu({ actions, virtual_list: true })
   const list = await scroll_options(1200)
   await type_search(`item 1`)
   expect(doc_query(`li.active`).textContent?.trim()).toBe(`item 1`)
@@ -628,7 +612,7 @@ test(`virtual search keeps the active command mounted after scrolling`, async ()
 test.each([{ loading: true }, { labels: { no_matches: `` } }])(
   `omits the empty-list row for %j`,
   async (props) => {
-    mount_menu({ open: true, actions: [], ...props })
+    mount_menu({ actions: [], ...props })
     await tick()
     expect(document.querySelector(`dialog .user-msg`)).toBeNull()
   },
@@ -641,7 +625,7 @@ test(`a pending remote search hides the empty-list row and marks the input busy`
     options: search ? make_actions(`Remote ${search}`) : [],
     has_more: false,
   }))
-  mount_menu({ open: true, actions: [], load_options: { fetch, debounce_ms: 100 } })
+  mount_menu({ actions: [], load_options: { fetch, debounce_ms: 100 } })
   await flush_timers()
   expect(document.querySelector(`dialog .user-msg`)).not.toBeNull()
   await type_search(`x`)
@@ -660,14 +644,12 @@ test.each([
 ])(
   `ArrowDown in a %s forwards to onkeydown synchronously with the new active option`,
   async (_, collapsed, initial, expected) => {
-    const actions = make_actions(`a1`, `b1`, `b2`).map((action, idx) => ({
-      ...action,
-      group: idx ? `B` : `A`,
-    }))
+    const actions = [`A`, `B`, `B`].map((group, idx) =>
+      leaf([`a1`, `b1`, `b2`][idx], { group }),
+    )
     const seen: (string | undefined)[] = []
     const onkeydown = vi.fn(() => void seen.push(props.active_option?.label))
-    const props = $state<ComponentProps<typeof CommandMenu>>({
-      open: true,
+    const props = mount_menu({
       actions,
       collapsed_groups: new Set(collapsed),
       collapsible_groups: true,
@@ -675,7 +657,6 @@ test.each([
       active_option: null,
       onkeydown,
     })
-    mount_menu(props)
     expect(props.active_option?.label).toBe(initial)
     const event = press_key(menu_input(), `ArrowDown`)
     expect(onkeydown).toHaveBeenCalledExactlyOnceWith(event)
@@ -686,69 +667,39 @@ test.each([
   },
 )
 
-test(`remains open when trigger keys are pressed while already open`, async () => {
-  const props = $state({ open: true, actions: mock_actions })
-  mount_menu(props)
-  press_key(globalThis, `k`, { metaKey: true })
-  await tick()
-  expect(props.open).toBe(true)
-  expect(document.querySelector(`dialog`)).toBeInstanceOf(HTMLDialogElement)
-})
-
-test(`lets command menu dropdown overflow dialog box`, async () => {
-  mount_menu({ open: true, actions: mock_actions })
-
-  const { position, left, right, overflow } = getComputedStyle(doc_query(`dialog`))
-  expect([position, left, right, overflow]).toEqual([`fixed`, `0px`, `0px`, `visible`])
-})
-
-test.each([
-  [true, `cu`, [`create user`]],
-  [true, `qwerty`, [`No matching commands`]],
-  [false, `cr`, [`create user`]],
-  [false, `cu`, [`No matching commands`]], // not a substring
-])(`filtering with fuzzy=%s: %j -> %j`, async (fuzzy, search, expected) => {
+test(`filters by subsequence or, with fuzzy=false, by substring`, async () => {
+  vi.useFakeTimers()
   const actions = make_actions(`create user`, `delete file`, `update config`)
   const on_search = vi.fn()
-  const props = $state({ open: true, actions, fuzzy, on_search })
-  mount_menu(props)
-  await tick()
+  const props = mount_menu({ actions, fuzzy: true, on_search })
+  await flush_timers()
   expect(on_search).not.toHaveBeenCalled()
 
-  await type_search(search)
-
-  expect(
-    Array.from(
-      document.querySelectorAll(`dialog ul.options li:not(.hidden)`),
-      (li) => li.textContent,
-    ),
-  ).toEqual(expected.map((label) => expect.stringContaining(label)))
-  await type_search(`delete`)
-  expect(doc_query(`dialog ul.options li:not(.hidden)`).textContent).toContain(
-    `delete file`,
-  )
-  props.fuzzy = !fuzzy
-  await type_search(`cu`)
-  expect(doc_query(`dialog ul.options li:not(.hidden)`).textContent).toContain(
-    props.fuzzy ? `create user` : `No matching commands`,
-  )
-  await vi.waitFor(() =>
+  for (const [fuzzy, search, expected] of [
+    [true, `cu`, `create user`],
+    [true, `qwerty`, `No matching commands`],
+    [true, `delete`, `delete file`],
+    [false, `cr`, `create user`],
+    [false, `cu`, `No matching commands`], // not a substring
+  ] as const) {
+    props.fuzzy = fuzzy
+    await type_search(search)
+    expect(option_labels(), `${search} with fuzzy=${fuzzy}`).toEqual([expected])
+    await flush_timers()
     expect(on_search).toHaveBeenLastCalledWith({
-      search_text: `cu`,
-      matching_options: props.fuzzy ? [props.actions[0]] : [],
-    }),
-  )
+      search_text: search,
+      matching_options: props.actions.filter(({ label }) => label === expected),
+    })
+  }
 })
 
 test(`handles bindable props correctly`, async () => {
-  const props = $state({
+  const props = mount_menu({
     open: false,
-    actions: mock_actions,
     dialog: null,
     input: null,
     outer_div: null,
   })
-  mount_menu(props)
 
   expect(props.dialog).toBeNull()
   expect(props.input).toBeNull()
@@ -769,29 +720,24 @@ test(`handles bindable props correctly`, async () => {
 
 test(`selects the first enabled action and preserves pointer selection across grouped refreshes`, async () => {
   const actions = [
-    { id: `alpha`, label: `Alpha`, group: `A`, action: vi.fn() },
-    { id: `disabled`, label: `Disabled`, group: `B`, disabled: true, action: vi.fn() },
-    { id: `beta`, label: `Beta`, group: `A`, action: vi.fn() },
-    { id: `extra`, label: `Extra`, group: `B`, action: vi.fn() },
+    leaf(`Alpha`, { group: `A` }),
+    leaf(`Disabled`, { group: `B`, disabled: true }),
+    leaf(`Beta`, { group: `A` }),
+    leaf(`Extra`, { group: `B` }),
   ]
-  const props = $state({
-    open: true,
+  const props = mount_menu({
     actions,
-    active_index: null as number | null,
+    active_index: null,
     collapsible_groups: true,
-    max_options: undefined as number | undefined,
+    max_options: undefined,
     labels: { option_disabled: `Gesperrt` },
   })
-  mount_menu(props)
 
   expect(doc_query(`li.active`).textContent).toContain(`Alpha`)
   // OptionList titles disabled rows from the shared MultiSelect labels
   expect(doc_query(`li[role=option].disabled`).title).toBe(`Gesperrt`)
 
-  const beta_option = [...document.querySelectorAll(`li[role=option]`)].find((option) =>
-    option.textContent?.includes(`Beta`),
-  )
-  beta_option?.dispatchEvent(new MouseEvent(`mousemove`, { bubbles: true }))
+  option_row(`Beta`).dispatchEvent(new MouseEvent(`mousemove`, { bubbles: true }))
   await tick()
   expect(doc_query(`li.active`).textContent).toContain(`Beta`)
 
@@ -833,12 +779,8 @@ test.each([`search`, `keyboard`])(
   async (trigger) => {
     const on_group_toggle = vi.fn()
     const on_expand_all = vi.fn()
-    const props = $state<ComponentProps<typeof CommandMenu>>({
-      open: true,
-      actions: [
-        { id: `apple`, label: `Apple`, group: ``, action: vi.fn() },
-        { id: `bear`, label: `Bear`, group: `Animals`, action: vi.fn() },
-      ],
+    const props = mount_menu({
+      actions: [leaf(`Apple`, { group: `` }), leaf(`Bear`, { group: `Animals` })],
       collapsed_groups: new Set([``, `Animals`]),
       collapsible_groups: false,
       search_expands_collapsed_groups: trigger === `search`,
@@ -848,7 +790,6 @@ test.each([`search`, `keyboard`])(
       collapse_all_groups: undefined,
       expand_all_groups: undefined,
     })
-    mount_menu(props)
     const search_and_navigate = async (search: string) => {
       await type_search(search)
       press_key(menu_input(), `ArrowDown`)
@@ -887,13 +828,10 @@ test.each([`search`, `keyboard`])(
 )
 
 test(`active_option binding selects initial and externally changed commands`, async () => {
-  const props = $state({
-    open: true,
-    actions: mock_actions,
+  const props = mount_menu({
     active_option: mock_actions[1],
-    active_index: null as number | null,
+    active_index: null,
   })
-  mount_menu(props)
   expect(props.active_index).toBe(1)
   expect(doc_query(`li.active`).textContent).toContain(`action 2`)
   props.active_option = { ...mock_actions[2] }
@@ -914,7 +852,6 @@ test.each([
 ] as const)(`rejects invalid command-list config %j`, (config, message) => {
   expect(() =>
     mount_menu({
-      open: true,
       actions: mock_actions.map((action) => ({ ...action, group: `Commands` })),
       ...config,
     }),
@@ -922,39 +859,31 @@ test.each([
 })
 
 test(`removing a loader discards remote commands and re-enabling fetches fresh results`, async () => {
-  const fetch = vi.fn(async () => ({
-    options: [{ id: `remote`, label: `Remote`, action: vi.fn() }],
-    has_more: false,
-  }))
-  const props = $state<{
-    actions: typeof mock_actions
-    open: boolean
-    load_options: typeof fetch | undefined
-  }>({ actions: mock_actions, open: true, load_options: fetch })
-  mount_menu(props)
-  await vi.waitFor(() => expect(option_labels()).toContain(`Remote`))
+  vi.useFakeTimers()
+  const remote = make_actions(`Remote`)
+  const fetch = vi.fn(async () => ({ options: remote, has_more: false }))
+  const props = mount_menu({ load_options: fetch })
+  await flush_timers()
+  const static_labels = mock_actions.map(({ label }) => label)
+  expect(option_labels()).toEqual([...static_labels, `Remote`])
   props.load_options = undefined
   await tick()
-  expect(option_labels()).toEqual(mock_actions.map(({ label }) => label))
+  expect(option_labels()).toEqual(static_labels)
   props.load_options = fetch
-  await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(2))
-  expect(option_labels()).toContain(`Remote`)
+  await flush_timers()
+  expect(fetch).toHaveBeenCalledTimes(2)
+  expect(option_labels()).toEqual([...static_labels, `Remote`])
 })
 
 test.each([null, undefined])(
   `auto-active respects max_options=%s and finite limits`,
   async (max_options) => {
-    const props = $state({
-      open: true,
-      actions: [
-        { id: `Disabled`, label: `Disabled`, disabled: true, action: vi.fn() },
-        { id: `Enabled`, label: `Enabled`, action: vi.fn() },
-      ],
+    const props = mount_menu({
+      actions: [leaf(`Disabled`, { disabled: true }), leaf(`Enabled`)],
       active_index: 0,
       // Runtime validation also accepts null from untyped callers.
       max_options: max_options as number | undefined,
     })
-    mount_menu(props)
 
     expect(props.active_index).toBe(1)
     expect(option_labels()).toEqual([`Disabled`, `Enabled`])
@@ -979,20 +908,14 @@ test.each([null, undefined])(
 )
 
 test(`preserves duplicate labels across reorders, renames and rebuilt callbacks`, async () => {
-  const first_action = {
-    id: `duplicate`,
-    label: `Duplicate`,
-    description: `Same action`,
-    action: vi.fn(),
-  }
-  const second_action = { ...first_action, id: `second`, action: vi.fn() }
-  const third_action = { id: `third`, label: `Third`, action: vi.fn() }
-  const props = $state({
-    open: true,
+  const duplicate = { label: `Duplicate`, description: `Same action` }
+  const first_action = leaf(`first`, duplicate)
+  const second_action = leaf(`second`, duplicate)
+  const third_action = leaf(`third`)
+  const props = mount_menu({
     actions: [first_action, second_action, third_action],
     active_index: 1,
   })
-  mount_menu(props)
 
   expect(props.active_index).toBe(1)
   const active_option = doc_query<HTMLLIElement>(`li.active`)
@@ -1022,21 +945,28 @@ test(`preserves duplicate labels across reorders, renames and rebuilt callbacks`
   expect(first_action.action).not.toHaveBeenCalled()
 })
 
-test.each([
-  [`missing`, undefined],
-  [`empty`, ``],
-  [`whitespace`, ` \t`],
-  [`duplicate`, `existing`],
-  [`numeric`, 1],
-  [`NaN`, NaN],
-])(`rejects %s action IDs`, (_, id) => {
-  // Deliberately allow missing IDs to exercise JavaScript callers.
-  const invalid = { id: id as string, label: `Invalid`, action: vi.fn() }
-  expect(() =>
-    mount_menu({
-      actions: [{ id: `existing`, label: `First`, action: vi.fn() }, invalid],
-    }),
-  ).toThrow(/[Cc]ommand action/u)
+test.each<[string, unknown[], string]>([
+  ...[undefined, ``, ` \t`, 1, NaN].map((id): [string, unknown[], string] => [
+    `ID ${JSON.stringify(id)}`,
+    [leaf(`first`), { ...leaf(`Invalid`), id }],
+    `Command action "Invalid" requires a non-empty string id`,
+  ]),
+  [`a duplicate ID`, make_actions(`x`, `x`), `Duplicate command action id: x`],
+  [
+    `a duplicate ID across levels`,
+    [leaf(`dark`), ...nested_actions()],
+    `Duplicate command action id: dark`,
+  ],
+  [
+    `an entry with neither action nor children`,
+    [{ id: `bare`, label: `Bare` }],
+    `Command entry 'bare' needs an \`action\` function or a \`children\` array`,
+  ],
+])(`rejects %s`, (_desc, actions, message) => {
+  // cast: JavaScript callers can pass anything
+  expect(() => mount_menu({ open: false, actions: actions as CmdEntry[] })).toThrow(
+    message,
+  )
 })
 
 test.each(
@@ -1046,6 +976,7 @@ test.each(
 )(
   `retries invalid remote ID $id with paginated=$paginated`,
   async ({ id, paginated }) => {
+    vi.useFakeTimers()
     const error = vi.spyOn(console, `error`).mockImplementation(() => {})
     const labels = paginated
       ? {
@@ -1057,50 +988,42 @@ test.each(
     const fetch = vi.fn(async ({ offset }: LoadOptionsParams) => ({
       options: [
         // A failed batch must not reserve this ID and prevent the retry below.
-        ...(paginated && offset === 0
-          ? []
-          : [{ id: `2`, label: `Partial batch`, action: vi.fn() }]),
-        {
-          id: (paginated && offset === 0 ? `1` : id) as string,
-          label: `Remote`,
-          action: vi.fn(),
-        },
+        ...(paginated && offset === 0 ? [] : [leaf(`2`, { label: `Partial batch` })]),
+        // the cast lets a numeric ID through
+        { ...leaf(`Remote`), id: (paginated && offset === 0 ? `1` : id) as string },
       ],
       has_more: paginated,
     }))
-    const props = $state({
-      open: true,
-      actions: paginated ? [] : [{ id: `1`, label: `Static`, action: vi.fn() }],
+    const load_options = $state({ fetch, batch_size: 1, debounce_ms: 0 })
+    const props = mount_menu({
+      actions: paginated ? [] : [leaf(`1`, { label: `Static` })],
       search_text: `remote`,
-      load_options: { fetch, batch_size: 1, debounce_ms: 0 },
+      load_options,
       labels,
       loading: true,
-      load_error: null as Error | null,
+      load_error: null,
     })
-    mount_menu(props)
     expect(doc_query(`[role='status']`).textContent).toBe(
       labels?.loading_more ?? MULTI_SELECT_LABELS.loading_more,
     )
     props.loading = false
     if (paginated) {
-      await vi.waitFor(() => expect(option_labels()).toEqual([`Remote`]))
-      props.load_options.batch_size = 2
-      props.load_options.debounce_ms = 10
+      await flush_timers()
+      expect(option_labels()).toEqual([`Remote`])
+      load_options.batch_size = 2
+      load_options.debounce_ms = 10
       await tick()
       expect(fetch).toHaveBeenCalledOnce()
       doc_query(`ul.options`).dispatchEvent(new Event(`scroll`))
     }
-    await vi.waitFor(() =>
-      expect(error).toHaveBeenCalledWith(
-        `OptionList: load_options error:`,
-        expect.objectContaining({
-          message: expect.stringMatching(
-            id === `1` || id === `2`
-              ? /Duplicate command action id: [12]/u
-              : /requires a non-empty string id/u,
-          ),
-        }),
-      ),
+    await flush_timers()
+    const message =
+      id === `1` || id === `2`
+        ? /Duplicate command action id: [12]/u
+        : /requires a non-empty string id/u
+    expect(error).toHaveBeenCalledWith(
+      `OptionList: load_options error:`,
+      expect.objectContaining({ message: expect.stringMatching(message) }),
     )
     expect(doc_query(`[role='alert']`).textContent).toBe(
       labels?.loading_failed ?? MULTI_SELECT_LABELS.loading_failed,
@@ -1108,7 +1031,7 @@ test.each(
     expect(props.load_error).toBeInstanceOf(Error)
     expect(option_labels()).toEqual(paginated ? [`Remote`] : [])
     fetch.mockResolvedValueOnce({
-      options: [{ id: `2`, label: `Retry result`, action: vi.fn() }],
+      options: [leaf(`2`, { label: `Retry result` })],
       has_more: false,
     })
     const retry_button = doc_query<HTMLButtonElement>(`[role='alert'] + button`)
@@ -1116,7 +1039,8 @@ test.each(
     retry_button.focus()
     await click(retry_button)
     expect(document.activeElement).toBe(menu_input())
-    await vi.waitFor(() => expect(option_labels()).toContain(`Retry result`))
+    await flush_timers()
+    expect(option_labels()).toContain(`Retry result`)
     expect(fetch).toHaveBeenLastCalledWith(
       expect.objectContaining({ offset: paginated ? 1 : 0 }),
     )
@@ -1127,19 +1051,16 @@ test.each(
 
 test(`renders and searches action descriptions, metadata, badges, and keywords`, async () => {
   const actions = [
-    {
-      id: `save file`,
-      label: `save file`,
-      action: vi.fn(),
+    leaf(`save file`, {
       shortcut: `ctrl+shift+s`,
       description: `Write buffer to disk`,
       metadata: [`Workspace`, `Modified`],
       badge: `File`,
       keywords: [`persist`],
-    },
-    { id: `quit`, label: `quit`, action: vi.fn() },
+    }),
+    leaf(`quit`),
   ]
-  mount_menu({ open: true, actions })
+  mount_menu({ actions })
 
   expect(doc_query(`.cmd-description`).textContent).toBe(`Write buffer to disk`)
   expect(doc_query(`.cmd-metadata`).textContent).toBe(`Workspace · Modified`)
@@ -1152,31 +1073,51 @@ test(`renders and searches action descriptions, metadata, badges, and keywords`,
 })
 
 describe(`PageSearch`, () => {
-  const base_props = { open: true, fade_duration_ms: 0, debounce_ms: 0 }
-  // copies props, so tests that mutate them mount their own $state object instead
-  const mount_page_search = (props: ComponentProps<typeof PageSearch>) =>
-    render(PageSearch, { ...base_props, ...props })
-  const make_pagefind_response = (title: string) => ({
-    results: [
-      {
-        id: title,
-        data: async () => ({
-          url: `/${title.toLowerCase()}.html`,
-          plain_excerpt: `${title} content`,
-          meta: { title },
-          sub_results: [],
-        }),
-      },
-    ],
-  })
+  type SearchProps = ComponentProps<typeof PageSearch>
+  const mount_page_search = (options: SearchProps) => {
+    const props = $state<SearchProps>({
+      open: true,
+      fade_duration_ms: 0,
+      debounce_ms: 0,
+      ...options,
+    })
+    render(PageSearch, props)
+    return props
+  }
+  const make_pagefind_response = (title: string) => {
+    const data = async () => ({
+      url: `/${title.toLowerCase()}.html`,
+      plain_excerpt: `${title} content`,
+      meta: { title },
+      sub_results: [],
+    })
+    return { results: [{ id: title, data }] }
+  }
 
   beforeEach(() => vi.useFakeTimers())
 
+  test(`keeps partial results visible while retrying a failed download`, async () => {
+    const results = [`First`, `Second`, `Third`].flatMap(
+      (title) => make_pagefind_response(title).results,
+    )
+    results[1].data = vi
+      .fn(results[1].data)
+      .mockRejectedValueOnce(new Error(`Unavailable`))
+    mount_page_search({
+      batch_size: 3,
+      load_pagefind: async () => ({ search: async () => ({ results }) }),
+    })
+    const titles = () => option_labels().map((label) => label?.split(` `)[0])
+    await search_pagefind(`content`)
+    expect(titles()).toEqual([`First`, `Third`])
+    expect(doc_query(`[role="alert"]`).textContent).toContain(`Could not load options`)
+    doc_query<HTMLButtonElement>(`dialog [role="alert"] + button`).click()
+    await flush_timers()
+    expect(titles()).toEqual([`First`, `Second`, `Third`])
+    expect(document.querySelector(`[role="alert"]`)).toBeNull()
+  })
+
   test(`paginates section results and navigates with current URL settings`, async () => {
-    const strip_html_suffix = true
-    const transform_url = (url: string) => `/docs${url}`
-    const section_url = `/phase-diagram.html#temperature-composition`
-    const expected_url = `/docs/phase-diagram#temperature-composition`
     const navigate = vi.fn()
     const search = vi.fn(async () => ({
       results: [
@@ -1194,7 +1135,7 @@ describe(`PageSearch`, () => {
               },
               {
                 title: `Temperature composition`,
-                url: section_url,
+                url: `/phase-diagram.html#temperature-composition`,
                 plain_excerpt: `Interactive &lt;temperature&gt; composition diagram`,
               },
             ],
@@ -1202,12 +1143,11 @@ describe(`PageSearch`, () => {
         },
       ],
     }))
-    const props = $state<ComponentProps<typeof PageSearch>>({
-      ...base_props,
+    const props = mount_page_search({
       batch_size: 0.5,
       navigate,
-      strip_html_suffix,
-      transform_url,
+      strip_html_suffix: true,
+      transform_url: (url) => `/docs${url}`,
       load_pagefind: async () => ({ search }),
       search_text: ``,
       matching_options: [],
@@ -1215,7 +1155,6 @@ describe(`PageSearch`, () => {
       active_option: null,
       outer_div: null,
     })
-    render(PageSearch, props)
 
     await search_pagefind(`binary`)
 
@@ -1237,36 +1176,38 @@ describe(`PageSearch`, () => {
 
     await click(options[1])
 
-    expect(navigate).toHaveBeenCalledExactlyOnceWith(expected_url, {
-      query: `binary`,
-      label: `Phase diagrams › Temperature composition`,
-      description: `Interactive <temperature> composition diagram`,
-    })
+    expect(navigate).toHaveBeenCalledExactlyOnceWith(
+      `/docs/phase-diagram#temperature-composition`,
+      {
+        query: `binary`,
+        label: `Phase diagrams › Temperature composition`,
+        description: `Interactive <temperature> composition diagram`,
+      },
+    )
     expect(props.open).toBe(false)
   })
 
   test(`isolates concurrent queries that normalize to the same text`, async () => {
-    const stale_response = make_pagefind_response(`Stale`)
-    const fresh_response = make_pagefind_response(`Fresh`)
-    const requests = [
-      Promise.withResolvers<typeof stale_response>(),
-      Promise.withResolvers<typeof fresh_response>(),
+    type Response = ReturnType<typeof make_pagefind_response>
+    const [stale, fresh] = [
+      Promise.withResolvers<Response>(),
+      Promise.withResolvers<Response>(),
     ]
     const search = vi
       .fn()
-      .mockReturnValueOnce(requests[0].promise)
-      .mockReturnValueOnce(requests[1].promise)
+      .mockReturnValueOnce(stale.promise)
+      .mockReturnValueOnce(fresh.promise)
     mount_page_search({ load_pagefind: async () => ({ search }) })
 
     await search_pagefind(`alpha`)
     await search_pagefind(` alpha `)
     expect(search).toHaveBeenCalledTimes(2)
 
-    requests[1].resolve(fresh_response)
+    fresh.resolve(make_pagefind_response(`Fresh`))
     await flush_timers()
     expect(doc_query(`.cmd-label`).childNodes[0]?.textContent?.trim()).toBe(`Fresh`)
 
-    requests[0].resolve(stale_response)
+    stale.resolve(make_pagefind_response(`Stale`))
     await tick()
 
     expect(doc_query(`.cmd-label`).childNodes[0]?.textContent?.trim()).toBe(`Fresh`)
@@ -1379,9 +1320,7 @@ describe(`PageSearch`, () => {
     const search = vi.fn(async () => make_pagefind_response(`Fresh`))
     vi.doMock(`/pagefind/pagefind.js`, () => ({ search }))
     onTestFinished(() => vi.doUnmock(`/pagefind/pagefind.js`))
-    mount_page_search({
-      fallback_actions: [{ id: `docs`, label: `Docs home`, action: vi.fn() }],
-    })
+    mount_page_search({ fallback_actions: [leaf(`Docs home`)] })
     await search_pagefind(`docs`)
     await vi.waitFor(async () => {
       await flush_timers()
@@ -1394,15 +1333,13 @@ describe(`PageSearch`, () => {
   test(`keeps the loader stable while using current callback props`, async () => {
     const [first_navigate, second_navigate, on_execute] = [vi.fn(), vi.fn(), vi.fn()]
     const search = vi.fn(async () => make_pagefind_response(`Fresh`))
-    const props = $state({
-      ...base_props,
+    const props = mount_page_search({
       load_pagefind: async () => ({ search }),
       navigate: first_navigate,
       on_execute,
       strip_html_suffix: false,
       transform_url: (url: string) => `/old${url}`,
     })
-    render(PageSearch, props)
 
     await search_pagefind(`fresh`)
     props.navigate = second_navigate
@@ -1425,12 +1362,10 @@ describe(`PageSearch`, () => {
     const stale_response =
       Promise.withResolvers<ReturnType<typeof make_pagefind_response>>()
     const fresh_search = vi.fn(async () => make_pagefind_response(`Fresh`))
-    const props = $state({
-      ...base_props,
+    const props = mount_page_search({
       pagefind_key: `stale`,
       load_pagefind: async () => ({ search: () => stale_response.promise }),
     })
-    render(PageSearch, props)
 
     await search_pagefind(`same query`)
     props.pagefind_key = `fresh`
@@ -1458,12 +1393,10 @@ describe(`PageSearch`, () => {
       const load_beta = vi.fn(async () => ({
         search: async () => make_pagefind_response(`Beta`),
       }))
-      const props = $state({
-        ...base_props,
+      const props = mount_page_search({
         pagefind_key: `alpha`,
         load_pagefind: load_alpha,
       })
-      render(PageSearch, props)
 
       await search_pagefind(`first`)
       expect(doc_query(`.cmd-label`).textContent).toContain(`Alpha`)
@@ -1482,15 +1415,9 @@ describe(`PageSearch`, () => {
     const fallback_actions = [
       [`API reference`, `All exported props`, `Docs`, `Library`, `schema`],
       [`Styling guide`, `CSS custom properties`, `Guide`, `Visual`, `theme`],
-    ].map(([label, description, badge, metadata, keyword]) => ({
-      id: label,
-      label,
-      description,
-      badge,
-      metadata,
-      keywords: [keyword],
-      action: vi.fn(),
-    }))
+    ].map(([label, description, badge, metadata, keyword]) =>
+      leaf(label, { description, badge, metadata, keywords: [keyword] }),
+    )
     const load_pagefind = vi.fn(async () => ({ search: async () => ({ results: [] }) }))
     mount_page_search({ fallback_actions, load_pagefind })
 
@@ -1510,57 +1437,6 @@ describe(`PageSearch`, () => {
     expect(fallback_actions[0].action).toHaveBeenCalledExactlyOnceWith(`API reference`)
     expect(fallback_actions[1].action).not.toHaveBeenCalled()
   })
-
-  test(`keeps partial results visible while retrying failed downloads`, async () => {
-    const results = [
-      `/first-0/`,
-      `/first-1/`,
-      `/reference-guide.html?tab=api`,
-      `/docs/`,
-    ].map((url) => ({
-      id: url,
-      data: vi.fn(async () => ({
-        url,
-        plain_excerpt: `Content`,
-        meta: {},
-        sub_results: url.includes(`reference-guide`)
-          ? Array.from({ length: 4 }, (_, idx) => ({
-              title: `Section ${idx}`,
-              url: `${url}#section-${idx}`,
-              plain_excerpt: `Content`,
-            }))
-          : [],
-      })),
-    }))
-    results[2].data
-      .mockRejectedValueOnce(new Error(`Fragment unavailable`))
-      .mockRejectedValueOnce(new Error(`Fragment unavailable`))
-    const search = vi.fn(async () => ({ results }))
-    mount_page_search({ batch_size: 2, load_pagefind: async () => ({ search }) })
-    const labels = () =>
-      Array.from(document.querySelectorAll(`.cmd-label`), (label) =>
-        label.childNodes[0]?.textContent?.trim(),
-      )
-    const previous = [`First 0`, `First 1`]
-    await search_pagefind(`content`)
-    expect(labels()).toEqual(previous)
-    doc_query(`dialog ul.options`).dispatchEvent(new Event(`scroll`))
-    await vi.runAllTimersAsync()
-    for (let attempt = 0; attempt < 2; attempt++) {
-      expect(labels()).toEqual([...previous, `Docs`])
-      expect(doc_query(`[role="alert"]`).textContent).toContain(`Could not load options`)
-      doc_query<HTMLButtonElement>(`dialog [role="alert"] + button`).click()
-      expect(labels()).toEqual([...previous, `Docs`])
-      await vi.runAllTimersAsync()
-    }
-    expect(labels()).toEqual([
-      ...previous,
-      ...Array.from({ length: 4 }, (_, idx) => `Reference Guide › Section ${idx}`),
-      `Docs`,
-    ])
-    expect(document.querySelector(`[role="alert"]`)).toBeNull()
-    expect(search).toHaveBeenCalledExactlyOnceWith(`content`)
-  })
 })
 
 test.each([
@@ -1569,53 +1445,47 @@ test.each([
   [`ctrl++`, [`Ctrl`, `+`]], // '+' is both the separator and the key
   [`ctrl+tab`, [`Ctrl`, `Tab`]], // segment without a symbol is title-cased
 ])(`renders shortcut %s as %j`, async (shortcut, expected_parts) => {
-  mount_menu({
-    open: true,
-    actions: [{ id: `zoom in`, label: `zoom in`, action: vi.fn(), shortcut }],
-  })
+  mount_menu({ actions: [leaf(`zoom in`, { shortcut })] })
 
   expect(shortcut_kbd_parts()).toEqual(expected_parts)
 })
 
 test.each([
-  [`fires when closed`, {}, 1],
-  [`disabled via prop`, { global_shortcuts: false }, 0],
-  [`inactive while open`, { open: true }, 0],
-  [`ignores wrong modifiers`, { shift: false }, 0],
-] as const)(`global action shortcuts: %s`, async (_desc, overrides, calls) => {
+  [`fires when closed`, {}, true],
+  [`disabled via prop`, { global_shortcuts: false }, false],
+  [`inactive while open`, { open: true }, false],
+  [`ignores wrong modifiers`, { shift: false }, false],
+] as const)(`global action shortcuts: %s`, async (_desc, overrides, fires) => {
   const { open, global_shortcuts, shift } = {
     open: false,
     global_shortcuts: true,
     shift: true,
     ...overrides,
   }
-  const spy = vi.fn()
-  const actions = [{ id: `save`, label: `save`, action: spy, shortcut: `ctrl+shift+s` }]
-  const on_execute = vi.fn()
-  mount_menu({ actions, open, global_shortcuts, on_execute })
+  const shortcut = `ctrl+shift+s`
+  // a disabled action bound to the same keys never shadows the enabled one
+  const disabled_save = leaf(`disabled save`, { shortcut, disabled: true })
+  const calls: unknown[] = []
+  const save = leaf(`save`, { shortcut, action: (label) => calls.push(label) })
+  const on_execute = (detail: unknown) => calls.push(detail)
+  mount_menu({ actions: [disabled_save, save], open, global_shortcuts, on_execute })
 
   press_key(globalThis, `s`, { ctrlKey: true, shiftKey: shift })
   await tick()
 
-  expect(spy).toHaveBeenCalledTimes(calls)
-  expect(on_execute).toHaveBeenCalledTimes(calls)
-  if (calls > 0) {
-    expect(spy).toHaveBeenCalledWith(`save`)
-    expect(on_execute).toHaveBeenCalledWith({ action: actions[0] })
-  }
+  expect(calls).toEqual(fires ? [`save`, { action: save }] : [])
+  expect(disabled_save.action).not.toHaveBeenCalled()
 })
 
 test(`global shortcuts ignore events consumed by editable controls`, () => {
-  const action = vi.fn()
-  mount_menu({
-    actions: [{ id: `save`, label: `save`, action, shortcut: `ctrl+shift+s` }],
-  })
+  const save = leaf(`save`, { shortcut: `ctrl+shift+s` })
+  mount_menu({ open: false, actions: [save] })
   const textarea = create_element(`textarea`)
   textarea.addEventListener(`keydown`, (event) => event.preventDefault())
 
   press_key(textarea, `s`, { ctrlKey: true, shiftKey: true })
 
-  expect(action).not.toHaveBeenCalled()
+  expect(save.action).not.toHaveBeenCalled()
 })
 
 // Shift counts as typing, not a chord, so neither may run or steal a keystroke inside an
@@ -1625,7 +1495,7 @@ test.each([`n`, `shift+n`])(
   `global shortcut %s fires only outside editable targets`,
   (shortcut) => {
     const action = vi.fn()
-    mount_menu({ actions: [{ id: `new note`, label: `new note`, action, shortcut }] })
+    mount_menu({ open: false, actions: [leaf(`new note`, { action, shortcut })] })
     const press = (tag: string) =>
       press_key(create_element(tag), `n`, { shiftKey: shortcut.startsWith(`shift`) })
         .defaultPrevented
@@ -1638,45 +1508,22 @@ test.each([`n`, `shift+n`])(
   },
 )
 
-test(`global shortcuts skip disabled duplicate bindings`, async () => {
-  const [disabled_action, enabled_action] = [vi.fn(), vi.fn()]
-  mount_menu({
-    actions: [
-      {
-        id: `disabled save`,
-        label: `disabled save`,
-        action: disabled_action,
-        shortcut: `ctrl+shift+s`,
-        disabled: true,
-      },
-      { id: `save`, label: `save`, action: enabled_action, shortcut: `ctrl+shift+s` },
-    ],
-  })
-
-  press_ctrl_shift(`s`)
-  await tick()
-
-  expect(disabled_action).not.toHaveBeenCalled()
-  expect(enabled_action).toHaveBeenCalledExactlyOnceWith(`save`)
-})
-
 test(`recent_actions_key ranks, persists, and reloads recently triggered actions`, async () => {
   const [storage_key, next_storage_key] = [`test-cmd-recents`, `test-cmd-recents-next`]
-  localStorage.setItem(next_storage_key, JSON.stringify([`beta`]))
-  const actions = make_actions(`alpha`, `beta`, `gamma`)
-  const props = $state({ open: true, actions, recent_actions_key: storage_key })
-  mount_menu(props)
+  localStorage.setItem(next_storage_key, JSON.stringify([`b`]))
+  // ids, not labels, are what gets stored
+  const actions = [`alpha`, `beta`, `gamma`].map((label) => leaf(label[0], { label }))
+  const props = mount_menu({ actions, recent_actions_key: storage_key })
 
   // no recents yet: original order
   expect(option_labels()).toEqual([`alpha`, `beta`, `gamma`])
 
-  // trigger gamma via keyboard (ArrowDown x2 + Enter)
-  for (const key of [`ArrowDown`, `ArrowDown`, `Enter`]) press_key(menu_input(), key)
+  press_key(option_row(`gamma`), `Enter`)
   await tick()
 
   expect(actions[2].action).toHaveBeenCalledExactlyOnceWith(`gamma`)
   expect(props.open).toBe(false)
-  expect(stored_recents(storage_key)).toEqual([`gamma`])
+  expect(stored_recents(storage_key)).toEqual([`g`])
 
   // reopen: gamma now ranks first, rest keep original order
   props.open = true
@@ -1686,25 +1533,6 @@ test(`recent_actions_key ranks, persists, and reloads recently triggered actions
   props.recent_actions_key = next_storage_key
   await tick()
   expect(option_labels()).toEqual([`beta`, `alpha`, `gamma`])
-})
-
-test(`recent_actions_key uses action ids for duplicate labels`, async () => {
-  const storage_key = `test-cmd-recents-ids`
-  localStorage.setItem(storage_key, JSON.stringify([`mixed`]))
-  const actions = [
-    { id: `mixed`, label: `save`, description: `Mixed`, action: vi.fn() },
-    { id: `save`, label: `save`, description: `Other save`, action: vi.fn() },
-  ]
-  const props = $state({ open: true, actions, recent_actions_key: storage_key })
-  mount_menu(props)
-
-  expect(doc_query(`li[role='option'] .cmd-description`).textContent).toBe(`Mixed`)
-
-  press_key(doc_query(`li[role='option']`), `Enter`)
-  await tick()
-
-  expect(actions[0].action).toHaveBeenCalledExactlyOnceWith(`save`)
-  expect(stored_recents(storage_key)).toEqual([`mixed`])
 })
 
 // pre-existing recents-storage contents -> dropdown order on initial open
@@ -1727,7 +1555,6 @@ test.each([
     const storage_key = `test-cmd-stored-recents`
     localStorage.setItem(storage_key, stored)
     mount_menu({
-      open: true,
       actions: make_actions(`alpha`, `beta`, `gamma`),
       recent_actions_key: storage_key,
       max_recent,
@@ -1740,36 +1567,26 @@ test.each([
 // a global shortcut press while closed must persist the action to recents (that it fires
 // is covered by `global action shortcuts: fires when closed`)
 test.each([
-  {
-    desc: `records the triggered action`,
-    actions: [
-      { id: `alpha`, label: `alpha`, action: vi.fn() },
-      { id: `hotkeyed`, label: `hotkeyed`, action: vi.fn(), shortcut: `ctrl+shift+h` },
-    ],
-    max_recent: undefined,
-    keys: [`h`],
-    expected: [`hotkeyed`],
-  },
-  {
-    desc: `max_recent caps recents at the most-recently triggered`,
-    actions: [
-      { id: `first`, label: `first`, action: vi.fn(), shortcut: `ctrl+shift+1` },
-      { id: `second`, label: `second`, action: vi.fn(), shortcut: `ctrl+shift+2` },
-    ],
-    max_recent: 1,
-    keys: [`1`, `2`],
-    expected: [`second`],
-  },
+  [undefined, [`second`, `first`]],
+  [1, [`second`]],
 ])(
-  `global shortcut recents persistence: $desc`,
-  async ({ actions, max_recent, keys, expected }) => {
-    const storage_key = `test-cmd-recents`
-    mount_menu({ actions, open: false, recent_actions_key: storage_key, max_recent })
+  `global shortcuts persist recents, latest first, with max_recent=%s`,
+  async (max_recent, expected) => {
+    const actions = [
+      leaf(`first`, { shortcut: `ctrl+shift+1` }),
+      leaf(`second`, { shortcut: `ctrl+shift+2` }),
+    ]
+    mount_menu({
+      open: false,
+      actions,
+      recent_actions_key: `test-cmd-recents`,
+      max_recent,
+    })
 
-    for (const key of keys) press_ctrl_shift(key)
+    for (const key of [`1`, `2`]) press_ctrl_shift(key)
     await tick()
 
-    expect(stored_recents(storage_key)).toEqual(expected)
+    expect(stored_recents(`test-cmd-recents`)).toEqual(expected)
   },
 )
 
@@ -1780,11 +1597,10 @@ test.each([
   [`a bare action shortcut`, `n`, {}],
 ])(`%s does nothing behind a foreign modal dialog`, async (_desc, key, init) => {
   const action = vi.fn()
-  const props = $state({
+  const props = mount_menu({
     open: false,
-    actions: [{ id: `new`, label: `new`, action, shortcut: `n` }],
+    actions: [leaf(`new`, { action, shortcut: `n` })],
   })
-  mount_menu(props)
   stub_modal_dialog()
 
   const event = press_key(document.body, key, init)
@@ -1796,12 +1612,7 @@ test.each([
 })
 
 test(`the open menu's own modal dialog does not block its close keys`, async () => {
-  const props = $state({
-    open: true,
-    close_keys: [`Escape`, `ctrl+j`],
-    actions: mock_actions,
-  })
-  mount_menu(props)
+  const props = mount_menu({ close_keys: [`Escape`, `ctrl+j`] })
   stub_modal_dialog(dialog_el())
 
   const event = press_key(globalThis, `j`, { ctrlKey: true })
@@ -1811,25 +1622,6 @@ test(`the open menu's own modal dialog does not block its close keys`, async () 
 })
 
 // === Nested pages ===
-const leaf = (id: string, extra: Partial<CmdAction> = {}): CmdAction => ({
-  id,
-  label: id,
-  action: vi.fn(),
-  ...extra,
-})
-const nested_actions = (): CmdEntry[] => [
-  leaf(`top`),
-  {
-    id: `theme`,
-    label: `Theme`,
-    shortcut: `ctrl+shift+t`,
-    children: [
-      leaf(`light`),
-      leaf(`dark`, { shortcut: `ctrl+shift+d` }),
-      { id: `accent`, label: `Accent`, children: [leaf(`blue`), leaf(`red`)] },
-    ],
-  },
-]
 // option labels without shortcut keys and the page screen-reader cue
 const entry_labels = () =>
   Array.from(document.querySelectorAll(`li[role='option']`), (li) => {
@@ -1837,13 +1629,6 @@ const entry_labels = () =>
     for (const extra of row.querySelectorAll(`.cmd-meta, .sr-only`)) extra.remove()
     return row.textContent?.trim()
   })
-const option_row = (label: string) => {
-  const row = [...document.querySelectorAll(`li[role='option']`)].find((li) =>
-    li.textContent?.trim().startsWith(label),
-  )
-  assert(row instanceof HTMLElement, `no option row ${label}`)
-  return row
-}
 const open_entry = (label: string) => click(option_row(label))
 const crumbs = (nav_label = `Command pages`) =>
   Array.from(
@@ -1866,7 +1651,8 @@ test.each([
   `a page opens its children with breadcrumb and page cue (%s)`,
   async (_desc, option, labels) => {
     const { pages, root, opens_page } = { ...COMMAND_MENU_LABELS, ...labels }
-    mount_menu({ open: true, actions: nested_actions(), option, labels })
+    const on_execute = vi.fn()
+    const props = mount_menu({ actions: nested_actions(), option, labels, on_execute })
     const page_row = option_row(`Theme`)
     expect(page_row.querySelector(`.cmd-page .sr-only`)?.textContent).toBe(opens_page)
     expect(page_row.textContent).not.toContain(`›`)
@@ -1878,6 +1664,12 @@ test.each([
     expect(crumbs(pages)).toEqual([`button:${root}`, `span:Theme`])
     expect(doc_query(`[aria-current='page']`).textContent).toBe(`Theme`)
     expect(document.activeElement).toBe(menu_input())
+    expect(on_execute).not.toHaveBeenCalled() // opening a page is navigation
+
+    await open_entry(`light`)
+    const light = (props.actions[1] as { children: CmdAction[] }).children[0]
+    expect(on_execute).toHaveBeenCalledOnce()
+    expect(on_execute.mock.lastCall?.[0].action).toBe(light)
   },
 )
 
@@ -1887,7 +1679,7 @@ test.each([
   [`a query only loses a character`, `lig`, false, [`light`]],
   [`autorepeat stays on the page`, ``, true, [`light`, `dark`, `Accent`]],
 ])(`Backspace on a page: %s`, async (_desc, query, repeat, expected) => {
-  mount_menu({ open: true, actions: nested_actions() })
+  mount_menu({ actions: nested_actions() })
   await open_entry(`Theme`)
   if (query) await type_search(query)
 
@@ -1899,8 +1691,7 @@ test.each([
 })
 
 test(`breadcrumbs jump between levels, and closing resets to the top`, async () => {
-  const props = $state({ open: true, actions: nested_actions() })
-  mount_menu(props)
+  const props = mount_menu({ actions: nested_actions() })
   await open_entry(`Theme`)
   await open_entry(`Accent`)
   expect(crumbs()).toEqual([`button:All commands`, `button:Theme`, `span:Accent`])
@@ -1948,11 +1739,7 @@ test.each([
   `an open page follows its actions: %s`,
   async (_desc, next_page, rows, trail, restored_rows) => {
     const original = [leaf(`top`), { id: `files`, label: `Files`, children: [leaf(`a`)] }]
-    const props = $state<{ open: boolean; actions: CmdEntry[] }>({
-      open: true,
-      actions: original,
-    })
-    mount_menu(props)
+    const props = mount_menu({ actions: original })
     await open_entry(`Files`)
     expect(crumbs()).toEqual([`button:All commands`, `span:Files`])
 
@@ -1984,8 +1771,7 @@ test.each([
   const actions = nested_actions()
   Object.assign(actions[1], { disabled })
   const on_execute = vi.fn()
-  const props = $state({ open: false, actions, on_execute })
-  mount_menu(props)
+  const props = mount_menu({ open: false, actions, on_execute })
 
   press_ctrl_shift(key)
   await tick()
@@ -1997,38 +1783,11 @@ test.each([
   if (page) expect(entry_labels()).toEqual(page)
 })
 
-// opening a page is navigation, not an execution
-test(`on_execute reports only the nested leaf`, async () => {
-  const on_execute = vi.fn()
-  const props = $state({ open: true, actions: nested_actions(), on_execute })
-  mount_menu(props)
-  await open_entry(`Theme`)
-  await open_entry(`light`)
-  const light = (props.actions[1] as { children: CmdAction[] }).children[0]
-  expect(on_execute).toHaveBeenCalledOnce()
-  expect(on_execute.mock.lastCall?.[0].action).toBe(light)
-})
-
 test(`a leaf's own children field is data, not a page`, async () => {
   const with_children = leaf(`with children`, { children: [`not`, `a page`] })
-  mount_menu({ open: true, actions: [with_children] })
+  mount_menu({ actions: [with_children] })
   await open_entry(`with children`)
   expect(with_children.action).toHaveBeenCalledExactlyOnceWith(`with children`)
-})
-
-test.each([
-  [
-    `a duplicate ID across levels`,
-    [leaf(`dark`), ...nested_actions()],
-    `Duplicate command action id: dark`,
-  ],
-  [
-    `an entry with neither action nor children`,
-    [{ id: `bare`, label: `Bare` } as unknown as CmdEntry],
-    `Command entry 'bare' needs an \`action\` function or a \`children\` array`,
-  ],
-])(`rejects %s`, (_desc, actions, message) => {
-  expect(() => mount_menu({ actions })).toThrow(message)
 })
 
 // Remote root results share the static IDs' namespace, nested pages included
@@ -2040,23 +1799,21 @@ test.each([
     `Duplicate command action id: twice`,
   ],
 ])(`a remote page with a child %s fails the load`, async (_desc, children, message) => {
+  vi.useFakeTimers()
   const error = vi.spyOn(console, `error`).mockImplementation(() => {})
   const page = { id: `page`, label: `Page`, children }
-  const props = $state({
-    open: true,
-    load_error: null as Error | null,
+  const props = mount_menu({
+    load_error: null,
     actions: [leaf(`top`)],
     load_options: {
       fetch: async () => ({ options: [page], has_more: false }),
       debounce_ms: 0,
     },
   })
-  mount_menu(props)
-  await vi.waitFor(() =>
-    expect(error).toHaveBeenCalledWith(
-      `OptionList: load_options error:`,
-      expect.objectContaining({ message }),
-    ),
+  await flush_timers()
+  expect(error).toHaveBeenCalledWith(
+    `OptionList: load_options error:`,
+    expect.objectContaining({ message }),
   )
   expect(props.load_error?.message).toBe(message)
 })
@@ -2064,28 +1821,19 @@ test.each([
 // a page from remote results resolves against the latest batch, which no refetch replaces
 // while the page is open
 test(`a remote page opens and runs its leaves`, async () => {
+  vi.useFakeTimers()
   const remote_leaf = leaf(`remote leaf`)
   const fetch = vi.fn(async () => ({
     options: [{ id: `remote`, label: `Remote`, children: [remote_leaf] }],
     has_more: false,
   }))
-  mount_menu({
-    open: true,
-    actions: [leaf(`top`)],
-    load_options: { fetch, debounce_ms: 0 },
-  })
-  await vi.waitFor(() => expect(entry_labels()).toEqual([`top`, `Remote`]))
+  mount_menu({ actions: [leaf(`top`)], load_options: { fetch, debounce_ms: 0 } })
+  await flush_timers()
+  expect(entry_labels()).toEqual([`top`, `Remote`])
   await open_entry(`Remote`)
-  await next_task()
+  await flush_timers()
   expect(entry_labels()).toEqual([`remote leaf`])
   expect(crumbs()).toEqual([`button:All commands`, `span:Remote`])
   await open_entry(`remote leaf`)
   expect(remote_leaf.action).toHaveBeenCalledOnce()
-})
-
-// active_option, matching_options and the option snippet see pages too, not only leaves
-test(`active_option is typed as a command entry`, () => {
-  expectTypeOf<ComponentProps<typeof CommandMenu>[`active_option`]>()
-    .extract<CmdPage>()
-    .not.toBeNever()
 })

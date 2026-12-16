@@ -1,29 +1,10 @@
 // Real-browser coverage for tooltip layout, top-layer rendering and live updates.
 import { expect, test, type Locator, type Page } from '@playwright/test'
-import process from 'node:process'
-import { build } from 'vite'
 import type * as ContrastModule from '../../src/lib/attachments/contrast-color'
-import { hover_until, goto } from './helpers'
-
-type TooltipMetrics = {
-  border_box_width: number
-  content_width: number
-  text_width: number
-  max_width: number
-  line_count: number
-  left: number
-  top: number
-  right: number
-  bottom: number
-  viewport_width: number
-  viewport_height: number
-  surface_overflow: string
-  content_overflow_y: string
-  content_scrolls: boolean
-}
+import { box_of, bundle_module, center_of, goto } from './helpers'
 
 // the tooltip uses border-box sizing
-const measure_tooltip = (tooltip_el: Locator): Promise<TooltipMetrics> =>
+const measure_tooltip = (tooltip_el: Locator) =>
   tooltip_el.evaluate((el) => {
     const rect = el.getBoundingClientRect()
     const style = getComputedStyle(el)
@@ -35,15 +16,15 @@ const measure_tooltip = (tooltip_el: Locator): Promise<TooltipMetrics> =>
       css_px(style.borderLeftWidth) +
       css_px(style.borderRightWidth)
     const content_el = el.querySelector(`.tooltip-content`)
+    if (!content_el) throw new Error(`Tooltip has no content element`)
     const content_range = document.createRange()
-    if (content_el) content_range.selectNodeContents(content_el)
-    const content_style = content_el ? getComputedStyle(content_el) : null
+    content_range.selectNodeContents(content_el)
     return {
       border_box_width: rect.width,
       content_width: rect.width - box_adjust,
-      text_width: content_el?.getBoundingClientRect().width ?? 0,
+      text_width: content_el.getBoundingClientRect().width,
       max_width: css_px(style.maxWidth),
-      line_count: content_el ? content_range.getClientRects().length : 0,
+      line_count: content_range.getClientRects().length,
       left: rect.left,
       top: rect.top,
       right: rect.right,
@@ -51,10 +32,16 @@ const measure_tooltip = (tooltip_el: Locator): Promise<TooltipMetrics> =>
       viewport_width: globalThis.innerWidth,
       viewport_height: globalThis.innerHeight,
       surface_overflow: style.overflow,
-      content_overflow_y: content_style?.overflowY ?? ``,
-      content_scrolls: (content_el?.scrollHeight ?? 0) > (content_el?.clientHeight ?? 0),
+      content_overflow_y: getComputedStyle(content_el).overflowY,
+      content_scrolls: content_el.scrollHeight > content_el.clientHeight,
     }
   })
+
+// move off first, so that a tooltip already showing there closes and reopens
+const hover_anew = async (page: Page, target: Locator) => {
+  await page.mouse.move(0, 0)
+  await target.hover()
+}
 
 const hover_tooltip = async (
   page: Page,
@@ -62,14 +49,17 @@ const hover_tooltip = async (
   content_snippet: string,
 ): Promise<Locator> => {
   const tooltip_el = page.locator(`.custom-tooltip`)
-  const button = page.getByRole(`button`, { name: button_name, exact: true })
-  await hover_until(page, button, () => expect(tooltip_el).toBeVisible({ timeout: 1000 }))
+  await hover_anew(page, page.getByRole(`button`, { name: button_name, exact: true }))
   await expect(tooltip_el).toContainText(content_snippet)
   await expect(tooltip_el).toHaveCSS(`opacity`, `1`)
   return tooltip_el
 }
 
-const expect_within_viewport = (metrics: TooltipMetrics) => {
+// snug: as wide as the rendered text, not the max-width cap
+const expect_snug_in_viewport = (
+  metrics: Awaited<ReturnType<typeof measure_tooltip>>,
+) => {
+  expect(Math.abs(metrics.content_width - metrics.text_width)).toBeLessThanOrEqual(3)
   expect(metrics.left).toBeGreaterThanOrEqual(0)
   expect(metrics.top).toBeGreaterThanOrEqual(0)
   expect(metrics.right).toBeLessThanOrEqual(metrics.viewport_width)
@@ -77,43 +67,35 @@ const expect_within_viewport = (metrics: TooltipMetrics) => {
 }
 
 test.describe(`tooltip layout and lifecycle`, () => {
-  test.beforeEach(async ({ page }) => {
-    await goto(page, `/attachments/tooltip`, { waitUntil: `networkidle` })
+  test.beforeEach(({ page }) => goto(page, `/attachments/tooltip`))
+
+  test(`tooltips wrap within their max-width, snug to the text`, async ({ page }) => {
+    for (const [button_name, snippet, max_width, min_lines, max_lines] of [
+      [`Single long word`, `antidisestablishmentarianism`, 280, 1, 1],
+      [`Long German word`, `Donaudampfschifffahrtsgesellschaftskapitän`, 280, 2],
+      [`Balanced wrapping`, `balanced text wrapping`, 200, 2],
+      [`Long text viewport-safe`, `Lorem ipsum`, 220, 5],
+    ] as const) {
+      await test.step(button_name, async () => {
+        const tooltip_el = await hover_tooltip(page, button_name, snippet)
+        const metrics = await measure_tooltip(tooltip_el)
+        expect(metrics.max_width).toBe(max_width)
+        expect(metrics.line_count).toBeGreaterThanOrEqual(min_lines)
+        expect(metrics.line_count).toBeLessThanOrEqual(max_lines ?? Infinity)
+        expect(metrics.border_box_width).toBeLessThanOrEqual(max_width + 3)
+        expect_snug_in_viewport(metrics)
+      })
+    }
+
+    // content that changes while shown re-wraps in place
+    const tooltip_el = await hover_tooltip(page, `Hover me`, `Edit me!`)
+    await page
+      .getByRole(`button`, { name: `Hover me`, exact: true })
+      .locator(`xpath=preceding-sibling::input[1]`)
+      .fill(`A much longer reactive tooltip value that must reposition and wrap safely`)
+    await expect(tooltip_el).toContainText(`A much longer reactive tooltip value`)
+    expect_snug_in_viewport(await measure_tooltip(tooltip_el))
   })
-
-  test(`short single-word tooltip renders one snug line below its max-width`, async ({
-    page,
-  }) => {
-    const content = `antidisestablishmentarianism`
-    const tooltip_el = await hover_tooltip(page, `Single long word`, content)
-    const metrics = await measure_tooltip(tooltip_el)
-
-    expect(metrics.max_width).toBe(280)
-    expect(metrics.line_count).toBe(1)
-    expect(metrics.content_width).toBeLessThan(metrics.max_width)
-    // snug: width matches the rendered text, not the max-width cap
-    expect(Math.abs(metrics.content_width - metrics.text_width)).toBeLessThanOrEqual(3)
-    expect_within_viewport(metrics)
-  })
-
-  for (const [button_name, snippet, expected_max_width, min_lines] of [
-    [`Long German word`, `Donaudampfschifffahrtsgesellschaftskapitän`, 280, 2],
-    [`Balanced wrapping`, `balanced text wrapping`, 200, 2],
-    [`Long text viewport-safe`, `Lorem ipsum`, 220, 5],
-  ] as const) {
-    test(`${button_name} tooltip wraps to ≥${min_lines} lines within its ${expected_max_width}px max-width`, async ({
-      page,
-    }) => {
-      const tooltip_el = await hover_tooltip(page, button_name, snippet)
-      const metrics = await measure_tooltip(tooltip_el)
-
-      expect(metrics.max_width).toBe(expected_max_width)
-      expect(metrics.line_count).toBeGreaterThanOrEqual(min_lines)
-      expect(metrics.border_box_width).toBeLessThanOrEqual(expected_max_width + 3)
-      expect(Math.abs(metrics.content_width - metrics.text_width)).toBeLessThanOrEqual(3)
-      expect_within_viewport(metrics)
-    })
-  }
 
   test(`scroll-boundary demo flips between vertical edges`, async ({ page }) => {
     const button = page.getByRole(`button`, {
@@ -149,68 +131,65 @@ test.describe(`tooltip layout and lifecycle`, () => {
       true,
     )
 
-    const [button_box, arrow_box, placement] = await Promise.all([
-      button.boundingBox(),
-      tooltip_el.locator(`.custom-tooltip-arrow`).boundingBox(),
+    const arrow = tooltip_el.locator(`.custom-tooltip-arrow`)
+    const [button_center, arrow_center, placement] = await Promise.all([
+      center_of(button),
+      center_of(arrow),
       tooltip_el.getAttribute(`data-placement`),
     ])
-    if (!button_box || !arrow_box) throw new Error(`Missing tooltip arrow geometry`)
     await expect(tooltip_el.locator(`[class^="custom-tooltip-arrow"]`)).toHaveCount(1)
     expect(metrics).toMatchObject({
       surface_overflow: `visible`,
       content_overflow_y: `auto`,
       content_scrolls: true,
     })
-    const arrow_center_x = arrow_box.x + arrow_box.width / 2
-    const arrow_center_y = arrow_box.y + arrow_box.height / 2
-    const button_center_x = button_box.x + button_box.width / 2
-    const button_center_y = button_box.y + button_box.height / 2
-    const cross_axis_error =
-      placement === `top` || placement === `bottom`
-        ? Math.abs(arrow_center_x - button_center_x)
-        : Math.abs(arrow_center_y - button_center_y)
-    expect(cross_axis_error).toBeLessThanOrEqual(3)
+    const cross_axis = placement === `top` || placement === `bottom` ? `x` : `y`
+    expect(
+      Math.abs(arrow_center[cross_axis] - button_center[cross_axis]),
+    ).toBeLessThanOrEqual(3)
   })
+
+  const placement_demo = (page: Page) => {
+    const demo = page.locator(`#attachments-tooltip-placement`)
+    const tooltip_el = page.locator(`.custom-tooltip`)
+    return {
+      demo,
+      button: demo.getByRole(`button`, { name: `Hover the target` }),
+      tooltip_el,
+      arrow: tooltip_el.locator(`.custom-tooltip-arrow`),
+    }
+  }
 
   // The arrow's insets resolve against the padding box while its geometry is measured in
   // border-box space, so both axes must add the border back — transparent ones included.
-  for (const border of [`unset`, `4px solid transparent`]) {
-    test(`arrow tip clears and centers on the trigger on every side (border: ${border})`, async ({
-      page,
-    }) => {
-      const demo = page.locator(`#attachments-tooltip-placement`)
-      const button = demo.getByRole(`button`, { name: `Hover the target` })
+  test(`arrow tip clears and centers on the trigger on every side, bordered or not`, async ({
+    page,
+  }) => {
+    const { demo, button, tooltip_el, arrow } = placement_demo(page)
+    for (const border of [`unset`, `4px solid transparent`]) {
       await button.evaluate(
         (element, value) => element.style.setProperty(`--tooltip-border`, value),
         border,
       )
-      const tooltip_el = page.locator(`.custom-tooltip`)
-
       for (const placement of [`top`, `right`, `bottom`, `left`] as const) {
         await demo.getByLabel(`placement`).selectOption(placement)
-        await hover_until(page, button, () =>
-          expect(tooltip_el).toHaveAttribute(`data-placement`, placement, {
-            timeout: 1000,
-          }),
-        )
+        await hover_anew(page, button)
+        await expect(tooltip_el).toHaveAttribute(`data-placement`, placement)
         await expect(tooltip_el).toHaveCSS(`opacity`, `1`)
 
-        const [button_box, arrow_box, surface_box] = await Promise.all([
-          button.boundingBox(),
-          tooltip_el.locator(`.custom-tooltip-arrow`).boundingBox(),
-          tooltip_el.boundingBox(),
+        const [button_center, arrow_center, arrow_box, surface_box] = await Promise.all([
+          center_of(button),
+          center_of(arrow),
+          box_of(arrow),
+          box_of(tooltip_el),
         ])
-        if (!button_box || !arrow_box || !surface_box) {
-          throw new Error(`Missing ${placement} arrow geometry`)
-        }
+        const side = `${placement} arrow with border ${border}`
         // a square rotated 45° has a bounding box centred on its tip, so the box's cross axis
         // gives the tip's position and its leading edge the tip itself
-        const vertical = placement === `top` || placement === `bottom`
-        const cross = (box: typeof arrow_box) =>
-          vertical ? box.x + box.width / 2 : box.y + box.height / 2
+        const cross_axis = placement === `top` || placement === `bottom` ? `x` : `y`
         expect(
-          Math.abs(cross(arrow_box) - cross(button_box)),
-          `${placement} arrow off the trigger's center`,
+          Math.abs(arrow_center[cross_axis] - button_center[cross_axis]),
+          `${side} off the trigger's center`,
         ).toBeLessThanOrEqual(0.5)
         // the tip stands the default 6px --tooltip-arrow-size clear of the surface
         const protrusion = {
@@ -219,10 +198,10 @@ test.describe(`tooltip layout and lifecycle`, () => {
           left: arrow_box.x + arrow_box.width - surface_box.x - surface_box.width,
           right: surface_box.x - arrow_box.x,
         }[placement]
-        expect(protrusion, `${placement} arrow protrusion`).toBeCloseTo(6, 0)
+        expect(protrusion, `${side} protrusion`).toBeCloseTo(6, 0)
       }
-    })
-  }
+    }
+  })
 
   // The arrow copies the border and clears the corners of the side it hangs off. Every
   // --tooltip-* shorthand sets all four alike, so only a consumer stylesheet can tell them apart.
@@ -234,25 +213,18 @@ test.describe(`tooltip layout and lifecycle`, () => {
       content: `.custom-tooltip { border-bottom: 6px solid rgb(255, 0, 0) !important;
         border-radius: 0 0 ${radius}px ${radius}px !important; min-width: 400px !important }`,
     })
-    const demo = page.locator(`#attachments-tooltip-placement`)
+    const { demo, button, tooltip_el, arrow } = placement_demo(page)
     await demo.getByLabel(`placement`).selectOption(`top`)
     await demo.getByLabel(`align`).selectOption(`start`) // pull the tip toward the curve
-    const tooltip_el = page.locator(`.custom-tooltip`)
-    await hover_until(page, demo.getByRole(`button`, { name: `Hover the target` }), () =>
-      expect(tooltip_el).toHaveAttribute(`data-placement`, `top`, { timeout: 1000 }),
-    )
+    await hover_anew(page, button)
+    await expect(tooltip_el).toHaveAttribute(`data-placement`, `top`)
 
-    const arrow = tooltip_el.locator(`.custom-tooltip-arrow`)
     // the legs (the rotated square's top and right) draw it; the base side stays transparent
     await expect(arrow).toHaveCSS(`border-top-color`, `rgb(255, 0, 0)`)
     await expect(arrow).toHaveCSS(`border-right-color`, `rgb(255, 0, 0)`)
     await expect(arrow).toHaveCSS(`border-bottom-color`, `rgba(0, 0, 0, 0)`)
     await expect(arrow).toHaveCSS(`border-top-width`, `6px`)
-    const [arrow_box, box] = await Promise.all([
-      arrow.boundingBox(),
-      tooltip_el.boundingBox(),
-    ])
-    if (!arrow_box || !box) throw new Error(`Missing tooltip arrow geometry`)
+    const [arrow_box, box] = await Promise.all([box_of(arrow), box_of(tooltip_el)])
     expect(
       arrow_box.x + arrow_box.width / 2 - box.x,
       `tip inside the corner`,
@@ -274,40 +246,34 @@ test.describe(`tooltip layout and lifecycle`, () => {
         content: `.custom-tooltip { border: 1px solid rgba(255, 255, 255, 0.3) !important;
           background: rgb(42, 42, 46) !important; transition: none !important }`,
       })
-      const demo = page.locator(`#attachments-tooltip-placement`)
+      const { demo, button, tooltip_el, arrow } = placement_demo(page)
       await demo.getByLabel(`placement`).selectOption(`top`)
-      const tooltip_el = page.locator(`.custom-tooltip`)
-      await hover_until(
-        page,
-        demo.getByRole(`button`, { name: `Hover the target` }),
-        () =>
-          expect(tooltip_el).toHaveAttribute(`data-placement`, `top`, { timeout: 1000 }),
-      )
+      await hover_anew(page, button)
+      await expect(tooltip_el).toHaveAttribute(`data-placement`, `top`)
       await expect(tooltip_el).toHaveCSS(`opacity`, `1`)
-      const arrow = tooltip_el.locator(`.custom-tooltip-arrow`)
-      // brightest pixel in a screenshot region, decoded in the page (no image library)
-      const max_red = async (clip: {
-        x: number
-        y: number
-        width: number
-        height: number
-      }) =>
+      // brightest red of the first 2px (fill) and last 4px (around the base) of an 8px tall
+      // screenshot strip, decoded in the page (no image library)
+      const brightest = async (x: number, y: number, width: number) =>
         page.evaluate(
           async (data) => {
             const img = new Image()
             img.src = `data:image/png;base64,${data}`
             await img.decode()
-            const canvas = new OffscreenCanvas(img.width, img.height)
-            const ctx = canvas.getContext(`2d`)
+            const ctx = new OffscreenCanvas(img.width, img.height).getContext(`2d`)
             if (!ctx) throw new Error(`No 2d context`)
             ctx.drawImage(img, 0, 0)
-            const { data: pixels } = ctx.getImageData(0, 0, img.width, img.height)
-            return Math.max(...pixels.filter((_value, idx) => idx % 4 === 0))
+            const max_red = (top: number, height: number) => {
+              const { data: pixels } = ctx.getImageData(0, top, img.width, height)
+              return Math.max(...pixels.filter((_value, idx) => idx % 4 === 0))
+            }
+            return { fill: max_red(0, 4), base: max_red(8, 8) } // 2 device px per CSS px
           },
-          (await page.screenshot({ clip })).toString(`base64`),
+          (await page.screenshot({ clip: { x, y, width, height: 8 } })).toString(
+            `base64`,
+          ),
         )
       const seams: string[] = []
-      const base_padding = await tooltip_el.evaluate(
+      const padding = await tooltip_el.evaluate(
         (el) => getComputedStyle(el).paddingBottom,
       )
       const fractions = [0, 0.2, 0.4, 0.5, 0.6, 0.8]
@@ -320,19 +286,14 @@ test.describe(`tooltip layout and lifecycle`, () => {
             el.style.marginTop = `${dy}px`
             el.style.paddingBottom = `calc(${pad} + ${dh}px)`
           },
-          [offset, extra_height, base_padding] as const,
+          [offset, extra_height, padding] as const,
         )
-        const [arrow_box, box] = await Promise.all([
-          arrow.boundingBox(),
-          tooltip_el.boundingBox(),
-        ])
-        if (!arrow_box || !box) throw new Error(`Missing tooltip arrow geometry`)
+        const [arrow_box, box] = await Promise.all([box_of(arrow), box_of(tooltip_el)])
         // the middle half of the base, clear of the legs, across the surface's bottom border
         const x = Math.round(arrow_box.x + arrow_box.width * 0.375)
         const width = Math.round(arrow_box.width / 4)
         const bottom = Math.floor(box.y + box.height)
-        const fill = await max_red({ x, y: bottom - 6, width, height: 2 })
-        const base = await max_red({ x, y: bottom - 2, width, height: 4 })
+        const { fill, base } = await brightest(x, bottom - 6, width)
         // a clean base is fill throughout; a seam is the lighter border mixed in
         if (base - fill > 10) {
           seams.push(
@@ -343,49 +304,11 @@ test.describe(`tooltip layout and lifecycle`, () => {
       expect(seams).toEqual([])
     })
   })
-
-  test(`active attribute content rerenders without leaving the viewport`, async ({
-    page,
-  }) => {
-    const tooltip_el = await hover_tooltip(page, `Hover me`, `Edit me!`)
-    await page
-      .getByRole(`button`, { name: `Hover me`, exact: true })
-      .locator(`xpath=preceding-sibling::input[1]`)
-      .fill(`A much longer reactive tooltip value that must reposition and wrap safely`)
-
-    await expect(tooltip_el).toContainText(`A much longer reactive tooltip value`)
-    const metrics = await measure_tooltip(tooltip_el)
-    expect(Math.abs(metrics.content_width - metrics.text_width)).toBeLessThanOrEqual(3)
-    expect_within_viewport(metrics)
-  })
 })
 
-// The contrast module bundled for a page, rather than imported from a route so dev and
-// preview runs match. Vite's build sets NODE_ENV=production for the whole worker, so a later
-// dev server here (Markdown.test.ts) would compile without HMR: restore it once bundled.
-const bundle_contrast_module = async (): Promise<string> => {
-  const node_env = process.env.NODE_ENV
-  const result = await build({
-    configFile: false,
-    logLevel: `silent`,
-    build: {
-      write: false,
-      minify: false,
-      lib: {
-        entry: `${process.cwd()}/src/lib/attachments/contrast-color.ts`,
-        formats: [`iife`],
-        name: `contrast_module`,
-      },
-    },
-  }).finally(() => {
-    if (node_env === undefined) delete process.env.NODE_ENV
-    else process.env.NODE_ENV = node_env
-  })
-  const [bundle] = Array.isArray(result) ? result : [result]
-  if (!bundle || !(`output` in bundle))
-    throw new Error(`expected one bundle, got watcher`)
-  return bundle.output[0].code
-}
+const bundle_contrast_module = () =>
+  bundle_module(`attachments/contrast-color.ts`, `contrast_module`)
+
 // happy-dom leaves assignedSlot unset, so slotted composition needs a real browser
 test(`contrast_color walks slotted content through the slot's painted wrapper`, async ({
   page,

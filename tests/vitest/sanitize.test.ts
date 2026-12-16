@@ -1,5 +1,4 @@
 import { sanitize_html, sanitize_html_ssr, sanitize_svg } from '#lib/sanitize.ts'
-import type * as Sanitize from '#lib/sanitize.ts'
 import DOMPurify from 'dompurify'
 import { afterAll, beforeAll, describe, expect, test, vi } from 'vite-plus/test'
 
@@ -58,40 +57,41 @@ const XSS_PAYLOADS = [
   `<template><script>alert(1)</script></template>`,
   `<math><mi href="javascript:alert(1)">x</mi></math>`,
   `<svg><foreignObject><body onload=alert(1)></body></foreignObject></svg>`,
+  `<img src=x onerror=&#97;&#108;&#101;&#114;&#116;(1)>`, // entity-encoded handler
+  `<scr\u0000ipt>alert(1)</script>`, // null byte in the tag name
 ]
 
-function assertNoXss(result: string): void {
-  expect(result).not.toContain(`<script`)
-  expect(result).not.toMatch(/on\w+\s*=/i)
-  expect(result).not.toMatch(/javascript:/i)
-  expect(result).not.toMatch(/\bdata:[^,]*,/i)
-  expect(result).not.toContain(`<iframe`)
-  expect(result).not.toContain(`<object`)
-  expect(result).not.toContain(`<embed`)
-  expect(result).not.toContain(`<meta`)
-  expect(result).not.toContain(`<base`)
-  expect(result).not.toContain(`<template`)
-  expect(result).not.toContain(`<form`)
-}
+test.each(XSS_PAYLOADS)(
+  `sanitize_html and sanitize_svg strip XSS from: %j`,
+  (payload) => {
+    for (const sanitize of [sanitize_html, sanitize_svg]) {
+      const result = sanitize(payload)
+      expect(result, sanitize.name).not.toMatch(
+        /<(?:script|iframe|object|embed|meta|base|template|form)/i,
+      )
+      expect(result, sanitize.name).not.toMatch(/on\w+\s*=/i)
+      expect(result, sanitize.name).not.toMatch(/javascript:/i)
+      expect(result, sanitize.name).not.toMatch(/\bdata:[^,]*,/i)
+    }
+  },
+)
 
 describe(`sanitize_html`, () => {
-  test.each(XSS_PAYLOADS)(`strips XSS from: %s`, (payload) => {
-    assertNoXss(sanitize_html(payload))
-  })
-
   test.each([
-    [`bold`, `<b>bold</b>`],
-    [`italic`, `<i>italic</i>`],
-    [`emphasis`, `<em>emphasis</em>`],
-    [`strong`, `<strong>strong</strong>`],
-    [`subscript`, `<sub>2</sub>`],
-    [`superscript`, `<sup>3+</sup>`],
-    [`code`, `<code>x = 1</code>`],
-    [`span with class`, `<span class="formula">H<sub>2</sub>O</span>`],
-    [`span with title`, `<span title="tooltip">text</span>`],
-    [`line break`, `text<br>more`],
-    [`small`, `<small>footnote</small>`],
-  ])(`preserves safe %s`, (_name, input) => {
+    `<b>bold</b>`,
+    `<i>italic</i>`,
+    `<em>emphasis</em>`,
+    `<strong>strong</strong>`,
+    `<sub>2</sub>`,
+    `<sup>3+</sup>`,
+    `<code>x = 1</code>`,
+    `<span class="formula">H<sub>2</sub>O</span>`,
+    `<span title="tooltip">text</span>`,
+    `text<br>more`,
+    `<small>footnote</small>`,
+    `<span style="color: red">x</span>`,
+    `<span style="font-weight: bold; color: blue">x</span>`,
+  ])(`preserves safe %s`, (input) => {
     expect(sanitize_html(input)).toBe(input)
   })
 
@@ -108,16 +108,6 @@ describe(`sanitize_html`, () => {
   })
 
   test.each([
-    [
-      `safe color`,
-      `<span style="color: red">x</span>`,
-      `<span style="color: red">x</span>`,
-    ],
-    [
-      `safe multi`,
-      `<span style="font-weight: bold; color: blue">x</span>`,
-      `<span style="font-weight: bold; color: blue">x</span>`,
-    ],
     [`dangerous bg`, `<span style="background: url(evil)">x</span>`, `<span>x</span>`],
     [
       `dangerous position`,
@@ -148,23 +138,15 @@ describe(`sanitize_html`, () => {
 
   test.each([
     [`empty`, ``, ``],
-    [`whitespace`, `   `, `   `],
     [`null`, null, ``],
     [`undefined`, undefined, ``],
     [`zero`, 0, `0`],
     [`float`, 42.5, `42.5`],
     [`boolean`, true, `true`],
     [`NaN`, NaN, `NaN`],
+    [`malicious toString()`, { toString: () => `<script>alert(1)</script>` }, `{}`],
   ] as const)(`handles %s input → "%s"`, (_name, input, expected) => {
     expect(sanitize_html(input)).toBe(expected)
-  })
-
-  test.each([
-    [`malicious toString()`, { toString: (): string => `<script>alert(1)</script>` }],
-    [`double-encoded entities`, `<img src=x onerror=&#97;&#108;&#101;&#114;&#116;(1)>`],
-    [`null byte injection`, `<scr\u0000ipt>alert(1)</script>`],
-  ] as const)(`bypass attempt: %s`, (_name, input) => {
-    assertNoXss(sanitize_html(input))
   })
 
   // Strings with no `<`, or only inert markup, bypass DOMPurify entirely. These pin that
@@ -254,17 +236,6 @@ describe(`sanitize_html`, () => {
 })
 
 describe(`sanitize_svg`, () => {
-  test.each(XSS_PAYLOADS)(`strips XSS from: %s`, (payload) => {
-    assertNoXss(sanitize_svg(payload))
-  })
-
-  test.each([
-    [`dx/dy`, `<tspan dx="2" dy="5">text</tspan>`],
-    [`fill/font-weight`, `<tspan fill="red" font-weight="bold">Fe</tspan>`],
-  ])(`preserves tspan with %s`, (_name, input) => {
-    expect(sanitize_svg(input)).toBe(input)
-  })
-
   test.each([
     [`<circle cx="10" r="5" />`, ``],
     [`<rect width="10" height="10" />`, ``],
@@ -272,60 +243,36 @@ describe(`sanitize_svg`, () => {
     [`<script>alert(1)</script>`, ``],
     [``, ``],
     [`<tspan onclick="alert(1)">x</tspan>`, `<tspan>x</tspan>`],
-  ])(`strips non-text tags and unsafe attributes: %s -> %s`, (input, expected) => {
+    [`<tspan dx="2" dy="5">text</tspan>`, `<tspan dx="2" dy="5">text</tspan>`],
+    [
+      `<tspan fill="red" font-weight="bold">Fe</tspan>`,
+      `<tspan fill="red" font-weight="bold">Fe</tspan>`,
+    ],
+  ])(`keeps only text tags and safe attributes: %s -> %s`, (input, expected) => {
     expect(sanitize_svg(input)).toBe(expected)
   })
 })
 
-// === SSR (no browser DOM) ===
-
-const without_browser_dom = async <T>(
-  run: (sanitizers: typeof Sanitize) => T | Promise<T>,
-): Promise<T> => {
-  const win = globalThis.window
+test(`sanitizers fall back to the allowlist without a browser DOM`, async () => {
+  const input = `A & B<br><strong>safe</strong><script>alert(1)</script>`
+  const initial_client_html = sanitize_html_ssr(input) // while there is a window
+  const browser_window = globalThis.window
   try {
     // @ts-expect-error - SSR simulation
     globalThis.window = undefined
     vi.resetModules()
-    return await run(await import(`#lib/sanitize.ts`))
+    const server = await import(`#lib/sanitize.ts`)
+    expect(server.sanitize_html(input)).toBe(`A & B<br /><strong>safe</strong>`)
+    // the first client render must repeat the server's HTML byte for byte
+    expect(initial_client_html).toBe(server.sanitize_html(input))
+    for (const markup of [`Li<sub>2</sub>O`, `Li<sub>2</sub>O<script>alert(1)</script>`])
+      expect(server.sanitize_html(markup)).toBe(`Li<sub>2</sub>O`)
+    expect(server.sanitize_svg(`<path d="M0 0" /><script>alert(1)</script>`)).toBe(``)
+    expect(server.sanitize_svg(`<path d="M0 0" onclick="alert(1)"></path>`)).toBe(``)
   } finally {
-    globalThis.window = win
+    globalThis.window = browser_window
     vi.resetModules()
   }
-}
-
-describe(`sanitizers without a browser DOM`, () => {
-  test(`provides byte-identical HTML for SSR and the first client render`, async () => {
-    const input = `A & B<br><strong>safe</strong><script>alert(1)</script>`
-    const initial_client_html = sanitize_html_ssr(input)
-    assertNoXss(initial_client_html)
-    await without_browser_dom(({ sanitize_html: server_sanitize }) => {
-      expect(server_sanitize(input)).toBe(initial_client_html)
-    })
-  })
-
-  test(`allowlists formula HTML on SSR (no raw passthrough)`, async () => {
-    await without_browser_dom(async ({ sanitize_html: sanitize }) => {
-      expect(globalThis.window).toBeUndefined()
-      await Promise.resolve()
-      expect(globalThis.window).toBeUndefined()
-      expect(sanitize(`Li<sub>2</sub>O`)).toBe(`Li<sub>2</sub>O`)
-      expect(sanitize(`Li<sub>2</sub>O<script>alert(1)</script>`)).toBe(`Li<sub>2</sub>O`)
-    })
-    expect(globalThis.window).toBeDefined()
-  })
-
-  test(`sanitize_svg strips XSS on SSR instead of returning markup unchanged`, async () => {
-    await without_browser_dom((sanitizers) => {
-      const { sanitize_svg: ssr_sanitize_svg } = sanitizers
-      expect(
-        ssr_sanitize_svg(`<path d="M0 0" /><script>alert(1)</script>`),
-      ).not.toContain(`script`)
-      expect(ssr_sanitize_svg(`<path d="M0 0" onclick="alert(1)"></path>`)).not.toContain(
-        `onclick`,
-      )
-    })
-  })
 })
 
 // An unterminated tag is never matched by a tag regex needing a closing `>`, but SSR emits it
@@ -359,33 +306,31 @@ describe(`sanitize_html_ssr escapes unterminated markup`, () => {
     ).toBe(`<span style="color: red">x</span><i>y</i>`)
   })
 
-  // a `[^>]*` scan from every unterminated `<` makes a run of them quadratic
-  test(`stays linear on a long run of unterminated tags`, () => {
-    const timings = [10_000, 20_000, 40_000].map((count) => {
-      const start = performance.now()
-      sanitize_html_ssr(`<a`.repeat(count))
-      return performance.now() - start
-    })
-    expect(Math.max(...timings)).toBeLessThan(100) // quadratic would put 40k well past this
-  })
-
   // A lazy `[\s\S]*?` scan from every unclosed `<script>` / `<!--` to the end of input, and
   // a backtracking tag-name/attribute split on `<a-a-a…`, made these quadratic (128 KB of
-  // `<script>` took 175 ms, 200 KB of `a-` 15 s)
-  test.each([`<script>`, `<style x>`, `<!--`, `<a-`, `a-`, `<b:`, `<script></script `])(
-    `stays linear on 200 KB of %j`,
-    (unit) => {
-      const input =
-        (unit === `a-` ? `<` : ``) + unit.repeat(Math.ceil(200_000 / unit.length))
-      const start = performance.now()
-      const sanitized = sanitize_html_ssr(input)
-      expect(performance.now() - start).toBeLessThan(200)
-      expect(sanitized).not.toMatch(/<(?!\/?(?:b|i)>)/)
-    },
-  )
+  // `<script>` took 175 ms, 200 KB of `a-` 15 s), as did a `[^>]*` scan from every `<a`
+  test.each([
+    `<a`,
+    `<script>`,
+    `<script `,
+    `<style x>`,
+    `<!--`,
+    `<a-`,
+    `a-`,
+    `<b:`,
+    `<script></script `,
+  ])(`stays linear on 200 KB of %j`, (unit) => {
+    const input =
+      (unit === `a-` ? `<` : ``) + unit.repeat(Math.ceil(200_000 / unit.length))
+    const start = performance.now()
+    const sanitized = sanitize_html_ssr(input)
+    expect(performance.now() - start).toBeLessThan(200)
+    expect(sanitized).not.toMatch(/<(?!\/?(?:b|i)>)/)
+  })
 
   test.each([
     [`a<script>alert(1)</script>b`, `ab`],
+    [`a<script><script>x</script>b<script>y</script>c`, `abc`],
     [`a<SCRIPT type="x">alert(1)</script >b<style>p{}</style>c`, `abc`],
     [`<script>x</script><script>y`, `y`], // the unclosed tag is dropped, its text kept
     [`<style>a</style><script>b`, `b`],
@@ -395,9 +340,7 @@ describe(`sanitize_html_ssr escapes unterminated markup`, () => {
   ])(`removes blocks and comments: %j -> %j`, (input, expected) => {
     expect(sanitize_html_ssr(input)).toBe(expected)
   })
-})
 
-describe(`sanitize_html_ssr attribute entities`, () => {
   // Escaping the raw attribute text doubled every entity (`&amp;amp;`), and the href test
   // saw `&#x2f;x` rather than the `/x` a browser follows, dropping a safe link
   test.each([

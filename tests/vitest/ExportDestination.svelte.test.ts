@@ -5,9 +5,9 @@ import {
 } from '#lib/browser/index.ts'
 import ExportDestination from '#lib/ExportDestination.svelte'
 import destination_source from '#lib/ExportDestination.svelte?raw'
-import { mount, tick, unmount } from 'svelte'
+import { tick } from 'svelte'
 import { afterEach, beforeEach, expect, test, vi } from 'vite-plus/test'
-import { fire_input } from './index'
+import { click, doc_query, fire_input, next_task, render } from './index'
 
 // a download handler observes downloads-destination saves without a module mock
 const download = vi.fn()
@@ -16,26 +16,39 @@ afterEach(() => {
   vi.clearAllMocks()
   vi.unstubAllGlobals()
 })
-const mount_pane = (state: FileExportState) =>
-  mount(ExportDestination, { target: document.body, props: { state } })
-// A destination button by its accessible name, which must be its visible text (WCAG 2.5.3)
-const button = (name: string): HTMLButtonElement | undefined => {
-  const found = [...document.querySelectorAll(`button`)].find(
-    (node) => node.textContent?.trim() === name,
-  )
-  if (found) expect(found.getAttribute(`aria-label`) ?? name).toBe(name)
-  return found
+const mount_pane = (state: FileExportState) => render(ExportDestination, { state })
+// The folder button, whose accessible name must be its visible text (WCAG 2.5.3)
+const folder_button = (): HTMLButtonElement | null => {
+  const button = document.querySelector(`button`)
+  if (!button) return null
+  expect(button.textContent?.trim()).toBe(`Choose folder…`)
+  expect(button.hasAttribute(`aria-label`)).toBe(false)
+  return button
 }
-// A destination radio by its label text
-const radio = (label: string): HTMLInputElement | undefined =>
-  [...document.querySelectorAll<HTMLInputElement>(`input[type="radio"]`)].find(
-    (node) => node.parentElement?.textContent?.trim() === label,
+const radios = () => [
+  ...document.querySelectorAll<HTMLInputElement>(`input[type="radio"]`),
+]
+const label_of = (input: HTMLInputElement) => input.parentElement?.textContent?.trim()
+const radio = (label: string) => radios().find((input) => label_of(input) === label)
+const checked = () =>
+  radios()
+    .filter((input) => input.checked)
+    .map(label_of)
+
+// A picked file or folder entry whose writes land in `chunks`
+type Chunk = Uint8Array<ArrayBuffer>
+const mock_file = (write_chunk: () => void = () => {}) => {
+  const chunks: Chunk[] = []
+  const [close, abort] = [vi.fn(), vi.fn()]
+  const write = (chunk: Chunk) => {
+    write_chunk()
+    chunks.push(chunk)
+  }
+  const createWritable = vi.fn(
+    async () => new WritableStream<Chunk>({ write, close, abort }),
   )
-// label text of the checked destination radio
-const checked = (): (string | undefined)[] =>
-  [...document.querySelectorAll(`input[type="radio"]:checked`)].map((node) =>
-    node.parentElement?.textContent?.trim(),
-  )
+  return { chunks, close, abort, createWritable }
+}
 
 // happy-dom ignores nested CSS, so this reads the rules: the file name takes the pane field
 // size (as ExportPanel's DPI box does) and "Save to" starts where "File name" does
@@ -69,19 +82,16 @@ test.each([
   expect(download.mock.calls.map(([data]) => data)).toEqual(saved)
 })
 
-test(`filename follows the source until edited, then keeps the typed name; rejects paths`, async () => {
+test(`filename follows the source until edited, then keeps the typed name`, async () => {
   let source = $state(`initial`)
   const export_state = new FileExportState(() => source)
-  const pane = mount_pane(export_state)
-  await tick()
-  const input = document.querySelector(`input`)
-  if (!input) throw new Error(`Missing filename input`)
+  mount_pane(export_state)
+  const input = doc_query<HTMLInputElement>(`input`)
   expect(input.value).toBe(`initial`)
   source = `changed`
   await tick()
   expect(input.value).toBe(`changed`)
   await fire_input(input, `My movie`, `input`)
-  // a typed name survives later changes to the default
   source = `frame 2`
   await tick()
   expect(input.value).toBe(`My movie`)
@@ -91,75 +101,115 @@ test(`filename follows the source until edited, then keeps the typed name; rejec
   })
   expect(export_state.disabled).toBe(false)
   expect(download).toHaveBeenCalledExactlyOnceWith(`contents`, `My movie.csv`, `text/csv`)
-  // No folder picker, no destination row: its button could never work and its label could name
-  // the wrong place under a host's download handler.
-  expect(button(`Choose folder…`)).toBeUndefined()
-  expect(document.body.textContent).not.toContain(`Browser downloads`)
-  // A frame cross-origin to the top page (a VS Code webview) has the picker but may not use it
-  vi.stubGlobal(`showDirectoryPicker`, vi.fn())
-  vi.stubGlobal(`top`, {
-    get location() {
-      throw new DOMException(`Blocked`, `SecurityError`)
-    },
-  })
-  vi.stubGlobal(`showSaveFilePicker`, vi.fn())
-  const framed = mount_pane(export_state)
-  await tick()
-  expect(button(`Choose folder…`)).toBeUndefined()
-  expect(radio(`Ask each time`)).toBeUndefined()
-  await unmount(framed)
-  const task = vi.fn()
-  for (const invalid of [
-    ``,
-    `..`,
-    ` .`,
-    ` .. `,
-    `folder/file`,
-    `folder\\file`,
-    `bad\0name`,
-  ]) {
-    export_state.filename = invalid
-    await export_state.run(task)
-    // the name's own alert explains it: the export never starts
-    await tick()
-    expect(document.querySelector(`[role="alert"]`)?.textContent).toMatch(/^Enter a/)
-    expect(export_state.disabled).toBe(true)
-  }
-  expect(task).not.toHaveBeenCalled()
-  await unmount(pane)
 })
 
+test.each([``, `..`, ` .`, ` .. `, `folder/file`, `folder\\file`, `bad\0name`])(
+  `the file name %j shows its own alert and never starts an export`,
+  async (invalid) => {
+    const export_state = new FileExportState(() => `initial`)
+    mount_pane(export_state)
+    export_state.filename = invalid
+    const task = vi.fn()
+    await export_state.run(task)
+    await tick()
+    expect(doc_query(`[role="alert"]`).textContent).toMatch(/^Enter a/)
+    expect(export_state.disabled).toBe(true)
+    expect(task).not.toHaveBeenCalled()
+  },
+)
+
+// Without a usable picker there is no destination row: its button could never work and its
+// label could name the wrong place under a host's download handler. A frame cross-origin to
+// the top page (a VS Code webview) has the pickers but may not use them.
+test.each([`no pickers`, `a cross-origin frame`])(`%s offers no destination`, (page) => {
+  if (page !== `no pickers`) {
+    vi.stubGlobal(`showDirectoryPicker`, vi.fn())
+    vi.stubGlobal(`showSaveFilePicker`, vi.fn())
+    vi.stubGlobal(`top`, {
+      get location() {
+        throw new DOMException(`Blocked`, `SecurityError`)
+      },
+    })
+  }
+  mount_pane(new FileExportState(() => `initial`))
+  expect([folder_button(), radios()]).toEqual([null, []])
+  expect(document.body.textContent).not.toContain(`Browser downloads`)
+})
+
+test(`the Save As radio picks its destination, without a folder button`, async () => {
+  vi.stubGlobal(`showSaveFilePicker`, vi.fn())
+  const export_state = new FileExportState(() => `chart`)
+  mount_pane(export_state)
+  expect([folder_button(), checked()]).toEqual([null, [`Downloads`]])
+  for (const [label, destination] of [
+    [`Ask each time`, `save-as`],
+    [`Downloads`, `downloads`],
+  ]) {
+    await click(radio(label))
+    expect([export_state.destination, checked()]).toEqual([destination, [label]])
+  }
+})
+
+test(`a chosen folder survives a cancelled picker, other destinations and a closed pane`, async () => {
+  const directory = { name: `Movies` }
+  const picker = vi.fn().mockResolvedValue(directory)
+  vi.stubGlobal(`showDirectoryPicker`, picker)
+  const export_state = new FileExportState(() => `My movie`)
+  const unmount_pane = mount_pane(export_state)
+  await click(folder_button())
+  await next_task()
+  expect([export_state.destination, checked()]).toEqual([directory, [`Movies/`]])
+  expect(picker).toHaveBeenCalledExactlyOnceWith({
+    id: `file-export`,
+    mode: `readwrite`,
+    startIn: `downloads`,
+  })
+  picker.mockRejectedValueOnce(new DOMException(`Cancelled`, `AbortError`))
+  await click(folder_button())
+  await next_task()
+  expect(picker).toHaveBeenCalledTimes(2)
+  expect([export_state.destination, export_state.error]).toEqual([directory, ``])
+
+  await click(radio(`Downloads`))
+  expect([export_state.destination, checked()]).toEqual([`downloads`, [`Downloads`]])
+  await click(radio(`Movies/`))
+  expect(export_state.destination).toBe(directory)
+
+  // reopened on the same state, the folder is still checked, or one radio away
+  await unmount_pane()
+  const unmount_reopened = mount_pane(export_state)
+  expect(checked()).toEqual([`Movies/`])
+  await click(radio(`Downloads`))
+  await unmount_reopened()
+  mount_pane(export_state)
+  expect(checked()).toEqual([`Downloads`])
+  await click(radio(`Movies/`))
+  expect(export_state.destination).toBe(directory)
+})
+
+const folder_file = `My movie.mp4`
 test.each([
-  [`success`, ``],
-  [`exists`, `already exists`],
-  [`denied`, `permission denied`],
-  [`write-error`, `Disk full`],
-  [`cancel-write`, ``], // the task's own abort: quiet, its partial file still removed
-  // another program creates the name after prepare's check, or fills the empty file we created
-  [`created-meanwhile`, `already exists`],
-  [`written-meanwhile`, `Disk full`],
-  [`concurrent`, `already being exported`],
+  [`success`, ``, 1, true, 1, [], 0],
+  [`exists`, `already exists`, 0, false, 0, [], 1],
+  [`denied`, `permission denied`, 0, false, 0, [], 1],
+  // a failed write removes the empty file it created, so retrying under the same name works
+  [`write-error`, `Disk full`, 1, true, 0, [[folder_file]], 1],
+  [`cancel-write`, ``, 1, true, 0, [[folder_file]], 0], // the task's own abort: quiet
+  // another program creates the name after prepare's check, or fills the empty file we
+  // created: that file is kept, which is logged on top of the export error
+  [`created-meanwhile`, `already exists`, 1, false, 0, [], 1],
+  [`written-meanwhile`, `Disk full`, 1, true, 0, [], 2],
+  [`concurrent`, `already being exported`, 1, true, 1, [], 1],
 ] as const)(
-  `selected folder handles %s without redirecting to browser downloads`,
-  async (outcome, error_message) => {
+  `folder export, %s: error %j, %i encoded, created=%s, %i completed, removes %j, logs %i`,
+  async (outcome, error_message, encoded, created, completed, removed, logged) => {
     const error_spy = vi.spyOn(console, `error`).mockImplementation(() => {})
     const controller = new AbortController()
-    const chunks: Uint8Array<ArrayBuffer>[] = []
-    const close = vi.fn()
-    const abort = vi.fn()
-    const create_writable = vi.fn(
-      async () =>
-        new WritableStream<Uint8Array<ArrayBuffer>>({
-          write(chunk) {
-            chunks.push(chunk)
-            if ([`write-error`, `written-meanwhile`].includes(outcome))
-              throw new Error(`Disk full`)
-            if (outcome === `cancel-write`) controller.abort(new Error(`Cancelled`))
-          },
-          close,
-          abort,
-        }),
-    )
+    const file = mock_file(() => {
+      if (outcome === `write-error` || outcome === `written-meanwhile`)
+        throw new Error(`Disk full`)
+      if (outcome === `cancel-write`) controller.abort(new Error(`Cancelled`))
+    })
     let lookups = 0
     const get_file = vi.fn(async (_name: string, options?: { create?: boolean }) => {
       if (outcome === `denied`)
@@ -168,38 +218,16 @@ test.each([
         outcome === `exists` || (outcome === `created-meanwhile` && lookups++ > 0)
       if (!options?.create && !exists) throw new DOMException(`Missing`, `NotFoundError`)
       const content = outcome === `written-meanwhile` ? [`other`] : []
-      return {
-        createWritable: create_writable,
-        getFile: async () => new File(content, ``),
-      }
+      return { ...file, getFile: async () => new File(content, ``) }
     })
     const remove_entry = vi.fn(async () => {})
+    const export_state = new FileExportState(() => `My movie`)
     const directory = {
       name: `Movies`,
       getFileHandle: get_file,
       removeEntry: remove_entry,
-    }
-    const picker = vi.fn().mockResolvedValue(directory)
-    vi.stubGlobal(`showDirectoryPicker`, picker)
-    const export_state = new FileExportState(() => `My movie`)
-    const pane = mount_pane(export_state)
-    await tick()
-    const choose = button(`Choose folder…`)
-    choose?.click()
-    await vi.waitFor(() => expect(export_state.destination).toBe(directory))
-    expect(picker).toHaveBeenCalledWith({
-      id: `file-export`,
-      mode: `readwrite`,
-      startIn: `downloads`,
-    })
-    expect(checked()).toEqual([`Movies/`])
-    // Cancelling a subsequent picker preserves the chosen folder and reports no error.
-    picker.mockRejectedValueOnce(new DOMException(`Cancelled`, `AbortError`))
-    choose?.click()
-    await vi.waitFor(() => expect(picker).toHaveBeenCalledTimes(2))
-    await tick()
-    expect(export_state.destination).toBe(directory)
-    expect(export_state.error).toBe(``)
+    } as unknown as FileSystemDirectoryHandle
+    Object.assign(export_state, { destination: directory, folder: directory })
 
     const encode = vi.fn(() => new Blob([`encoded video`], { type: `video/mp4` }))
     await export_state.run(async ({ filename, open }) => {
@@ -215,151 +243,100 @@ test.each([
     expect(export_state.busy).toBe(false)
     if (error_message) expect(export_state.error).toContain(error_message)
     else expect(export_state.error).toBe(``)
-    // a kept file is logged on top of the export error
-    expect(error_spy).toHaveBeenCalledTimes(
-      outcome === `written-meanwhile` ? 2 : error_message ? 1 : 0,
-    )
-    expect(encode).toHaveBeenCalledTimes([`exists`, `denied`].includes(outcome) ? 0 : 1)
-    expect(close).toHaveBeenCalledTimes(
-      [`success`, `concurrent`].includes(outcome) ? 1 : 0,
-    )
-    expect(get_file.mock.calls.some(([, options]) => options?.create)).toBe(
-      ![`exists`, `denied`, `created-meanwhile`].includes(outcome),
-    )
-    if ([`success`, `concurrent`].includes(outcome))
-      expect(await new Blob(chunks).text()).toBe(`encoded video`)
-    if (outcome === `success`)
-      expect(get_file).toHaveBeenLastCalledWith(`My movie.mp4`, { create: true })
-    if (outcome === `cancel-write`) expect(abort).toHaveBeenCalledOnce()
-    // a failed write removes the empty file it created, so retrying under the same name works,
-    // but keeps one that another program filled meanwhile
-    expect(remove_entry.mock.calls).toEqual(
-      [`write-error`, `cancel-write`].includes(outcome) ? [[`My movie.mp4`]] : [],
-    )
-    expect(checked()).toEqual([`Movies/`])
-    radio(`Downloads`)?.click()
-    await tick()
-    expect(export_state.destination).toBe(`downloads`)
-    expect(checked()).toEqual([`Downloads`])
-    // the chosen folder stays one radio away
-    radio(`Movies/`)?.click()
-    await tick()
+    expect(error_spy).toHaveBeenCalledTimes(logged)
+    expect(encode).toHaveBeenCalledTimes(encoded)
+    const create_calls = get_file.mock.calls.filter(([, options]) => options?.create)
+    expect(create_calls).toEqual(created ? [[folder_file, { create: true }]] : [])
+    expect(file.close).toHaveBeenCalledTimes(completed)
+    expect(file.abort).toHaveBeenCalledTimes(outcome === `cancel-write` ? 1 : 0)
+    if (completed) expect(await new Blob(file.chunks).text()).toBe(`encoded video`)
+    expect(remove_entry.mock.calls).toEqual(removed)
+    // a failure neither redirects the next export nor forgets the folder
     expect(export_state.destination).toBe(directory)
-    await unmount(pane)
-    // and outlives the pane: reopened on the same state, the folder is still the checked
-    // destination, or one radio away after another was picked
-    const reopened = mount_pane(export_state)
-    await tick()
-    expect(checked()).toEqual([`Movies/`])
-    radio(`Downloads`)?.click()
-    await unmount(reopened)
-    const again = mount_pane(export_state)
-    await tick()
-    expect(checked()).toEqual([`Downloads`])
-    radio(`Movies/`)?.click()
-    await tick()
-    expect(export_state.destination).toBe(directory)
-    await unmount(again)
+    expect(export_state.folder).toBe(directory)
   },
 )
 
 // Save As asks for every file before it is encoded: the browser confirms overwrites, and a
-// dismissed dialog or an aborted export ends it quietly
+// dismissed dialog or an aborted export ends it quietly. A picked file left empty by a failed
+// or stopped export is removed, a written one kept.
 test.each([
-  [`success`, `chart.csv`, `text/csv;charset=utf-8`, ``],
-  [`no extension`, `README`, `text/plain`, ``],
-  [`dialog dismissed`, `chart.csv`, `text/csv`, ``],
-  [`aborted`, `chart.csv`, `text/csv`, ``],
-  [`write error`, `chart.csv`, `text/csv`, `Disk full`],
+  [`success`, `chart.csv`, `text/csv;charset=utf-8`, ``, 1, 1, 0],
+  [`no extension`, `README`, `text/plain`, ``, 1, 1, 0],
+  [`dialog dismissed`, `chart.csv`, `text/csv`, ``, 0, 0, 0],
+  [`aborted`, `chart.csv`, `text/csv`, ``, 1, 0, 1],
+  [`write error`, `chart.csv`, `text/csv`, `Disk full`, 1, 1, 1],
   // an AbortError that is neither the dialog's nor the task's signal is a real failure
-  [`encoder abort`, `chart.csv`, `text/csv`, `Encoder gave up`],
-] as const)(`Save As destination: %s`, async (outcome, filename, mime, error_message) => {
-  const error_spy = vi.spyOn(console, `error`).mockImplementation(() => {})
-  const chunks: Uint8Array<ArrayBuffer>[] = []
-  const handle = {
-    name: filename,
-    // a picked file exists, empty, until a write completes
-    getFile: vi.fn(async () => new File(chunks, filename)),
-    remove: vi.fn(async () => {}),
-    createWritable: vi.fn(
-      async () =>
-        new WritableStream<Uint8Array<ArrayBuffer>>({
-          write(chunk) {
-            if (outcome === `write error`) throw new Error(`Disk full`)
-            chunks.push(chunk)
-          },
-        }),
-    ),
-  }
-  const picker = vi.fn(async () => {
-    if (outcome === `dialog dismissed`)
-      throw new DOMException(`The user aborted a request.`, `AbortError`)
-    return handle
-  })
+  [`encoder abort`, `chart.csv`, `text/csv`, `Encoder gave up`, 1, 0, 1],
+] as const)(
+  `Save As export, %s of %s as %s: error %j, %i encoded, %i opened, %i removed`,
+  async (outcome, filename, mime, error_message, encoded, opened, removed) => {
+    const error_spy = vi.spyOn(console, `error`).mockImplementation(() => {})
+    const file = mock_file(() => {
+      if (outcome === `write error`) throw new Error(`Disk full`)
+    })
+    const handle = {
+      ...file,
+      name: filename,
+      // a picked file exists, empty, until a write completes
+      getFile: vi.fn(async () => new File(file.chunks, filename)),
+      remove: vi.fn(async () => {}),
+    }
+    const picker = vi.fn(async () => {
+      if (outcome === `dialog dismissed`)
+        throw new DOMException(`The user aborted a request.`, `AbortError`)
+      return handle
+    })
+    vi.stubGlobal(`showSaveFilePicker`, picker)
+    const export_state = new FileExportState(() => `chart`)
+    export_state.destination = `save-as`
+    const controller = new AbortController()
+    const encode = vi.fn(() => {
+      if (outcome === `encoder abort`)
+        throw new DOMException(`Encoder gave up`, `AbortError`)
+      return `a,b`
+    })
+    await export_state.run(async ({ open }) => {
+      const write = await open(filename, mime, controller.signal)
+      if (outcome === `aborted`) controller.abort()
+      await write(encode())
+    })
+    const extension = filename.split(`.`)[1]
+    expect(picker).toHaveBeenCalledExactlyOnceWith({
+      id: `file-export`,
+      suggestedName: filename,
+      ...(extension && {
+        types: [{ accept: { [mime.split(`;`)[0]]: [`.${extension}`] } }],
+      }),
+    })
+    expect(export_state.error).toBe(error_message)
+    expect(error_spy).toHaveBeenCalledTimes(error_message ? 1 : 0)
+    expect(encode).toHaveBeenCalledTimes(encoded)
+    expect(handle.createWritable).toHaveBeenCalledTimes(opened)
+    if (opened && !error_message) expect(await new Blob(file.chunks).text()).toBe(`a,b`)
+    expect(handle.remove).toHaveBeenCalledTimes(removed)
+    expect(download).not.toHaveBeenCalled()
+  },
+)
+
+// no dialog opens, and an abort through the signal handed to `open` stays as silent as with a
+// real destination
+test(`a sink takes the files in place of the destination`, async () => {
+  const picker = vi.fn()
   vi.stubGlobal(`showSaveFilePicker`, picker)
-  const export_state = new FileExportState(() => `chart`)
-  const pane = mount_pane(export_state)
-  await tick()
-  // no folder picker in this browser, so no button for one
-  expect(button(`Choose folder…`)).toBeUndefined()
-  expect(checked()).toEqual([`Downloads`])
-  radio(`Ask each time`)?.click()
-  await tick()
-  expect(export_state.destination).toBe(`save-as`)
-  expect(checked()).toEqual([`Ask each time`])
-  const controller = new AbortController()
-  // a sink takes the files in place of the destination: no dialog opens, and an abort
-  // through the signal handed to `open` stays as silent as with a real destination
-  const sunk = new FileExportState(() => `figure`)
-  sunk.destination = `save-as`
+  const export_state = new FileExportState(() => `figure`)
+  export_state.destination = `save-as`
   const sink = vi.fn()
-  const sink_controller = new AbortController()
-  await sunk.run(async ({ open }) => {
-    await (
-      await open(`figure.cif`, `chemical/x-cif`, sink_controller.signal)
-    )(`data`)
-    sink_controller.abort()
-    await open(`second.cif`, `chemical/x-cif`, sink_controller.signal)
+  const controller = new AbortController()
+  await export_state.run(async ({ open }) => {
+    const write = await open(`figure.cif`, `chemical/x-cif`, controller.signal)
+    await write(`data`)
+    controller.abort()
+    await open(`second.cif`, `chemical/x-cif`, controller.signal)
   }, sink)
   expect(sink).toHaveBeenCalledExactlyOnceWith(
     { filename: `figure.cif`, mime: `chemical/x-cif`, data: `data` },
     expect.objectContaining({ filename: `figure`, destination: `save-as` }),
   )
-  expect([sunk.error, picker.mock.calls.length]).toEqual([``, 0])
-
-  const encode = vi.fn(() => {
-    if (outcome === `encoder abort`)
-      throw new DOMException(`Encoder gave up`, `AbortError`)
-    return `a,b`
-  })
-  await export_state.run(async ({ open }) => {
-    const write = await open(filename, mime, controller.signal)
-    if (outcome === `aborted`) controller.abort()
-    await write(encode())
-  })
-  const extension = filename.split(`.`)[1]
-  expect(picker).toHaveBeenCalledExactlyOnceWith({
-    id: `file-export`,
-    suggestedName: filename,
-    ...(extension && {
-      types: [{ accept: { [mime.split(`;`)[0]]: [`.${extension}`] } }],
-    }),
-  })
-  expect(export_state.error).toBe(error_message)
-  expect(error_spy).toHaveBeenCalledTimes(error_message ? 1 : 0)
-  expect(encode).toHaveBeenCalledTimes(outcome === `dialog dismissed` ? 0 : 1)
-  expect(handle.createWritable).toHaveBeenCalledTimes(
-    [`success`, `no extension`, `write error`].includes(outcome) ? 1 : 0,
-  )
-  if (!error_message && handle.createWritable.mock.calls.length)
-    expect(await new Blob(chunks).text()).toBe(`a,b`)
-  // a picked file left empty by a failed or stopped export is removed, a written one kept
-  expect(handle.remove).toHaveBeenCalledTimes(
-    [`aborted`, `write error`, `encoder abort`].includes(outcome) ? 1 : 0,
-  )
-  expect(download).not.toHaveBeenCalled()
-  radio(`Downloads`)?.click()
-  await tick()
-  expect(export_state.destination).toBe(`downloads`)
-  await unmount(pane)
+  expect([export_state.error, picker.mock.calls]).toEqual([``, []])
 })

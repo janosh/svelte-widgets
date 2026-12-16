@@ -1,6 +1,22 @@
 import { create_pagefind_loader, strip_html_extension } from '#lib/pagefind.ts'
 import { expect, test, vi } from 'vite-plus/test'
 
+const make_page = (url: string, n_sections = 0, before = async () => {}) => ({
+  id: url,
+  data: vi.fn(async () => {
+    await before()
+    const plain_excerpt = `Content`
+    const sub_results = Array.from({ length: n_sections }, (_, idx) => ({
+      title: `Section ${idx}`,
+      url: `${url}#section-${idx}`,
+      plain_excerpt,
+    }))
+    return { url, plain_excerpt, meta: {}, sub_results }
+  }),
+})
+const labels_of = ({ options }: { options: { label: string }[] }) =>
+  options.map(({ label }) => label)
+
 test(`retries a failed index download after its caller aborts`, async () => {
   const pending = Promise.withResolvers<never>()
   const search = vi.fn(async () => ({ results: [] }))
@@ -37,26 +53,13 @@ test.each([
       entered.resolve(undefined)
       return pending.promise
     }
-    const results = Object.fromEntries(
-      [`obsolete`, `current`].map((query) => [
-        query,
-        [0, 1].map((idx) => ({
-          id: `${query}-${idx}`,
-          data: vi.fn(async () => {
-            if (query === `obsolete` && stage === `shard`) await pause()
-            return {
-              url: `/${query}-${idx}/`,
-              plain_excerpt: `Content`,
-              meta: {},
-              sub_results: [],
-            }
-          }),
-        })),
-      ]),
-    )
+    const before_shard = stage === `shard` ? pause : undefined
+    const obsolete = [0, 1].map((idx) => make_page(`/obsolete-${idx}/`, 0, before_shard))
+    const current = [0, 1].map((idx) => make_page(`/current-${idx}/`))
     const search = vi.fn(async (query: string) => {
-      if (query === `obsolete` && stage === `search`) await pause()
-      return { results: results[query] }
+      if (query === `current`) return { results: current }
+      if (stage === `search`) await pause()
+      return { results: obsolete }
     })
     const load_pagefind = vi.fn(async () => {
       if (stage === `index`) await pause()
@@ -69,19 +72,19 @@ test.each([
     const aborted = load(params).catch((error: unknown) => error)
     if (stage !== `before`) await entered.promise
     controller.abort()
-    const current = load({ search: `current`, offset: 0, limit: 1 })
+    const first = load({ search: `current`, offset: 0, limit: 1 })
     if (reject) pending.reject(new Error(`Obsolete request failed`))
     else pending.resolve(undefined)
     await expect(aborted).resolves.toMatchObject({ name: `AbortError` })
-    expect((await current).options.map(({ label }) => label)).toEqual([`Current 0`])
+    expect(labels_of(await first)).toEqual([`Current 0`])
     const next = await load({ search: `current`, offset: 1, limit: 1 })
-    expect(next.options.map(({ label }) => label)).toEqual([`Current 0`, `Current 1`])
+    expect(labels_of(next)).toEqual([`Current 0`, `Current 1`])
     expect(next.has_more).toBe(false)
     expect(load_pagefind).toHaveBeenCalledOnce()
     expect(search.mock.calls.filter(([query]) => query === `current`)).toHaveLength(1)
-    expect(results.obsolete[0].data).toHaveBeenCalledTimes(stage === `shard` ? 1 : 0)
-    expect(results.obsolete[1].data).not.toHaveBeenCalled()
-    for (const result of results.current) expect(result.data).toHaveBeenCalledOnce()
+    expect(obsolete[0].data).toHaveBeenCalledTimes(stage === `shard` ? 1 : 0)
+    expect(obsolete[1].data).not.toHaveBeenCalled()
+    for (const page of current) expect(page.data).toHaveBeenCalledOnce()
   },
 )
 
@@ -98,35 +101,20 @@ test.each([
 })
 
 test.each([
-  [0, 1, 1, 1],
-  [0, 2, 1, 1],
-  [2, 1, 1, 1],
-  [2, 2, 1, 1],
+  [0, 1, 0, 1],
+  [0, 2, 0, 1],
+  [2, 1, 0, 1],
+  [2, 2, 0, 1],
   [2, 1, 4, 2],
-  [0, 1, 1, 1, 1],
+  [0, 1, 0, 1, 1],
 ])(
   `retries offset %s with %s failed shards, %s sections and %s failures per shard`,
   async (offset, failures, sections, attempts, retry_limit = 2) => {
     const results = [
-      ...Array.from({ length: offset }, (_, idx) => `/first-${idx}/`),
-      `/reference-guide.html?tab=api`,
-      `/docs/`,
-    ].map((url) => ({
-      id: url,
-      data: vi.fn(async () => ({
-        url,
-        plain_excerpt: `Content`,
-        meta: {},
-        sub_results:
-          url.includes(`reference-guide`) && sections > 1
-            ? Array.from({ length: sections }, (_, idx) => ({
-                title: `Section ${idx}`,
-                url: `${url}#section-${idx}`,
-                plain_excerpt: `Content`,
-              }))
-            : [],
-      })),
-    }))
+      ...Array.from({ length: offset }, (_, idx) => make_page(`/first-${idx}/`)),
+      make_page(`/reference-guide.html?tab=api`, sections),
+      make_page(`/docs/`),
+    ]
     for (const result of results.slice(offset, offset + failures))
       for (let attempt = 0; attempt < attempts; attempt++)
         result.data.mockRejectedValueOnce(new Error(`Fragment unavailable`))
@@ -137,12 +125,12 @@ test.each([
     const previous = Array.from({ length: offset }, (_, idx) => `First ${idx}`)
     if (offset) {
       const first = await load(params)
-      expect(first.options.map(({ label }) => label)).toEqual(previous)
+      expect(labels_of(first)).toEqual(previous)
       expect(first.has_more).toBe(true)
     }
     for (let attempt = 0; attempt < attempts; attempt++) {
       const partial = await load({ ...params, offset })
-      expect(partial.options.map(({ label }) => label)).toEqual([
+      expect(labels_of(partial)).toEqual([
         ...previous,
         ...(failures === 1 ? [`Docs`] : []),
       ])
@@ -152,9 +140,9 @@ test.each([
     }
     // Retry restarts the UI offset but must keep already-visible results and their order.
     const recovered = await load({ ...params, limit: retry_limit })
-    expect(recovered.options.map(({ label }) => label)).toEqual([
+    expect(labels_of(recovered)).toEqual([
       ...previous,
-      ...(sections > 1
+      ...(sections
         ? Array.from({ length: sections }, (_, idx) => `Reference Guide › Section ${idx}`)
         : [`Reference Guide`]),
       `Docs`,
@@ -238,12 +226,10 @@ test.each([
   // a malformed escape keeps the raw segment instead of failing the whole result
   [`/guides/100%-coverage/`, `100% Coverage`],
 ])(`titles %s from its URL as %s`, async (url, expected) => {
-  const data = async () => ({ url, plain_excerpt: `x`, meta: {}, sub_results: [] })
-  const search = async () => ({ results: [{ id: url, data }] })
   const load = create_pagefind_loader(`unused`, () => ({
-    load_pagefind: async () => ({ search }),
+    load_pagefind: async () => ({ search: async () => ({ results: [make_page(url)] }) }),
   }))
   const { options, error } = await load({ search: `x`, offset: 0, limit: 1 })
   expect(error).toBeUndefined()
-  expect(options.map(({ label }) => label)).toEqual([expected])
+  expect(labels_of({ options })).toEqual([expected])
 })

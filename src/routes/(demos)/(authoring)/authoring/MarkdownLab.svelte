@@ -110,25 +110,27 @@
       void run()
     }}
   >
-    <label
-      >{title} source<SourceInput
+    <label>
+      {title} source<SourceInput
         bind:value={source}
         language="markdown"
         label={`${title} source`}
-      /></label
-    >
+      />
+    </label>
     <div class="actions">
-      <button type="submit" disabled={working}
-        >{working ? `Working…` : `Run ${title.toLowerCase()}`}</button
-      >
+      <button type="submit" disabled={working}>
+        {working ? `Working…` : `Run ${title.toLowerCase()}`}
+      </button>
       <button
         type="button"
         disabled={working}
         onclick={() => {
           source = initial_source
           void run()
-        }}>Reset source</button
+        }}
       >
+        Reset source
+      </button>
       <button
         type="button"
         disabled={working}
@@ -137,8 +139,10 @@
             source = source.replace(`./next.md#details`, `./missing.md#details`)
           else source += `\n\nSee [@missing].`
           void run()
-        }}>{mode === `manifest` ? `Break a link` : `Try an unresolved reference`}</button
+        }}
       >
+        {mode === `manifest` ? `Break a link` : `Try an unresolved reference`}
+      </button>
     </div>
   </form>
   {#if error}<pre class="error" role="alert">{error}</pre>{/if}

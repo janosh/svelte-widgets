@@ -58,10 +58,6 @@ test.each([
 )
 
 describe(`default_highlighter.highlight_block`, () => {
-  test(`shares one default instance with lazy component consumers`, async () => {
-    expect(await default_highlighter.ready()).toBe(await default_highlighter.ready())
-  })
-
   test.each([`\`\`\``, `~~~~`])(
     `highlights Svelte inside Markdown %s fences`,
     async (marker) => {
@@ -117,7 +113,6 @@ describe(`default_highlighter.highlight_block`, () => {
 
   test(`escapes braces in highlighted code`, async () => {
     const result = await default_highlighter.highlight_block(`{#if x}{/if}`, `svelte`)
-
     expect(result).toContain(`&#123;`)
     expect(result).toContain(`&#125;`)
     expect(result).not.toMatch(/[{}]/u)
@@ -131,7 +126,9 @@ describe(`create_highlighter`, () => {
   const typst_block = `<pre class="highlight highlight-typ"><code>${typst_html}</code></pre>`
 
   test(`highlights a language outside the common bundle`, async () => {
-    expect((await default_highlighter.ready()).flagToScope(`typ`)).toBeUndefined()
+    const common = await default_highlighter.ready()
+    expect(await default_highlighter.ready()).toBe(common) // one shared instance
+    expect(common.flagToScope(`typ`)).toBeUndefined()
     expect(await custom.highlight(`#let x = 1`, `typ`)).toBe(typst_html)
     expect(await custom.highlight(`#let x = 1`, `TYP`)).toBe(typst_html)
     expect(await custom.highlight_block(`#let x = 1`, `TYP`)).toBe(typst_block)

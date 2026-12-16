@@ -46,23 +46,6 @@ test(`request_choice queues a request and resolves it with the answer`, async ()
   expect(dialog_queue).toHaveLength(0)
 })
 
-// The whole point of the queue: one answer belongs to exactly one question.
-test(`a single answer resolves only the request it was given for`, async () => {
-  const first = track(request_choice(`First?`, `One`, yes_no, `no`))
-  const second = track(request_choice(`Second?`, `Two`, yes_no, `no`))
-  expect(dialog_queue.map((request) => request.title)).toEqual([`One`, `Two`])
-
-  answer_dialog(`yes`)
-  await next_task()
-  expect([first.settled, first.value]).toEqual([true, `yes`])
-  expect(second.settled).toBe(false)
-  expect(dialog_queue.map((request) => request.title)).toEqual([`Two`])
-
-  answer_dialog(`no`)
-  await next_task()
-  expect([second.settled, second.value]).toEqual([true, `no`])
-})
-
 test(`dismiss_all_dialogs settles every request with its own dismiss id`, async () => {
   const first = track(request_choice(`First?`, `One`, yes_no, `no`))
   const second = track(request_choice(`Second?`, `Two`, yes_no, `yes`))

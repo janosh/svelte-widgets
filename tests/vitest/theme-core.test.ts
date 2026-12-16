@@ -11,15 +11,13 @@ import {
 } from '#lib/theme-core.ts'
 import { readFileSync } from 'node:fs'
 import { afterEach, describe, expect, test, vi } from 'vite-plus/test'
-import { next_task } from './index'
+import { create_element, next_task } from './index'
 
 const stoppers: (() => void)[] = []
 afterEach(() => {
   for (const stop of stoppers.splice(0)) stop()
-  document.body.replaceChildren()
   document.documentElement.removeAttribute(`data-theme`)
   document.documentElement.removeAttribute(`style`)
-  vi.restoreAllMocks()
   vi.unstubAllGlobals()
 })
 
@@ -59,9 +57,8 @@ test.each([
 })
 
 test(`nearest_declared walks ancestors and crosses shadow roots to their host`, () => {
-  const host = document.createElement(`section`)
+  const host = create_element()
   host.dataset.theme = `dark`
-  document.body.append(host)
   const inner = document.createElement(`span`)
   host.attachShadow({ mode: `open` }).append(inner)
   const read = (element: Element) =>
@@ -90,17 +87,17 @@ describe(`is_dark_mode + watch_dark_mode`, () => {
 
   test(`a widget element's own scheme wins over the page root's`, () => {
     document.documentElement.style.colorScheme = `light`
-    const widget = document.createElement(`div`)
-    widget.style.colorScheme = `dark`
+    const widget = create_element(`div`, { colorScheme: `dark` })
     const canvas = document.createElement(`canvas`)
     widget.append(canvas)
-    document.body.append(widget)
     expect([is_dark_mode(canvas), is_dark_mode()]).toEqual([true, false])
+    // partial DOM shims lack the global
+    vi.stubGlobal(`ShadowRoot`, undefined)
+    expect(is_dark_mode(canvas)).toBe(true)
   })
 
   test(`watch_dark_mode reports the element's scheme, never on subscribe, and stops after cleanup`, async () => {
-    const widget = document.createElement(`div`)
-    document.body.append(widget)
+    const widget = create_element()
     const widget_calls: boolean[] = []
     stoppers.push(watch_dark_mode(widget, (dark) => widget_calls.push(dark)))
     expect(widget_calls).toEqual([])
@@ -126,12 +123,9 @@ describe(`is_dark_mode + watch_dark_mode`, () => {
 describe(`watch_theme_changes`, () => {
   // outer > inner (watched) and a sibling subtree another subscriber watches
   const make_tree = () => {
-    const [outer, inner, sibling] = [`div`, `div`, `div`].map((tag) =>
-      document.createElement(tag),
-    )
+    const [outer, inner, sibling] = [create_element(), create_element(), create_element()]
     outer.className = `host`
     outer.append(inner)
-    document.body.append(outer, sibling)
     return { outer, inner, sibling }
   }
   const watch = (node: Element, props: string[] = []) => {
@@ -142,11 +136,7 @@ describe(`watch_theme_changes`, () => {
 
   test.each([
     [`class on an ancestor`, ({ outer }) => outer.classList.add(`jp-theme-dark`), 1],
-    [
-      `data-theme on the root`,
-      () => (document.documentElement.dataset.theme = `dark`),
-      1,
-    ],
+    [`data-theme on <html>`, () => (document.documentElement.dataset.theme = `dark`), 1],
     [`inline color-scheme`, ({ outer }) => (outer.style.colorScheme = `dark`), 1],
     [
       `a watched inline variable`,
@@ -183,15 +173,25 @@ describe(`watch_theme_changes`, () => {
     },
   )
 
-  test(`a shadow host's class change reaches subscribers inside its shadow root`, async () => {
-    const host = document.createElement(`div`)
-    document.body.append(host)
+  test(`a shadow host's class change reaches subscribers inside its shadow root or slotted into it`, async () => {
+    const host = create_element()
     const inner = document.createElement(`span`)
-    host.attachShadow({ mode: `open` }).append(inner)
-    const on_change = watch(inner)
+    // light-DOM content renders, and inherits its color-scheme, inside the shadow tree's slot
+    const [wrapper, slot] = [`div`, `slot`].map((tag) => document.createElement(tag))
+    wrapper.append(slot)
+    host.attachShadow({ mode: `open` }).append(inner, wrapper)
+    const slotted = document.createElement(`p`)
+    host.append(slotted)
+    Object.defineProperty(slotted, `assignedSlot`, { value: slot }) // absent from happy-dom
+    const [on_change, on_slotted_change] = [watch(inner), watch(slotted)]
     host.classList.add(`dark`)
     await next_task()
     expect(on_change).toHaveBeenCalledOnce()
+    expect(on_slotted_change).toHaveBeenCalledOnce()
+    wrapper.style.colorScheme = `dark`
+    await next_task()
+    expect(on_change).toHaveBeenCalledOnce()
+    expect(on_slotted_change).toHaveBeenCalledTimes(2)
   })
 
   test(`the OS preference flipping notifies every subscriber until it unsubscribes`, () => {
@@ -259,8 +259,7 @@ test.each([
 // Color-function tokens like light-dark() compute to that literal string, which only a browser
 // resolves. happy-dom can't, so a var() value and a stubbed probe style stand in for it.
 test(`resolve_color_token resolves color functions on a removed boxless probe and passes colors through`, () => {
-  const node = document.createElement(`div`)
-  document.body.append(node)
+  const node = create_element()
   const real = globalThis.getComputedStyle
   const probe_displays = new Set<string>()
   vi.spyOn(globalThis, `getComputedStyle`).mockImplementation((element) => {

@@ -38,8 +38,7 @@
   } = $props()
 
   // writable $derived, not $state: the `state` prop makes `$state` a store subscription
-  let result = $derived<Result | undefined>(undefined)
-  let error = $derived<unknown>(undefined)
+  let outcome = $derived<{ result?: Result; error?: unknown }>({})
   let reset_timeout: ReturnType<typeof setTimeout> | undefined
   let destroyed = false
   const action_disabled = $derived(disabled || state === `pending`)
@@ -58,7 +57,12 @@
     }
   }
 
-  const set_state = (next_state: ActionState): void => {
+  // clears the last outcome unless given one, so an idle button renders no stale error
+  const set_state = (
+    next_state: ActionState,
+    next_outcome: typeof outcome = {},
+  ): void => {
+    outcome = next_outcome
     state = next_state
     void invoke_callback(`on_state_change`, () => on_state_change?.(next_state))
   }
@@ -71,31 +75,21 @@
   async function run_action(): Promise<void> {
     if (action_disabled) return
     clearTimeout(reset_timeout)
-    result = undefined
-    error = undefined
     set_state(`pending`)
 
     try {
-      const action_result = await action()
+      const result = await action()
       if (destroyed) return
-      result = action_result
-      set_state(`success`)
-      void invoke_callback(`on_success`, () => on_success?.(action_result))
-    } catch (action_error) {
+      set_state(`success`, { result })
+      void invoke_callback(`on_success`, () => on_success?.(result))
+    } catch (error) {
       if (destroyed) return
-      console.error(`ActionButton action failed`, action_error)
-      error = action_error
-      set_state(`error`)
-      void invoke_callback(`on_error`, () => on_error?.(action_error))
+      console.error(`ActionButton action failed`, error)
+      set_state(`error`, { error })
+      void invoke_callback(`on_error`, () => on_error?.(error))
     }
     if (destroyed || reset_ms <= 0) return
-    reset_timeout = setTimeout(() => {
-      // Snippets get `result`/`error` alongside `state`, so leaving them populated kept a
-      // `{#if error}` branch rendering a failure after the button had returned to idle.
-      result = undefined
-      error = undefined
-      set_state(`ready`)
-    }, reset_ms)
+    reset_timeout = setTimeout(() => set_state(`ready`), reset_ms)
   }
 
   const activate = (event: Event): boolean => {
@@ -139,8 +133,8 @@
         icon: current_icon,
         text: current_text,
         disabled: action_disabled,
-        result,
-        error,
+        result: outcome.result,
+        error: outcome.error,
       })}
     {:else}
       {@render body(current_icon, current_text)}

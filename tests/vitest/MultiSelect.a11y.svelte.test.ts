@@ -129,27 +129,20 @@ describe(`VoiceOver/screen reader accessibility (issue #118)`, () => {
 
   // the placeholder attribute goes once options are selected, so it can't be the only name
   test.each([
-    [`unlabelled`, false, `Pick fruits`],
-    [`<label>-named`, true, null],
-  ])(
-    `a %s input keeps its placeholder as aria-label: %s`,
-    async (_case, labelled, expected) => {
-      const label = document.createElement(`label`)
-      label.htmlFor = `fruits`
-      label.textContent = `Fruits`
-      if (labelled) document.body.append(label)
-      mount_multiselect({
-        id: `fruits`,
-        options: [`foo`, `bar`],
-        value: [`foo`],
-        placeholder: `Pick fruits`,
-      })
-      await tick() // attachments run after the first render
-      expect(get_input().getAttribute(`placeholder`)).toBeNull()
-      expect(get_input().getAttribute(`aria-label`)).toBe(expected)
-      label.remove()
-    },
-  )
+    [`without a <label>`, `other-id`, `Pick fruits`],
+    [`with a <label>`, `fruits`, null],
+  ])(`an input %s with for=%s gets aria-label=%s`, async (_case, label_for, expected) => {
+    document.body.innerHTML = `<label for="${label_for}">Fruits</label>`
+    mount_multiselect({
+      id: `fruits`,
+      options: [`foo`, `bar`],
+      value: [`foo`],
+      placeholder: `Pick fruits`,
+    })
+    await tick() // attachments run after the first render
+    expect(get_input().getAttribute(`placeholder`)).toBeNull()
+    expect(get_input().getAttribute(`aria-label`)).toBe(expected)
+  })
 
   test(`aria-busy reflects loading state`, async () => {
     const props = $state({ options: [`foo`, `bar`], loading: false })
@@ -235,40 +228,32 @@ test(`clearing search_text while create-option message is active drops aria-acti
   expect(input.getAttribute(`aria-activedescendant`)).toBeNull()
 })
 
-describe(`ARIA correctness`, () => {
-  // at max capacity the row is disabled but must NOT announce as selected: aria-selected
-  // tracks whether all selectable options are selected (option 3 is not), not max_select.
-  // The false -> true transition on click is covered by the select_all_option tests.
-  test(`select-all aria-selected tracks all-selectable-selected, not max capacity`, () => {
-    mount_multiselect({
-      options: [1, 2, 3],
-      value: [1, 2],
-      max_select: 2,
-      select_all_option: true,
-      open: true,
-      keep_selected_in_dropdown: `plain`,
-    })
-
-    const capped_select_all = doc_query(`ul.options li.select-all`)
-    expect(capped_select_all.classList.contains(`disabled`)).toBe(true)
-    expect(capped_select_all.getAttribute(`aria-selected`)).toBe(`false`)
+// at max capacity the row is disabled but must NOT announce as selected: aria-selected
+// tracks whether all selectable options are selected (option 3 is not), not max_select.
+// The false -> true transition on click is covered by the select_all_option tests.
+test(`select-all aria-selected tracks all-selectable-selected, not max capacity`, () => {
+  mount_multiselect({
+    options: [1, 2, 3],
+    value: [1, 2],
+    max_select: 2,
+    select_all_option: true,
+    open: true,
+    keep_selected_in_dropdown: `plain`,
   })
 
-  test(`aria-controls is absent while the listbox is not rendered`, async () => {
-    // no options and no message row to show: nothing to render
-    const props = $state<MultiSelectProps>({
-      options: [],
-      labels: { no_matches: `` },
-    })
-    mount_multiselect(props)
+  const capped_select_all = doc_query(`ul.options li.select-all`)
+  expect(capped_select_all.classList.contains(`disabled`)).toBe(true)
+  expect(capped_select_all.getAttribute(`aria-selected`)).toBe(`false`)
+})
 
-    const input = get_input()
-    expect(document.querySelector(`ul.options`)).toBeNull()
-    expect(input.getAttribute(`aria-controls`)).toBeNull()
+test(`aria-controls is absent while the listbox is not rendered`, async () => {
+  // no options and no message row to show: nothing to render
+  const props = $state<MultiSelectProps>({ options: [], labels: { no_matches: `` } })
+  mount_multiselect(props)
+  expect(document.querySelector(`ul.options`)).toBeNull()
+  expect(get_input().getAttribute(`aria-controls`)).toBeNull()
 
-    props.options = [1, 2]
-    await tick()
-    const listbox = doc_query(`ul.options`)
-    expect(input.getAttribute(`aria-controls`)).toBe(listbox.id)
-  })
+  props.options = [1, 2]
+  await tick()
+  expect(get_input().getAttribute(`aria-controls`)).toBe(doc_query(`ul.options`).id)
 })

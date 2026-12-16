@@ -67,12 +67,15 @@ export const highlight_matches = (ops: HighlightOptions) => (node: HTMLElement) 
   // (`fo<b>o</b>`) and fold case, Unicode normalization and whitespace the same way
   const find_ranges = (): StaticRangeInit[] => {
     if (!fuzzy) return search_text(node, query, { node_filter }).map(({ range }) => range)
-    const walker = node.ownerDocument.createTreeWalker(node, NodeFilter.SHOW_TEXT, {
-      acceptNode: node_filter,
-    })
+    const walker = node.ownerDocument.createTreeWalker(node, NodeFilter.SHOW_TEXT)
     const ranges: StaticRangeInit[] = []
+    // filtered here, not by the walker: a native acceptNode callback per node is slower
     for (let text_node = walker.nextNode(); text_node; text_node = walker.nextNode())
-      if (text_node instanceof Text) ranges.push(...fuzzy_ranges(text_node))
+      if (
+        text_node instanceof Text &&
+        node_filter(text_node) === NodeFilter.FILTER_ACCEPT
+      )
+        ranges.push(...fuzzy_ranges(text_node))
     return ranges
   }
 

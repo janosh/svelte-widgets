@@ -1,27 +1,20 @@
 <script lang="ts" generics="Item extends import('../types').Option">
-  import { flushSync, tick, untrack } from 'svelte'
+  import { flushSync, untrack } from 'svelte'
   import { highlight_matches as highlight } from '../attachments/highlight-matches'
   import { is_composing } from '../attachments/shared'
-  import { get_label, get_option_key, has_group } from '../utils'
+  import { get_label, get_option_key } from '../utils'
   import type { OptionListProps } from '../types'
   import { merge_defaults, MULTI_SELECT_LABELS } from '../labels'
-  import { create_key_selector } from './key-selector.svelte.ts'
   import { create_option_loader } from './option-loader.svelte.ts'
   import {
-    create_option_rows,
     group_id,
-    group_names,
-    group_options,
     matches_query,
-    navigable_options,
     next_option_index,
     option_disabled,
     option_matches,
-    option_row_mounted,
-    option_window,
-    reveal_option_row,
-    validate_option_list_config,
+    same_value_zero,
   } from './option-list'
+  import { OptionView } from './option-view.svelte.ts'
   import OptionRows from './OptionRows.svelte'
 
   let {
@@ -88,14 +81,11 @@
   const msg = $derived(merge_defaults(MULTI_SELECT_LABELS, labels))
   const base_id = $derived(id ?? `options-${unique_id}`)
   const query = $derived(search_text.trim() ? search_text : ``)
-  let list = $state<HTMLUListElement>()
-  let scroll_top = $state(0)
-  let client_height = $state(0)
   const loader = create_option_loader<Item>({
     config: () => load_options,
     query: () => query,
     open: () => true,
-    element: () => list,
+    element: () => view.list,
     search_text: () => search_text,
     matching_options: () => matching,
     on_search: () => on_search,
@@ -106,50 +96,33 @@
   // internal readers use the raw derived: the bindable copy proxies every option read
   const matching = $derived.by((): Item[] => {
     const config = { filter_func, search_matches_groups, fuzzy }
-    const local = options.filter((item) => matches_query(item, query, config))
+    const text = query // read once, not per option
+    const local = options.filter((item) => matches_query(item, text, config))
     return loader.config ? local.concat(loader.options) : local
   })
   $effect.pre(() => {
     matching_options = matching
   })
-  const groups = $derived(
-    group_options(matching, {
-      collapsed: collapsed_groups,
-      sort: group_sort_order,
-      ungrouped: ungrouped_position,
-    }),
-  )
-  const visible_options = $derived(
-    navigable_options(groups, collapsible_groups, max_options),
-  )
-  const build_rows = create_option_rows<Item>()
-  const rows = $derived(build_rows(groups, key, collapsible_groups, max_options))
-  const validate_config = (has_grouped_options = options.some(has_group)) =>
-    validate_option_list_config({
-      max_options,
+  const view = new OptionView<Item>(`OptionList`, {
+    matching: () => matching,
+    grouping: () => ({ collapsed_groups, group_sort_order, ungrouped_position }),
+    limits: () => ({ collapsible_groups, max_options }),
+    key: () => key,
+    base_id: () => base_id,
+    virtual_list: () => virtual_list,
+    config: () => ({
+      options,
       load_options,
-      virtual_list,
       sticky_group_headers,
-      has_grouped_options,
-    })
-  untrack(validate_config)
-  $effect(() => validate_config(groups.some(({ group }) => group !== null)))
-  const viewport = $derived(
-    option_window(virtual_list, scroll_top, client_height, rows.length),
-  )
-  const row_height = $derived(viewport?.row_height)
-  function reveal_active_row() {
-    if (virtual_list)
-      scroll_top = reveal_option_row(list, rows, active_index, viewport, scroll_top)
-  }
-  const is_active_idx = create_key_selector(() => active_index)
-  // a virtual list unmounts rows scrolled out of its window: drop the active descendant
-  // with them while active_index survives, so Enter still runs it
-  const active_option_id = $derived(
-    option_row_mounted(rows, active_index, viewport)
-      ? `${base_id}-opt-${active_index}`
-      : undefined,
-  )
+      on_group_toggle,
+      on_collapse_all,
+      on_expand_all,
+    }),
+    active_index: () => active_index,
+    write_collapsed: (groups) => (collapsed_groups = groups),
+  })
+  collapse_all_groups = view.collapse_all
+  expand_all_groups = view.expand_all
   let previous_index: number | null = untrack(() => active_index)
   let previous_option: Item | null = null
   // a parent's bound $state proxies each written option anew, so rewrite only on a change
@@ -158,15 +131,27 @@
   let previous_key: unknown
   let previous_options: Item[] | undefined
   $effect.pre(() => {
-    const items = visible_options
+    const items = view.navigable
     const requested_option = active_option
     const parent_changed = requested_option !== previous_option
     const option_changed = requested_option !== null && parent_changed
-    // previous_key is only set once a run has recorded previous_options
-    const items_changed = items !== previous_options && previous_key !== undefined
-    if (active_index === previous_index && (option_changed || items_changed)) {
-      const active_key = option_changed ? key(requested_option) : previous_key
-      const found = items.findIndex((item) => key(item) === active_key)
+    const target = option_changed ? requested_option : written_option
+    if (
+      target !== null &&
+      active_index === previous_index &&
+      (option_changed || items !== previous_options)
+    ) {
+      // An append or reorder can leave several rows with the same key. Prefer the
+      // actual row and preserve its position across a refresh that replaces every item.
+      const index = active_index ?? -1
+      const current = items[index]
+      let found = current === target ? index : items.indexOf(target)
+      if (found === -1) {
+        const active_key = option_changed ? key(target) : previous_key
+        const matches = (item: Item) => same_value_zero(key(item), active_key)
+        found =
+          current !== undefined && matches(current) ? index : items.findIndex(matches)
+      }
       active_index = found === -1 ? null : found
     }
     const current = active_index === null ? undefined : items[active_index]
@@ -180,30 +165,10 @@
     previous_key = active_option === null ? undefined : key(active_option)
     previous_options = items
   })
-  function toggle_group(group: string) {
-    const next = new Set(collapsed_groups)
-    if (next.has(group)) next.delete(group)
-    else next.add(group)
-    collapsed_groups = next
-    on_group_toggle?.({ group, collapsed: next.has(group) })
-  }
-  collapse_all_groups = () => {
-    const names = group_names(groups)
-    if (!names.length) return
-    collapsed_groups = new Set(names)
-    on_collapse_all?.({ groups: names })
-  }
-  expand_all_groups = () => {
-    const names = [...collapsed_groups]
-    if (!names.length) return
-    collapsed_groups = new Set()
-    on_expand_all?.({ groups: names })
-  }
-  const expand_matching_groups = () => group_names(groups, true).forEach(toggle_group)
   $effect(() => {
     if (query && search_expands_collapsed_groups && collapsible_groups)
-      untrack(expand_matching_groups)
-    if (auto_scroll) untrack(reveal_active_row)
+      untrack(view.expand_matching)
+    if (auto_scroll) untrack(view.reveal_active)
   })
   async function handle_keydown(event: KeyboardEvent) {
     if (disabled || is_composing(event)) return
@@ -216,18 +181,15 @@
       // flush synchronously so the active-index remap settles before stepping and
       // before the forwarded onkeydown runs, same as when no group needs expanding
       if (keyboard_expands_collapsed_groups && collapsible_groups)
-        flushSync(expand_matching_groups)
+        flushSync(view.expand_matching)
       active_index = next_option_index(
-        visible_options,
+        view.navigable,
         active_index,
         event.key === `ArrowDown` ? 1 : -1,
       )
-      active_option = active_index === null ? null : visible_options[active_index]
+      active_option = active_index === null ? null : view.navigable[active_index]
       on_activate?.({ option: active_option, index: active_index })
-      if (!auto_scroll || active_index === null) return
-      reveal_active_row()
-      await tick()
-      list?.querySelector(`.active`)?.scrollIntoView({ block: `nearest` })
+      if (auto_scroll && active_index !== null) await view.scroll_to_active()
     }
   }
 </script>
@@ -247,7 +209,7 @@
     aria-haspopup="listbox"
     aria-expanded="true"
     aria-controls="{base_id}-listbox"
-    aria-activedescendant={active_option_id}
+    aria-activedescendant={view.active_id}
     aria-busy={loading || loader.pending}
     onkeydown={(event) => {
       void handle_keydown(event) // internal logic first, then the forwarded handler
@@ -268,10 +230,10 @@
     class={[`options`, ul_options_props.class]}
     id="{base_id}-listbox"
     role="listbox"
-    bind:this={list}
-    bind:clientHeight={client_height}
+    bind:this={view.list}
+    bind:clientHeight={view.client_height}
     onscroll={(event) => {
-      scroll_top = event.currentTarget.scrollTop
+      view.scroll_top = event.currentTarget.scrollTop
       loader.on_scroll(event)
     }}
     {@attach highlight({
@@ -282,7 +244,7 @@
       scroll_to_match: false,
     })}
   >
-    <OptionRows {base_id} describe={msg.group} {rows} window={viewport}>
+    <OptionRows {base_id} describe={msg.group} rows={view.rows} window={view.window}>
       {#snippet children(row)}
         {#if row.kind === `header`}
           <li
@@ -293,8 +255,8 @@
               { sticky: sticky_group_headers },
             ]}
             role="presentation"
-            style:height={row_height}
-            style:box-sizing={row_height && `border-box`}
+            style:height={view.row_height}
+            style:box-sizing={view.row_height && `border-box`}
           >
             <span hidden id={group_id(base_id, row.group)}>{msg.group(row.group)}</span>
             <span>
@@ -307,16 +269,16 @@
             {#if collapsible_groups}<button
                 type="button"
                 aria-expanded={!row.collapsed}
-                onclick={() => toggle_group(row.group)}
+                onclick={() => view.toggle_group(row.group)}
                 aria-label={msg.group(row.group)}
                 title={row.collapsed ? msg.expand_group : msg.collapse_group}
-                >{row.collapsed ? `▸` : `▾`}</button
-              >{/if}
+              >
+                {row.collapsed ? `▸` : `▾`}
+              </button>{/if}
           </li>
         {:else}
           {@const disabled_option = disabled || option_disabled(row.option)}
-          <!-- per-key, so an arrow key re-runs only the two rows it moves between -->
-          {@const is_active = is_active_idx(row.flat_idx)}
+          {@const is_active = view.is_active(row.flat_idx)}
           <li
             {...li_option_props}
             id="{base_id}-opt-{row.flat_idx}"
@@ -325,14 +287,14 @@
             aria-disabled={disabled_option || undefined}
             aria-describedby={group_id(base_id, row.group)}
             aria-posinset={row.flat_idx + 1}
-            aria-setsize={visible_options.length}
+            aria-setsize={view.navigable.length}
             class={[
               li_option_props.class,
               is_active && li_active_option_class,
               { active: is_active, disabled: disabled_option },
             ]}
-            style:height={row_height}
-            style:box-sizing={row_height && `border-box`}
+            style:height={view.row_height}
+            style:box-sizing={view.row_height && `border-box`}
             title={disabled_option ? msg.option_disabled : li_option_props.title}
             onmousemove={() => {
               if (!disabled_option) active_index = row.flat_idx
@@ -379,8 +341,10 @@
         onclick={() => {
           input?.focus()
           void loader.load(!loader.options.length)
-        }}>{msg.retry}</button
+        }}
       >
+        {msg.retry}
+      </button>
     </div>{/if}
 </div>
 

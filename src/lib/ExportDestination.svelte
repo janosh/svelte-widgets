@@ -67,14 +67,14 @@
     <fieldset class="destination">
       <legend>{msg.save_to}</legend>
       {#each options as [value, label] (label)}
-        <label
-          ><input
+        <label>
+          <input
             type="radio"
             {name}
             checked={export_state.destination === value}
             onchange={() => (export_state.destination = value)}
-          />{label}</label
-        >
+          />{label}
+        </label>
       {/each}
       {#if pickers.directory}
         <button type="button" onclick={choose_folder}>{msg.choose_folder}</button>

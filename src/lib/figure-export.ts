@@ -15,7 +15,7 @@
 //   being upscaled
 import { paint_color } from './attachments/contrast-color'
 import { blob_to_data_url } from './browser/download'
-import { clamp, hash_string, to_error, with_timeout } from './utils'
+import { clamp, hash_string, with_timeout } from './utils'
 
 // Default PNG resolution: exactly 2x CSS pixels
 export const DEFAULT_PNG_DPI = 144
@@ -40,30 +40,26 @@ type ExportableCanvas = HTMLCanvasElement & {
   [EXPORT_RENDERER]?: ExportRenderer
 }
 
-// Stores `value` on `canvas` under `key`. Returns a cleanup that removes it (unless another
-// value replaced it since), suited to returning from an $effect.
-function register<Key extends typeof EXPORT_PAINTER | typeof EXPORT_RENDERER>(
-  canvas: ExportableCanvas,
-  key: Key,
-  value: ExportableCanvas[Key],
-): () => void {
-  canvas[key] = value
-  return () => {
-    if (canvas[key] === value) canvas[key] = undefined
+// Stores a canvas's painter or renderer. Returns a cleanup that removes it (unless another
+// replaced it since), suited to returning from an $effect.
+const registrar =
+  <Key extends typeof EXPORT_PAINTER | typeof EXPORT_RENDERER>(key: Key) =>
+  (canvas: ExportableCanvas, value: ExportableCanvas[Key]) => {
+    canvas[key] = value
+    return () => {
+      if (canvas[key] === value) canvas[key] = undefined
+    }
   }
-}
-
 // Register `painter` as the way exports redraw `canvas`
-export const set_export_painter = (
+export const set_export_painter: (
   canvas: HTMLCanvasElement,
   painter: ExportPainter,
-): (() => void) => register(canvas, EXPORT_PAINTER, painter)
-
+) => () => void = registrar(EXPORT_PAINTER)
 // Register `renderer` as the way exports render `canvas`, ahead of any painter
-export const set_export_renderer = (
+export const set_export_renderer: (
   canvas: HTMLCanvasElement,
   renderer: ExportRenderer,
-): (() => void) => register(canvas, EXPORT_RENDERER, renderer)
+) => () => void = registrar(EXPORT_RENDERER)
 
 // PNG DPI -> render scale relative to the 72 DPI baseline, capped at 10x. DPI floors
 // at 1 (non-finite -> 72) so bad inputs can't yield 0x0 canvases or NaN pixel ratios.
@@ -225,7 +221,7 @@ const SVG_NS = `http://www.w3.org/2000/svg`
 // their initial values. Inherited ones are written only where they change from the parent,
 // the others only where they leave their initial value, so the file stays small. The fonts
 // have no fixed initial value, so the root always pins the page's.
-const INHERITED_STYLES: Record<string, string> = {
+const INHERITED_STYLES = {
   fill: `rgb(0, 0, 0)`,
   'fill-opacity': `1`,
   stroke: `none`,
@@ -243,7 +239,7 @@ const INHERITED_STYLES: Record<string, string> = {
   'paint-order': `normal`,
   visibility: `visible`,
 }
-const OWN_STYLES: Record<string, string> = {
+const OWN_STYLES = {
   opacity: `1`,
   'stop-color': `rgb(0, 0, 0)`,
   'stop-opacity': `1`,
@@ -252,6 +248,10 @@ const OWN_STYLES: Record<string, string> = {
   // page CSS may clip a plot area, and a lost clip shows marks panned beyond it
   'clip-path': `none`,
 }
+const PAINT_STYLES = [
+  ...Object.entries(INHERITED_STYLES).map((entry) => [...entry, true] as const),
+  ...Object.entries(OWN_STYLES).map((entry) => [...entry, false] as const),
+]
 // Containers whose content only renders where referenced, so nothing in them is stripped
 const DEFINITION_TAGS = new Set([
   `defs`,
@@ -301,32 +301,28 @@ function inline_styles(
 ): ResolvedStyles {
   const computed = getComputedStyle(live)
   const resolved: ResolvedStyles = {}
-  const style = (clone as SVGElement).style
-  for (const [props, inherited] of [
-    [INHERITED_STYLES, true],
-    [OWN_STYLES, false],
-  ] as const) {
-    for (const [prop, initial] of Object.entries(props)) {
-      const expected = (inherited ? parent?.[prop] : undefined) ?? initial
-      // empty strings mean "not set" at every level, hence || rather than ??
-      let value = (
-        computed.getPropertyValue(prop) ||
-        (live as SVGElement).style?.getPropertyValue(prop) ||
-        // oxlint-disable-next-line typescript/prefer-nullish-coalescing -- an empty attribute is unset too
-        live.getAttribute(prop) ||
-        expected
-      ).replaceAll(/(?<num>\d)px\b/g, `$<num>`)
-      if (prop === `font-weight` && value === `normal`) value = `400`
-      if (COLOR_STYLES.has(prop)) value = svg_color(value)
-      resolved[prop] = value
-      style?.removeProperty(prop)
-      if (value !== expected) clone.setAttribute(prop, value)
-      else if (!in_defs) clone.removeAttribute(prop)
-    }
+  // reading .style off an element without one builds it an empty declaration
+  const clone_style = clone.hasAttribute(`style`) && (clone as SVGElement).style
+  for (const [prop, initial, inherited] of PAINT_STYLES) {
+    const expected = (inherited ? parent?.[prop] : undefined) ?? initial
+    // empty strings mean "not set" at every level, hence || rather than ??
+    let value =
+      computed.getPropertyValue(prop) ||
+      (live as SVGElement).style?.getPropertyValue(prop) ||
+      // oxlint-disable-next-line typescript/prefer-nullish-coalescing -- an empty attribute is unset too
+      live.getAttribute(prop) ||
+      expected
+    if (value.includes(`px`)) value = value.replaceAll(/(?<num>\d)px\b/g, `$<num>`)
+    if (prop === `font-weight` && value === `normal`) value = `400`
+    if (COLOR_STYLES.has(prop)) value = svg_color(value)
+    resolved[prop] = value
+    if (clone_style) clone_style.removeProperty(prop)
+    if (value !== expected) clone.setAttribute(prop, value)
+    else if (!in_defs) clone.removeAttribute(prop)
   }
   // Read for stripping, never written: an element is either exported visible or dropped
-  resolved.display =
-    [computed.display, live.getAttribute(`display`)].find(Boolean) ?? `inline`
+  // oxlint-disable-next-line typescript/prefer-nullish-coalescing -- as above
+  resolved.display = computed.display || live.getAttribute(`display`) || `inline`
   return resolved
 }
 
@@ -382,8 +378,12 @@ type WalkState = {
   // [left, top, right, bottom] around the HTML redrawn so far, in its figure's CSS px
   extent: number[]
 }
-// nothing drawn yet
-const NO_EXTENT = [Infinity, Infinity, -Infinity, -Infinity]
+const walk_state = (frame: WalkState[`frame`] = null): WalkState => ({
+  pad: 0,
+  frame,
+  canvases: [],
+  extent: [Infinity, Infinity, -Infinity, -Infinity], // nothing drawn yet
+})
 
 // A <canvas> is a live bitmap, not markup: the serializer would emit an empty element. Each
 // one's stand-in <image> gets its content as a data URL: rendered at `dpi` when it has an
@@ -506,19 +506,22 @@ function prepare_clone(
 // a tail like `99.9999` in compact path data `0.99.9999`, and a rounded number that lost the
 // dot or sign separating it from a neighbor (`0.99.9999`, `1-0.001`) gets a space.
 const NUMBER_TOKEN = /url\([^)]*\)|-?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?/gi
-const round_decimals = (text: string, digits: number): string => {
+const decimal_rounder = (digits: number): ((text: string) => string) => {
   const long_decimal = new RegExp(`\\.\\d{${digits + 1}}|e-`, `i`)
   const factor = 10 ** digits
-  return !long_decimal.test(text)
-    ? text
-    : text.replaceAll(NUMBER_TOKEN, (match, offset: number) => {
-        // a leading zero before a digit marks compact arc flags (`a5 5 0 011.5 2`)
-        if (/^url\(|^-?0\d/.test(match) || !long_decimal.test(match)) return match
-        const rounded = String(Math.round(Number(match) * factor) / factor || 0)
-        const merges_before = /[\d.]/.test(text[offset - 1] ?? ``) && /^\d/.test(rounded)
-        const merges_after = text[offset + match.length] === `.` && !rounded.includes(`.`)
-        return `${merges_before ? ` ` : ``}${rounded}${merges_after ? ` ` : ``}`
-      })
+  return (text) =>
+    !long_decimal.test(text)
+      ? text
+      : text.replaceAll(NUMBER_TOKEN, (match, offset: number) => {
+          // a leading zero before a digit marks compact arc flags (`a5 5 0 011.5 2`)
+          if (/^url\(|^-?0\d/.test(match) || !long_decimal.test(match)) return match
+          const rounded = String(Math.round(Number(match) * factor) / factor || 0)
+          const merges_before =
+            /[\d.]/.test(text[offset - 1] ?? ``) && /^\d/.test(rounded)
+          const merges_after =
+            text[offset + match.length] === `.` && !rounded.includes(`.`)
+          return `${merges_before ? ` ` : ``}${rounded}${merges_after ? ` ` : ``}`
+        })
 }
 // Fraction digits resolving 1/10000 of the viewBox's shorter side, at least 2 (0.01 units, far
 // below a pixel when user units are px): fixed 2 would zero marks drawn in tiny user units
@@ -549,27 +552,28 @@ function minify_clone(root: Element, digits: number): void {
   const reads_vars = elements.some((element) =>
     element.getAttribute(`style`)?.includes(`var(`),
   )
+  const round_decimals = decimal_rounder(digits)
   for (const element of elements) {
-    const style = (element as SVGElement).style
-    const dropped = reads_vars
-      ? INTERACTION_STYLES
-      : [
-          ...INTERACTION_STYLES,
-          ...Array.from(style ?? []).filter((prop) => prop.startsWith(`--`)),
-        ]
-    for (const prop of dropped) style?.removeProperty(prop)
-    if (style && !style.length) element.removeAttribute(`style`)
-    const classes = element
-      .getAttribute(`class`)
-      ?.replaceAll(/(?<![\w-])svelte-[a-z0-9]+(?![\w-])/g, ``)
-      .trim()
-    if (classes) element.setAttribute(`class`, classes.replaceAll(/\s+/g, ` `))
+    // a foreign-namespace element (Inkscape metadata) has the attribute but no `.style`
+    const style = element.hasAttribute(`style`) && (element as SVGElement).style
+    if (style) {
+      const custom = Array.from(style).filter((prop) => prop.startsWith(`--`))
+      for (const prop of [...INTERACTION_STYLES, ...(reads_vars ? [] : custom)])
+        style.removeProperty(prop)
+      if (!style.length) element.removeAttribute(`style`)
+    }
+    const classes = (element.getAttribute(`class`) ?? ``)
+      .split(/\s+/)
+      .filter((name) => name && !/^svelte-[a-z0-9]+$/.test(name))
+    if (classes.length) element.setAttribute(`class`, classes.join(` `))
     else element.removeAttribute(`class`)
     // a snapshot: the live NamedNodeMap shifts as attributes are removed
     for (const { name, value } of Array.from(element.attributes)) {
       if (DROP_ATTR.test(name)) element.removeAttribute(name)
-      else if (!NOT_ROUNDED.has(name))
-        element.setAttribute(name, round_decimals(value, digits))
+      else if (!NOT_ROUNDED.has(name)) {
+        const rounded = round_decimals(value)
+        if (rounded !== value) element.setAttribute(name, rounded)
+      }
     }
   }
   // Groups emptied by the stripping above render nothing (definition containers may be
@@ -579,43 +583,42 @@ function minify_clone(root: Element, digits: number): void {
 }
 
 // Ids from overlay-def counters and mount-order $props.id() made every export of an unchanged
-// figure differ, so all ids are renamed by `name(index)` in document order, with every
-// same-document reference (href="#id", url(#id) in attributes and inline styles) following.
-// A reference to an id outside the figure gets a fresh name too: still dangling, but stable
-// and unable to hit a renamed id.
+// figure differ, so all ids are renumbered in document order, with every same-document
+// reference (href="#id", url(#id) in attributes and inline styles) following. A reference to
+// an id outside the figure gets a fresh number too: still dangling, but stable and unable to
+// hit a renumbered id. The ids are prefixed by a hash of the figure, so two exports inlined in
+// one page don't resolve each other's clip paths. Returns the prefix, itself an id no
+// renumbered one takes.
 const URL_REF = /url\(\s*(?<quote>['"]?)#(?<ref>[^'")\s]+)\k<quote>\s*\)/g
-function rename_ids(root: Element, name: (idx: number) => string): void {
+function renumber_ids(root: Element): string {
   const elements = [root, ...root.querySelectorAll(`*`)]
-  const ids = new Map<string, string>()
-  const rename = (id: string): string => {
-    const new_id = ids.get(id) ?? name(ids.size)
-    ids.set(id, new_id)
-    return new_id
+  const numbers = new Map<string, number>()
+  const number_of = (id: string): number => {
+    const number = numbers.get(id) ?? numbers.size
+    numbers.set(id, number)
+    return number
   }
-  for (const element of elements) {
-    const id = element.getAttribute(`id`)
-    if (id !== null) element.setAttribute(`id`, rename(id))
-  }
-  for (const element of elements) {
-    for (const { name: attr, value } of Array.from(element.attributes)) {
-      const new_value = /^(?:xlink:)?href$/.test(attr)
-        ? value.replace(/^#(?<ref>.+)$/, (_, ref: string) => `#${rename(ref)}`)
-        : value.replaceAll(
-            URL_REF,
-            (_, quote: string, ref: string) => `url(${quote}#${rename(ref)}${quote})`,
-          )
-      if (new_value !== value) element.setAttribute(attr, new_value)
+  for (const element of elements) if (element.hasAttribute(`id`)) number_of(element.id)
+  const ref_attrs = elements
+    .flatMap((element) => Array.from(element.attributes))
+    .filter(({ name, value }) => name === `id` || value.includes(`#`))
+    .map((attr) => [attr, attr.value] as const)
+  const rename_ids = (prefix: string) => {
+    const new_id = (id: string) => `${prefix}${number_of(id)}`
+    for (const [attr, value] of ref_attrs) {
+      if (attr.name === `id`) attr.value = new_id(value)
+      else if (/^(?:xlink:)?href$/.test(attr.name))
+        attr.value = value.replace(/^#(?<ref>.+)$/, (_, ref: string) => `#${new_id(ref)}`)
+      else
+        attr.value = value.replaceAll(
+          URL_REF,
+          (_, quote: string, ref: string) => `url(${quote}#${new_id(ref)}${quote})`,
+        )
     }
   }
-}
-
-// Stable ids that still differ between figures, so two exports inlined in one page don't
-// resolve each other's clip paths: a hash of the figure with its ids numbered prefixes them.
-// Returns the prefix, itself an id no renamed one takes.
-function renumber_ids(root: Element): string {
-  rename_ids(root, (idx) => `id${idx}`)
+  rename_ids(`id`)
   const prefix = `f${hash_string(root.outerHTML).toString(36)}`
-  rename_ids(root, (idx) => `${prefix}-${idx}`)
+  rename_ids(`${prefix}-`)
   return prefix
 }
 
@@ -649,12 +652,9 @@ async function chart_figure(
   const box = svg_viewbox(live)
   // null for an SVG that is not rendered
   const ctm = live instanceof SVGGraphicsElement ? live.getScreenCTM() : null
-  const state: WalkState = {
-    pad: 0,
-    frame: box && ctm && { viewbox: box, to_user: DOMMatrix.fromMatrix(ctm).inverse() },
-    canvases: [],
-    extent: [...NO_EXTENT],
-  }
+  const state = walk_state(
+    box && ctm && { viewbox: box, to_user: DOMMatrix.fromMatrix(ctm).inverse() },
+  )
   prepare_clone(live, svg, null, false, state)
   svg.append(...export_overlays(live, state))
   await embed_canvases(state.canvases, dpi, background)
@@ -683,23 +683,13 @@ function serialize_svg(
   minify_clone(svg, digits)
   const id_prefix = renumber_ids(svg)
   const viewbox = box && [box[0] - pad, box[1] - pad, box[2] + 2 * pad, box[3] + 2 * pad]
+  const round_decimals = decimal_rounder(digits)
   if (background !== undefined) {
-    const [x, y] = (viewbox ?? [0, 0]).map((coord) =>
-      round_decimals(String(coord), digits),
-    )
-    const backdrop = svg_el(`rect`, {
-      x,
-      y,
-      width: `100%`,
-      height: `100%`,
-      fill: svg_color(background),
-    })
-    svg.prepend(backdrop)
+    const [x, y] = (viewbox ?? [0, 0]).map((coord) => round_decimals(String(coord)))
+    const size = { width: `100%`, height: `100%` }
+    svg.prepend(svg_el(`rect`, { x, y, ...size, fill: svg_color(background) }))
   }
-  if (name)
-    svg.prepend(
-      Object.assign(document.createElementNS(SVG_NS, `title`), { textContent: name }),
-    )
+  if (name) svg.prepend(svg_el(`title`, {}, name))
   // Floor at 1px: small viewBoxes at low DPI round to 0 and make toBlob fail confusingly
   const size: [number, number] | null = viewbox
     ? ([viewbox[2], viewbox[3]].map((len) =>
@@ -708,14 +698,11 @@ function serialize_svg(
           : Math.max(1, Math.round(len * scale)),
       ) as [number, number])
     : null
-  if (viewbox) svg.setAttribute(`viewBox`, round_decimals(viewbox.join(` `), digits))
+  if (viewbox) svg.setAttribute(`viewBox`, round_decimals(viewbox.join(` `)))
   if (size) set_attrs(svg, { width: size[0], height: size[1] })
   if (size && scale === null) {
     svg.id ||= id_prefix
-    const rule = `@media all{#${svg.id}{width:100%;height:auto}}`
-    svg.append(
-      Object.assign(document.createElementNS(SVG_NS, `style`), { textContent: rule }),
-    )
+    svg.append(svg_el(`style`, {}, `@media all{#${svg.id}{width:100%;height:auto}}`))
   }
   // Whole pixels rarely keep the viewBox's aspect ratio exactly. Fitting it would letterbox
   // the figure by a fraction of a pixel, resampling every canvas frame in it and leaving a
@@ -723,43 +710,6 @@ function serialize_svg(
   if (scale !== null) svg.setAttribute(`preserveAspectRatio`, `none`)
   svg.setAttribute(`xmlns`, SVG_NS)
   return { markup: new XMLSerializer().serializeToString(svg), size }
-}
-
-// Load SVG markup into an <img> (timeout scaled by its pixel count), run `use` on it, then
-// release the object URL
-async function with_svg_image<Value>(
-  markup: string,
-  n_pixels: number,
-  use: (img: HTMLImageElement) => Promise<Value>,
-): Promise<Value> {
-  const url = URL.createObjectURL(
-    new Blob([markup], { type: `image/svg+xml;charset=utf-8` }),
-  )
-  const listeners = new AbortController()
-  try {
-    const img = new Image()
-    await with_timeout(
-      () =>
-        new Promise<void>((resolve, reject) => {
-          const event_options = { once: true, signal: listeners.signal }
-          img.addEventListener(`load`, () => resolve(), event_options)
-          img.addEventListener(
-            `error`,
-            () => reject(new Error(`Failed to load SVG for image export`)),
-            event_options,
-          )
-          img.src = url
-        }),
-      export_timeout_ms((n_pixels * 4) / 1e6),
-      `SVG image load`,
-    )
-    return await use(img)
-  } catch (error) {
-    throw to_error(error)
-  } finally {
-    listeners.abort()
-    URL.revokeObjectURL(url)
-  }
 }
 
 // === HTML overlays ===
@@ -772,8 +722,11 @@ const set_attrs = <El extends Element>(element: El, attrs: Attrs): El => {
     element.setAttribute(name, String(value))
   return element
 }
-const svg_el = (tag: string, attrs: Attrs): SVGElement =>
-  set_attrs(document.createElementNS(SVG_NS, tag), attrs)
+const svg_el = (tag: string, attrs: Attrs, text = ``): SVGElement => {
+  const element = set_attrs(document.createElementNS(SVG_NS, tag), attrs)
+  if (text) element.textContent = text
+  return element
+}
 
 const SIDE_DEGREES: Record<string, number> = { top: 0, right: 90, bottom: 180, left: 270 }
 
@@ -817,6 +770,7 @@ let overlay_def_count = 0
 const px = (length: string): number => Number.parseFloat(length) || 0 // oxlint-disable-line unicorn/prefer-number-coercion
 const BORDER_SIDES = [`Top`, `Right`, `Bottom`, `Left`] as const
 
+type Box = { x: number; y: number; width: number; height: number }
 type Bounds = [left: number, top: number, right: number, bottom: number]
 // What a box that cuts off its overflow shows (its padding box, within what its ancestors
 // show), and the call that clips its content once any of it is cut
@@ -836,7 +790,7 @@ const STACKING_PROPS = [
 ] as const
 // (an engine that leaves a property out of computed styles reports it empty)
 const makes_stacking_context = (style: CSSStyleDeclaration): boolean =>
-  STACKING_PROPS.some(([prop, plain]) => ![``, plain].includes(style[prop]))
+  STACKING_PROPS.some(([prop, plain]) => style[prop] !== `` && style[prop] !== plain)
 
 // Redraw an HTML element as SVG in the coordinate frame of `origin` (the figure's box): solid
 // and gradient backgrounds become rects, borders strokes, nested SVGs (legend markers, whole
@@ -852,7 +806,7 @@ function overlay_to_svg(
   // clipPath and linearGradient never render themselves, so they can live in the group. The
   // reset paints stop it inheriting the chart root's (e.g. a centered text-anchor)
   const group = svg_el(`g`, { 'text-anchor': `start`, stroke: `none` })
-  const box = (rect: DOMRect) => ({
+  const box = (rect: DOMRect): Box => ({
     x: rect.left - origin.left,
     y: rect.top - origin.top,
     width: rect.width,
@@ -865,7 +819,7 @@ function overlay_to_svg(
   const contents: SVGElement[] = []
   // Whether any of a box about to be drawn shows. What shows grows the figure's extent, and
   // a box reaching (by half a px or more) past a clip has that clip cut it.
-  const drawn = ({ x, y, width, height }: ReturnType<typeof box>): boolean => {
+  const drawn = ({ x, y, width, height }: Box): boolean => {
     let [left, top, right, bottom] = [x, y, x + width, y + height]
     for (const { shown, cut } of clips) {
       const [inner_left, inner_top, inner_right, inner_bottom] = shown
@@ -894,8 +848,7 @@ function overlay_to_svg(
   const faded = (opacity: number) => opacity < 1 && { opacity }
 
   // An element's own box: its background, then its border over that
-  const add_box = (element: Element, style: CSSStyleDeclaration, opacity: number) => {
-    const rect = box(element.getBoundingClientRect())
+  const add_box = (rect: Box, style: CSSStyleDeclaration, opacity: number) => {
     if (!(rect.width > 0 && rect.height > 0)) return
     const radius = px(style.borderTopLeftRadius)
     // the color, then a gradient over it
@@ -925,17 +878,17 @@ function overlay_to_svg(
     // Borders run along the middle of their width (a computed width is 0 for style none)
     const { x, y, width, height } = rect
     const [right, bottom] = [x + width, y + height]
-    const ends: ((half: number) => number[])[] = [
-      (half) => [x, y + half, right, y + half],
-      (half) => [right - half, y, right - half, bottom],
-      (half) => [x, bottom - half, right, bottom - half],
-      (half) => [x + half, y, x + half, bottom],
+    const ends = [
+      (half: number) => [x, y + half, right, y + half],
+      (half: number) => [right - half, y, right - half, bottom],
+      (half: number) => [x, bottom - half, right, bottom - half],
+      (half: number) => [x + half, y, x + half, bottom],
     ]
-    const sides = BORDER_SIDES.map((side, idx) => ({
-      ends: ends[idx],
-      stroke: svg_color(style[`border${side}Color`]),
-      thick: px(style[`border${side}Width`]),
-    })).filter(({ stroke, thick }) => thick > 0 && !is_no_paint(stroke))
+    const sides = BORDER_SIDES.flatMap((side, idx) => {
+      const thick = px(style[`border${side}Width`])
+      const stroke = thick > 0 ? svg_color(style[`border${side}Color`]) : `none`
+      return is_no_paint(stroke) ? [] : [{ ends: ends[idx], stroke, thick }]
+    })
     const [first] = sides
     if (!first || !drawn(rect)) return
     const { stroke, thick } = first
@@ -1040,49 +993,43 @@ function overlay_to_svg(
     const stand_in = element.hasAttribute(`data-export-only`)
     if (style.display === `none` || (style.visibility === `hidden` && !stand_in)) return
     // clipped to a pixel: screen-reader text (`.sr-only`), on no screen and in no figure
-    const rect = element.getBoundingClientRect()
+    const rect = box(element.getBoundingClientRect())
     if (style.overflow !== `visible` && rect.width <= 1 && rect.height <= 1) return
     const own_opacity = stand_in || style.opacity === `` ? 1 : Number(style.opacity)
     const opacity = parent_opacity * own_opacity
     if (!(opacity > 0)) return
     if (element instanceof SVGSVGElement) {
-      const nested_box = box(rect)
-      if (!drawn(nested_box)) return
+      if (!drawn(rect)) return
       const clone = element.cloneNode(true) as SVGSVGElement
       prepare_clone(element, clone, null, false, { ...state, ...NESTED })
       // a chart drawing past its box (axis labels, edge strokes) does so here too
       const overflow = style.overflow === `visible` && { overflow: `visible` }
-      target.append(set_attrs(clone, { ...nested_box, ...faded(opacity), ...overflow }))
+      target.append(set_attrs(clone, { ...rect, ...faded(opacity), ...overflow }))
       return
     }
     if (element instanceof HTMLCanvasElement) {
-      const canvas_box = box(rect)
-      const laid_out = canvas_box.width > 0 && canvas_box.height > 0
-      if (!(laid_out && element.width && element.height && drawn(canvas_box))) return
+      const laid_out = rect.width > 0 && rect.height > 0
+      if (!(laid_out && element.width && element.height && drawn(rect))) return
       // stretched to its box, as CSS stretches a canvas
-      const image = svg_el(`image`, {
-        ...canvas_box,
-        ...faded(opacity),
-        preserveAspectRatio: `none`,
-      })
+      const stretch = { preserveAspectRatio: `none` }
+      const image = svg_el(`image`, { ...rect, ...faded(opacity), ...stretch })
       target.append(image)
       state.canvases.push([element, image])
       return
     }
-    if (!element.hasAttribute(`data-export-backdrop`)) add_box(element, style, opacity)
+    if (!element.hasAttribute(`data-export-backdrop`)) add_box(rect, style, opacity)
     const scope = [target, clips] as const
     // A box that cuts off its overflow (a scrolling table or legend, a rounded card) does so
     // here too: its content goes in a group, clipped to its padding box once any is cut
     if (![``, `visible`].includes(style.overflow) && style.display !== `inline`) {
-      const { x, y, width, height } = box(rect)
       const [top, right, bottom, left] = BORDER_SIDES.map((side) =>
         px(style[`border${side}Width`]),
       )
       const inner = {
-        x: x + left,
-        y: y + top,
-        width: width - left - right,
-        height: height - top - bottom,
+        x: rect.x + left,
+        y: rect.y + top,
+        width: rect.width - left - right,
+        height: rect.height - top - bottom,
       }
       const corner = Math.max(0, px(style.borderTopLeftRadius) - left)
       const content = svg_el(`g`, {})
@@ -1119,39 +1066,32 @@ function overlay_to_svg(
     // paints over the rows of a later <tbody>. A numeric z-index starts a context of its own,
     // 0 and negative ones included; a 0 one paints with the auto ones. So does an element
     // that opacity, a transform or the like makes a context, positioned or not.
-    const layer_of = (node: ChildNode): [layer: number, isolated: boolean] => {
-      if (!(node instanceof Element)) return [0, false]
+    const layer_of = (node: Element): [layer: number, isolated: boolean] => {
       const computed = getComputedStyle(node)
       const isolated = makes_stacking_context(computed)
       if (computed.position === `static`) return isolated ? [0.5, true] : [0, false]
       const z_index = Number(computed.zIndex) // NaN for auto
       return [z_index || 0.5, isolated || !Number.isNaN(z_index)]
     }
-    const below: [layer: number, node: Element][] = []
+    const [into, within] = [target, clips]
+    const below: Layered[] = []
     const in_flow: (Element | Text)[] = []
     for (const node of element.childNodes) {
-      const [layer, isolated] = layer_of(node)
       if (node instanceof Text) in_flow.push(node)
-      else if (!(node instanceof Element)) continue
-      else if (layer === 0) in_flow.push(node)
-      else if (layer < 0) below.push([layer, node])
+      if (!(node instanceof Element)) continue
+      const [layer, isolated] = layer_of(node)
+      if (layer === 0) in_flow.push(node)
       else {
-        const [into, within] = [target, clips]
         const paint = () => {
           ;[target, clips] = [into, within]
           const own: Layered[] = []
           walk(node, opacity, isolated ? own : context)
           flush(own)
         }
-        context.push({ node, layer, paint })
+        ;(layer < 0 ? below : context).push({ node, layer, paint })
       }
     }
-    // toSorted is stable: equal layers keep their DOM order
-    for (const [, node] of below.toSorted(([one], [other]) => one - other)) {
-      const own: Layered[] = []
-      walk(node, opacity, own)
-      flush(own)
-    }
+    flush(below)
     for (const node of in_flow) {
       if (node instanceof Text) add_text(node, style, opacity)
       else walk(node, opacity, context)
@@ -1202,20 +1142,19 @@ async function html_figure(
   const rect = element.getBoundingClientRect()
   if (!(rect.width > 0 && rect.height > 0))
     throw new Error(`Cannot export an element that has not been laid out (zero size)`)
-  const state: WalkState = { pad: 0, frame: null, canvases: [], extent: [...NO_EXTENT] }
+  const state = walk_state()
   const group = overlay_to_svg(element, rect, state)
   const [left, top, right, bottom] = state.extent
   if (left > right) throw new Error(`Nothing to export: the element draws nothing`)
   // A backdrop gives up its own box, so the figure spans what it holds (in whole px, within
   // the element): a viewer without the toolbar row left out above it
-  const box: SvgViewbox = element.hasAttribute(`data-export-backdrop`)
-    ? [
-        Math.max(0, Math.floor(left)),
-        Math.max(0, Math.floor(top)),
-        Math.min(rect.width, Math.ceil(right)) - Math.max(0, Math.floor(left)),
-        Math.min(rect.height, Math.ceil(bottom)) - Math.max(0, Math.floor(top)),
-      ]
-    : [0, 0, rect.width, rect.height]
+  let box: SvgViewbox = [0, 0, rect.width, rect.height]
+  if (element.hasAttribute(`data-export-backdrop`)) {
+    const [x, y] = [left, top].map((edge) => Math.max(0, Math.floor(edge)))
+    const x_end = Math.min(rect.width, Math.ceil(right))
+    const y_end = Math.min(rect.height, Math.ceil(bottom))
+    box = [x, y, x_end - x, y_end - y]
+  }
   const svg = svg_el(`svg`, {})
   svg.append(group)
   await embed_canvases(state.canvases, dpi, background)
@@ -1271,9 +1210,27 @@ export async function export_figure(
   )
   if (format === `svg`) return svg_file(markup)
   if (!size) throw new Error(`Invalid SVG dimensions for image export`)
-  return with_svg_image(markup, size[0] * size[1], (img) =>
-    paint_raster(img, size, scale * 72, format, quality),
+  const n_pixels = size[0] * size[1]
+  const url = URL.createObjectURL(
+    new Blob([markup], { type: `${SVG_MIME};charset=utf-8` }),
   )
+  try {
+    const img = new Image()
+    await with_timeout(
+      () =>
+        new Promise<unknown>((resolve, reject) => {
+          const fail = () => reject(new Error(`Failed to load SVG for image export`))
+          img.addEventListener(`load`, resolve)
+          img.addEventListener(`error`, fail)
+          img.src = url
+        }),
+      export_timeout_ms((n_pixels * 4) / 1e6),
+      `SVG image load`,
+    )
+    return await paint_raster(img, size, scale * 72, format, quality)
+  } finally {
+    URL.revokeObjectURL(url)
+  }
 }
 
 // Watch a wrapper element for <canvas> insertion/removal: calls set with its first canvas (or
@@ -1295,16 +1252,13 @@ export function observe_canvas_presence(
   // Only an inserted or removed canvas (or subtree holding one) can change the answer: a
   // viewer's tables and labels re-render on every frame, and querying its whole tree each
   // time cost a frame switch more than rendering it
-  const holds_canvas = (nodes: NodeList): boolean =>
-    [...nodes].some(
-      (node) =>
-        node instanceof Element &&
-        (node.localName === `canvas` || node.querySelector(`canvas`) !== null),
-    )
+  const holds_canvas = (node: Node): boolean =>
+    node instanceof Element &&
+    (node.localName === `canvas` || node.querySelector(`canvas`) !== null)
   const observer = new MutationObserver((records) => {
     if (
-      records.some(
-        (rec) => holds_canvas(rec.addedNodes) || holds_canvas(rec.removedNodes),
+      records.some(({ addedNodes, removedNodes }) =>
+        [...addedNodes, ...removedNodes].some(holds_canvas),
       )
     )
       check()

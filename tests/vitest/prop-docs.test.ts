@@ -1,6 +1,6 @@
 // Prop docs extraction from component scripts and the virtual:prop-docs plugin serving them
 import { component_css_vars, root_css_vars } from '#lib/prop-docs/css-vars.ts'
-import type { ComponentDoc, PropDoc } from '#lib/prop-docs/types.ts'
+import type { ComponentDoc } from '#lib/prop-docs/types.ts'
 import {
   attributes_element,
   extract_prop_docs,
@@ -11,13 +11,22 @@ import {
   globSync,
   mkdirSync,
   readFileSync,
-  rmSync as rm_file,
+  rmSync,
   symlinkSync,
   writeFileSync,
 } from 'node:fs'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { afterAll, beforeAll, describe, expect, test, vi } from 'vite-plus/test'
+import {
+  afterAll,
+  assert,
+  beforeAll,
+  describe,
+  expect,
+  onTestFinished,
+  test,
+  vi,
+} from 'vite-plus/test'
 
 // A throwaway project: its tsconfig `paths` map `#fx/*` extensionless, as components
 // commonly import their own modules, and node_modules links this repo's for svelte's types
@@ -115,24 +124,27 @@ beforeAll(async () => {
 })
 afterAll(() => rm(root, { recursive: true, force: true }))
 
+// adds a one-off component to the fixture project for the current test
+const write_component = (name: string, source: string) => {
+  const file = `${root}/src/lib/${name}`
+  writeFileSync(file, source)
+  onTestFinished(() => rmSync(file))
+  return file
+}
+
 describe(`extract_prop_docs`, () => {
-  test.each<[string, string, PropDoc]>([
-    // leading `//` line, renamed binding, backtick string literals read as '...'
-    [
-      `Plot`,
-      `labels`,
+  // in destructuring order, without the ...rest binding
+  test(`documents each prop's type, default and description`, () => {
+    expect(docs.Plot.props).toEqual([
+      // leading `//` line, renamed binding, backtick string literals read as '...'
       {
         name: `labels`,
         type: `readonly [string, string, string]`,
         default: `['A', 'B', 'C']`,
         description: `Component names at the corners`,
       },
-    ],
-    // trailing comment (capitalized), $bindable(...) unwrapped, a constant's value resolved
-    // through an extensionless tsconfig `paths` specifier
-    [
-      `Plot`,
-      `grid_step`,
+      // trailing comment (capitalized), $bindable(...) unwrapped, a constant's value resolved
+      // through an extensionless tsconfig `paths` specifier
       {
         name: `grid_step`,
         type: `number`,
@@ -141,12 +153,8 @@ describe(`extract_prop_docs`, () => {
         description: `Fraction between grid lines; 0 disables both`,
         bindable: true,
       },
-    ],
-    // inherited under a `// State` section header, which is no description: only its
-    // trailing comment is
-    [
-      `Plot`,
-      `hovered`,
+      // inherited under a `// State` section header, which is no description: only its
+      // trailing comment is
       {
         name: `hovered`,
         type: `boolean`,
@@ -154,115 +162,74 @@ describe(`extract_prop_docs`, () => {
         description: `Set while the pointer is over the plot`,
         bindable: true,
       },
-    ],
-    // the project's BaseProps.children wins over HTMLAttributes.children in the intersection
-    [
-      `Plot`,
-      `children`,
+      // the project's BaseProps.children wins over HTMLAttributes.children in the intersection
       {
         name: `children`,
         type: `Snippet<[{ height: number; width: number }]>`,
         description: `Rendered over the chart, receives its measured size`,
       },
-    ],
-    // multi-line type on one line
-    [
-      `Plot`,
-      `on_point_click`,
+      // multi-line type on one line
       {
         name: `on_point_click`,
         type: `(data: { idx: number } & { event: MouseEvent | KeyboardEvent }) => void`,
         description: `Called when a marker is clicked`,
       },
-    ],
-    [
-      `Plot`,
-      `label`,
       {
         name: `label`,
         type: `string`,
         description: `Label text (supports HTML)`,
         required: true,
       },
-    ],
-    // leading `|` of a multi-line union dropped
-    [
-      `Plot`,
-      `patterns`,
+      // leading `|` of a multi-line union dropped
       { name: `patterns`, type: `number | Record<string, number>`, required: true },
-    ],
-    // a `// Component-specific props` group heading above the prop's own comment is dropped,
-    // the `as const` cast too
-    [
-      `Plot`,
-      `orientation`,
+      // a `// Component-specific props` group heading above the prop's own comment is dropped,
+      // the `as const` cast too
       {
         name: `orientation`,
         type: `'vertical' | 'horizontal'`,
         default: `'vertical'`,
         description: `\`vertical\` draws bars upward, \`horizontal\` rightward`,
       },
-    ],
-    // a constant or setting default also gives the literal it stands for; a comment block
-    // above a blank line describes nothing
-    [
-      `Plot`,
-      `fps`,
+      // a constant or setting default also gives the literal it stands for; a comment block
+      // above a blank line describes nothing
       { name: `fps`, type: `number`, default: `DEFAULT_FPS`, default_value: `24` },
-    ],
-    [
-      `Plot`,
-      `speed`,
       {
         name: `speed`,
         type: `number`,
         default: `DEFAULTS.player.fps`,
         default_value: `10`,
       },
-    ],
-    // a template literal type keeps its backticks, plain ones beside it read as '...'
-    [
-      `Plot`,
-      `width`,
+      // a template literal type keeps its backticks, plain ones beside it read as '...'
       {
         name: `width`,
         type: `\`\${number}px\` | 'auto'`,
         default: `'auto'`,
         description: `CSS width`,
       },
-    ],
-    // a multi-line Pick<...> on one line: no padding inside <>, no union operator leading
-    // the second type argument, literals in single quotes
-    [
-      `Child`,
-      `plot_props`,
+    ])
+    expect(docs.Child.props).toEqual([
+      // a multi-line Pick<...> on one line: no padding inside <>, no union operator leading
+      // the second type argument, literals in single quotes
       {
         name: `plot_props`,
         type: `Pick<ComponentProps<typeof Plot>, 'label' | 'fps'>`,
         default: `{}`,
       },
-    ],
-    // typed through Pick<ComponentProps<typeof Plot>, ...>, i.e. another component's props,
-    // whose declaration carries the description
-    [
-      `Child`,
-      `grid_step`,
+      // typed through Pick<ComponentProps<typeof Plot>, ...>, i.e. another component's props,
+      // whose declaration carries the description
       {
         name: `grid_step`,
         type: `number`,
         description: `Fraction between grid lines; 0 disables both`,
       },
-    ],
-    // a generic parameter, aliased to its constraint
-    [`Child`, `value`, { name: `value`, type: `T`, description: `The selected value` }],
-  ])(`%s.%s`, (component, name, expected) => {
-    expect(docs[component]?.props.find((doc) => doc.name === name)).toEqual(expected)
-  })
-
-  test(`notes the element a ...rest binding passes attributes to, skipping the binding`, () => {
-    expect(docs.Plot.rest_attributes).toBe(`<div>`)
-    expect(docs.Child.rest_attributes).toBeUndefined()
-    expect(docs.Plot.props.map(({ name }) => name)).not.toContain(`rest`)
+      // a generic parameter, aliased to its constraint
+      { name: `value`, type: `T`, description: `The selected value` },
+    ])
+    // the element a ...rest binding passes attributes to
+    expect([docs.Plot.rest_attributes, docs.Child.rest_attributes]).toEqual([
+      `<div>`,
+      undefined,
+    ])
   })
 
   test(`throws when two components share a file name`, () => {
@@ -274,9 +241,8 @@ describe(`extract_prop_docs`, () => {
 
   // framework and plugin modules are typed by ambient declarations the extraction doesn't load
   test(`extracts a component importing $app, $env and virtual modules`, () => {
-    const file = `${root}/src/lib/Framework.svelte`
-    writeFileSync(
-      file,
+    const file = write_component(
+      `Framework.svelte`,
       `<script lang="ts">
   import { page } from '$app/state'
   import { PUBLIC_URL } from '$env/static/public'
@@ -284,12 +250,8 @@ describe(`extract_prop_docs`, () => {
   let { size = 1 }: { size?: number } = $props()
 </script>`,
     )
-    try {
-      const { Framework } = extract_prop_docs([file])
-      expect(Framework.props.map(({ name }) => name)).toEqual([`size`])
-    } finally {
-      rm_file(file, { force: true })
-    }
+    const { Framework } = extract_prop_docs([file])
+    expect(Framework.props.map(({ name }) => name)).toEqual([`size`])
   })
 
   // an unresolved import would silently type its names `any`, wiping even the component's own
@@ -308,27 +270,20 @@ describe(`extract_prop_docs`, () => {
       (file: string) => `prop-docs: ${file}.ts shadows its component's types`,
     ],
   ])(`throws on %s`, (_case, imports, shadowed, message) => {
-    const file = `${root}/src/lib/Broken.svelte`
-    writeFileSync(
-      file,
+    const file = write_component(
+      `Broken.svelte`,
       `<script lang="ts">\n  ${imports}\n  let { size = 1 }: Base & { size?: number } = $props()\n</script>`,
     )
-    if (shadowed) writeFileSync(`${file}.ts`, `export {}`)
-    try {
-      expect(() => extract_prop_docs([file])).toThrow(message(file))
-    } finally {
-      rm_file(file, { force: true })
-      rm_file(`${file}.ts`, { force: true })
-    }
+    if (shadowed) write_component(`Broken.svelte.ts`, `export {}`)
+    expect(() => extract_prop_docs([file])).toThrow(message(file))
   })
 })
 
 describe(`css_vars`, () => {
-  // writes a one-off component, extracts it against the fixture app.css and removes it
+  // extracts a one-off component against the fixture app.css
   const extract_styled = (markup: string) => {
-    const file = `${root}/src/lib/Styled.svelte`
-    writeFileSync(
-      file,
+    const file = write_component(
+      `Styled.svelte`,
       `<script lang="ts">
   let { size = 1 }: { size?: number } = $props()
   const fg = \`var(--styled-script, red)\`
@@ -336,11 +291,7 @@ describe(`css_vars`, () => {
 </script>
 ${markup}`,
     )
-    try {
-      return extract_prop_docs([file], { shared_css: `${root}/src/app.css` }).Styled
-    } finally {
-      rm_file(file, { force: true })
-    }
+    return extract_prop_docs([file], { shared_css: `${root}/src/app.css` }).Styled
   }
 
   test(`lists public variables with every distinct default, nested fallbacks too`, () => {
@@ -454,25 +405,31 @@ const plugin_hooks = () => {
   const { configResolved, resolveId, load, hotUpdate } = prop_docs_plugin({
     shared_css: `src/app.css`,
   })
-  if (
-    typeof configResolved !== `function` ||
-    typeof resolveId !== `function` ||
-    typeof load !== `function` ||
-    typeof hotUpdate !== `function`
+  assert(
+    typeof configResolved === `function` &&
+      typeof resolveId === `function` &&
+      typeof load === `function` &&
+      typeof hotUpdate === `function`,
   )
-    throw new TypeError(`configResolved, resolveId, load and hotUpdate must be functions`)
   void configResolved.call({} as never, { root } as never)
+  const load_module = (id: string) => load.call({} as never, id, {} as never)
   return {
     resolve_id: (id: string) => resolveId.call({} as never, id, undefined, {} as never),
-    load: (id: string) => load.call({} as never, id),
-    hot_update: hotUpdate,
+    load: load_module,
+    load_plot: (): ComponentDoc => {
+      const code = load_module(`\0virtual:prop-docs/Plot`)
+      assert(typeof code === `string`, `Plot docs are not a module source`)
+      return JSON.parse(code.replace(/^export default /, ``))
+    },
+    hot_update: (graph: object, options: object) =>
+      hotUpdate.call({ environment: { moduleGraph: graph } } as never, options as never),
   }
 }
 
 // A page fetches only its own components' docs: the index holds one lazy loader per component
 // (no extraction needed), each per-component module that component's docs alone
 test(`virtual:prop-docs splits into a loader index and per-component modules`, () => {
-  const { resolve_id, load } = plugin_hooks()
+  const { resolve_id, load, load_plot } = plugin_hooks()
   expect(
     [`virtual:prop-docs`, `virtual:prop-docs/Plot`, `virtual:other`].map(resolve_id),
   ).toEqual([`\0virtual:prop-docs`, `\0virtual:prop-docs/Plot`, null])
@@ -480,9 +437,7 @@ test(`virtual:prop-docs splits into a loader index and per-component modules`, (
   expect(load(`\0virtual:prop-docs`)).toBe(
     `export default {"Child": () => import("virtual:prop-docs/Child"),"Plot": () => import("virtual:prop-docs/Plot")}`,
   )
-  const plot = load(`\0virtual:prop-docs/Plot`)
-  if (typeof plot !== `string`) throw new TypeError(`Plot docs are not a module source`)
-  expect(JSON.parse(plot.replace(/^export default /, ``))).toEqual(docs.Plot)
+  expect(load_plot()).toEqual(docs.Plot)
   expect(() => load(`\0virtual:prop-docs/NoProps`)).toThrow(
     `No component named NoProps in src/lib has $props()`,
   )
@@ -513,13 +468,9 @@ test.each([
       ),
     )
     const invalidateModule = vi.fn()
-    const context = {
-      environment: { moduleGraph: { idToModuleMap: id_to_module, invalidateModule } },
-    }
-    const file = `${root}/${path}`
-    const result = hot_update.call(
-      context as never,
-      { type, file, modules: [edited_module] } as never,
+    const result = hot_update(
+      { idToModuleMap: id_to_module, invalidateModule },
+      { type, file: edited_module.id, modules: [edited_module] },
     )
     expect(result).toEqual(updates_index ? [edited_module, index_module] : undefined)
     expect(invalidateModule.mock.calls).toEqual(
@@ -529,25 +480,19 @@ test.each([
 )
 
 test(`an edit re-extracts the docs on the next load`, () => {
-  const { load, hot_update } = plugin_hooks()
-  const description = () => {
-    const code = load(`\0virtual:prop-docs/Plot`)
-    if (typeof code !== `string`) throw new TypeError(`Plot docs are not a module source`)
-    const { props } = JSON.parse(code.replace(/^export default /, ``)) as ComponentDoc
-    return props.find(({ name }) => name === `label`)?.description
-  }
+  const { load_plot, hot_update } = plugin_hooks()
+  const description = () =>
+    load_plot().props.find(({ name }) => name === `label`)?.description
   expect(description()).toBe(`Label text (supports HTML)`)
   const file = `${root}/src/lib/Plot.svelte`
-  writeFileSync(
-    file,
-    fixtures[`src/lib/Plot.svelte`].replace(`label text (supports HTML)`, `new label`),
+  const source = fixtures[`src/lib/Plot.svelte`]
+  onTestFinished(() => writeFileSync(file, source))
+  writeFileSync(file, source.replace(`label text (supports HTML)`, `new label`))
+  void hot_update(
+    { idToModuleMap: new Map(), invalidateModule: vi.fn() },
+    { type: `update`, file, modules: [] },
   )
-  const context = {
-    environment: { moduleGraph: { idToModuleMap: new Map(), invalidateModule: vi.fn() } },
-  }
-  void hot_update.call(context as never, { type: `update`, file, modules: [] } as never)
   expect(description()).toBe(`New label`)
-  writeFileSync(file, fixtures[`src/lib/Plot.svelte`])
 })
 
 test.each([

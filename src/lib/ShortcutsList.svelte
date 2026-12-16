@@ -24,7 +24,7 @@
   <summary style="cursor: pointer; opacity: 0.8">{summary}</summary>
   <dl>
     {#each shortcuts as { keys, label, keys_label }, idx (idx)}
-      <dt style="text-align: right">
+      <dt>
         {#if keys_label}
           <kbd class="keys-label">{keys_label}</kbd>
         {:else}
@@ -43,6 +43,7 @@
   .shortcuts-list {
     font-size: var(--shortcuts-list-font-size, 0.85em);
     margin: var(--shortcuts-list-margin, 6pt 0 0);
+    text-align: start;
     dl {
       display: grid;
       /* long keys ("Arrows / Home / End / Enter") wrap rather than squeeze the descriptions

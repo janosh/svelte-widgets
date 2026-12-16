@@ -16,6 +16,7 @@ import {
   option_rows,
   option_texts,
   press_sequence,
+  submit_text,
   type_search_text,
   user_msg_text,
 } from './MultiSelect.test-utils'
@@ -39,12 +40,29 @@ function deferred_load() {
   return { fn, resolvers, rejectors }
 }
 
-async function mount_deferred_open() {
+// mounts open on fake timers with the on-open load (unless turned off) in flight
+async function mount_deferred_open(
+  config: Omit<LoadOptionsConfig<string>, `fetch`> = { debounce_ms: 10 },
+  props: MultiSelectProps = {},
+) {
   const load = deferred_load()
   vi.useFakeTimers()
-  mount_multiselect({ load_options: { fetch: load.fn, debounce_ms: 10 }, open: true })
+  mount_multiselect({ load_options: { fetch: load.fn, ...config }, open: true, ...props })
   await vi.runAllTimersAsync()
   return load
+}
+
+class Remote {
+  get on_open() {
+    return false
+  }
+  get batch_size() {
+    return 2
+  }
+  get debounce_ms() {
+    return 0
+  }
+  fetch = vi.fn(async () => ({ options: [], has_more: false }))
 }
 
 const reopen = () => mouseup(`div.multiselect`)
@@ -76,6 +94,19 @@ describe(`load_options feature`, () => {
     vi.spyOn(ul, `scrollTop`, `get`).mockReturnValue(250) // 500-250-200=50 < 100 threshold
     ul.dispatchEvent(new Event(`scroll`))
   }
+
+  test(`reads inherited loader settings on open and while typing`, async () => {
+    vi.useFakeTimers()
+    const load_options = new Remote()
+    mount_multiselect({ load_options, open: true })
+    await tick()
+    expect(load_options.fetch).not.toHaveBeenCalled()
+    await type_search_text(`abc`)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(load_options.fetch).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ search: `abc`, offset: 0, limit: 2 }),
+    )
+  })
 
   test.each([
     [`function shorthand`, null, 50],
@@ -124,14 +155,10 @@ describe(`load_options feature`, () => {
   // local options must not be gated behind the network: a command palette filters its
   // static commands on the first keystroke while remote results are still in flight
   test(`local options match instantly and remote results append behind them`, async () => {
-    vi.useFakeTimers()
-    const { fn: fetch_fn, resolvers } = deferred_load()
-    mount_multiselect({
-      options: [`Alpha`, `Beta`],
-      load_options: { fetch: fetch_fn, debounce_ms: 500 },
-      open: true,
-    })
-    await vi.runAllTimersAsync()
+    const { fn: fetch_fn, resolvers } = await mount_deferred_open(
+      { debounce_ms: 500 },
+      { options: [`Alpha`, `Beta`] },
+    )
     await type_search_text(`al`)
 
     // no timers advanced and no fetch settled: this row can only be a local option
@@ -148,38 +175,6 @@ describe(`load_options feature`, () => {
 
     expect(option_texts()).toEqual([`Alpha`, `Remote alpha`])
     expect(document.querySelector(`ul.options > li.loading-more`)).toBeNull()
-  })
-
-  test.each([
-    [
-      `triggers another fetch when has_more=true`,
-      () =>
-        vi
-          .fn()
-          .mockResolvedValueOnce({ options: mock_data.slice(0, 50), has_more: true })
-          .mockResolvedValueOnce({ options: mock_data.slice(50, 100), has_more: false }),
-      2,
-      { search: ``, offset: 50, limit: 50 },
-    ],
-    [
-      `does not fetch again when has_more=false`,
-      () => vi.fn(() => Promise.resolve({ options: [`A`, `B`], has_more: false })),
-      1,
-      null,
-    ],
-  ])(`scroll pagination: %s`, async (_, make_load_options, expected_calls, last_args) => {
-    const load_options = make_load_options()
-    mount_multiselect({ load_options, open: true })
-    await flush_ticks(2)
-
-    expect(load_options).toHaveBeenCalledTimes(1)
-
-    mock_scroll_near_bottom(doc_query(`ul.options`))
-    await tick()
-
-    expect(load_options).toHaveBeenCalledTimes(expected_calls)
-    if (last_args)
-      expect(load_options).toHaveBeenLastCalledWith(expect.objectContaining(last_args))
   })
 
   // fake timers + allow_user_options=append, then types `custom` and creates it with Enter
@@ -283,56 +278,47 @@ describe(`load_options feature`, () => {
     expect(load_options.mock.calls[1][0].signal?.aborted).toBe(true)
   })
 
-  // a server can report has_more with an empty batch; refetching the same offset makes no
-  // progress, and offset 0 means "reset your cursor" in the documented pagination pattern
-  test(`auto-fill stops on an empty batch and never reuses offset 0`, async () => {
-    const offsets: number[] = []
-    const load_options = vi.fn(async ({ offset }: LoadOptionsParams) => {
-      offsets.push(offset)
-      return { options: [] as string[], has_more: true }
-    })
-    await mount_autofill(load_options, 100)
-    await flush_ticks(10)
-
-    expect(offsets).toEqual([0])
-  })
-
-  // A later batch that leaves the next offset unchanged (an empty page still reporting
-  // has_more) ends pagination instead of re-requesting it on every scroll, while a shorter
-  // replace snapshot moves the offset back and keeps paging.
-  test.each([
-    [`stops after an empty later batch`, [], undefined, [0, 5]],
-    [`continues after a shorter replace snapshot`, [`a`, `b`, `c`, `d`], true, [0, 5, 4]],
-  ] as const)(`scroll pagination %s`, async (_desc, second_page, replace, expected) => {
-    const offsets: number[] = []
-    const load_options = vi.fn(async ({ offset }: LoadOptionsParams) => {
-      offsets.push(offset)
-      if (offset === 0) return { options: [`a`, `b`, `c`, `d`, `e`], has_more: true }
-      if (offset === 5) return { options: [...second_page], has_more: true, replace }
-      return { options: [] as string[], has_more: false }
-    })
-    await mount_autofill(load_options, 500)
-    await flush_ticks(10)
-    for (let idx = 0; idx < 3; idx++) {
-      mock_scroll_near_bottom(doc_query(`ul.options`))
+  // A batch that leaves the next offset where it was ends paging, since refetching it makes
+  // no progress and offset 0 means "reset your cursor" in the documented pagination pattern.
+  // A shorter replace snapshot moves the offset back and keeps paging.
+  const first_page = { options: [`a`, `b`, `c`, `d`, `e`] }
+  const shorter_snapshot = { options: [`a`, `b`, `c`, `d`], replace: true }
+  test.each<[string, number, Record<number, Partial<LoadResult>>, number[]]>([
+    [
+      `scrolling stops at has_more=false`,
+      3,
+      { 0: { ...first_page, has_more: false } },
+      [0],
+    ],
+    [`auto-fill stops after an empty first batch`, 0, { 0: {} }, [0]],
+    [`scrolling stops after an empty later batch`, 3, { 0: first_page, 5: {} }, [0, 5]],
+    [
+      `scrolling continues after a shorter replace snapshot`,
+      3,
+      { 0: first_page, 5: shorter_snapshot },
+      [0, 5, 4],
+    ],
+    [
+      `auto-fill continues after a shorter replace snapshot`,
+      0,
+      { 0: first_page, 5: shorter_snapshot },
+      [0, 5, 4],
+    ],
+  ])(`%s`, async (_desc, n_scrolls, pages, expected_offsets) => {
+    const load_options = vi.fn(async ({ offset }: LoadOptionsParams) => ({
+      options: [],
+      has_more: offset in pages,
+      ...pages[offset],
+    }))
+    // a list that overflows leaves paging to the scrolls
+    const ul = await mount_autofill(load_options, n_scrolls ? 500 : 100)
+    await flush_ticks(20)
+    for (let idx = 0; idx < n_scrolls; idx++) {
+      mock_scroll_near_bottom(ul)
       await flush_ticks(5)
     }
-    expect(offsets).toEqual(expected)
-  })
-
-  // a shorter replace snapshot moves the offset back, so auto-fill keeps loading from there
-  test(`auto-fill continues after a shorter replace snapshot`, async () => {
-    const offsets: number[] = []
-    const load_options = vi.fn(async ({ offset }: LoadOptionsParams) => {
-      offsets.push(offset)
-      if (offset === 0) return { options: [`a`, `b`, `c`, `d`, `e`], has_more: true }
-      if (offset === 5)
-        return { options: [`a`, `b`, `c`, `d`], has_more: true, replace: true }
-      return { options: [`f`], has_more: false }
-    })
-    await mount_autofill(load_options, 100)
-    await flush_ticks(20)
-    expect(offsets).toEqual([0, 5, 4])
+    const { calls } = load_options.mock
+    expect(calls.map(([{ offset }]) => offset)).toEqual(expected_offsets)
   })
 
   test(`stale fetch result discarded when search changes during load`, async () => {
@@ -492,6 +478,9 @@ describe(`load_options feature`, () => {
     // reopen before the old fetch resolves — the critical timing
     await reopen()
     expect(load_options).toHaveBeenCalledTimes(2)
+    expect(load_options).toHaveBeenLastCalledWith(
+      expect.objectContaining({ search: ``, offset: 0, limit: 50 }),
+    )
     expect(input.getAttribute(`aria-busy`)).toBe(`true`)
 
     // the late resolve must be discarded, not corrupt the new session
@@ -504,6 +493,23 @@ describe(`load_options feature`, () => {
     await tick()
     expect(doc_query(`ul.options`).textContent).toContain(`Fresh`)
     expect(input.getAttribute(`aria-busy`)).toBeNull()
+  })
+
+  // with no newer request to supersede it, only the close itself can discard this result
+  test(`a result landing while closed does not leak into the next open`, async () => {
+    const { fn: load_options, resolvers } = await mount_deferred_open()
+    const input = await type_search_text(`Rust`)
+    await vi.runAllTimersAsync()
+    await press_sequence(input, `Escape`)
+    resolvers[1]({ options: [`Rust Lang`], has_more: false })
+    await vi.runAllTimersAsync()
+
+    await reopen()
+    expect(load_options).toHaveBeenCalledTimes(3)
+    expect(load_options).toHaveBeenLastCalledWith(
+      expect.objectContaining({ search: ``, offset: 0 }),
+    )
+    expect(option_texts()).toEqual([])
   })
 
   // Consumers may ignore signal; report their real errors without corrupting live results.
@@ -547,12 +553,14 @@ describe(`load_options feature`, () => {
 
   test(`failed initial load retries on close+reopen`, async () => {
     mock_console_error()
-    const { fn: load_options, resolvers, rejectors } = deferred_load()
-    vi.useFakeTimers()
     // on_open=false so retry requires typing, exposing has_more via pending
-    mount_multiselect({
-      load_options: { fetch: load_options, on_open: false, debounce_ms: 10 },
-      open: true,
+    const {
+      fn: load_options,
+      resolvers,
+      rejectors,
+    } = await mount_deferred_open({
+      on_open: false,
+      debounce_ms: 10,
     })
 
     // with on_open=false, typing is what triggers the initial load
@@ -586,14 +594,11 @@ describe(`load_options feature`, () => {
     `returning to a cleared query with %s reloads after debounce`,
     async (outcome) => {
       mock_console_error()
-      const { fn: load_options, resolvers, rejectors } = deferred_load()
-      vi.useFakeTimers()
-      mount_multiselect({
-        load_options: { fetch: load_options, debounce_ms: 100 },
-        open: true,
-        search_text: `a`,
-      })
-      await vi.runAllTimersAsync()
+      const {
+        fn: load_options,
+        resolvers,
+        rejectors,
+      } = await mount_deferred_open({ debounce_ms: 100 }, { search_text: `a` })
       if (outcome === `error`) rejectors[0](new Error(`fail`))
       else
         resolvers[0]({ options: outcome === `results` ? [`Apple`] : [], has_more: false })
@@ -620,75 +625,44 @@ describe(`load_options feature`, () => {
 
 // https://github.com/janosh/svelte-widgets/discussions/401
 // User messages during async loading: create/no-match suppressed, dupe allowed
-test.each([
-  {
-    name: `create_option_msg hidden while loading, shown after`,
-    props: { allow_user_options: true, create_option_msg: `Create this option` },
-    initial_options: [`Existing`],
-    search: `new tag`,
-    while_loading: null,
-    after_resolve: `Create this option`,
-    resolve_with: [],
-  },
-  {
-    name: `labels.duplicate_option shown during loading`,
-    props: { value: [`Apple`], labels: { duplicate_option: `Already selected` } },
-    initial_options: [`Apple`, `Banana`],
-    search: `Apple`,
-    while_loading: `Already selected`,
-    after_resolve: null,
-    resolve_with: null,
-  },
-  {
-    name: `labels.no_matches hidden while loading, shown after`,
-    props: { labels: { no_matches: `No matches` } },
-    initial_options: [`Apple`],
-    search: `xyz`,
-    while_loading: null,
-    after_resolve: `No matches`,
-    resolve_with: [],
-  },
-])(
-  `$name`,
-  async ({
-    props,
-    initial_options,
-    search,
-    while_loading,
-    after_resolve,
-    resolve_with,
-  }) => {
-    vi.useFakeTimers()
-    const { fn: fetch_fn, resolvers } = deferred_load()
+test.each<[string, MultiSelectProps, string, string | undefined, string]>([
+  [
+    `create_option_msg hidden while loading, shown after`,
+    { allow_user_options: true, create_option_msg: `Create this option` },
+    `new tag`,
+    undefined,
+    `Create this option`,
+  ],
+  [
+    `labels.duplicate_option shown during loading`,
+    { value: [`Apple`], labels: { duplicate_option: `Already selected` } },
+    `Apple`,
+    `Already selected`,
+    `Already selected`,
+  ],
+  [
+    `labels.no_matches hidden while loading, shown after`,
+    { labels: { no_matches: `No matches` } },
+    `xyz`,
+    undefined,
+    `No matches`,
+  ],
+])(`%s`, async (_desc, props, search, while_loading, after_resolve) => {
+  const { resolvers } = await mount_deferred_open({ debounce_ms: 0 }, props)
+  resolvers[0]({ options: [`Apple`, `Banana`], has_more: false })
+  await vi.runAllTimersAsync()
 
-    mount_multiselect({
-      load_options: { fetch: fetch_fn, debounce_ms: 0 },
-      open: true,
-      ...props,
-    })
-    await vi.runAllTimersAsync()
-    resolvers[0]({ options: [...initial_options], has_more: false })
-    await vi.runAllTimersAsync()
+  await type_search_text(search)
+  await vi.runAllTimersAsync()
+  expect(user_msg_text()).toBe(while_loading)
 
-    await type_search_text(search)
-    await vi.runAllTimersAsync()
-    expect(fetch_fn.mock.calls.length).toBeGreaterThanOrEqual(2)
-
-    expect(user_msg_text()).toBe(while_loading ?? undefined)
-
-    if (resolve_with) {
-      resolvers[1]({ options: resolve_with, has_more: false })
-      await vi.runAllTimersAsync()
-      expect(user_msg_text()).toBe(after_resolve)
-    }
-  },
-)
+  resolvers[1]({ options: [], has_more: false })
+  await vi.runAllTimersAsync()
+  expect(user_msg_text()).toBe(after_resolve)
+})
 
 test(`#468: labels.no_matches shows on open when an empty query loads nothing`, async () => {
-  vi.useFakeTimers()
-  const { fn: fetch_fn, resolvers } = deferred_load()
-  mount_multiselect({ load_options: { fetch: fetch_fn, debounce_ms: 0 }, open: true })
-  await vi.runAllTimersAsync()
+  const { resolvers } = await mount_deferred_open()
   expect(user_msg_text()).toBeUndefined() // hidden while loading
 
   resolvers[0]({ options: [], has_more: false })
@@ -722,18 +696,15 @@ describe(`load_options pending state`, () => {
   test.each([true, false])(
     `on_open=%s: Enter during debounce does not create unwanted option`,
     async (on_open) => {
-      const { fn: fetch_fn, resolvers: fetch_resolvers } = deferred_load()
       const oncreate_spy = vi.fn()
-
-      mount_multiselect({
-        load_options: { fetch: fetch_fn, on_open, debounce_ms: 300 },
-        allow_user_options: true,
-        create_option_msg: `Create this option`,
-        open: true,
-        on_create: oncreate_spy,
-      })
-      await vi.runAllTimersAsync()
-
+      const { fn: fetch_fn, resolvers: fetch_resolvers } = await mount_deferred_open(
+        { on_open, debounce_ms: 300 },
+        {
+          allow_user_options: true,
+          create_option_msg: `Create this option`,
+          on_create: oncreate_spy,
+        },
+      )
       const input = get_input()
       if (on_open) {
         expect(fetch_fn).toHaveBeenCalledTimes(1)
@@ -789,37 +760,6 @@ describe(`load_options pending state`, () => {
       expect.any(Error),
     )
   })
-
-  test(`late fetch response after close does not corrupt next open`, async () => {
-    const { fn: fetch_fn, resolvers: fetch_resolvers } = deferred_load()
-
-    mount_multiselect({ load_options: { fetch: fetch_fn, debounce_ms: 0 }, open: true })
-    await vi.runAllTimersAsync()
-    fetch_resolvers[0]({ options: [`Apple`], has_more: false })
-    await vi.runAllTimersAsync()
-    expect(fetch_fn).toHaveBeenCalledTimes(1)
-
-    // Type to trigger a second fetch, then close before it resolves
-    const input = await type_search_text(`Rust`)
-    await vi.runAllTimersAsync()
-    expect(fetch_fn).toHaveBeenCalledTimes(2)
-
-    await press_sequence(input, `Escape`)
-
-    // the late resolve after close must be discarded
-    fetch_resolvers[1]({ options: [`Rust Lang`], has_more: false })
-    await vi.runAllTimersAsync()
-
-    // reopen takes the is_first_load path, loading immediately
-    await reopen()
-    // Fresh load fires immediately; stale path would debounce (not yet called)
-    expect(fetch_fn).toHaveBeenCalledTimes(3)
-    expect(fetch_fn).toHaveBeenLastCalledWith(
-      expect.objectContaining({ search: ``, offset: 0, limit: 50 }),
-    )
-    // Stale "Rust Lang" result must not leak into the reopened session
-    expect(document.querySelector(`ul.options`)?.textContent).not.toContain(`Rust Lang`)
-  })
 })
 
 describe(`async on_create`, () => {
@@ -848,12 +788,6 @@ describe(`async on_create`, () => {
     resolve(value)
     await promise
     await tick()
-  }
-
-  const submit_create = async (text: string) => {
-    const input = await type_search_text(text)
-    await press_sequence(input, `Enter`)
-    return input
   }
 
   test(`resolving undefined adds typed option after resolve, spinner shown only while pending`, async () => {
@@ -887,41 +821,33 @@ describe(`async on_create`, () => {
     })
   })
 
-  test.each<[string, OncreateResult, Option[], number]>([
-    [`a transformed option replaces the original`, `TRANSFORMED`, [`TRANSFORMED`], 1],
-    [`false aborts the add`, false, [], 0],
-  ])(
-    `resolving %s`,
-    async (_label, resolved_value, expected_selected, expected_onadd_calls) => {
-      const console_error = mock_console_error()
-      const pending = Promise.withResolvers<OncreateResult>()
-      const on_add = vi.fn()
-      const props = mount_create(() => pending.promise, { on_add })
-
-      await submit_create(`fresh-opt`)
-      await settle(pending, resolved_value)
-
-      expect(props.value).toEqual(expected_selected)
-      expect(on_add).toHaveBeenCalledTimes(expected_onadd_calls)
-      expect(console_error).not.toHaveBeenCalled()
-    },
-  )
-
-  test(`non-native thenable on_create result is awaited, not added as an option`, async () => {
+  const thenable = {
+    // oxlint-disable-next-line unicorn/no-thenable -- deliberately testing thenable handling
+    then: (resolve: (value: OncreateResult) => void) => resolve(`from-thenable`),
+  }
+  test.each<[string, MultiSelectProps[`on_create`], Option[]]>([
+    [
+      `a promised option adds that one instead`,
+      async () => `TRANSFORMED`,
+      [`TRANSFORMED`],
+    ],
+    [`a promised false aborts the add`, async () => false as const, []],
+    [
+      `a non-native thenable is awaited, not added as an option`,
+      () => thenable as unknown as OncreateResult,
+      [`from-thenable`],
+    ],
+  ])(`returning %s`, async (_label, on_create, expected_selected) => {
+    const console_error = mock_console_error()
     const on_add = vi.fn()
-    // custom thenable (e.g. from a non-native promise implementation): must be
-    // awaited like a Promise instead of being treated as an option object
-    const thenable = {
-      // oxlint-disable-next-line unicorn/no-thenable -- deliberately testing thenable handling
-      then: (resolve: (value: OncreateResult) => void) => resolve(`from-thenable`),
-    }
-    const props = mount_create(() => thenable as unknown as OncreateResult, { on_add })
+    const props = mount_create(on_create, { on_add })
 
-    await submit_create(`typed-text`)
-    await tick() // extra microtask hop for the thenable resolution
+    await submit_text(`fresh-opt`)
+    await next_task()
 
-    expect(props.value).toEqual([`from-thenable`])
-    expect(on_add).toHaveBeenCalledTimes(1)
+    expect(props.value).toEqual(expected_selected)
+    expect(on_add).toHaveBeenCalledTimes(expected_selected.length)
+    expect(console_error).not.toHaveBeenCalled()
   })
 
   test.each([
@@ -945,7 +871,7 @@ describe(`async on_create`, () => {
       const on_add = vi.fn()
       const props = mount_create(() => fail(error), { on_add })
 
-      const input = await submit_create(`doomed-opt`)
+      const input = await submit_text(`doomed-opt`)
       await next_task()
 
       expect(props.value).toEqual([])
@@ -974,7 +900,7 @@ describe(`async on_create`, () => {
       })
       mount_multiselect(props)
 
-      const input = await submit_create(`first`)
+      const input = await submit_text(`first`)
       await type_search_text(`second draft`, input)
       await settle(pending, undefined)
 
@@ -988,7 +914,7 @@ describe(`async on_create`, () => {
     const on_create = vi.fn(() => pending.promise)
     const props = mount_create(on_create)
 
-    const input = await submit_create(`only-once`)
+    const input = await submit_text(`only-once`)
     await press_sequence(input, `Enter`) // second Enter while first create pending
     expect(on_create).toHaveBeenCalledTimes(1)
     await settle(pending, undefined)
@@ -1014,7 +940,7 @@ describe(`async on_create`, () => {
     `sync on_create regression: %s`,
     async (_label, on_create, expected_selected, selected = []) => {
       const props = mount_create(on_create, { value: selected })
-      await submit_create(`sync-opt`)
+      await submit_text(`sync-opt`)
 
       expect(props.value).toEqual(expected_selected)
     },

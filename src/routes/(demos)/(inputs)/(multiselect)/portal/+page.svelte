@@ -41,9 +41,9 @@
 
 <svelte:window onkeydowncapture={handle_modal_keydown} />
 
-<Heading level={2} id="portalled-multiselect-in-modal-demo"
-  >Portalled MultiSelect in Modal Demo</Heading
->
+<Heading level={2} id="portalled-multiselect-in-modal-demo">
+  Portalled MultiSelect in Modal Demo
+</Heading>
 
 <button
   id="open-modal"

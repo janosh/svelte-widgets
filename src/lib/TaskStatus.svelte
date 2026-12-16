@@ -44,9 +44,9 @@
 
 {#snippet message()}
   {#if spin}<Spinner {...spinner_props} status={false} />{/if}
-  <span id={label_id}
-    >{#if typeof label === `string`}{label}{:else}{@render label()}{/if}</span
-  >
+  <span id={label_id}>
+    {#if typeof label === `string`}{label}{:else}{@render label()}{/if}
+  </span>
 {/snippet}
 
 <div

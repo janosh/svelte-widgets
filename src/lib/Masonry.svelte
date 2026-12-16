@@ -108,8 +108,8 @@
   }
 
   // Zero heights/estimates are unmeasured, so continue to the next estimate.
-  const get_height = (item: Item): number =>
-    item_heights.get(get_id(item)) || get_estimated_height?.(item) || avg_measured_height
+  const get_height = ({ id, item }: ItemRecord): number =>
+    item_heights.get(id) || get_estimated_height?.(item) || avg_measured_height
 
   // Keep measuring when order changes; virtualized grids use estimates only. One observer
   // serves every card: per-card observers cost an allocation and a callback each.
@@ -164,23 +164,19 @@
     return cols
   })
 
-  // Container query rules: breakpoint(n) = (min_col_width + gap) * n - gap
-  let container_query_css = $derived(
-    Array.from({ length: n_cols - 1 }, (_, idx) => {
-      const col_count = idx + 1
-      const max_width = (min_col_width + gap) * (col_count + 1) - gap - 1
-      const min_width =
-        col_count === 1
-          ? ``
-          : `(min-width: ${(min_col_width + gap) * col_count - gap}px) and `
-      return `@container masonry ${min_width}(max-width: ${max_width}px) { [data-masonry-id="${unique_id}"] > .col:nth-child(n+${
-        col_count + 1
-      }) { display: none !important; } }`
-    }).join(`\n`),
-  )
+  // n columns need (min_col_width + gap) * n - gap: hide the rest in narrower containers
+  let container_query_css = $derived.by(() => {
+    const width_of = (cols: number) => (min_col_width + gap) * cols - gap
+    return Array.from({ length: n_cols - 1 }, (_, idx) => {
+      const cols = idx + 1
+      const min_width = cols === 1 ? `` : `(min-width: ${width_of(cols)}px) and `
+      return `@container masonry ${min_width}(max-width: ${width_of(cols + 1) - 1}px) { [data-masonry-id="${unique_id}"] > .col:nth-child(n+${cols + 1}) { display: none !important; } }`
+    }).join(`\n`)
+  })
 
   let items_to_cols = $derived.by(() => {
     const cols: ItemRecord[][] = Array.from({ length: n_cols }, () => [])
+    const records = items.map(get_item_record)
     const heights = cols.map(() => 0)
     const stable = effective_order === `balanced-stable`
     const use_heights =
@@ -194,12 +190,15 @@
     }
     let remaining_height =
       use_heights && effective_order === `column-balanced`
-        ? items.reduce((sum, item) => sum + get_height(item) + gap, 0)
+        ? records.reduce((sum, record) => sum + get_height(record) + gap, 0)
         : 0
     let col_idx = 0
-    for (const [idx, item] of items.entries()) {
-      const record = get_item_record(item, idx)
-      const item_height = use_heights ? get_height(item) + gap : 0
+    for (const record of records) {
+      const { id, idx } = record
+      // Untracked when stable: a later measurement moves no placed item, so it must not
+      // rebuild every column (once per loaded image)
+      const full_height = () => get_height(record) + gap
+      const item_height = !use_heights ? 0 : stable ? untrack(full_height) : full_height()
       if (effective_order === `column-sequential`) {
         col_idx = Math.floor((idx * Math.min(n_cols, items.length)) / items.length)
       } else if (!use_heights) {
@@ -219,12 +218,9 @@
           col_idx++
         }
       } else {
-        const assigned = stable ? stable_assignments.get(record.id) : undefined
-        col_idx =
-          assigned !== undefined && assigned < n_cols
-            ? assigned
-            : heights.indexOf(Math.min(...heights))
-        if (stable) stable_assignments.set(record.id, col_idx)
+        const assigned = (stable ? stable_assignments.get(id) : undefined) ?? n_cols
+        col_idx = assigned < n_cols ? assigned : heights.indexOf(Math.min(...heights))
+        if (stable) stable_assignments.set(id, col_idx)
       }
       cols[col_idx].push(record)
       heights[col_idx] += item_height
@@ -284,29 +280,28 @@
     return Math.min(scroll_top, max_scroll_top)
   })
 
-  // Per-column render window: on-screen slice plus padding for the culled items. Recomputes
-  // on scroll, so it reads prefix_heights rather than redoing those O(n) prefix sums.
+  // Per-column render window, null to render everything: on-screen slice plus padding for the
+  // culled items. Recomputes on scroll, so it reads prefix_heights rather than redoing those
+  // O(n) prefix sums.
   let col_windows = $derived(
-    items_to_cols.map((column_items, col_idx) => {
-      if (!can_virtualize) {
-        return { start: 0, end: column_items.length, pad_top: 0, pad_bottom: 0 }
-      }
-      const ph = prefix_heights[col_idx]
-      // first index whose cumulative height reaches the window's top/bottom edge
-      const top_idx = lower_bound(ph.length, (idx) => ph[idx] >= window_scroll_top)
-      const bottom_edge = window_scroll_top + container_height
-      const bottom_idx = lower_bound(ph.length, (idx) => ph[idx] >= bottom_edge)
-      const start = Math.max(0, top_idx - 1 - overscan)
-      // the item straddling the bottom edge is on screen, so the exclusive end must clear it
-      // (mirrors the row of margin `start` takes)
-      const end = Math.min(ph.length, bottom_idx + 1 + overscan)
-      return {
-        start,
-        end,
-        pad_top: ph[start - 1] ?? 0,
-        pad_bottom: Math.max(0, (ph.at(-1) ?? 0) - (ph[end - 1] ?? 0)),
-      }
-    }),
+    can_virtualize
+      ? prefix_heights.map((ph) => {
+          // first index whose cumulative height reaches the window's top/bottom edge
+          const top_idx = lower_bound(ph.length, (idx) => ph[idx] >= window_scroll_top)
+          const bottom_edge = window_scroll_top + container_height
+          const bottom_idx = lower_bound(ph.length, (idx) => ph[idx] >= bottom_edge)
+          const start = Math.max(0, top_idx - 1 - overscan)
+          // the item straddling the bottom edge is on screen, so the exclusive end must
+          // clear it (mirrors the row of margin `start` takes)
+          const end = Math.min(ph.length, bottom_idx + 1 + overscan)
+          return {
+            start,
+            end,
+            pad_top: ph[start - 1] ?? 0,
+            pad_bottom: Math.max(0, (ph.at(-1) ?? 0) - (ph[end - 1] ?? 0)),
+          }
+        })
+      : null,
   )
 </script>
 
@@ -333,8 +328,10 @@
   data-masonry-id={unique_id}
 >
   {#each items_to_cols as col, col_idx (col_idx)}
-    {@const { start, end, pad_top, pad_bottom } = col_windows[col_idx]}
-    {@const visible_items = can_virtualize ? col.slice(start, end) : col}
+    {@const col_window = col_windows?.[col_idx]}
+    {@const visible_items = col_window
+      ? col.slice(col_window.start, col_window.end)
+      : col}
     <div
       {...column_props}
       class={[`col`, `col-${col_idx}`, column_props.class]}
@@ -343,8 +340,8 @@
       style:min-width="0"
       style:gap="{gap}px"
       style:max-width="{max_col_width}px"
-      style:padding-top={can_virtualize ? `${pad_top}px` : undefined}
-      style:padding-bottom={can_virtualize ? `${pad_bottom}px` : undefined}
+      style:padding-top={col_window && `${col_window.pad_top}px`}
+      style:padding-bottom={col_window && `${col_window.pad_bottom}px`}
     >
       <!-- FLIP animations don't work well with virtualization. Branch on the prop, not on
       can_virtualize: that flips once the height is measured and would remount every card. -->

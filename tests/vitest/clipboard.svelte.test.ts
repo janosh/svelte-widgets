@@ -4,7 +4,9 @@ import {
   type CopyAnchor,
 } from '#lib/browser/index.ts'
 import { flushSync } from 'svelte'
-import { afterAll, afterEach, beforeEach, expect, test, vi } from 'vite-plus/test'
+import { beforeEach, expect, test, vi } from 'vite-plus/test'
+import { create_element, stub_props } from './index'
+import { stub_modal_dialog } from './shortcuts.test-utils'
 
 // happy-dom has no navigator.clipboard, so writeText is a spy. Timers are faked to keep
 // the feedback window assertions exact rather than sleeping through them.
@@ -16,9 +18,6 @@ beforeEach(() => {
   write_text.mockResolvedValue(undefined)
   vi.useFakeTimers()
 })
-afterEach(() => vi.restoreAllMocks())
-// the stub is file-wide, so it can only go once every test is done
-afterAll(() => vi.unstubAllGlobals())
 
 test(`copy writes the text and flags the key for the feedback window`, async () => {
   const { copied, copy } = create_clipboard_feedback(1000)
@@ -116,10 +115,12 @@ const element_at = (rect: DOMRect, parent: Element = document.body) => {
 // centered above a point 10px over the viewport's bottom edge (toast stubbed 0x0, offset 6)
 const bottom_center = [`${innerWidth / 2}px`, `${innerHeight - 16}px`]
 
+const beside = () => element_at(new DOMRect(30, 50, 70, 20))
+
 // Right of the anchor and vertically centered, or left of it where the viewport's right edge
 // leaves no room; a detached or page-level anchor falls back to the viewport's bottom center
 test.each<[string, () => CopyAnchor | undefined, [number, number], string[]]>([
-  [`element`, () => element_at(new DOMRect(30, 50, 70, 20)), [0, 0], [`106px`, `60px`]],
+  [`element`, beside, [0, 0], [`106px`, `60px`]],
   [
     `element at the right edge`,
     () => element_at(new DOMRect(950, 50, 60, 20)),
@@ -130,7 +131,7 @@ test.each<[string, () => CopyAnchor | undefined, [number, number], string[]]>([
   [
     `focused element (default)`,
     () => {
-      element_at(new DOMRect(30, 50, 70, 20)).focus()
+      beside().focus()
       return undefined
     },
     [0, 0],
@@ -189,27 +190,20 @@ test(`copy_text announces through a live region and restarts the fade`, async ()
 // activeElement stops at a shadow host; the default anchor and modal lookup use the
 // element focused inside it, and a custom write replaces the clipboard write
 test(`copy_text defaults to the focus inside open shadow roots`, async () => {
-  const dialog = document.createElement(`dialog`)
-  const shadow_host = document.createElement(`div`)
-  document.body.append(shadow_host)
+  const shadow_host = create_element()
   const shadow = shadow_host.attachShadow({ mode: `open` })
+  const dialog = document.createElement(`dialog`)
   shadow.append(dialog)
-  const inner = element_at(new DOMRect(30, 50, 70, 20), dialog)
-  vi.spyOn(Element.prototype, `closest`).mockImplementation(function (this: Element) {
-    return dialog.contains(this) ? dialog : null
+  stub_modal_dialog(dialog)
+  stub_props(shadow, {
+    activeElement: element_at(new DOMRect(30, 50, 70, 20), dialog),
   })
-  Object.defineProperty(shadow, `activeElement`, { value: inner, configurable: true })
-  Object.defineProperty(document, `activeElement`, {
-    value: shadow_host,
-    configurable: true,
-  })
+  stub_props(document, { activeElement: shadow_host })
   const write = vi.fn(async () => {})
   expect(await copy_text(`x`, { write })).toBe(true)
   expect([write.mock.calls, write_text.mock.calls.length]).toEqual([[[`x`]], 0])
   const shadow_toast = dialog.querySelector<HTMLElement>(`.copy-toast`)
   expect(shadow_toast?.style.left).toBe(`106px`)
-  Reflect.deleteProperty(document, `activeElement`)
-  shadow_host.remove()
 })
 
 test(`copy_text resolves false, says so and hands on_error the failure`, async () => {
@@ -244,18 +238,7 @@ test(`copy_text confirms only after the write, and the newest copy wins`, async 
 // a modal dialog makes the page outside it inert, so the toast moves in, also for a point
 // anchor (a canvas inside the dialog); a non-modal dialog leaves it on the page
 test(`copy_text hosts the toast in the modal dialog holding the anchor or focus`, async () => {
-  const dialog = document.createElement(`dialog`)
-  document.body.append(dialog)
-  let modal = true
-  // happy-dom has no :modal
-  const closest = Element.prototype.closest
-  vi.spyOn(Element.prototype, `closest`).mockImplementation(function (
-    this: Element,
-    selector,
-  ) {
-    if (selector !== `dialog:modal`) return closest.call(this, selector)
-    return modal && dialog.contains(this) ? dialog : null
-  })
+  const dialog = stub_modal_dialog()
   const in_dialog = () => element_at(new DOMRect(0, 0, 10, 10), dialog)
   await copy_text(`x`, { anchor: in_dialog() })
   expect(toast()?.parentElement).toBe(dialog)
@@ -270,11 +253,10 @@ test(`copy_text hosts the toast in the modal dialog holding the anchor or focus`
   shadow_host.attachShadow({ mode: `open` }).append(in_shadow)
   await copy_text(`s`, { anchor: in_shadow })
   expect([toast()?.parentElement, live()?.parentElement]).toEqual([dialog, dialog])
-  modal = false
+  vi.restoreAllMocks() // no longer modal
   await copy_text(`w`, { anchor: in_dialog() })
   expect([toast()?.parentElement, live()?.parentElement]).toEqual([
     document.body,
     document.body,
   ])
-  dialog.remove()
 })

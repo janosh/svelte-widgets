@@ -33,9 +33,6 @@ const stub_animation_frames = () => {
     .spyOn(globalThis, `cancelAnimationFrame`)
     .mockImplementation(() => {})
   const performance_now = vi.spyOn(performance, `now`).mockReturnValue(0)
-  onTestFinished(() => {
-    vi.restoreAllMocks()
-  })
   const run_frame = (timestamp: number) => {
     const callback = callbacks.shift()
     if (!callback) throw new Error(`Missing animation frame callback`)
@@ -61,7 +58,7 @@ function make_player(overrides: Partial<Host> = {}, after_end?: () => void) {
   const set_index = vi.fn((index: number) => {
     host.index = index
   })
-  let player!: ReturnType<typeof create_sequence_player>
+  let player!: Player
   const destroy = $effect.root(() => {
     player = create_sequence_player({
       get count() {
@@ -273,10 +270,7 @@ describe(`create_sequence_player`, () => {
     [{ fps: 5, fps_range: [2.04, 2.06] }, 2.04, [2.04, 2.04]], // no grid point inside
     [{ fps: 7.26, fps_range: [0.3, 300], fps_step: 0.5 }, 7.5, [0.5, 300]], // custom grid
   ] as const)(`normalizes host fps %j to %s with limits %j`, (overrides, fps, limits) => {
-    const { host, player } = make_player({
-      ...overrides,
-      fps_range: [...overrides.fps_range],
-    })
+    const { host, player } = make_player(overrides)
     expect(player.fps).toBeCloseTo(fps, 10)
     expect(host.fps).toBeCloseTo(fps, 10) // written back so the bound value is valid
     expect(player.fps_limits.map((lim) => Number(lim.toFixed(10)))).toEqual(limits)
@@ -413,16 +407,20 @@ describe(`SequenceControls`, () => {
       if (was_playing) player.play()
       const on_index_input = vi.fn()
       mount_controls(player, { on_index_input })
-      const [previous, play, next] = document.querySelectorAll(`.nav-section button`)
+      const buttons = [...document.querySelectorAll(`.nav-section button`)]
+      const [, play, next] = buttons
       // stepping is locked while playing; the play button names the action it performs
-      for (const btn of [previous, next])
-        expect(btn.hasAttribute(`disabled`)).toBe(was_playing)
+      expect(buttons.map((btn) => btn.hasAttribute(`disabled`))).toEqual([
+        was_playing,
+        false,
+        was_playing,
+      ])
       expect(play.getAttribute(`aria-label`)).toBe(was_playing ? `Pause` : `Play`)
       // SVG glyphs: ⏮ ▶ ⏸ ⏭ text sits at a font-dependent height off the button's center
       const icons = [SkipPrevious, was_playing ? Pause : Play, SkipNext]
-      expect(
-        [previous, play, next].map((btn) => btn.querySelector(`path`)?.getAttribute(`d`)),
-      ).toEqual(icons.map((icon) => icon.d))
+      expect(buttons.map((btn) => btn.querySelector(`path`)?.getAttribute(`d`))).toEqual(
+        icons.map((icon) => icon.d),
+      )
       // titles name the keys handle_keydown binds
       const shortcuts = [play, next].map((btn) => btn.getAttribute(`aria-keyshortcuts`))
       expect(shortcuts).toEqual([`Space`, `ArrowRight`])
@@ -523,6 +521,7 @@ describe(`SequenceControls`, () => {
       },
     ],
   ])(`labels %j name every control`, async (labels, expected) => {
+    vi.useFakeTimers()
     const { player } = make_player({ index: 1 })
     mount_controls(player, { item_name: `frame`, labels })
     const [previous, play, next] = document.querySelectorAll(`.nav-section button`)

@@ -13,8 +13,11 @@ describe(`file_drop`, () => {
   }
   const file = (name: string, type = ``) => new File([``], name, { type })
   const files_of = (...names: string[]) => data_transfer(names.map((name) => file(name)))
-  const drop = (node: HTMLElement, transfer: DataTransfer) =>
+  // the returned promise resolves once the drop's files (unless delayed) were delivered
+  const drop = (node: HTMLElement, transfer: DataTransfer) => {
     node.dispatchEvent(drag_event(`drop`, transfer))
+    return next_task()
+  }
   // dispatches a full drag gesture and returns which events were default-prevented
   const drag_through = (node: HTMLElement, transfer: DataTransfer) =>
     [`dragenter`, `dragover`, `dragleave`, `drop`].map((type) => {
@@ -24,14 +27,12 @@ describe(`file_drop`, () => {
     })
   const pending_until_aborted = (signal: AbortSignal) =>
     new Promise<void>((_resolve, reject) => {
-      signal.addEventListener(
-        `abort`,
-        () => reject(new DOMException(`Drop superseded`, `AbortError`)),
-        { once: true },
-      )
+      signal.addEventListener(`abort`, () => reject(signal.reason as Error))
     })
   const aborted_calls = (on_files: ReturnType<typeof vi.fn>) =>
     on_files.mock.calls.map(([, signal]) => (signal as AbortSignal).aborted)
+  const names_of = (on_files: ReturnType<typeof vi.fn>) =>
+    on_files.mock.calls.map(([dropped]) => (dropped as File[]).map(({ name }) => name))
   const active_calls = (on_drag_active: ReturnType<typeof vi.fn>) =>
     on_drag_active.mock.calls.map(([active]) => active)
   // a directory-style drop whose single file entry reads through `read_file`
@@ -83,14 +84,8 @@ describe(`file_drop`, () => {
 
     node.dispatchEvent(drag_event(`dragleave`, transfer))
     expect(node.hasAttribute(`data-drag-active`)).toBe(true)
-    drop(node, transfer)
-
-    await vi.waitFor(() => expect(on_files).toHaveBeenCalledOnce())
-    expect(on_files.mock.calls[0][0].map((dropped: File) => dropped.name)).toEqual([
-      `one.TXT`,
-      `photo.webp`,
-      `notes.bin`,
-    ])
+    await drop(node, transfer)
+    expect(names_of(on_files)).toEqual([[`one.TXT`, `photo.webp`, `notes.bin`]])
     expect(node.hasAttribute(`data-drag-active`)).toBe(false)
     expect(active_calls(on_drag_active)).toEqual([true, false])
   })
@@ -107,14 +102,10 @@ describe(`file_drop`, () => {
     ],
     [`a drop with no accepted file is ignored`, [file(`notes.txt`, `text/plain`)], []],
   ])(`%s`, async (_description, files, expected_calls) => {
-    const on_files = vi.fn<(files: File[]) => void>()
+    const on_files = vi.fn()
     const { node } = attach_file_drop({ accept: `image/*`, on_files })
-
-    drop(node, data_transfer(files))
-    await next_task()
-    expect(
-      on_files.mock.calls.map(([accepted]) => accepted.map(({ name }) => name)),
-    ).toEqual(expected_calls)
+    await drop(node, data_transfer(files))
+    expect(names_of(on_files)).toEqual(expected_calls)
   })
 
   it(`ignores stale expansion and aborts superseded callbacks and cleanup`, async () => {
@@ -125,25 +116,20 @@ describe(`file_drop`, () => {
     const { node, cleanup } = attach_file_drop({ accept: `.txt`, on_files, on_error })
     const first = delayed_transfer(`first.txt`)
 
-    drop(node, first.transfer)
-    drop(node, files_of(`second.txt`))
-    await vi.waitFor(() => expect(on_files).toHaveBeenCalledOnce())
-    expect(on_files.mock.calls[0][0].map(({ name }) => name)).toEqual([`second.txt`])
-
+    void drop(node, first.transfer)
+    await drop(node, files_of(`second.txt`))
+    expect(names_of(on_files)).toEqual([[`second.txt`]])
     first.resolve()
     await next_task()
     expect(on_files).toHaveBeenCalledOnce()
 
-    drop(node, files_of(`rejected.png`))
-    await next_task()
+    await drop(node, files_of(`rejected.png`))
     expect(aborted_calls(on_files)).toEqual([false])
-
-    drop(node, files_of(`third.txt`))
-    await vi.waitFor(() => expect(on_files).toHaveBeenCalledTimes(2))
+    await drop(node, files_of(`third.txt`))
     expect(aborted_calls(on_files)).toEqual([true, false])
 
     const after_cleanup = delayed_transfer(`after-cleanup.txt`)
-    drop(node, after_cleanup.transfer)
+    void drop(node, after_cleanup.transfer)
     cleanup?.()
     after_cleanup.resolve()
     await next_task()
@@ -162,14 +148,14 @@ describe(`file_drop`, () => {
     const { node, cleanup } = attach_file_drop({ queue: true, on_files })
     const first = delayed_transfer(`first.txt`)
 
-    drop(node, first.transfer)
-    drop(node, files_of(`second.txt`))
-    await next_task()
+    void drop(node, first.transfer)
+    await drop(node, files_of(`second.txt`))
     expect(order).toEqual([]) // the second drop waits for the first's folder expansion
     first.resolve()
-    await vi.waitFor(() => expect(order).toEqual([`start first.txt`]))
+    await next_task()
+    expect(order).toEqual([`start first.txt`])
     first_done.resolve(undefined)
-    await vi.waitFor(() => expect(order).toHaveLength(4))
+    await next_task()
     expect(order).toEqual([
       `start first.txt`,
       `end first.txt`,
@@ -179,7 +165,7 @@ describe(`file_drop`, () => {
     expect(aborted_calls(on_files)).toEqual([false, false])
 
     const after_cleanup = delayed_transfer(`after-cleanup.txt`)
-    drop(node, after_cleanup.transfer)
+    void drop(node, after_cleanup.transfer)
     cleanup?.()
     after_cleanup.resolve()
     await next_task()
@@ -195,34 +181,27 @@ describe(`file_drop`, () => {
     )
     const { node } = attach_file_drop({ on_files, on_error: vi.fn() })
 
-    drop(node, files_of(`first.txt`))
-    await vi.waitFor(() => expect(on_files).toHaveBeenCalledOnce())
-    drop(node, files_of(`second.txt`))
-    await vi.waitFor(() => expect(on_files).toHaveBeenCalledTimes(2))
+    await drop(node, files_of(`first.txt`))
+    await drop(node, files_of(`second.txt`))
     // the first handler ignores its abort signal and resolves after being superseded
     first_result.resolve(undefined)
     await next_task()
-    drop(node, files_of(`third.txt`))
-    await vi.waitFor(() => expect(on_files).toHaveBeenCalledTimes(3))
+    await drop(node, files_of(`third.txt`))
     expect(aborted_calls(on_files)).toEqual([true, true, false])
   })
 
   it(`stops delivery when aborting the previous callback destroys the attachment`, async () => {
-    let cleanup: (() => void) | undefined
     const on_files = vi.fn((_files: File[], signal: AbortSignal) => {
       if (on_files.mock.calls.length === 1) {
-        signal.addEventListener(`abort`, () => cleanup?.(), { once: true })
+        signal.addEventListener(`abort`, () => attached.cleanup?.())
       }
       return pending_until_aborted(signal)
     })
     const attached = attach_file_drop({ on_files })
-    cleanup = attached.cleanup || undefined
 
-    drop(attached.node, files_of(`first.txt`))
-    await vi.waitFor(() => expect(on_files).toHaveBeenCalledOnce())
-    drop(attached.node, files_of(`second.txt`))
-    await next_task()
-    expect(on_files).toHaveBeenCalledOnce()
+    await drop(attached.node, files_of(`first.txt`))
+    await drop(attached.node, files_of(`second.txt`))
+    expect(names_of(on_files)).toEqual([[`first.txt`]])
   })
 
   it.each([false, true])(
@@ -232,12 +211,11 @@ describe(`file_drop`, () => {
       const [on_files, on_error] = [vi.fn(), vi.fn()]
       const { node } = attach_file_drop({ multiple: true, on_files, on_error })
       let fail_entry: ErrorCallback | undefined
-      drop(
-        node,
-        entry_transfer(`broken.txt`, (_on_file, on_fail) => void (fail_entry = on_fail)),
-      )
-      if (superseded) drop(node, files_of(`fresh.txt`))
-      await next_task()
+      const broken = entry_transfer(`broken.txt`, (_on_file, on_fail) => {
+        fail_entry = on_fail
+      })
+      await drop(node, broken)
+      if (superseded) await drop(node, files_of(`fresh.txt`))
       fail_entry?.(failure)
       await next_task()
       expect(on_error.mock.calls).toEqual(superseded ? [] : [[failure]])
@@ -247,43 +225,32 @@ describe(`file_drop`, () => {
 
   // dropEffect none stops a browser from firing drop at all, so a drop reaching a disabled
   // zone came through an enabled ancestor zone, which must still get it
-  it(`disabled mode shows no-drop, never activates, and leaves the drop to ancestors`, () => {
+  it(`disabled shows no-drop and leaves the drop to ancestors, until a getter enables it mid-drag`, async () => {
     const [on_files, on_drag_active] = [vi.fn(), vi.fn()]
-    const { node, cleanup } = attach_file_drop({
-      disabled: true,
-      on_files,
-      on_drag_active,
-    })
-    const transfer = data_transfer([file(`ignored.txt`, `text/plain`)])
-    expect(drag_through(node, transfer)).toEqual([true, true, false, false])
-    expect(cleanup).toBeTypeOf(`function`)
-    expect(transfer.dropEffect).toBe(`none`)
-    expect(node.hasAttribute(`data-drag-active`)).toBe(false)
-    expect(on_drag_active).not.toHaveBeenCalled()
-    expect(on_files).not.toHaveBeenCalled()
-  })
-
-  // a dragenter counted while disabled keeps the depth balanced once a getter enables it
-  it(`disabled is read per event, so a getter toggles it mid-drag`, async () => {
-    const on_files = vi.fn()
     let disabled = true
     const { node } = attach_file_drop({
       get disabled() {
         return disabled
       },
       on_files,
+      on_drag_active,
     })
     const transfer = files_of(`file.txt`)
-    drag_through(node, transfer)
+    expect(drag_through(node, transfer)).toEqual([true, true, false, false])
+    expect(transfer.dropEffect).toBe(`none`)
+    // this dragenter counts too, keeping the depth balanced once enabled
+    node.dispatchEvent(drag_event(`dragenter`, transfer))
     await next_task()
+    expect(node.hasAttribute(`data-drag-active`)).toBe(false)
+    expect(on_drag_active).not.toHaveBeenCalled()
     expect(on_files).not.toHaveBeenCalled()
-    node.dispatchEvent(drag_event(`dragenter`, transfer)) // pointer enters while disabled
+
     disabled = false
     node.dispatchEvent(drag_event(`dragenter`, transfer)) // into a child
     node.dispatchEvent(drag_event(`dragleave`, transfer)) // out of the zone's own box
     expect(node.hasAttribute(`data-drag-active`)).toBe(true)
-    drop(node, transfer)
-    await vi.waitFor(() => expect(on_files).toHaveBeenCalledOnce())
+    await drop(node, transfer)
+    expect(on_files).toHaveBeenCalledOnce()
   })
 
   // a link drag carries no files; one that also carries files (an image dragged off a page)
@@ -306,16 +273,8 @@ describe(`file_drop`, () => {
     expect(drag_through(node, link_transfer(files))).toEqual([true, true, false, true])
     await next_task()
     expect(on_urls.mock.calls.map(([urls]) => urls)).toEqual(url_calls)
-    expect(
-      on_files.mock.calls.map(([dropped]) => dropped.map(({ name }: File) => name)),
-    ).toEqual(file_calls)
+    expect(names_of(on_files)).toEqual(file_calls)
     expect(on_error).not.toHaveBeenCalled()
-  })
-
-  it(`without on_urls a link drag keeps its native behavior`, () => {
-    const on_files = vi.fn()
-    const { node } = attach_file_drop({ on_files })
-    expect(drag_through(node, link_transfer())).toEqual([false, false, false, false])
   })
 
   // e.g. a pane reordering its own items, or a capture handler claiming a drop for itself
@@ -358,8 +317,7 @@ describe(`file_drop`, () => {
     const transfer = files_of(`file.txt`)
     inner.dispatchEvent(drag_event(`dragover`, transfer))
     expect(transfer.dropEffect).toBe(`copy`)
-    drop(inner, transfer)
-    await next_task()
+    await drop(inner, transfer)
     expect([inner_files.mock.calls.length, outer_files.mock.calls.length]).toEqual(
       expected,
     )
@@ -386,22 +344,20 @@ describe(`file_drop`, () => {
   // files and items for browsers that omit `Files` from types
   it.each([
     [`a text drag`, false, [`text/plain`], [], [{ kind: `string` }], []],
+    [`a link drag without on_urls`, false, [`text/uri-list`], [], [], []],
     [`files without a Files type`, true, [], [file(`a.txt`)], [], [[`a.txt`]]],
     // a file item yielding no File is detected but delivers nothing
     [`file items without a Files type`, true, [], [], [{ kind: `file` }], []],
   ])(
     `%s is handled as a file drag: %s`,
     async (_label, handled, types, files, items, delivered) => {
-      const on_files = vi.fn<FileDropOptions[`on_files`]>()
-      const [on_drag_active, on_error] = [vi.fn(), vi.fn()]
+      const [on_files, on_drag_active, on_error] = [vi.fn(), vi.fn(), vi.fn()]
       const { node } = attach_file_drop({ on_files, on_drag_active, on_error })
       const transfer = { types, files, items } as unknown as DataTransfer
       expect(drag_through(node, transfer)).toEqual([handled, handled, false, handled])
       await next_task()
       expect(active_calls(on_drag_active)).toEqual(handled ? [true, false] : [])
-      expect(
-        on_files.mock.calls.map(([dropped]) => dropped.map(({ name }) => name)),
-      ).toEqual(delivered)
+      expect(names_of(on_files)).toEqual(delivered)
       expect(on_error).not.toHaveBeenCalled()
     },
   )
@@ -428,8 +384,8 @@ describe(`file_drop`, () => {
     }
     const { node } = attach_file_drop({ on_files, on_error })
 
-    drop(node, files_of(`file.txt`))
-    await vi.waitFor(() => expect(report_error).toHaveBeenCalledExactlyOnceWith(reported))
+    await drop(node, files_of(`file.txt`))
+    expect(report_error).toHaveBeenCalledExactlyOnceWith(reported)
   })
 
   it(`cleanup removes handlers, resets state, and restores the prior data attribute`, () => {

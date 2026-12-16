@@ -26,15 +26,12 @@ describe(`ColumnPicker`, () => {
     menu()?.dispatchEvent(
       Object.assign(new Event(`beforetoggle`), { newState: `closed` }),
     )
-  const checkbox_states = () =>
-    Array.from(
-      document.querySelectorAll<HTMLInputElement>(`input[type="checkbox"]`),
-      (checkbox) => checkbox.checked,
-    )
-  const toggle_texts = () =>
-    [...document.querySelectorAll(`.toggle-label`)].map((label) =>
-      label.textContent?.trim(),
-    )
+  const checkboxes = () => [
+    ...document.querySelectorAll<HTMLInputElement>(`input[type="checkbox"]`),
+  ]
+  const checkbox_states = () => checkboxes().map((checkbox) => checkbox.checked)
+  const toggles = () => [...document.querySelectorAll<HTMLElement>(`.toggle-label`)]
+  const toggle_texts = () => toggles().map((label) => label.textContent?.trim())
   const search = (text: string) =>
     fire_input(
       doc_query<HTMLInputElement>(`input[aria-label="Search columns"]`),
@@ -303,18 +300,13 @@ describe(`ColumnPicker`, () => {
     ]
 
     test.each([false, true])(`toggles a section from collapsed=%s`, async (collapsed) => {
-      const state = $state({ collapsed_groups: collapsed ? [`G1`] : [] })
-      render(ColumnPicker, {
+      const state = $state<Props>({
         columns: two_groups,
         open: true,
         slide_ms: 0, // the mocked Element.animate never finishes a real outro
-        get collapsed_groups() {
-          return state.collapsed_groups
-        },
-        set collapsed_groups(groups: string[]) {
-          state.collapsed_groups = groups
-        },
+        collapsed_groups: collapsed ? [`G1`] : [],
       })
+      render(ColumnPicker, state)
       const headers = document.querySelectorAll<HTMLElement>(`.section-header`)
       expect(headers[1].getAttribute(`aria-expanded`)).toBe(`true`)
       for (const expected of [!collapsed, collapsed]) {
@@ -330,43 +322,31 @@ describe(`ColumnPicker`, () => {
   })
 
   describe(`column layout`, () => {
-    test.each([
-      [1, 1],
-      [2, 2],
-      [20, 2],
-      [21, 3],
-      [31, 3], // capped at three columns
-    ])(`lays out %i items in %i columns`, (count, expected) => {
-      mount_menu(make_many_columns(count))
+    test.each<[number, Partial<Props>, number, boolean]>([
+      [1, {}, 1, false],
+      [2, {}, 2, false],
+      [20, {}, 2, false],
+      [21, {}, 3, true], // past the search threshold too
+      [31, {}, 3, true], // capped at three columns
+      [1, { search_threshold: 0 }, 1, true],
+      [18, { max_grid_columns: 5, max_grid_rows: 4 }, 5, false],
+    ])(`lays out %i items with %o in %i columns`, (count, props, n_cols, has_search) => {
+      mount_menu(make_many_columns(count), props)
       expect(checkbox_states()).toHaveLength(count) // one toggle per column
       expect(doc_query(`.column-items`).style.gridTemplateColumns).toBe(
-        `repeat(${expected}, max-content)`,
+        `repeat(${n_cols}, max-content)`,
       )
       expect(document.querySelector(`input[aria-label="Search columns"]`) !== null).toBe(
-        count > 20,
+        has_search,
       )
-    })
-
-    test.each([
-      [{ search_threshold: 0 }, 1, true, `repeat(1, max-content)`],
-      [{ max_grid_columns: 5, max_grid_rows: 4 }, 18, false, `repeat(5, max-content)`],
-    ])(`honours layout props %o`, (props, count, has_search, template) => {
-      mount_menu(make_many_columns(count), props)
-      expect(document.querySelector(`.column-search`) !== null).toBe(has_search)
-      expect(doc_query(`.column-items`).style.gridTemplateColumns).toBe(template)
     })
 
     test(`sizes grouped sections independently`, () => {
-      const grouped = (
-        [
-          [`Small`, 8],
-          [`Large`, 21],
-        ] as const
-      ).flatMap(([group, count]) =>
+      const grouped = [8, 21].flatMap((count) =>
         make_many_columns(count).map((col) => ({
           ...col,
-          id: `${group}_${col.id}`,
-          group,
+          id: `${count}_${col.id}`,
+          group: `${count} columns`,
         })),
       )
       mount_menu(grouped)
@@ -388,36 +368,24 @@ describe(`ColumnPicker`, () => {
       ]
       mount_menu(columns)
 
-      const checkboxes =
-        document.querySelectorAll<HTMLInputElement>(`input[type="checkbox"]`)
-      const labels = [...document.querySelectorAll(`.toggle-label`)]
-
-      expect([...checkboxes].map((box) => box.disabled)).toEqual([false, true])
-      expect(labels.map((node) => node.classList.contains(`disabled`))).toEqual([
+      const [, box] = checkboxes()
+      expect(checkboxes().map(({ disabled }) => disabled)).toEqual([false, true])
+      expect(toggles().map((node) => node.classList.contains(`disabled`))).toEqual([
         false,
         true,
       ])
-      expect(checkboxes[1].checked).toBe(true)
-      await click(checkboxes[1])
-      expect(checkboxes[1].checked).toBe(true)
+      expect(box.checked).toBe(true)
+      await click(box)
+      expect(box.checked).toBe(true)
       expect(columns[1].visible).toBe(visible)
     },
   )
 
   describe(`Reset functionality`, () => {
-    const mount_bound_menu = (initial: TableColumn[] = make_columns().slice(0, 2)) => {
-      let columns = $state.raw(initial)
-      const props = {
-        open: true,
-        get columns() {
-          return columns
-        },
-        set columns(value: TableColumn[]) {
-          columns = value
-        },
-      }
-      render(ColumnPicker, props)
-      return props
+    const mount_bound_menu = (columns = make_columns().slice(0, 2)) => {
+      const state = $state<Props>({ columns, open: true })
+      render(ColumnPicker, state)
+      return state
     }
     const global_reset = () =>
       document.querySelector<HTMLElement>(`.column-picker > .reset-btn`)
@@ -469,8 +437,7 @@ describe(`ColumnPicker`, () => {
           on_toggle.mock.calls.map(([column, visible]) => [column.id, visible])
         mount_menu(columns, { on_toggle })
         expect(global_reset()).toBeNull()
-        const labels = document.querySelectorAll<HTMLElement>(`.toggle-label`)
-        for (const idx of toggle) labels[idx].click()
+        for (const idx of toggle) toggles()[idx].click()
         await tick()
         expect(checkbox_states()).toEqual(changed)
         expect(calls()).toEqual(toggle.map((idx) => [columns[idx].id, changed[idx]]))
@@ -486,21 +453,17 @@ describe(`ColumnPicker`, () => {
     // resnapshot defaults and strand the shown column with no way back to hidden.
     test(`keeps the reset baseline when only column order changes`, async () => {
       const state = mount_bound_menu()
-      const col2_checked = () =>
-        [...document.querySelectorAll<HTMLLabelElement>(`.toggle-label`)]
-          .find((label) => label.textContent?.includes(`Column 2`))
-          ?.querySelector(`input`)?.checked
-
-      await click(document.querySelectorAll<HTMLElement>(`.toggle-label`)[1]) // show col2
-      expect(col2_checked()).toBe(true)
+      await click(toggles()[1]) // show col2
+      expect(checkbox_states()).toEqual([true, true])
       expect(global_reset()).not.toBeNull()
 
       state.columns = state.columns.toReversed()
       await tick()
+      expect(toggle_texts()).toEqual([`Column 2`, `Column 1`])
       expect(global_reset(), `a reorder must not become the new baseline`).not.toBeNull()
 
       await click(global_reset())
-      expect(col2_checked()).toBe(false)
+      expect(checkbox_states()).toEqual([false, true])
     })
 
     test(`resnapshots defaults when same IDs receive new source visibility`, async () => {
@@ -548,13 +511,12 @@ describe(`ColumnPicker`, () => {
       ])
       const section_btns = () =>
         document.querySelectorAll<HTMLElement>(`.section-header-row .reset-btn`)
-      const labels = () => document.querySelectorAll<HTMLElement>(`.toggle-label`)
       expect(section_btns()).toHaveLength(0)
 
-      await click(labels()[0]) // only G1 differs from defaults now
+      await click(toggles()[0]) // only G1 differs from defaults now
       expect(section_btns()).toHaveLength(1)
 
-      await click(labels()[1])
+      await click(toggles()[1])
       expect(section_btns()).toHaveLength(2)
       expect(checkbox_states()).toEqual([false, false])
 

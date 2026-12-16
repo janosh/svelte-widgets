@@ -119,48 +119,53 @@ describe(`CellSelection`, () => {
 })
 
 describe(`cell_range_select`, () => {
-  // 3x3 grid of data-row/data-col cells inside an attached container
-  const make_grid = () => {
+  // an attached 3x3 grid of data-row/data-col cells with its own selection
+  const make_grid = async (options?: Parameters<typeof cell_range_select>[1]) => {
     const grid = create_element()
     grid.innerHTML = Array.from(
       { length: 9 },
       (_unused, idx) =>
         `<span data-row="${Math.floor(idx / 3)}" data-col="${idx % 3}">${idx}</span>`,
     ).join(``)
-    const cell = (row: number, col: number) =>
-      grid.querySelector<HTMLElement>(`[data-row="${row}"][data-col="${col}"]`)
-    return { grid, cell }
+    const cell = (row: number, col: number) => {
+      const found = grid.querySelector<HTMLElement>(
+        `[data-row="${row}"][data-col="${col}"]`,
+      )
+      if (!found) throw new Error(`missing cell ${row}, ${col}`)
+      return found
+    }
+    const selection = new CellSelection()
+    const detach = cell_range_select(selection, options)(grid)
+    await tick() // svelte/events attaches pointer listeners a microtask later
+    return { grid, cell, selection, detach }
   }
-  const pointer = (target: Element | null | undefined, type: string, init = {}) =>
-    target?.dispatchEvent(new PointerEvent(type, { bubbles: true, button: 0, ...init }))
+  const pointer = (target: Element, type: string, init = {}) =>
+    target.dispatchEvent(new PointerEvent(type, { bubbles: true, button: 0, ...init }))
+  const drag = (from: Element, to: Element, init = {}, release_on = to) => {
+    pointer(from, `pointerdown`, init)
+    pointer(to, `pointermove`, { buttons: 1, ...init })
+    pointer(release_on, `pointerup`, init)
+  }
 
   test(`drags select cells, swallow the release click, and outside presses clear`, async () => {
-    const { grid, cell } = make_grid()
-    const selection = new CellSelection()
-    const detach = cell_range_select(selection)(grid)
-    await tick() // svelte/events attaches pointer listeners a microtask later
+    const { grid, cell, selection, detach } = await make_grid()
     const on_click = vi.fn()
     grid.addEventListener(`click`, on_click)
-    const drag = (from: Element | null, to: Element | null, init = {}) => {
-      pointer(from, `pointerdown`, init)
-      pointer(to, `pointermove`, { buttons: 1 })
-      pointer(to, `pointerup`)
-    }
 
     drag(cell(0, 0), cell(1, 1))
     expect(selection.size).toBe(4)
     const click = new MouseEvent(`click`, { bubbles: true, cancelable: true })
-    cell(1, 1)?.dispatchEvent(click)
+    cell(1, 1).dispatchEvent(click)
     expect(on_click).not.toHaveBeenCalled() // the click ending a drag is swallowed
     expect(click.defaultPrevented).toBe(true) // so is a link's navigation
-    cell(1, 1)?.click()
+    cell(1, 1).click()
     expect(on_click).toHaveBeenCalledOnce()
 
     // a drag released without a click must not swallow the next press's click
     drag(cell(0, 0), cell(0, 1))
     pointer(grid, `pointerdown`) // inside the node but off the cells: selection kept
     expect(selection.size).toBe(2)
-    cell(0, 0)?.click()
+    cell(0, 0).click()
     expect(on_click).toHaveBeenCalledTimes(2)
 
     drag(cell(2, 2), cell(2, 2), { shiftKey: true }) // additive
@@ -176,34 +181,28 @@ describe(`cell_range_select`, () => {
   // window listeners capture: controls that stop pointerdown (popovers, ColumnFilter) must
   // neither inherit a stale click guard nor hide an outside press
   test(`presses on controls that stop propagation still reset the guard and clear`, async () => {
-    const { grid, cell } = make_grid()
-    const stopper = (parent: HTMLElement) => {
+    const { grid, cell, selection } = await make_grid()
+    const [inner_btn, outer_btn] = [grid, document.body].map((parent) => {
       const wrapper = document.createElement(`span`)
-      wrapper.addEventListener(`pointerdown`, (event) => event.stopPropagation())
-      wrapper.addEventListener(`pointerup`, (event) => event.stopPropagation())
+      for (const type of [`pointerdown`, `pointerup`])
+        wrapper.addEventListener(type, (event) => event.stopPropagation())
       const button = document.createElement(`button`)
       wrapper.append(button)
       parent.append(wrapper)
       return button
-    }
-    const [inner_btn, outer_btn] = [stopper(grid), stopper(document.body)]
-    const selection = new CellSelection()
-    cell_range_select(selection)(grid)
-    await tick()
+    })
     const on_click = vi.fn()
     inner_btn.addEventListener(`click`, on_click)
 
-    pointer(cell(0, 0), `pointerdown`)
-    pointer(cell(0, 1), `pointermove`, { buttons: 1 })
-    pointer(document.body, `pointerup`) // released outside: no click reaches the node
+    // released outside: no click reaches the node
+    drag(cell(0, 0), cell(0, 1), {}, document.body)
     pointer(inner_btn, `pointerdown`)
     inner_btn.click()
     expect(on_click).toHaveBeenCalledOnce() // the funnel opens
     expect(selection.size).toBe(2)
 
-    pointer(cell(0, 0), `pointerdown`)
-    pointer(cell(0, 1), `pointermove`, { buttons: 1 })
-    pointer(inner_btn, `pointerup`) // a release that stops propagation still ends the drag
+    // a release that stops propagation still ends the drag
+    drag(cell(0, 0), cell(0, 1), {}, inner_btn)
     expect(selection.dragging).toBe(false)
     pointer(outer_btn, `pointerdown`)
     expect(selection.size).toBe(0)
@@ -212,16 +211,11 @@ describe(`cell_range_select`, () => {
   // window listeners see presses in a shadow tree on its host
   test(`a grid in a shadow root keeps its selection on presses inside it`, async () => {
     emulate_retargeting()
-    const { grid, cell } = make_grid()
+    const { grid, cell, selection } = await make_grid()
     const sibling = document.createElement(`span`)
     create_element().attachShadow({ mode: `open` }).append(grid, sibling)
-    const selection = new CellSelection()
-    cell_range_select(selection)(grid)
-    await tick()
     const composed = { composed: true }
-    pointer(cell(0, 0), `pointerdown`, composed)
-    pointer(cell(0, 1), `pointermove`, { buttons: 1, ...composed })
-    pointer(cell(0, 1), `pointerup`, composed)
+    drag(cell(0, 0), cell(0, 1), composed)
     pointer(grid, `pointerdown`, composed)
     expect(selection.size).toBe(2)
     pointer(sibling, `pointerdown`, composed)
@@ -229,10 +223,7 @@ describe(`cell_range_select`, () => {
   })
 
   test(`cancelled pointers end the drag, buttonless moves and touches don't select`, async () => {
-    const { grid, cell } = make_grid()
-    const selection = new CellSelection()
-    cell_range_select(selection)(grid)
-    await tick()
+    const { cell, selection } = await make_grid()
     pointer(cell(0, 0), `pointerdown`, { pointerType: `pen` })
     pointer(cell(0, 0), `pointercancel`, { pointerType: `pen` })
     expect(selection.dragging).toBe(false)
@@ -265,14 +256,11 @@ describe(`cell_range_select`, () => {
       target.dispatchEvent(event)
       return event
     }
-    const setup = async (options: Parameters<typeof cell_range_select>[1] = {}) => {
-      const { grid, cell } = make_grid()
-      const selection = new CellSelection()
-      cell_range_select(selection, options)(grid)
-      await tick()
-      pointer(cell(0, 1), `pointerdown`)
-      pointer(cell(1, 2), `pointermove`, { buttons: 1 })
-      pointer(cell(1, 2), `pointerup`)
+    const copied = (...args: Parameters<typeof copy>) =>
+      copy(...args).clipboardData?.getData(`text/plain`)
+    const setup = async (options?: Parameters<typeof cell_range_select>[1]) => {
+      const { grid, cell, selection } = await make_grid(options)
+      drag(cell(0, 1), cell(1, 2))
       return { grid, selection }
     }
     const cell_text = (row: number, col: number) => `${row}${col}`
@@ -309,36 +297,32 @@ describe(`cell_range_select`, () => {
     test.each([`document`, `body`])(
       `only the focused grid copies (copy on %s)`,
       async (on) => {
-        const focused = make_grid()
-        const focused_selection = new CellSelection()
         const on_focused_copy = vi.fn()
-        cell_range_select(focused_selection, {
+        const { selection: focused_selection, ...focused } = await make_grid({
           cell_text: (row, col) => `A${row}${col}`,
           on_copy: on_focused_copy,
-        })(focused.grid)
+        })
         const on_copy = vi.fn()
         const { grid, selection } = await setup({ cell_text, on_copy })
         const focus_cell = focused.cell(0, 0)
-        if (!focus_cell) throw new Error(`missing cell`)
         focus_cell.tabIndex = -1
         focus_cell.focus()
         focused_selection.step({ row: 0, col: 0 }, { row: 0, col: 1 }, true)
         expect([selection.size, focused_selection.size]).toEqual([4, 2])
 
-        const event = copy(on === `body` ? document.body : document)
-        expect(event.clipboardData?.getData(`text/plain`)).toBe(`A00\tA01`)
+        expect(copied(on === `body` ? document.body : document)).toBe(`A00\tA01`)
         expect(on_focused_copy).toHaveBeenCalledExactlyOnceWith(`A00\tA01`)
         expect(on_copy).not.toHaveBeenCalled()
         // with focus back on the page, the grid holding the only selection copies again
         focused_selection.clear()
         focus_cell.blur()
-        expect(copy().clipboardData?.getData(`text/plain`)).toBe(`01\t02\n11\t12`)
+        expect(copied()).toBe(`01\t02\n11\t12`)
         // so does a grid whose focused ancestor (tabindex=-1 wrapper) took the click
         const wrapper = create_element()
         wrapper.tabIndex = -1
         wrapper.append(grid)
         wrapper.focus()
-        expect(copy().clipboardData?.getData(`text/plain`)).toBe(`01\t02\n11\t12`)
+        expect(copied()).toBe(`01\t02\n11\t12`)
         // in a shadow root the document listener sees the host as both target and
         // activeElement, which contains neither grid
         const host = create_element()
@@ -346,23 +330,23 @@ describe(`cell_range_select`, () => {
         focused_selection.step({ row: 0, col: 0 }, { row: 0, col: 1 }, true)
         focus_cell.focus()
         on_copy.mockClear()
-        const shadow_event = on === `body` ? copy(document.body) : copy(focus_cell, host)
-        expect(shadow_event.clipboardData?.getData(`text/plain`)).toBe(`A00\tA01`)
+        const in_shadow = on === `body` ? copied(document.body) : copied(focus_cell, host)
+        expect(in_shadow).toBe(`A00\tA01`)
         expect(on_copy).not.toHaveBeenCalled()
         // focus in a nested shadow tree under a cell still picks that cell's grid
         const nested = document.createElement(`button`)
         focus_cell.attachShadow({ mode: `open` }).append(nested)
         nested.focus()
-        expect(copy(document.body).clipboardData?.getData(`text/plain`)).toBe(`A00\tA01`)
+        expect(copied(document.body)).toBe(`A00\tA01`)
         expect(on_copy).not.toHaveBeenCalled()
         wrapper.focus()
-        expect(copy().clipboardData?.getData(`text/plain`)).toBe(`01\t02\n11\t12`)
+        expect(copied()).toBe(`01\t02\n11\t12`)
         // and a focused shadow host whose shadow tree holds the grid
         const shadow_wrapper = create_element()
         shadow_wrapper.tabIndex = -1
         shadow_wrapper.attachShadow({ mode: `open` }).append(grid)
         shadow_wrapper.focus()
-        expect(copy().clipboardData?.getData(`text/plain`)).toBe(`01\t02\n11\t12`)
+        expect(copied()).toBe(`01\t02\n11\t12`)
       },
     )
 
@@ -374,23 +358,19 @@ describe(`cell_range_select`, () => {
       expect(copy().defaultPrevented).toBe(true)
 
       await setup() // no cell_text
-      const event = copy()
-      expect(event.defaultPrevented).toBe(false)
+      expect(copy().defaultPrevented).toBe(false)
     })
   })
 
   test(`ignores presses on interactive content, unindexed cells and cells outside the node`, async () => {
-    const { grid, cell } = make_grid()
+    const { grid, cell, selection } = await make_grid()
     const button = document.createElement(`button`)
-    cell(0, 0)?.append(button)
+    cell(0, 0).append(button)
     const outside = create_element(`span`)
     Object.assign(outside.dataset, { row: `0`, col: `0` })
     const unindexed = document.createElement(`span`)
     Object.assign(unindexed.dataset, { row: `header`, col: `0` })
     grid.append(unindexed)
-    const selection = new CellSelection()
-    cell_range_select(selection)(grid)
-    await tick()
     for (const target of [button, outside, unindexed]) pointer(target, `pointerdown`)
     expect(selection.size).toBe(0)
     pointer(cell(0, 0), `pointerdown`)
@@ -611,34 +591,35 @@ describe(`table exporters`, () => {
   })
 
   test(`escapes markdown backslashes, pipes and newlines and right-aligns numeric columns`, () => {
-    const [header, align, row_1, row_2, row_3] = table_to_text(matrix, `md`).split(`\n`)
-    expect(header).toBe(`| Name | a\\|b | Val |`)
-    expect(align).toBe(`| :--- | :--- | ---: |`)
-    expect(row_1).toBe(`| x, "q" | multi<br>line | 1 |`)
-    expect(row_2).toBe(`| 50% & $3_{} | ^~\\\\ | 2 |`)
-    expect(row_3).toBe(`| cr<br>line |  | 3 |`) // a bare CR ends a GFM line too
+    expect(table_to_text(matrix, `md`).split(`\n`)).toEqual([
+      `| Name | a\\|b | Val |`,
+      `| :--- | :--- | ---: |`,
+      `| x, "q" | multi<br>line | 1 |`,
+      `| 50% & $3_{} | ^~\\\\ | 2 |`,
+      `| cr<br>line |  | 3 |`, // a bare CR ends a GFM line too
+    ])
     // decoded escaped markup stays text: `<br>` must not become a live line break
     const markdown = table_to_text({ headers: [`<br> &lt;`], rows: [] }, `md`)
     expect(markdown.split(`\n`)).toEqual([`| &lt;br> &amp;lt; |`, `| :--- |`])
   })
 
   test(`escapes LaTeX specials once and builds a booktabs tabular`, () => {
-    const lines = table_to_text(matrix, `tex`).split(`\n`)
-    expect(lines[0]).toBe(`\\begin{tabular}{llr}`)
+    expect(table_to_text(matrix, `tex`).split(`\n`)).toEqual([
+      `\\begin{tabular}{llr}`,
+      `  \\toprule`,
+      `  Name & a\\textbar{}b & Val \\\\`,
+      `  \\midrule`,
+      // a line break inside a cell would end the paragraph mid-tabular
+      `  x, "q" & multi line & 1 \\\\`,
+      `  50\\% \\& \\$3\\_\\{\\} & \\textasciicircum{}\\textasciitilde{}\\textbackslash{} & 2 \\\\`,
+      `  cr line &  & 3 \\\\`,
+      `  \\bottomrule`,
+      `\\end{tabular}`,
+    ])
     // OT1 text mode prints bare | < > as an em dash, ¡ and ¿
-    expect(lines[2]).toBe(`  Name & a\\textbar{}b & Val \\\\`)
     expect(table_to_text({ headers: [`<b>\\{}`], rows: [] }, `tex`)).toContain(
       `  \\textless{}b\\textgreater{}\\textbackslash{}\\{\\} \\\\`,
     )
-    // a line break inside a cell would end the paragraph mid-tabular
-    expect([lines[4], lines[6]]).toEqual([
-      `  x, "q" & multi line & 1 \\\\`,
-      `  cr line &  & 3 \\\\`,
-    ])
-    expect(lines[5]).toBe(
-      `  50\\% \\& \\$3\\_\\{\\} & \\textasciicircum{}\\textasciitilde{}\\textbackslash{} & 2 \\\\`,
-    )
-    expect(lines.at(-1)).toBe(`\\end{tabular}`)
     // omitted `numeric` left-aligns every column
     expect(table_to_text({ ...matrix, numeric: undefined }, `tex`)).toContain(`{lll}`)
   })

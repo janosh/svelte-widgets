@@ -1,11 +1,10 @@
 import { EmptyState, GlassChip, KeyValueList, LiveMessage } from '#lib'
 import { flushSync, type ComponentProps } from 'svelte'
 import { expect, test } from 'vite-plus/test'
-import { doc_query, raw_snippet, render } from './index'
+import { create_element, doc_query, raw_snippet, render } from './index'
 
 const children = raw_snippet(`<span class="custom">Custom content</span>`)
 const attrs = { class: `caller`, id: `root`, style: `margin-top: 3px` }
-const children_text = `Custom content`
 
 test.each([
   [`.empty-state`, () => render(EmptyState, attrs)],
@@ -74,13 +73,10 @@ test(`LiveMessage stays mounted while empty and lets children and aria-live over
 })
 
 test(`GlassChip stays start-aligned inside a centered parent`, () => {
-  const section = document.createElement(`section`)
-  section.style.textAlign = `center`
-  document.body.append(section)
-  render(GlassChip, { children }, section)
+  render(GlassChip, { children }, create_element(`section`, { textAlign: `center` }))
   const chip = doc_query(`.glass-chip`)
   expect([chip.textContent, getComputedStyle(chip).textAlign]).toEqual([
-    children_text,
+    `Custom content`,
     `start`,
   ])
 })

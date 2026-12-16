@@ -9,6 +9,7 @@ import {
 import { tick, type ComponentProps } from 'svelte'
 import { describe, expect, test, vi } from 'vite-plus/test'
 import {
+  create_element,
   doc_query,
   fire_input,
   mock_rect,
@@ -18,8 +19,9 @@ import {
 } from './index'
 
 type Props = ComponentProps<typeof RangeSlider>
-const setup = (props: Props = {}) => {
-  render(RangeSlider, props)
+const setup = (options: Props = {}, target?: HTMLElement) => {
+  const props = $state(options)
+  render(RangeSlider, props, target)
   const thumbs = [...document.querySelectorAll<HTMLButtonElement>(`[role=slider]`)]
   const inputs = [...document.querySelectorAll<HTMLInputElement>(`input[type=number]`)]
   const rail = doc_query(`.rail`)
@@ -30,19 +32,21 @@ const setup = (props: Props = {}) => {
   const pointer = (
     type: string,
     position: number,
-    target: HTMLElement = rail,
+    element: HTMLElement = rail,
     init: PointerEventInit = {},
   ) => {
-    target.dispatchEvent(
+    element.dispatchEvent(
       pointer_event(type, position, 22, { pointerId: 1, cancelable: true, ...init }),
     )
   }
-  return { thumbs, inputs, rail, pointer }
+  return { props, thumbs, inputs, rail, pointer }
 }
 const attrs = (thumbs: HTMLButtonElement[], name: string) =>
   thumbs.map((thumb) => thumb.getAttribute(name))
 const announced = (thumbs: HTMLButtonElement[]) =>
   attrs(thumbs, `aria-valuenow`).map(Number)
+const texts = (selector: string, root: ParentNode = document) =>
+  Array.from(root.querySelectorAll(selector), (node) => node.textContent)
 const max_safe = Number.MAX_SAFE_INTEGER
 const log_props = { min: 0.001, max: 1000, step: 1, scale: `log` } as const
 const decades = { ...log_props, value: [0.1, 10] } satisfies Props
@@ -55,12 +59,13 @@ test(`demo renders highlighted usage, the props table and superscript pressure l
   expect(usage.textContent).toContain(`bind:value`)
   expect(usage.querySelector(`script`)).toBeNull()
   const pressure = doc_query(`.range-slider:has([aria-label="Pressure window Minimum"])`)
-  expect(
-    [...pressure.querySelectorAll(`.limit, .ticks span`)].map((node) => node.textContent),
-  ).toEqual([`10⁻¹⁰ bar`, `10⁻⁶ bar`, `10⁻² bar`, `10² bar`])
-  expect(
-    [...pressure.querySelectorAll(`.formatted`)].map((node) => node.textContent),
-  ).toEqual([`10⁻⁶ bar`, `10⁰ bar`])
+  expect(texts(`.limit, .ticks span`, pressure)).toEqual([
+    `10⁻¹⁰ bar`,
+    `10⁻⁶ bar`,
+    `10⁻² bar`,
+    `10² bar`,
+  ])
+  expect(texts(`.formatted`, pressure)).toEqual([`10⁻⁶ bar`, `10⁰ bar`])
 })
 
 describe(`range arithmetic`, () => {
@@ -86,18 +91,12 @@ describe(`range arithmetic`, () => {
     },
   )
   test(`snapping and stepping match an integer-built decimal grid`, () => {
-    const expected_grid = Array.from(
-      { length: 11 },
-      (_value, idx) => (-35 + idx * 10) / 100,
-    )
-    for (const [idx, value] of expected_grid.entries()) {
-      expect(snap_range_value(value, -0.35, 0.65, 0.1)).toBe(value)
-      expect(step_range_value(value, -0.35, 0.65, 0.1, 1, 1)).toBe(
-        expected_grid[Math.min(10, idx + 1)],
-      )
-      expect(step_range_value(value, -0.35, 0.65, 0.1, -1, 1)).toBe(
-        expected_grid[Math.max(0, idx - 1)],
-      )
+    const grid = Array.from({ length: 11 }, (_value, idx) => (-35 + idx * 10) / 100)
+    const domain = [-0.35, 0.65, 0.1] as const
+    for (const [idx, value] of grid.entries()) {
+      expect(snap_range_value(value, ...domain)).toBe(value)
+      expect(step_range_value(value, ...domain, 1, 1)).toBe(grid[Math.min(10, idx + 1)])
+      expect(step_range_value(value, ...domain, -1, 1)).toBe(grid[Math.max(0, idx - 1)])
     }
   })
   test.each([
@@ -165,9 +164,7 @@ describe(`logarithmic RangeSlider`, () => {
         2 * Number.EPSILON * expected,
       )
     }
-    expect(
-      [...document.querySelectorAll(`.ticks span`)].map((node) => node.textContent),
-    ).toEqual([`0.01`, `0.1`, `1`, `10`, `100`])
+    expect(texts(`.ticks span`)).toEqual([`0.01`, `0.1`, `1`, `10`, `100`])
     expect(thumbs[0].getAttribute(`aria-valuemin`)).toBe(`0.001`)
     expect(thumbs[1].getAttribute(`aria-valuemax`)).toBe(`1000`)
   })
@@ -240,9 +237,7 @@ describe(`RangeSlider`, () => {
     `renders %s with %s evenly spaced labels independent of step`,
     (tick_position, tick_count, expected) => {
       setup({ min: -3, max: 9, step: 5, tick_position, tick_count })
-      expect(
-        [...document.querySelectorAll(`.limit`)].map((node) => node.textContent),
-      ).toEqual([`-3`, `9`])
+      expect(texts(`.limit`)).toEqual([`-3`, `9`])
       const interior = [...document.querySelectorAll<HTMLElement>(`.ticks span`)]
       expect(interior.map((node) => node.textContent)).toEqual(expected)
       expect(interior.map((node) => node.style.insetInlineStart)).toEqual(
@@ -270,18 +265,14 @@ describe(`RangeSlider`, () => {
     `synchronous external resets inside on_input do not commit (%s)`,
     async (_mode, interact) => {
       const on_commit = vi.fn()
-      const props = $state<Props>({
+      const controls = setup({
         value: [20, 80],
         on_commit,
-        on_input: () => {
-          props.value = [25, 75]
-        },
+        on_input: () => void (controls.props.value = [25, 75]),
       })
-      const controls = setup(props)
       await interact(controls)
       await tick()
-      const { thumbs } = controls
-      expect(announced(thumbs)).toEqual([25, 75])
+      expect(announced(controls.thumbs)).toEqual([25, 75])
       expect(on_commit).not.toHaveBeenCalled()
     },
   )
@@ -307,11 +298,8 @@ describe(`RangeSlider`, () => {
   test.each([false, true])(
     `form reset discards drafts only unless prevented=%s`,
     async (prevented) => {
-      const form = document.createElement(`form`)
-      document.body.append(form)
-      render(RangeSlider, { value: [20, 80] }, form)
-      const input = form.querySelector(`input`)
-      if (!input) throw new Error(`Missing numeric field`)
+      const form = create_element(`form`) as HTMLFormElement
+      const [input] = setup({ value: [20, 80] }, form).inputs
       await fire_input(input, `43`, `input`)
       if (prevented) form.addEventListener(`reset`, (event) => event.preventDefault())
       // happy-dom resets controls before dispatch and ignores preventDefault. Exercise
@@ -323,18 +311,15 @@ describe(`RangeSlider`, () => {
     },
   )
   test(`supported off-grid values remain valid native form fields`, () => {
-    const { inputs, rail } = setup({ value: [2, 10], min: 0, max: 10, step: 3 })
-    const form = document.createElement(`form`)
-    document.body.append(form)
-    form.append(rail.closest(`.range-slider`) as HTMLElement)
+    const form = create_element(`form`) as HTMLFormElement
+    const { inputs } = setup({ value: [2, 10], min: 0, max: 10, step: 3 }, form)
     expect(inputs.every((input) => input.checkValidity())).toBe(true)
     expect(form.checkValidity()).toBe(true)
   })
   test.each([false, true])(
     `an external reset during a drag does not commit (moved=%s)`,
     async (moved) => {
-      const props = $state<Props>({ value: [20, 80], on_commit: vi.fn() })
-      const { thumbs, pointer } = setup(props)
+      const { props, thumbs, pointer } = setup({ value: [20, 80], on_commit: vi.fn() })
       pointer(`pointerdown`, 20, thumbs[0])
       if (moved) pointer(`pointermove`, 40)
       props.value = [30, 70]
@@ -346,7 +331,7 @@ describe(`RangeSlider`, () => {
     },
   )
   test(`names both ends, reports dependent limits and follows external state without events`, async () => {
-    const props = $state<Props>({
+    const { props, thumbs, inputs } = setup({
       value: [20, 80],
       label: `Budget`,
       description: `Per night`,
@@ -354,7 +339,6 @@ describe(`RangeSlider`, () => {
       on_input: vi.fn(),
       on_commit: vi.fn(),
     })
-    const { thumbs, inputs } = setup(props)
     const ticks = [...document.querySelectorAll(`.limit`)]
     expect(ticks.map((node) => node.textContent)).toEqual([`$0`, `$100`])
     expect(ticks.every((node) => node.getAttribute(`aria-hidden`) === `true`)).toBe(true)
@@ -385,9 +369,7 @@ describe(`RangeSlider`, () => {
     expect(doc_query(`.ticks`).textContent?.trim()).toBe(`$0`)
     expect(announced(thumbs)).toEqual([-10, 40])
     expect(inputs.map((input) => input.valueAsNumber)).toEqual([-10, 40])
-    expect(
-      [...document.querySelectorAll(`.formatted`)].map((node) => node.textContent),
-    ).toEqual([`$-10`, `$40`])
+    expect(texts(`.formatted`)).toEqual([`$-10`, `$40`])
     expect(props.on_input).not.toHaveBeenCalled()
     expect(props.on_commit).not.toHaveBeenCalled()
     props.tick_count = 2
@@ -452,13 +434,12 @@ describe(`RangeSlider`, () => {
   ])(
     `%j: thumb %s %s settles at %j`,
     async (overrides, thumb, key, expected, modifiers) => {
-      const props = $state<Props>({
+      const { props, thumbs } = setup({
         value: [20, 80],
         ...overrides,
         on_input: vi.fn(),
         on_commit: vi.fn(),
       })
-      const { thumbs } = setup(props)
       expect(press_key(thumbs[thumb], key, modifiers).defaultPrevented).toBe(true)
       await tick()
       expect(props.value).toEqual(expected)
@@ -470,10 +451,9 @@ describe(`RangeSlider`, () => {
   test(`ignores claimed and unrelated keys, and emits nothing at a bound`, async () => {
     const on_commit = vi.fn()
     const { thumbs } = setup({ value: [0, 100], on_commit })
-    const claimed = { key: `ArrowRight`, bubbles: true, cancelable: true }
-    const event = new KeyboardEvent(`keydown`, claimed)
-    event.preventDefault()
-    thumbs[0].dispatchEvent(event)
+    const claim = (event: Event) => event.preventDefault()
+    thumbs[0].addEventListener(`keydown`, claim, { capture: true, once: true })
+    press_key(thumbs[0], `ArrowRight`)
     expect(press_key(thumbs[0], `Tab`).defaultPrevented).toBe(false)
     press_key(thumbs[0], `ArrowLeft`)
     await tick()
@@ -530,14 +510,13 @@ describe(`RangeSlider`, () => {
     },
   )
   test(`Enter commits once, Escape discards, and numeric arrows use the configured step`, async () => {
-    const props = $state<Props>({
+    const { props, inputs, thumbs } = setup({
       min: 0,
       max: 1,
       step: 0.1,
       value: [0.2, 0.8],
       on_commit: vi.fn(),
     })
-    const { inputs, thumbs } = setup(props)
     await fire_input(inputs[0], `0.34`, `input`)
     expect(press_key(inputs[0], `Enter`).defaultPrevented).toBe(true)
     inputs[0].dispatchEvent(new Event(`blur`))
@@ -557,12 +536,11 @@ describe(`RangeSlider`, () => {
   test.each([`pointerup`, `pointercancel`, `lostpointercapture`])(
     `drag updates live, clamps without crossing and commits once on %s`,
     async (ending) => {
-      const props = $state<Props>({
+      const { props, thumbs, rail, pointer } = setup({
         value: [20, 80],
         on_input: vi.fn(),
         on_commit: vi.fn(),
       })
-      const { thumbs, rail, pointer } = setup(props)
       pointer(`pointerdown`, 20, thumbs[0])
       pointer(`pointermove`, 40)
       await tick()
@@ -629,8 +607,11 @@ describe(`RangeSlider`, () => {
     expect(on_commit).not.toHaveBeenCalled()
   })
   test(`disabled controls reject input and disabling during a drag releases capture`, async () => {
-    const props = $state<Props>({ value: [20, 80], disabled: true, on_commit: vi.fn() })
-    const { thumbs, inputs, rail, pointer } = setup(props)
+    const { props, thumbs, inputs, rail, pointer } = setup({
+      value: [20, 80],
+      disabled: true,
+      on_commit: vi.fn(),
+    })
     expect([...thumbs, ...inputs].every((input) => input.disabled)).toBe(true)
     pointer(`pointerdown`, 40)
     press_key(thumbs[0], `ArrowRight`)

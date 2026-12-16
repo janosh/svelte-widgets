@@ -15,6 +15,11 @@ const media_attributes: Record<string, string[]> = {
   image: [`href`, `xlink:href`],
   use: [`href`, `xlink:href`],
 }
+// Svelte-parsing a component is this plugin's whole cost, and most hold none of these elements
+const asset_elements = new RegExp(
+  String.raw`<(?:${[...Object.keys(media_attributes), `a`, `link`, `meta`].join(`|`)})[\s/>]`,
+  `u`,
+)
 const asset_rel = new Set(
   `stylesheet icon mask-icon apple-touch-icon apple-touch-icon-precomposed
 apple-touch-startup-image manifest prefetch preload`.split(/\s+/u),
@@ -76,6 +81,7 @@ export function asset_imports(): PreprocessorGroup {
   return {
     name: `svelte-widgets-assets`,
     markup({ content, filename = `component.svelte` }) {
+      if (!asset_elements.test(content)) return { code: content }
       const tree = parse(content, { modern: true, filename })
       const edits: SourceEdit[] = []
       const imports = new Map<string, string>()

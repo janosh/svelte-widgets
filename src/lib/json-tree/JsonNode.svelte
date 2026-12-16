@@ -105,22 +105,18 @@
 
   // Expanded shallow nodes keep their header visible while scrolling through children
   const is_sticky = $derived(expandable && !is_collapsed && depth <= 2)
-  const [open_bracket, close_bracket] = $derived(
-    value_type === `array` ? [`[`, `]`] : [`{`, `}`],
-  )
+  const brackets = $derived(value_type === `array` ? `[]` : `{}`)
 
   // this node's own line, not its whole (possibly expanded) subtree: copy feedback shows beside it
   let row: HTMLElement | undefined
 
   // Middle-click copies the path (stopped so ancestor rows don't overwrite the clipboard)
-  function copy_path_on_middle_click(event: MouseEvent & { currentTarget: HTMLElement }) {
+  function copy_path_on_middle_click(event: MouseEvent) {
     if (event.button !== 1) return
     event.preventDefault()
     event.stopPropagation()
-    ctx.copy_path(
-      path,
-      event.currentTarget.matches(`.node-key`) ? event.currentTarget : row,
-    )
+    const key = event.target instanceof Element && event.target.closest(`.node-key`)
+    ctx.copy_path(path, key || row)
   }
 
   function handle_keydown(event: KeyboardEvent) {
@@ -211,7 +207,6 @@
           else if (is_collapsed) ctx.toggle_collapse(path, true)
           else ctx.copy_value(path, value, event.currentTarget)
         })}
-        onauxclick={copy_path_on_middle_click}
       >
         {#if typeof node_key === `number` && ctx.settings.show_array_indices}
           <span class="index">{node_key}</span>
@@ -223,7 +218,7 @@
     {/if}
 
     {#if expandable}
-      <span class="bracket open">{open_bracket}</span>
+      <span class="bracket open">{brackets[0]}</span>
       {#if is_collapsed}
         <button type="button" class="preview" tabindex="-1" onclick={toggle_collapse}>
           {format_preview(value, ctx.msg)}
@@ -231,7 +226,7 @@
         {#if ctx.settings.ui.size_hints !== false}
           <span class="size-hint">{format_bytes(estimate_byte_size(value))}</span>
         {/if}
-        <span class="bracket close">{close_bracket}</span>
+        <span class="bracket close">{brackets[1]}</span>
       {:else if ctx.settings.ui.node_actions !== false}
         <button
           type="button"
@@ -244,17 +239,13 @@
         </button>
       {/if}
     {:else if is_circular}
-      <span style="color: var(--jt-preview, #808080); font-style: italic"
-        >{ctx.msg.circular}</span
-      >
+      <span style="color: var(--jt-preview, #808080); font-style: italic">
+        {ctx.msg.circular}
+      </span>
     {:else}
       <JsonValue {value} {value_type} {path} />
     {/if}
   </span>
-
-  {#if !is_last && (!expandable || is_collapsed)}
-    <span class="comma">,</span>
-  {/if}
 
   {#if expandable && !is_collapsed}
     <div class="children" role="group">
@@ -301,17 +292,17 @@
               {/if}
             </span>
             <span class="colon">:</span>
-            <span style="color: var(--jt-preview, #808080); font-style: italic"
-              >{format_preview(ghost.value, ctx.msg)}</span
-            >
+            <span style="color: var(--jt-preview, #808080); font-style: italic">
+              {format_preview(ghost.value, ctx.msg)}
+            </span>
           </span>
         </div>
       {/each}
     </div>
-    <span class="bracket close">{close_bracket}</span>
-    {#if !is_last}
-      <span class="comma">,</span>
-    {/if}
+    <span class="bracket close">{brackets[1]}</span>
+  {/if}
+  {#if !is_last}
+    <span class="comma">,</span>
   {/if}
 </div>
 

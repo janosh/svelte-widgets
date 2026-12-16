@@ -17,8 +17,9 @@
 </script>
 
 <input type="checkbox" bind:checked={open} />
-<button data-testid="pointerdown-trigger" onpointerdown={() => (open = true)}>open</button
->
+<button data-testid="pointerdown-trigger" onpointerdown={() => (open = true)}>
+  open
+</button>
 <DraggablePane bind:open bind:persistent {...rest}>
   {#snippet children()}
     <div data-testid="content">pane content</div>

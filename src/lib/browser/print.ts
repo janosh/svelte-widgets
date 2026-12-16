@@ -19,21 +19,19 @@ const AFTERPRINT_TIMEOUT_MS = 60_000
 export const print_page = ({ filename }: PrintOptions = {}): void => {
   if (filename === undefined || title_swap_in_flight) return globalThis.print()
 
-  let restore_title: string | null = document.title
+  const previous_title = document.title
   title_swap_in_flight = true
   document.title = filename
   const print_title = document.title
   const cleanup = () => {
     clearTimeout(watchdog)
     globalThis.removeEventListener(`afterprint`, cleanup)
-    if (restore_title === null) return
-    if (document.title === print_title) document.title = restore_title
-    restore_title = null
+    if (document.title === print_title) document.title = previous_title
     title_swap_in_flight = false
   }
   // Headless and embedded webviews may never fire afterprint.
   const watchdog = setTimeout(cleanup, AFTERPRINT_TIMEOUT_MS)
-  globalThis.addEventListener(`afterprint`, cleanup, { once: true })
+  globalThis.addEventListener(`afterprint`, cleanup)
   try {
     globalThis.print()
   } catch (error) {

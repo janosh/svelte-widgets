@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { observe_resize } from './attachments/shared'
   import { clamp } from './utils'
   import { merge_defaults, SPLIT_PANE_LABELS, type SplitPaneLabels } from './labels'
   import { is_modifier_chord } from './shortcuts'
@@ -63,9 +64,7 @@
     const parent = divider?.parentElement
     if (!parent) return
     measure_container()
-    const observer = new ResizeObserver(() => measure_container())
-    observer.observe(parent)
-    return () => observer.disconnect()
+    return observe_resize([parent], () => measure_container())
   })
 
   const ratio_bounds = (size: number): [number, number] => {

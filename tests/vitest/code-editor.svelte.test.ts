@@ -12,6 +12,7 @@ import type {
 import { mount, tick, type ComponentProps, unmount } from 'svelte'
 import { expect, onTestFinished, test, vi } from 'vite-plus/test'
 import {
+  click,
   doc_query,
   next_task,
   pointer_event,
@@ -73,6 +74,12 @@ const flush_async = async (): Promise<void> => {
   await tick()
   await Promise.resolve()
   await tick()
+}
+// Presses a key, flushes, and returns whether the editor claimed it
+const press = async (...args: Parameters<typeof press_key>): Promise<boolean> => {
+  const event = press_key(...args)
+  await flush_async()
+  return event.defaultPrevented
 }
 const before_input = (area: HTMLTextAreaElement, input_type: string): InputEvent => {
   const event = new InputEvent(`beforeinput`, {
@@ -184,8 +191,7 @@ const fill_search = async (value: string, label = `Find`): Promise<HTMLInputElem
 test(`moving between visible matches moves the highlight, re-tokenizing only changed lines`, async () => {
   const { textarea, model } = await mount_editor(`foo one\nfoo two\nthree`)
   textarea.focus()
-  press_key(textarea, `f`, { ctrlKey: true })
-  await flush_async()
+  await press(textarea, `f`, { ctrlKey: true })
   const input = await fill_search(`foo`)
   const current_line = () =>
     [...document.querySelectorAll(`.line`)].findIndex((line) =>
@@ -193,8 +199,7 @@ test(`moving between visible matches moves the highlight, re-tokenizing only cha
     )
   expect(current_line()).toBe(0)
   token_renders.count = 0
-  press_key(input, `Enter`)
-  await flush_async()
+  await press(input, `Enter`)
   expect(document.querySelectorAll(`.editor-search-match.current`)).toHaveLength(1)
   expect(current_line()).toBe(1)
   expect(token_renders.count).toBe(2) // the lines losing and gaining the current match
@@ -214,8 +219,7 @@ test(`search navigates offscreen matches, refreshes after edits, and preserves f
   const parent_escape = vi.fn(() => true)
   onTestFinished(escape_layer(parent_escape))
   textarea.focus()
-  expect(press_key(textarea, `f`, { ctrlKey: true }).defaultPrevented).toBe(true)
-  await flush_async()
+  expect(await press(textarea, `f`, { ctrlKey: true })).toBe(true)
   const input = await fill_search(`foo`)
   expect(document.activeElement).toBe(input)
   expect(status_text()).toBe(`1 of 3`)
@@ -223,8 +227,7 @@ test(`search navigates offscreen matches, refreshes after edits, and preserves f
   expect(doc_query(`.editor-search-match`).textContent).toBe(`foo`)
   expect(press_key(input, `Enter`, { isComposing: true }).defaultPrevented).toBe(false)
   expect(model.selection).toEqual({ anchor: 2, head: 5 })
-  press_key(input, `Enter`)
-  await flush_async()
+  await press(input, `Enter`)
   const middle = model.line(999).from + 2
   expect(model.selection).toEqual({ anchor: middle, head: middle + 3 })
   expect(doc_query(`.content`).scrollTop).toBeGreaterThan(0)
@@ -232,18 +235,15 @@ test(`search navigates offscreen matches, refreshes after edits, and preserves f
   expect(textarea.value.split(`\n`).length).toBeLessThan(50)
   expect(doc_query(`.editor-search-match.current`).textContent).toBe(`foo`)
   press_key(input, `Enter`, { shiftKey: true })
-  press_key(input, `Enter`, { shiftKey: true })
-  await flush_async()
+  await press(input, `Enter`, { shiftKey: true })
   expect(model.line_at(model.selection.head).line_idx).toBe(1999)
-  press_key(input, `F3`)
-  await flush_async()
+  await press(input, `F3`)
   expect(model.selection).toEqual({ anchor: 2, head: 5 })
   for (const [label, from] of [
     [`Next match`, middle],
     [`Previous match`, 2],
   ] as const) {
-    doc_query<HTMLButtonElement>(`button[aria-label="${label}"]`).click()
-    await flush_async()
+    await click(`button[aria-label="${label}"]`)
     expect(model.selection).toEqual({ anchor: from, head: from + 3 })
   }
   model.transact([{ from: 2, to: 5, insert: `bar` }])
@@ -255,11 +255,9 @@ test(`search navigates offscreen matches, refreshes after edits, and preserves f
   props.model = create_editor_model({ uri: `other.ts`, text: `foo` })
   await flush_async()
   expect(status_text()).toBe(`0 of 1`)
-  press_key(input, `Enter`)
-  await flush_async()
+  await press(input, `Enter`)
   expect(props.model.selection).toEqual({ anchor: 0, head: 3 })
-  expect(press_key(input, `Escape`).defaultPrevented).toBe(true)
-  await flush_async()
+  expect(await press(input, `Escape`)).toBe(true)
   expect(document.querySelector(`[role="search"]`)).toBeNull()
   expect(document.activeElement).toBe(textarea)
   expect(parent_escape).not.toHaveBeenCalled()
@@ -268,29 +266,24 @@ test(`replace controls honor case, words, history, backend updates, and read-onl
   const original = `foo foo_bar FOO`
   const { instance, model, textarea, recorder, props } = await mount_editor(original)
   textarea.focus()
-  press_key(textarea, `h`, { ctrlKey: true })
-  await flush_async()
+  await press(textarea, `h`, { ctrlKey: true })
   await fill_search(`foo`)
   expect(status_text()).toBe(`1 of 3`)
   const checkboxes = document.querySelectorAll<HTMLInputElement>(`input[type="checkbox"]`)
-  checkboxes[0].click()
-  await flush_async()
+  await click(checkboxes[0])
   expect(status_text()).toBe(`1 of 2`)
-  checkboxes[1].click()
-  await flush_async()
+  await click(checkboxes[1])
   expect(status_text()).toBe(`1 of 1`)
   const replacement = await fill_search(`bar$&`, `Replacement`)
   expect(press_key(replacement, `Enter`, { isComposing: true }).defaultPrevented).toBe(
     false,
   )
   expect(model.text()).toBe(original)
-  press_key(replacement, `Enter`)
-  await flush_async()
+  await press(replacement, `Enter`)
   expect(model.text()).toBe(`bar$& foo_bar FOO`)
   expect(status_text()).toBe(`No matches`)
   expect(model.undo()).toBe(true)
-  checkboxes[0].click()
-  await flush_async()
+  await click(checkboxes[0])
   expect(instance.replace_all()).toBe(2)
   await flush_async()
   expect([model.text(), recorder.get_text()]).toEqual([
@@ -370,14 +363,12 @@ test(`go-to-line uses validated gutter numbers and reveals a bounded input windo
     expect(instance.go_to_line(invalid)).toBe(false)
   expect(model.selection).toEqual({ anchor: 0, head: 0 })
   textarea.focus()
-  expect(press_key(textarea, `g`, { metaKey: true }).defaultPrevented).toBe(true)
-  await flush_async()
+  expect(await press(textarea, `g`, { metaKey: true })).toBe(true)
   const input = await fill_search(`1999`, `Line number`)
   expect(document.activeElement).toBe(input)
   expect(press_key(input, `Enter`, { isComposing: true }).defaultPrevented).toBe(false)
   expect(model.selection).toEqual({ anchor: 0, head: 0 })
-  press_key(input, `Enter`)
-  await flush_async()
+  await press(input, `Enter`)
   expect(model.selection).toEqual({ anchor: 9990, head: 9990 })
   expect(document.activeElement).toBe(textarea)
   expect(Number(textarea.dataset.inputFrom)).toBeGreaterThan(0)
@@ -386,8 +377,7 @@ test(`go-to-line uses validated gutter numbers and reveals a bounded input windo
   expect(model.selection.head).toBe(model.length)
   expect(model.revision).toBe(0)
   await instance.open_search()
-  doc_query<HTMLButtonElement>(`.editor-search button[aria-label="Go to line"]`).click()
-  await flush_async()
+  await click(`.editor-search button[aria-label="Go to line"]`)
   const reopened_input = doc_query<HTMLInputElement>(`input[aria-label="Line number"]`)
   expect(reopened_input.value).toBe(`2001`)
   expect(document.activeElement).toBe(reopened_input)
@@ -439,22 +429,28 @@ test(`native input, selection, history, commands, and backend deltas share the m
   textarea.setSelectionRange(0, 0)
   press_key(textarea, `Tab`)
   press_key(textarea, `/`, { metaKey: true })
-  press_key(textarea, `Enter`)
-  await flush_async()
+  await press(textarea, `Enter`)
   expect(textarea.value.startsWith(`  // \n  const`)).toBe(true)
   expect(model.dirty).toBe(true)
   expect(on_update).toHaveBeenCalled()
   textarea.setSelectionRange(textarea.value.length, textarea.value.length)
   const no_op_dedent = press_key(textarea, `Tab`, { shiftKey: true })
   expect([no_op_dedent.defaultPrevented, model.revision]).toEqual([true, 11])
-  const parent_escape = vi.fn(() => true)
-  const unregister = escape_layer(parent_escape)
-  onTestFinished(unregister)
-  textarea.focus()
-  expect(press_key(textarea, `Escape`).defaultPrevented).toBe(true)
-  expect(press_key(textarea, `Tab`).defaultPrevented).toBe(false)
-  expect(parent_escape).not.toHaveBeenCalled()
 })
+
+test.each([`light`, `open`, `closed`] as const)(
+  `Escape releases Tab without dismissing the outer layer in a %s tree`,
+  async (mode) => {
+    const { textarea, model } = await mount_editor(DEMO_TEXT, {}, tree_target(mode))
+    const parent_escape = vi.fn(() => true)
+    onTestFinished(escape_layer(parent_escape))
+    textarea.focus()
+    expect(press_key(textarea, `Escape`, { composed: true }).defaultPrevented).toBe(true)
+    expect(press_key(textarea, `Tab`, { composed: true }).defaultPrevented).toBe(false)
+    expect(model.text()).toBe(DEMO_TEXT)
+    expect(parent_escape).not.toHaveBeenCalled()
+  },
+)
 
 test(`save preserves disk format, external transactions sync, and model replacement reopens`, async () => {
   const first = create_editor_model({
@@ -487,8 +483,11 @@ test(`save preserves disk format, external transactions sync, and model replacem
   await flush_async()
   expect(textarea.value).toBe(`!ONE\ntwo\n`)
   const second = create_editor_model({ uri: `file:///second.ts`, text: `replacement` })
+  const scrollport = doc_query(`.content`)
+  scrollport.scrollLeft = 40
   props.model = second
   await flush_async()
+  expect(scrollport.scrollLeft).toBe(0)
   expect([textarea.value, recorder.opens.at(-1)?.uri, recorder.closed.length]).toEqual([
     `replacement`,
     `file:///second.ts`,
@@ -673,9 +672,12 @@ test.each<
   ],
   [
     `input without beforeinput`,
-    (textarea) => {
+    (textarea, model) => {
+      model.set_selection({ anchor: 6, head: 11 })
       textarea.value = `!${textarea.value}`
       textarea.dispatchEvent(new InputEvent(`input`, { bubbles: true }))
+      // resetting the textarea's value moved its caret to the end, and the model's with it
+      expect(model.selection).toEqual({ anchor: 6, head: 11 })
     },
     1,
     [`Input arrived without a beforeinput snapshot`],
@@ -912,27 +914,17 @@ test(`a search match spanning highlight tokens marks its part of each`, async ()
   ])
 })
 
-test(`a keystroke re-tokenizes only its own line, not every visible line`, async () => {
-  const { model, textarea } = await mount_editor(numbered_lines(40))
-  await flush_async()
-  token_renders.count = 0
-  press_key(textarea, `x`)
-  emit_input(textarea, `insertText`, 0, 0, `x`)
-  await flush_async()
-  expect(model.line(0).text).toBe(`xline 0`)
-  expect(token_renders.count).toBe(1) // rebuilding every row tokenized all 9 visible lines
-})
-
 // Measuring the overlay forces a layout, as do redundant input refreshes
-test(`scrolls and typing measure the overlay only when the input slice changes`, async () => {
+test(`scrolls and typing re-tokenize and measure only what changed`, async () => {
   const model = create_editor_model({ uri: `demo.ts`, text: numbered_lines(40) })
   // spied before mounting: the props $state proxy caches the methods it has read
   const line_spy = vi.spyOn(model, `line`)
   const slice_spy = vi.spyOn(model, `slice`)
   const { textarea } = await mount_editor(model)
   let width_reads = 0
+  let text_width = 640
   function scroll_width(this: Element) {
-    return this === textarea ? ++width_reads && 640 : 0
+    return this === textarea ? ++width_reads && text_width : 0
   }
   vi.spyOn(Element.prototype, `scrollWidth`, `get`).mockImplementation(scroll_width)
   scroll_viewport(40) // two more rows enter the slice: re-slice and measure once
@@ -947,13 +939,14 @@ test(`scrolls and typing measure the overlay only when the input slice changes`,
   expect([width_reads, slice_spy.mock.calls.length, line_spy.mock.calls.length]).toEqual([
     1, 0, 2,
   ])
-  // a typed character is refreshed (and measured) once, by on_input
+  // a typed character re-tokenizes its own line and is refreshed (and measured) once, by on_input
+  token_renders.count = 0
   press_key(textarea, `x`)
   emit_input(textarea, `insertText`, 0, 0, `x`)
   textarea.dispatchEvent(new KeyboardEvent(`keyup`, { key: `x`, bubbles: true }))
   await flush_async()
   expect(model.line(0).text).toBe(`xline 0`)
-  expect(width_reads).toBe(2)
+  expect([width_reads, token_renders.count]).toEqual([2, 1])
   // a native caret move still refreshes (and reveals) on keyup
   textarea.setSelectionRange(3, 3)
   textarea.dispatchEvent(new KeyboardEvent(`keyup`, { key: `ArrowRight`, bubbles: true }))
@@ -972,11 +965,7 @@ test(`scrolls and typing measure the overlay only when the input slice changes`,
   expect(scroll_after(`y`)).toBe(0)
 
   // IME text widens its line before compositionend: measured while composing too
-  vi.spyOn(Element.prototype, `scrollWidth`, `get`).mockImplementation(function (
-    this: Element,
-  ) {
-    return this === textarea ? 900 : 0
-  })
+  text_width = 900
   textarea.dispatchEvent(new CompositionEvent(`compositionstart`, { bubbles: true }))
   emit_input(textarea, `insertCompositionText`, 1, 1, `λ`, 0, 1)
   await flush_async()
@@ -1025,24 +1014,20 @@ test(`viewport input maps edits, IME, external updates, and history to document 
   await tick()
   textarea.dispatchEvent(new CompositionEvent(`compositionstart`, { bubbles: true }))
   const composition_offset = offset()
-  emit_input(
-    textarea,
-    `insertCompositionText`,
-    caret + 1 - offset(),
-    caret + 1 - offset(),
-    `λ`,
-  )
+  const local = caret + 1 - composition_offset
+  emit_input(textarea, `insertCompositionText`, local, local, `λ`)
   scroll_viewport(60_000 * 20)
   await tick()
   expect(offset()).toBe(composition_offset)
+  const local_end = local + 1
   emit_input(
     textarea,
     `insertCompositionText`,
-    caret + 2 - offset(),
-    caret + 2 - offset(),
+    local_end,
+    local_end,
     `lambda`,
-    caret + 1 - offset(),
-    caret + 2 - offset(),
+    local,
+    local_end,
   )
   textarea.dispatchEvent(new CompositionEvent(`compositionend`, { bubbles: true }))
   await flush_async()
@@ -1251,18 +1236,14 @@ test(`typed closers skip an auto-inserted one, while IME and Alt keys pass throu
 test(`Cmd+Alt+F opens replace, Shift+F3 steps back, and Escape in the editor closes search`, async () => {
   const { model, textarea } = await mount_editor(`foo bar foo`)
   textarea.focus()
-  expect(press_key(textarea, `f`, { metaKey: true, altKey: true }).defaultPrevented).toBe(
-    true,
-  )
-  await flush_async()
+  expect(await press(textarea, `f`, { metaKey: true, altKey: true })).toBe(true)
   doc_query(`input[aria-label="Replacement"]`)
   await fill_search(`foo`)
   expect(model.selection).toEqual({ anchor: 0, head: 3 })
   expect(press_key(textarea, `F3`, { shiftKey: true }).defaultPrevented).toBe(true)
   expect(model.selection).toEqual({ anchor: 8, head: 11 })
   textarea.focus()
-  expect(press_key(textarea, `Escape`).defaultPrevented).toBe(true)
-  await flush_async()
+  expect(await press(textarea, `Escape`)).toBe(true)
   expect(document.querySelector(`[role="search"]`)).toBeNull()
   // that Escape closed search instead of arming Tab to leave the editor
   expect(press_key(textarea, `Tab`).defaultPrevented).toBe(true)

@@ -1,20 +1,17 @@
 // Shared Playwright helpers (no `.test.` suffix, so the runner never collects this file)
-import { expect, type Locator, type Page } from '@playwright/test'
+import type { Locator, Page } from '@playwright/test'
 import { readdirSync } from 'node:fs'
+import process from 'node:process'
 
 export type Point = { x: number; y: number }
 
-// On a loaded runner even networkidle fires long before hydration ends, so wait for the
-// marker the root layout sets on mount before interacting with a docs page
+// Wait for the marker the root layout sets on mount before interacting with a docs page:
+// networkidle idles half a second per page, and on a loaded runner still precedes hydration
 const hydrated = (page: Page) =>
   page.locator(`html[data-hydrated]`).waitFor({ state: `attached` })
 
-export const goto = async (
-  page: Page,
-  url: string,
-  options?: Parameters<Page[`goto`]>[1],
-) => {
-  const response = await page.goto(url, options)
+export const goto = async (page: Page, url: string) => {
+  const response = await page.goto(url)
   await hydrated(page)
   return response
 }
@@ -29,6 +26,12 @@ export const box_of = async (locator: Locator) => {
   if (!box) throw new Error(`Missing layout box for ${locator}`)
   return box
 }
+
+// all matches measured in one frame, so scrolling cannot skew their relative positions
+export const boxes_of = (locator: Locator): Promise<Omit<DOMRect, `toJSON`>[]> =>
+  locator.evaluateAll((elements) =>
+    elements.map((element) => element.getBoundingClientRect().toJSON()),
+  )
 
 export const center_of = async (locator: Locator): Promise<Point> => {
   const { x, y, width, height } = await box_of(locator)
@@ -66,24 +69,34 @@ export const touch_drag = async (
   }
 }
 
-// retry until hydration has attached the delegated pointer listeners
-export const hover_until = (page: Page, target: Locator, check: () => Promise<void>) =>
-  expect(async () => {
-    await page.mouse.move(0, 0) // move off the target so pointerover re-fires
-    await target.hover()
-    await check()
-  }).toPass({ timeout: 15_000 })
-
-// URL of a SvelteKit page file under src/routes: route groups like `(demos)` drop out
-export const page_route = (path: string) =>
-  `/${path
-    .split(/[\\/]/u)
-    .slice(0, -1)
-    .filter((part) => !part.startsWith(`(`))
-    .join(`/`)}`
-
-// every docs and demo page
+// every docs and demo page; route groups like `(demos)` drop out of the URL
 export const demo_routes = () =>
   readdirSync(`src/routes`, { recursive: true, encoding: `utf8` })
     .filter((path) => /\+page\.(?:md|svelte)$/u.test(path))
-    .map(page_route)
+    .map((path) => {
+      const folders = path.split(/[\\/]/u).slice(0, -1)
+      return `/${folders.filter((part) => !part.startsWith(`(`)).join(`/`)}`
+    })
+
+// A src/lib module as a script setting `globalThis[name]`, rather than imported from a route,
+// so dev and preview runs match. Vite's build sets NODE_ENV=production for the whole worker,
+// which would make a later dev server here (Markdown.test.ts) compile without HMR: restore it.
+export const bundle_module = async (path: string, name: string): Promise<string> => {
+  const { build } = await import(`vite`) // only three test files pay for loading Vite
+  const node_env = process.env.NODE_ENV
+  const result = await build({
+    configFile: false,
+    logLevel: `silent`,
+    build: {
+      write: false,
+      minify: false,
+      lib: { entry: `${process.cwd()}/src/lib/${path}`, formats: [`iife`], name },
+    },
+  }).finally(() => {
+    if (node_env === undefined) delete process.env.NODE_ENV
+    else process.env.NODE_ENV = node_env
+  })
+  const [bundle] = Array.isArray(result) ? result : [result]
+  if (!bundle || !(`output` in bundle)) throw new Error(`expected one bundle`)
+  return bundle.output[0].code
+}

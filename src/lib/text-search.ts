@@ -1,7 +1,14 @@
 // Find across DOM node boundaries by matching concatenated text within block elements.
-import { DIACRITIC, DIACRITICS, splits_letter } from './internal/diacritics'
+import {
+  DIACRITIC,
+  DIACRITICS,
+  fold_case,
+  is_plain,
+  scan_fuzzy,
+  splits_letter,
+} from './internal/text-fold'
 import { sync_owned_highlight } from './internal/owned-highlight'
-import { lower_bound } from './utils'
+import { evict_oldest, lower_bound } from './utils'
 
 // Block elements define match segments regardless of nested inline markup.
 export const DEFAULT_SEGMENT_SELECTOR =
@@ -9,17 +16,20 @@ export const DEFAULT_SEGMENT_SELECTOR =
   `[role="row"], [role="cell"]`
 
 // No visible text crosses line breaks or replaced elements.
-const BREAK_SELECTOR = `br, hr, input, textarea, select, img, canvas, svg, video, audio, iframe`
-
+const BREAK_TAGS = new Set(
+  `br hr input textarea select img canvas svg video audio iframe`.split(` `),
+)
 // Inline wrappers do not split otherwise unsegmented text.
-const INLINE_SELECTOR =
-  `a, abbr, b, bdi, bdo, cite, code, data, del, dfn, em, i, ins, kbd, mark, q, ` +
-  `ruby, s, samp, small, span, strong, sub, sup, time, u, var`
-
+const INLINE_TAGS = new Set(
+  `a abbr b bdi bdo cite code data del dfn em i ins kbd mark q ruby s samp small span strong sub sup time u var`.split(
+    ` `,
+  ),
+)
+// Form controls break the text around them, but their own text is not rendered.
+const FORM_CONTROL_TAGS = new Set([`textarea`, `select`])
 // Avoid layout-sensitive getComputedStyle checks; cheap hidden content is excluded,
 // while hidden="until-found" stays searchable like native find-in-page.
 const NON_RENDERED_SELECTOR = `script, style, noscript, [hidden]:not([hidden="until-found" i])`
-const FORM_CONTROL_SELECTOR = `textarea, select`
 
 // Return a NodeFilter constant to accept or reject a text node.
 export type TextSearchNodeFilter = (node: Node) => number
@@ -43,116 +53,109 @@ const text_segments = (
   node_filter: TextSearchNodeFilter,
   segment_selector: string,
 ): TextSegment[] => {
-  if (root.closest(`${NON_RENDERED_SELECTOR}, ${FORM_CONTROL_SELECTOR}`)) return []
+  if (root.closest(`${NON_RENDERED_SELECTOR}, textarea, select`)) return []
   const segments: TextSegment[] = []
-  const break_selector = `${segment_selector}, ${BREAK_SELECTOR}`
   let segment: TextSegment | undefined
 
-  // container: the element text under node belongs to, i.e. its enclosing segment element
+  const visit_text = (node: Text, container: Element): void => {
+    // Svelte emits empty text anchors; they must not split segments.
+    if (!node.data) return
+    if (node_filter(node) !== NodeFilter.FILTER_ACCEPT) {
+      segment = undefined
+      return
+    }
+    if (segment?.element !== container) {
+      segment = { element: container, nodes: [], text: `` }
+      segments.push(segment)
+    }
+    const start = segment.text.length
+    segment.text += node.data
+    segment.nodes.push({ node, start, end: segment.text.length })
+  }
+  // container: the element text under parent belongs to, i.e. its enclosing segment element
   // or else its nearest non-inline ancestor, threaded down so text nodes need no closest()
   // climb. Inline wrappers never become containers, so <div>fo<b>o</b></div> stays whole.
-  const visit = (node: Node, container: Element, in_segment: boolean): void => {
-    if (node instanceof Text) {
-      // Svelte emits empty text anchors; they must not split segments.
-      if (!node.data) return
-      if (node_filter(node) !== NodeFilter.FILTER_ACCEPT) {
-        segment = undefined
-        return
+  const visit_children = (parent: Element, container: Element, in_segment: boolean) => {
+    for (let node = parent.firstChild; node; node = node.nextSibling) {
+      if (node instanceof Text) visit_text(node, container)
+      // Source text is invisible, but surrounding rendered text stays continuous.
+      else if (node instanceof Element && !node.matches(NON_RENDERED_SELECTOR)) {
+        const is_segment = node.matches(segment_selector)
+        const is_break = is_segment || BREAK_TAGS.has(node.localName)
+        // the innermost segment element wins, as with closest()
+        const is_container =
+          is_segment || (!in_segment && (is_break || !INLINE_TAGS.has(node.localName)))
+        if (is_break) segment = undefined
+        if (!FORM_CONTROL_TAGS.has(node.localName))
+          visit_children(node, is_container ? node : container, in_segment || is_segment)
+        if (is_break) segment = undefined
       }
-      if (segment?.element !== container) {
-        segment = { element: container, nodes: [], text: `` }
-        segments.push(segment)
-      }
-      const start = segment.text.length
-      segment.text += node.data
-      segment.nodes.push({ node, start, end: segment.text.length })
-      return
     }
-    if (!(node instanceof Element)) return
-    // Source text is invisible, but surrounding rendered text stays continuous.
-    if (node.matches(NON_RENDERED_SELECTOR)) return
-    if (node === root) {
-      for (const child of node.childNodes) visit(child, container, in_segment)
-      return
-    }
-    const is_break = node.matches(break_selector)
-    let child_container = container
-    let child_in_segment = in_segment
-    if (is_break) {
-      segment = undefined
-      // form controls break the text around them but their own text is not rendered
-      if (node.matches(FORM_CONTROL_SELECTOR)) return
-      // the innermost segment element wins, as with closest()
-      if (node.matches(segment_selector)) {
-        child_container = node
-        child_in_segment = true
-      } else if (!in_segment) child_container = node
-    } else if (!in_segment && !node.matches(INLINE_SELECTOR)) child_container = node
-    for (const child of node.childNodes) visit(child, child_container, child_in_segment)
-    if (is_break) segment = undefined
   }
 
-  visit(root, root, root.matches(segment_selector))
+  visit_children(root, root, root.matches(segment_selector))
   return segments
 }
 
 type MatchBounds = { start: number; end: number }
-// null offsets: every normalized unit sits at the same index in the source
-type NormalizedText = { text: string; offsets: MatchBounds[] | null }
 
-const WHITESPACE = /\s/u
-// Printable ASCII has no case expansion, decomposition or surrogates.
-const PRINTABLE_ASCII = /^[ -~]*$/ // space through tilde
-const lower_nfd = (text: string) =>
-  text.toLowerCase().replaceAll(`ς`, `σ`).normalize(`NFD`)
-
-// Map each normalized UTF-16 unit back to source bounds, including expansions and pairs.
-const normalize_with_offsets = (source: string): NormalizedText => {
-  if (PRINTABLE_ASCII.test(source) && !source.includes(`  `))
-    return { text: source.toLowerCase(), offsets: null }
-  let text = ``
-  const offsets: MatchBounds[] = []
-  let source_idx = 0
-  let in_whitespace = false
-  for (const char of source) {
-    const next_idx = source_idx + char.length
-    const whitespace = WHITESPACE.test(char)
-    if (!whitespace || !in_whitespace) {
-      const normalized = whitespace
-        ? ` `
-        : char <= `~`
-          ? char.toLowerCase()
-          : lower_nfd(char)
-      text += normalized
-      const bounds = { start: source_idx, end: next_idx }
-      // Offsets are UTF-16 units. A for…of would emit only one per surrogate pair.
-      while (offsets.length < text.length) offsets.push(bounds)
-    }
-    source_idx = next_idx
-    in_whitespace = whitespace
-  }
-
-  // Only canonically out-of-order combining marks require a second pass. Equal code
-  // points retain their relative order, so consume each point's original offsets in turn.
-  const ordered = text.normalize(`NFD`)
-  if (ordered === text) return { text, offsets }
-  const queues: Record<string, MatchBounds[]> = {}
-  const consumed: Record<string, number> = {}
-  let unit_idx = 0
-  for (const char of text) {
-    ;(queues[char] ??= []).push(offsets[unit_idx])
-    unit_idx += char.length
-  }
-  unit_idx = 0
-  for (const char of ordered) {
-    const pos = consumed[char] ?? 0
-    const bounds = queues[char][pos]
-    consumed[char] = pos + 1
-    offsets[unit_idx++] = bounds
-    if (char.length === 2) offsets[unit_idx++] = bounds
-  }
-  return { text: ordered, offsets }
+const normalize = (text: string, keep_marks: boolean): string => {
+  if (is_plain(text)) return text.toLowerCase()
+  const folded = fold_case(text.replaceAll(/\s+/gu, ` `)).normalize(`NFD`)
+  return keep_marks ? folded : folded.replaceAll(DIACRITICS, ``)
 }
+
+// Text units that normalize independently: an ASCII run (captured: it maps char by char), a
+// whitespace run, or a char with its marks
+// oxlint-disable-next-line prefer-named-capture-group -- named groups cost an object per match
+const CLUSTER = /([!-~]+)(?!\p{M})|\s+|\P{M}\p{M}*|\p{M}+/gu
+// What can normalize to fewer UTF-16 units: marks, whitespace runs and astral chars
+const SHRINKS = new RegExp(`${DIACRITIC.source}|\\p{M}|\\s\\s|[^\\0-\\uFFFF]`, `u`)
+// Source bounds of hits in the normalized source. Hits end on a whole cluster (see
+// splits_letter), but one for a query of bare marks may start past its cluster's letter.
+const source_offsets = (
+  source: string,
+  keep_marks: boolean,
+  // normalized lengths of [letter, whole cluster], kept across one search: normalizing is slow
+  cluster_units: Map<string, [number, number]>,
+) => {
+  const starts: number[] = []
+  const ends: number[] = []
+  for (const { 0: cluster, 1: ascii_run, index } of source.matchAll(CLUSTER)) {
+    const cluster_end = index + cluster.length
+    if (ascii_run) {
+      for (let idx = index; idx < cluster_end; idx++) {
+        starts.push(idx)
+        ends.push(idx + 1)
+      }
+      continue
+    }
+    const [letter] = cluster
+    let units = cluster_units.get(cluster)
+    if (!units) {
+      units = [normalize(letter, true).length, normalize(cluster, keep_marks).length]
+      cluster_units.set(cluster, units)
+    }
+    const [letter_units, n_units] = units
+    // marks sort canonically, so one composed into the letter (ê) can land past its units
+    const marks_start = letter_units > letter.length ? index : index + letter.length
+    for (let unit_idx = 0; unit_idx < n_units; unit_idx++) {
+      starts.push(unit_idx < letter_units ? index : marks_start)
+      ends.push(cluster_end)
+    }
+  }
+  return { starts, ends }
+}
+
+// Reuse expensive folds and offsets across keystrokes on short pages. Larger pages
+// would evict the entire cache on every pass. Never cache DOM nodes or long blocks.
+const FOLD_LIMIT = 512
+type FoldedText = {
+  text: string
+  keep_marks: boolean
+  offsets?: ReturnType<typeof source_offsets>
+}
+const folds = new Map<string, FoldedText>()
 
 // Binary-search cumulative node ends to avoid quadratic scans over tokenized blocks.
 const node_reaching = (nodes: SegmentNode[], min_end: number): SegmentNode => {
@@ -198,98 +201,23 @@ const match_bounds = (text: string, query: string, fuzzy: boolean): MatchBounds[
     return matches
   }
   const query_chars = Array.from(query)
-  // each matched char must be a whole letter, not the base of a marked one
-  const valid_at = (position: number, char_idx: number) =>
-    !splits_letter(
-      text,
-      position + query_chars[char_idx].length,
-      query_chars[char_idx + 1],
-    )
-  for (let search_from = 0; search_from < text.length;) {
-    let end = search_from
-    for (const [char_idx, query_char] of query_chars.entries()) {
-      let position = text.indexOf(query_char, end)
-      while (position !== -1 && !valid_at(position, char_idx))
-        position = text.indexOf(query_char, position + 1)
-      if (position === -1) return matches
-      end = position + query_char.length
-    }
+  const positions: number[] = []
+  let search_from = 0
+  while (scan_fuzzy(query_chars, text, search_from, positions)) {
+    const end =
+      positions[positions.length - 1] + query_chars[query_chars.length - 1].length
     let start = end
     for (let char_idx = query_chars.length - 1; char_idx >= 0; char_idx--) {
-      const query_char = query_chars[char_idx]
-      start = text.lastIndexOf(query_char, start - query_char.length)
-      while (!valid_at(start, char_idx)) start = text.lastIndexOf(query_char, start - 1)
+      const char = query_chars[char_idx]
+      start = text.lastIndexOf(char, start - char.length)
+      while (splits_letter(text, start + char.length, query_chars[char_idx + 1]))
+        start = text.lastIndexOf(char, start - 1)
     }
     matches.push({ start, end })
     search_from = end
+    positions.length = 0
   }
   return matches
-}
-
-const source_bounds = (
-  offsets: MatchBounds[] | null,
-  start: number,
-  end: number,
-): MatchBounds => {
-  if (!offsets) return { start, end }
-  let source_start = offsets[start].start
-  let source_end = offsets[start].end
-  for (let offset_idx = start + 1; offset_idx < end; offset_idx++) {
-    source_start = Math.min(source_start, offsets[offset_idx].start)
-    source_end = Math.max(source_end, offsets[offset_idx].end)
-  }
-  return { start: source_start, end: source_end }
-}
-
-// Drops diacritics so a query typed without them matches accented text. Each
-// mark's source end folds into the preceding base unit, so a hit ending on `e` of `e\u0301`
-// still covers the mark instead of splitting the character.
-const strip_marks = ({ text, offsets }: NormalizedText): NormalizedText => {
-  if (!offsets || !DIACRITIC.test(text)) return { text, offsets }
-  let stripped = ``
-  const stripped_offsets: MatchBounds[] = []
-  let unit_idx = 0
-  for (const char of text) {
-    const bounds = offsets[unit_idx]
-    unit_idx += char.length
-    if (DIACRITIC.test(char)) {
-      const last = stripped_offsets.pop()
-      if (last) stripped_offsets.push({ ...last, end: Math.max(last.end, bounds.end) })
-      continue
-    }
-    stripped += char
-    // an astral char spans two UTF-16 units, each needing its own offset entry
-    stripped_offsets.push(bounds)
-    if (char.length === 2) stripped_offsets.push(bounds)
-  }
-  return { text: stripped, offsets: stripped_offsets }
-}
-
-// Reuse source offsets across keystrokes, with a bounded least-recently-used cache.
-const NORMALIZE_CACHE_LIMIT = 512
-// entries hold the mark-preserving and mark-stripped forms, the latter built on first use
-type CachedText = { marked: NormalizedText; stripped?: NormalizedText }
-const normalize_cache = new Map<string, CachedText>()
-const normalize_cached = (source: string, keep_marks: boolean): NormalizedText => {
-  let cached = normalize_cache.get(source)
-  if (cached) normalize_cache.delete(source) // reinsert to refresh its LRU position
-  cached ??= { marked: normalize_with_offsets(source) }
-  normalize_cache.set(source, cached)
-  if (normalize_cache.size > NORMALIZE_CACHE_LIMIT) {
-    const oldest = normalize_cache.keys().next().value
-    if (oldest !== undefined) normalize_cache.delete(oldest)
-  }
-  return keep_marks ? cached.marked : (cached.stripped ??= strip_marks(cached.marked))
-}
-
-// The text normalize_with_offsets and strip_marks build, from native string ops and without
-// per-char offsets: ~10x cheaper, so a segment the cache misses is first checked for any hit
-// and only a match builds (and caches) offsets. A long non-ASCII page outgrows the cache,
-// which then rebuilt every segment's offsets per keystroke.
-const plain_normalized = (source: string, keep_marks: boolean): string => {
-  if (PRINTABLE_ASCII.test(source) && !source.includes(`  `)) return source.toLowerCase()
-  const text = lower_nfd(source.replaceAll(/\s+/gu, ` `))
-  return keep_marks ? text : text.replaceAll(DIACRITICS, ``)
 }
 
 // every occurrence of query under root, case- and whitespace-insensitively
@@ -303,33 +231,43 @@ export const search_text = (
     node_filter = () => NodeFilter.FILTER_ACCEPT,
     segment_selector = DEFAULT_SEGMENT_SELECTOR,
   } = options
-  const normalized_query = plain_normalized(query, true).trim()
+  const normalized_query = normalize(query, true).trim()
   if (!normalized_query) return []
   // diacritics in the query must match; a query without them ignores them in the text
   const keep_marks = DIACRITIC.test(normalized_query)
 
   const matches: TextMatch[] = []
-  // texts already found to miss this query: tables repeat cell texts across many rows
-  const misses = new Set<string>()
-  for (const segment of text_segments(root, node_filter, segment_selector)) {
-    if (misses.has(segment.text)) continue
-    const normalized = normalize_cache.has(segment.text)
-      ? normalize_cached(segment.text, keep_marks)
-      : undefined
-    const text = normalized?.text ?? plain_normalized(segment.text, keep_marks)
-    const hits = match_bounds(text, normalized_query, fuzzy)
-    if (!hits.length) {
-      misses.add(segment.text)
-      continue
+  // tables repeat cell texts across many rows
+  const hits_by_text = new Map<string, MatchBounds[]>()
+  const cluster_units = new Map<string, [number, number]>()
+  const segments = text_segments(root, node_filter, segment_selector)
+  const find_hits = (text: string): MatchBounds[] => {
+    if (is_plain(text)) return match_bounds(text.toLowerCase(), normalized_query, fuzzy)
+    const cacheable = segments.length <= FOLD_LIMIT && text.length <= 1024
+    let folded = cacheable ? folds.get(text) : undefined
+    if (folded?.keep_marks !== keep_marks) {
+      folded = { text: normalize(text, keep_marks), keep_marks }
+      if (cacheable) {
+        evict_oldest(folds, FOLD_LIMIT)
+        folds.set(text, folded)
+      }
     }
-    const { offsets } = normalized ?? normalize_cached(segment.text, keep_marks)
-    for (const { start, end } of hits) {
-      const source = source_bounds(offsets, start, end)
-      matches.push({
-        element: segment.element,
-        range: range_for_match(segment.nodes, source.start, source.end),
-      })
+    const hits = match_bounds(folded.text, normalized_query, fuzzy)
+    // Without SHRINKS no char can make up for one that grew, so equal length means no shift.
+    if (!hits.length || (folded.text.length === text.length && !SHRINKS.test(text)))
+      return hits
+    folded.offsets ??= source_offsets(text, keep_marks, cluster_units)
+    const { starts, ends } = folded.offsets
+    return hits.map(({ start, end }) => ({ start: starts[start], end: ends[end - 1] }))
+  }
+  for (const { element, nodes, text } of segments) {
+    let hits = hits_by_text.get(text)
+    if (!hits) {
+      hits = find_hits(text)
+      hits_by_text.set(text, hits)
     }
+    for (const { start, end } of hits)
+      matches.push({ element, range: range_for_match(nodes, start, end) })
   }
   return matches
 }

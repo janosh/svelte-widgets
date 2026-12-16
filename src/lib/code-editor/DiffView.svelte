@@ -14,13 +14,12 @@
   } from './edit-ops'
   import { render_tokens } from './tokens'
   import { resolve_diff_backend } from './types'
-  import { to_error } from '../utils'
+  import { lower_bound, to_error } from '../utils'
   import type {
     DiffBackend,
     DiffLayout,
     DiffLine,
     DiffResult,
-    DiffRow,
     DiffTextArgs,
     DiffViewOptions,
     RowKind,
@@ -65,18 +64,14 @@
   type Side = `old` | `new`
   // Single-column mode: unified-shaped rows without old gutter, signs, or tones.
   type RowLayout = DiffLayout | `solo`
-  // Which side a cell is toned as; `equal` is unchanged context and takes no tone.
-  type Cell = Side | `equal`
-  // Both gutter numbers, since a unified row shows the other side's number too.
-  type Gutters = { old_no: number | null; new_no: number | null }
+  // Stands in for the line of a side whose file lacks a trailing newline
+  const NO_NEWLINE: DiffLine = { line_no: 0, text: ``, spans: [] }
 
-  // One scroller row: side-by-side emits a pair; unified/solo a single per side.
-  // Separate shapes keep the virtualized list flat and indexable.
+  // One scroller row: side-by-side shows both sides of a row, unified/solo only one cell,
+  // so there a changed row holds one side. Flat, so the virtualized list stays indexable.
   type DisplayRow =
     | { kind: `gap`; gap_idx: number; skipped: number }
-    | { kind: `pair`; row_kind: RowKind; old: DiffLine | null; new: DiffLine | null }
-    | ({ kind: `single`; row_kind: RowKind; side: Cell; line: DiffLine } & Gutters)
-    | { kind: `no_newline`; sides: Side[] }
+    | { kind: RowKind | `no_newline`; old: DiffLine | null; new: DiffLine | null }
 
   // Rows kept above/below the viewport so a fast scroll shows content, not blank space.
   const OVERSCAN_ROWS = 8
@@ -152,30 +147,13 @@
     const result = diff
     const rows: DisplayRow[] = []
     if (!result) return rows
-    const push_row = ({ kind: row_kind, old, new: next }: DiffRow) => {
-      if (row_layout === `side-by-side`) {
-        rows.push({ kind: `pair`, row_kind, old, new: next })
-        return
-      }
+    const push_row = (row: Exclude<DisplayRow, { kind: `gap` }>) => {
+      if (row_layout === `side-by-side`) return void rows.push(row)
+      const { kind, old, new: next } = row
       // Context appears once; changes appear delete then insert with one gutter each.
-      const cells: [Cell, DiffLine | null][] =
-        row_kind === `equal`
-          ? [[`equal`, old ?? next]]
-          : [
-              [`old`, old],
-              [`new`, next],
-            ]
-      for (const [side, line] of cells) {
-        if (line)
-          rows.push({
-            kind: `single`,
-            row_kind,
-            side,
-            line,
-            old_no: side === `new` ? null : (old?.line_no ?? null),
-            new_no: side === `old` ? null : (next?.line_no ?? null),
-          })
-      }
+      if (kind !== `equal` && old && next)
+        rows.push({ kind, old, new: null }, { kind, old: null, new: next })
+      else if (old || next) rows.push(row)
     }
     const push_gap = (gap_idx: number, skipped: number, starts: [number, number]) => {
       if (skipped <= 0) return
@@ -206,18 +184,20 @@
       result.new_line_count - skipped + 1,
     ])
 
-    const missing: Side[] = []
     // Solo has no old column to mark, and the side it would mark is empty anyway.
-    if (row_layout !== `solo` && !result.old_ends_with_newline) missing.push(`old`)
-    if (!result.new_ends_with_newline) missing.push(`new`)
-    // Only side-by-side has two columns to mark at once.
-    if (row_layout !== `side-by-side`)
-      for (const side of missing) rows.push({ kind: `no_newline`, sides: [side] })
-    else if (missing.length > 0) rows.push({ kind: `no_newline`, sides: missing })
+    const no_newline_old = row_layout !== `solo` && !result.old_ends_with_newline
+    const no_newline_new = !result.new_ends_with_newline
+    if (no_newline_old || no_newline_new)
+      push_row({
+        kind: `no_newline`,
+        old: no_newline_old ? NO_NEWLINE : null,
+        new: no_newline_new ? NO_NEWLINE : null,
+      })
     return rows
   })
 
-  const row_window = $derived(
+  // Per-field, so a scroll within a row re-renders nothing
+  const { start: window_start, end: window_end } = $derived(
     visible_line_window(
       scroll_top,
       viewport_height,
@@ -226,24 +206,28 @@
       OVERSCAN_ROWS,
     ),
   )
-  const visible_rows = $derived(display_rows.slice(row_window.start, row_window.end))
-  const pad_top = $derived(row_window.start * row_height)
-  const pad_bottom = $derived((display_rows.length - row_window.end) * row_height)
-
-  const is_change_row = (entry: DisplayRow | undefined): boolean =>
-    (entry?.kind === `pair` || entry?.kind === `single`) && entry.row_kind !== `equal`
+  const visible_rows = $derived(display_rows.slice(window_start, window_end))
 
   // First row of each run of changed rows, so prev/next steps between edits, not lines.
-  const change_anchors = $derived(
-    display_rows.flatMap((entry, row_idx) =>
-      is_change_row(entry) && !is_change_row(display_rows[row_idx - 1]) ? [row_idx] : [],
-    ),
-  )
+  const change_anchors = $derived.by(() => {
+    const anchors: number[] = []
+    let in_change = false
+    for (const [row_idx, { kind }] of display_rows.entries()) {
+      const is_change = kind === `delete` || kind === `insert` || kind === `replace`
+      if (is_change && !in_change) anchors.push(row_idx)
+      in_change = is_change
+    }
+    return anchors
+  })
   let navigation_row = $derived(Math.round(scroll_top / row_height))
-  const previous_change = $derived(
-    change_anchors.findLast((row_idx) => row_idx < navigation_row),
-  )
-  const next_change = $derived(change_anchors.find((row_idx) => row_idx > navigation_row))
+  const adjacent_change = (direction: 1 | -1): number | undefined => {
+    const next_idx = lower_bound(change_anchors.length, (idx) =>
+      direction === 1
+        ? change_anchors[idx] > navigation_row
+        : change_anchors[idx] >= navigation_row,
+    )
+    return change_anchors[direction === 1 ? next_idx : next_idx - 1]
+  }
 
   const scroll_to_row = (row_idx: number) => {
     const target = row_idx * row_height
@@ -253,21 +237,16 @@
     navigation_row = row_idx
   }
 
-  const go_to_change = (direction: 1 | -1) => {
-    const target = direction === 1 ? next_change : previous_change
-    if (target !== undefined) scroll_to_row(target)
+  // `cell` must wrap token spans on both replace sides: editor.css colors .tok-emph through
+  // this ancestor.
+  const TONES = {
+    old: { gutter: `del`, cell: `diff-row-delete`, sign: `-` },
+    new: { gutter: `ins`, cell: `diff-row-insert`, sign: `+` },
+    equal: { gutter: ``, cell: ``, sign: ` ` },
+    no_newline: { gutter: ``, cell: ``, sign: `` },
   }
-
-  // Must wrap token spans on both replace sides: editor.css colors .tok-emph through
-  // this ancestor. `equal` is row kind side-by-side, row side in unified.
-  const cell_class = (side: Cell): string =>
-    side === `old` ? `diff-row-delete` : side === `new` ? `diff-row-insert` : ``
-
-  // Absent side gets spacer fill; changed present side gets +/- tone.
-  const gutter_tone = (line: DiffLine | null, row_kind: RowKind, side: Side): string =>
-    !line ? `spacer` : row_kind === `equal` ? `` : side === `old` ? `del` : `ins`
-
-  const UNIFIED_SIGNS: Record<Cell, string> = { old: `-`, new: `+`, equal: ` ` }
+  const tone_of = (kind: RowKind | `no_newline`, side: Side | `equal`) =>
+    TONES[kind === `equal` || kind === `no_newline` ? kind : side]
 </script>
 
 {#snippet layout_option(option: DiffLayout, label: string, divider: string)}
@@ -288,25 +267,31 @@
 {/snippet}
 
 {#snippet nav_button(label: string, direction: 1 | -1, glyph: string)}
+  {@const target = adjacent_change(direction)}
   <button
     aria-label={label}
     class="icon-btn"
-    disabled={(direction === 1 ? next_change : previous_change) === undefined}
-    onclick={() => go_to_change(direction)}
+    disabled={target === undefined}
+    onclick={() => target !== undefined && scroll_to_row(target)}
     title={label}
     type="button"
-    {@attach tooltip()}>{glyph}</button
+    {@attach tooltip()}
   >
+    {glyph}
+  </button>
 {/snippet}
 
-{#snippet gutter_cell(line_no: number | null, tone: string)}
-  <span class="gutter {tone}">{line_no ?? ``}</span>
+{#snippet gutter_cell(line: DiffLine | null, tone: string)}
+  <!-- line numbers are 1-based: NO_NEWLINE's 0 shows none -->
+  <span class="gutter {tone}">{line?.line_no || ``}</span>
 {/snippet}
 
 {#snippet code_cell(line: DiffLine | null, row_class: string, side: string)}
   <!-- white-space: pre turns stray text nodes into real spaces, hence the tight fragment
   boundaries; the diff-view test pins indented-line reassembly -->
-  {#if line}
+  {#if line === NO_NEWLINE}
+    <span class="code no-newline-note" data-no-newline={side}>{msg.no_newline}</span>
+  {:else if line}
     <span class="code {row_class}" data-side={side}>
       {#each render_tokens(line.text, line.spans) as token (token.start)}
         <span class={token.css}>{token.text}</span>
@@ -317,17 +302,10 @@
   {/if}
 {/snippet}
 
-{#snippet pair_side(line: DiffLine | null, row_kind: RowKind, side: Side)}
-  {@render gutter_cell(line?.line_no ?? null, gutter_tone(line, row_kind, side))}
-  {@render code_cell(line, cell_class(row_kind === `equal` ? `equal` : side), side)}
-{/snippet}
-
-{#snippet no_newline_cell(sides: Side[], side: Side)}
-  {#if sides.includes(side)}
-    <span class="code no-newline-note" data-no-newline={side}>{msg.no_newline}</span>
-  {:else}
-    {@render code_cell(null, ``, side)}
-  {/if}
+{#snippet pair_side(line: DiffLine | null, kind: RowKind | `no_newline`, side: Side)}
+  {@const tone = tone_of(kind, side)}
+  {@render gutter_cell(line, line || kind === `no_newline` ? tone.gutter : `spacer`)}
+  {@render code_cell(line, tone.cell, side)}
 {/snippet}
 
 <div
@@ -391,53 +369,44 @@
       role="region"
       tabindex="0"
     >
-      <div class="diff-body" style="padding-block: {pad_top}px {pad_bottom}px">
-        {#each visible_rows as entry, entry_idx (row_window.start + entry_idx)}
-          {#if entry.kind === `gap`}
+      <div
+        class="diff-body"
+        style:padding-block={`${window_start * row_height}px ${(display_rows.length - window_end) * row_height}px`}
+      >
+        {#each visible_rows as row, row_idx (window_start + row_idx)}
+          {#if row.kind === `gap`}
             <button
               aria-expanded="false"
               class="diff-gap"
-              onclick={() => expanded_gaps.add(entry.gap_idx)}
+              onclick={() => expanded_gaps.add(row.gap_idx)}
               type="button"
             >
-              {msg.unchanged_lines(entry.skipped)}
+              {msg.unchanged_lines(row.skipped)}
             </button>
-          {:else if entry.kind === `pair`}
+          {:else if row_layout === `side-by-side`}
             <div class="diff-row pair">
-              {@render pair_side(entry.old, entry.row_kind, `old`)}
-              {@render pair_side(entry.new, entry.row_kind, `new`)}
-            </div>
-          {:else if entry.kind === `single` && row_layout === `solo`}
-            <!-- Every line is new, so tones would paint the whole file one color. -->
-            <div class="diff-row solo">
-              {@render gutter_cell(entry.new_no ?? entry.old_no, ``)}
-              {@render code_cell(entry.line, ``, entry.side)}
-            </div>
-          {:else if entry.kind === `single`}
-            <div class="diff-row unified">
-              {@render gutter_cell(entry.old_no, entry.side === `old` ? `del` : ``)}
-              {@render gutter_cell(entry.new_no, entry.side === `new` ? `ins` : ``)}
-              <span class="sign {entry.side}">{UNIFIED_SIGNS[entry.side]}</span>
-              {@render code_cell(entry.line, cell_class(entry.side), entry.side)}
-            </div>
-          {:else if row_layout === `solo`}
-            <div class="diff-row solo">
-              {@render gutter_cell(null, ``)}
-              {@render no_newline_cell(entry.sides, `new`)}
-            </div>
-          {:else if row_layout === `unified`}
-            <div class="diff-row unified">
-              {@render gutter_cell(null, ``)}
-              {@render gutter_cell(null, ``)}
-              <span class="sign"></span>
-              {@render no_newline_cell(entry.sides, entry.sides[0])}
+              {@render pair_side(row.old, row.kind, `old`)}
+              {@render pair_side(row.new, row.kind, `new`)}
             </div>
           {:else}
-            <div class="diff-row pair">
-              {@render gutter_cell(null, ``)}
-              {@render no_newline_cell(entry.sides, `old`)}
-              {@render gutter_cell(null, ``)}
-              {@render no_newline_cell(entry.sides, `new`)}
+            {@const side = row.kind === `equal` ? `equal` : row.old ? `old` : `new`}
+            {@const tone = tone_of(row.kind, side)}
+            <div class="diff-row {row_layout}">
+              {#if row_layout === `solo`}
+                <!-- Every line is new, so tones would paint the whole file one color. -->
+                {@render gutter_cell(row.new ?? row.old, ``)}
+              {:else}
+                {@render gutter_cell(row.old, row.old ? tone.gutter : ``)}
+                {@render gutter_cell(row.new, row.new ? tone.gutter : ``)}
+                <span class={[`sign`, row.kind !== `no_newline` && side]}>
+                  {tone.sign}
+                </span>
+              {/if}
+              {@render code_cell(
+                row.old ?? row.new,
+                row_layout === `solo` ? `` : tone.cell,
+                side,
+              )}
             </div>
           {/if}
         {/each}
@@ -537,30 +506,31 @@
       var(--text-color, light-dark(#24292e, white))
     );
   }
-  .icon-btn:focus-visible {
+  .icon-btn:focus-visible,
+  .diff-scroll:focus-visible {
     outline: 2px solid color-mix(in srgb, var(--active-color, #6ea8ff) 60%, transparent);
     outline-offset: 1px;
   }
   .layout-toggle {
     display: inline-flex;
     gap: 1px;
-  }
-  .layout-toggle .icon-btn:not(:first-child) {
-    border-start-start-radius: 0;
-    border-end-start-radius: 0;
-  }
-  .layout-toggle .icon-btn:not(:last-child) {
-    border-start-end-radius: 0;
-    border-end-end-radius: 0;
-  }
-  /* Quiet icon toggle; size the button because .icon-btn sets --icon-size itself. */
-  .layout-toggle .icon-btn {
-    --icon-btn-size: 18px;
-    --icon-size: 12px;
-    opacity: 0.6;
-  }
-  .layout-toggle .icon-btn:hover {
-    opacity: 1;
+    /* Quiet icon toggle; size the button because .icon-btn sets --icon-size itself. */
+    .icon-btn {
+      --icon-btn-size: 18px;
+      --icon-size: 12px;
+      opacity: 0.6;
+      &:hover {
+        opacity: 1;
+      }
+      &:first-child {
+        border-start-end-radius: 0;
+        border-end-end-radius: 0;
+      }
+      &:last-child {
+        border-start-start-radius: 0;
+        border-end-start-radius: 0;
+      }
+    }
   }
   .diff-note {
     flex: 0 0 auto;
@@ -594,7 +564,6 @@
     font-size: var(--editor-font-size);
   }
   .diff-scroll:focus-visible {
-    outline: 2px solid color-mix(in srgb, var(--active-color, #6ea8ff) 60%, transparent);
     outline-offset: -2px;
   }
   /* max-content lets long lines scroll and keeps both columns equally wide. */
@@ -606,32 +575,27 @@
     box-sizing: border-box;
     height: var(--editor-line-height);
     line-height: var(--editor-line-height);
+    &.pair {
+      grid-template-columns: var(--diff-old-gutter) 1fr var(--diff-new-gutter) 1fr;
+    }
+    &.unified {
+      grid-template-columns: var(--diff-old-gutter) var(--diff-new-gutter) 1.6ch 1fr;
+    }
+    &.solo {
+      grid-template-columns: var(--diff-new-gutter) 1fr;
+    }
   }
-  .diff-row.pair {
-    grid-template-columns:
-      var(--diff-old-gutter) 1fr var(--diff-new-gutter)
-      1fr;
-  }
-  .diff-row.unified {
-    grid-template-columns:
-      var(--diff-old-gutter) var(--diff-new-gutter)
-      1.6ch 1fr;
-  }
-  .diff-row.solo {
-    grid-template-columns: var(--diff-new-gutter) 1fr;
-  }
-  .gutter {
-    padding-inline: 0.4rem;
-    overflow: hidden;
-    color: var(--editor-gutter-color);
-    font-variant-numeric: tabular-nums;
-    text-align: right;
-    user-select: none;
-  }
+  .gutter,
   .sign {
     color: var(--editor-gutter-color);
     text-align: center;
     user-select: none;
+  }
+  .gutter {
+    padding-inline: 0.4rem;
+    overflow: hidden;
+    font-variant-numeric: tabular-nums;
+    text-align: right;
   }
   .panel-summary .removed,
   .gutter.del,
@@ -648,12 +612,12 @@
     color: var(--tok-plain);
     tab-size: 4;
     white-space: pre;
-  }
-  .code.diff-row-delete {
-    background: var(--diff-del-bg);
-  }
-  .code.diff-row-insert {
-    background: var(--diff-add-bg);
+    &.diff-row-delete {
+      background: var(--diff-del-bg);
+    }
+    &.diff-row-insert {
+      background: var(--diff-add-bg);
+    }
   }
   .spacer {
     background: var(--diff-spacer-bg);

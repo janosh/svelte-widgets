@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test'
 import { goto } from './helpers'
 
 test.use({ viewport: { width: 390, height: 780 } })
-test.beforeEach(({ page }) => goto(page, `/extras`, { waitUntil: `networkidle` }))
+test.beforeEach(({ page }) => goto(page, `/extras`))
 
 // The title's rule cancels the panel's inline padding, a custom property that substitutes as
 // text: in `em` it resolved against the h2's larger font-size and overhung the panel.
@@ -122,26 +122,19 @@ test(`active ToC row keeps its accent under the pointer`, async ({ page }) => {
 // on_keydown listens on the window and preventDefaults to drive the ToC's own list, which
 // cancelled the activation of whatever else had focus. The toggle is the visible case; every
 // button on the page went dead the same way while the panel was open.
-test(`Enter on the mobile toggle closes the panel`, async ({ page }) => {
+test(`the open ToC panel leaves keys to whatever else has focus`, async ({ page }) => {
   const toggle = page.locator(`aside.toc.mobile > button`).first()
-  await toggle.click()
   const panel = page.locator(`aside.toc.mobile > nav`)
+  await toggle.click()
   await expect(panel).toBeVisible()
 
+  // Enter on the focused toggle closes the panel, and reopens it rather than only closing
   await toggle.focus()
   await page.keyboard.press(`Enter`)
   await expect(panel).toHaveCount(0)
   expect(await page.evaluate(() => globalThis.scrollY)).toBe(0) // no heading was activated
-
-  await page.keyboard.press(`Enter`) // and it reopens, rather than only closing
+  await page.keyboard.press(`Enter`)
   await expect(panel).toBeVisible()
-  await page.keyboard.press(`Escape`) // Escape still reaches the window handler
-  await expect(panel).toHaveCount(0)
-})
-
-test(`the ToC leaves keys to whatever else has focus`, async ({ page }) => {
-  await page.locator(`aside.toc.mobile > button`).first().click()
-  await expect(page.locator(`aside.toc.mobile > nav`)).toBeVisible()
 
   // a copy button on the page behind the open panel still activates on Enter
   const card = page.locator(`#icon-demo button`).first()
@@ -155,6 +148,11 @@ test(`the ToC leaves keys to whatever else has focus`, async ({ page }) => {
   await page.keyboard.press(`ArrowUp`)
   const caret = await search.evaluate((node: HTMLInputElement) => node.selectionStart)
   expect(caret).toBe(0) // ArrowUp in a single-line input jumps to the start
+
+  await toggle.focus()
+  await expect(panel).toBeVisible()
+  await page.keyboard.press(`Escape`) // Escape still reaches the window handler
+  await expect(panel).toHaveCount(0)
 })
 
 test(`heading links retain history, smooth scrolling and root styles`, async ({

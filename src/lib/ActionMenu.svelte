@@ -18,7 +18,6 @@
   import { format_shortcut, step_focus } from './shortcuts'
   import type { Placement } from './position'
 
-  type TriggerProps = ActionMenuTriggerProps
   type ContextMode = {
     // Where the menu is open, as viewport coordinates. null while closed.
     at?: { x: number; y: number } | null
@@ -34,7 +33,7 @@
     match_width?: never
   }
   type DropdownMode = {
-    trigger: Snippet<[TriggerProps]>
+    trigger: Snippet<[ActionMenuTriggerProps]>
     open?: boolean
     placement?: Placement | `auto`
     align?: `center` | `start` | `end`
@@ -127,6 +126,7 @@
   // Empty sections are headings over nothing, dropped once anything else has content; a menu
   // of only empty sections stays externally controllable.
   const all_empty = $derived(flat_actions.length === 0)
+  const inert = $derived(disabled || all_empty)
   const remember_focus_origin = (target: unknown) => {
     focus_origin ??= focusable(target)
   }
@@ -151,27 +151,27 @@
   $effect(() => {
     if (disabled && (open || at)) untrack(() => close(`programmatic`))
   })
-  const trigger_props = $derived<TriggerProps>({
+  const trigger_props = $derived<ActionMenuTriggerProps>({
     onclick: (event) => {
-      if (!open && (disabled || all_empty)) return
+      if (!open && inert) return
       if (!open) remember_focus_origin(event.currentTarget)
       change_open(!open, `trigger`)
     },
     'aria-controls': open ? menu_id : undefined,
     'aria-expanded': open,
     'aria-haspopup': `menu`,
-    'aria-disabled': disabled || all_empty || undefined,
+    'aria-disabled': inert || undefined,
   })
 
   function open_at(event: MouseEvent) {
-    if (disabled || all_empty) return
+    if (inert) return
     event.preventDefault() // replace the browser's own menu
     const point = { x: event.clientX, y: event.clientY }
     clearTimeout(context_open_timeout)
     // Chromium fires contextmenu before pointerup, which would light-dismiss an auto popover
     // opened synchronously from the same gesture.
     context_open_timeout = setTimeout(() => {
-      if (disabled || all_empty) return
+      if (inert) return
       next_at = point
       if (at) at = point // a right-click on an open menu only moves it
       else change_open(true, `contextmenu`)

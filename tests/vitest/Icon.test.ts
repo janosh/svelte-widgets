@@ -3,11 +3,10 @@ import * as icons from '#lib/icons.ts'
 import type { IconData } from '#lib/icons.ts'
 import { escape_template_literal } from '#root/scripts/generate-icons.ts'
 import { icon_aliases, iconify_icons } from '#root/scripts/icons-manifest.ts'
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { readFileSync, writeFileSync } from 'node:fs'
 import { mount, unmount } from 'svelte'
 import { describe, expect, onTestFinished, test, vi } from 'vite-plus/test'
-import { create_element, doc_query, render } from './index'
+import { create_element, doc_query, render, temp_dir } from './index'
 
 test.each([
   [`plain`, `plain`],
@@ -242,9 +241,7 @@ describe(`icon catalog page`, () => {
 // importing one icon then shipped every hand-made glyph
 test(`a bundle importing one icon drops every other glyph`, async () => {
   const { build } = await import(`vite`)
-  const dir = mkdtempSync(`${tmpdir()}/icon-shake-`)
-  onTestFinished(() => rmSync(dir, { recursive: true }))
-  const entry = `${dir}/entry.ts`
+  const entry = `${await temp_dir(`icon-shake-`)}/entry.ts`
   const barrel = `${import.meta.dirname}/../../src/lib/icons.ts`
   writeFileSync(entry, `import { AreaPlot } from '${barrel}'\nconsole.log(AreaPlot)\n`)
   const result = await build({

@@ -1,7 +1,7 @@
 import type { Attachment } from 'svelte/attachments'
 import type { PositionOptions } from '../position'
 import { compute_position } from '../position'
-import { css_px } from './shared'
+import { css_px, observe_resize } from './shared'
 
 export type AnchorRect = { top: number; left: number; bottom: number; right: number }
 
@@ -12,33 +12,32 @@ export const auto_update_position = (
   floating: Element,
   update: () => void,
 ): (() => void) => {
-  const view = floating.ownerDocument.defaultView
-  const visual_viewport = view?.visualViewport
-  const animation_host = view ?? globalThis
+  const view = floating.ownerDocument.defaultView ?? globalThis
   let frame_id: number | undefined
   const schedule_update = () => {
     if (frame_id !== undefined) return
-    frame_id = animation_host.requestAnimationFrame(() => {
+    frame_id = view.requestAnimationFrame(() => {
       frame_id = undefined
       update()
     })
   }
 
   const listeners = new AbortController()
-  const { signal } = listeners
   // capture: a scroll in any ancestor moves the anchor, and scroll does not bubble
-  view?.addEventListener(`scroll`, schedule_update, { capture: true, signal })
-  view?.addEventListener(`resize`, schedule_update, { signal })
-  visual_viewport?.addEventListener(`scroll`, schedule_update, { signal })
-  visual_viewport?.addEventListener(`resize`, schedule_update, { signal })
-  const resize_observer = new ResizeObserver(schedule_update)
-  resize_observer.observe(floating)
-  if (anchor) resize_observer.observe(anchor)
+  const options = { capture: true, signal: listeners.signal }
+  for (const type of [`scroll`, `resize`]) {
+    view.addEventListener(type, schedule_update, options)
+    view.visualViewport?.addEventListener(type, schedule_update, options)
+  }
+  const unobserve = observe_resize(
+    anchor ? [floating, anchor] : [floating],
+    schedule_update,
+  )
 
   return () => {
     listeners.abort()
-    resize_observer.disconnect()
-    if (frame_id !== undefined) animation_host.cancelAnimationFrame(frame_id)
+    unobserve()
+    if (frame_id !== undefined) view.cancelAnimationFrame(frame_id)
   }
 }
 

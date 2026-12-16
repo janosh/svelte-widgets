@@ -66,23 +66,23 @@ test(`real highlighting keeps each file's escaped source`, async () => {
 })
 
 test(`highlights siblings independently and ignores stale completions after edits`, async () => {
-  const requests: { code: string; resolve: (html: string) => void }[] = []
-  const highlight = vi.fn(
-    (code: string) =>
-      new Promise<string>((resolve) => {
-        requests.push({ code, resolve })
-      }),
-  )
+  const requests: (PromiseWithResolvers<string> & { code: string })[] = []
+  const highlight = vi.fn((code: string) => {
+    const request = { code, ...Promise.withResolvers<string>() }
+    requests.push(request)
+    return request.promise
+  })
+  const wait_for = (assertion: () => void) => vi.waitFor(assertion, { interval: 5 })
   const files = $state(
     [`a`, `bb`, `ccc`].map((content) => ({ title: `${content}.ts`, content })),
   )
   render(FileDetails, { files, highlight })
-  await vi.waitFor(() => expect(requests).toHaveLength(3))
+  await wait_for(() => expect(requests).toHaveLength(3))
   files[0].content = `updated`
-  await vi.waitFor(() => expect(requests).toHaveLength(4))
+  await wait_for(() => expect(requests).toHaveLength(4))
   for (const { code, resolve } of requests.slice(1))
     resolve(`<span class="pl-x">${code}</span>`)
-  await vi.waitFor(() =>
+  await wait_for(() =>
     expect(all_text(`pre code span`)).toEqual([`updated`, `bb`, `ccc`]),
   )
   requests[0].resolve(`<b>stale</b>`)

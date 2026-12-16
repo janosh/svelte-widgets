@@ -102,9 +102,9 @@ Attach `tooltip()` once to a container and every descendant carrying `title`, `d
 <!-- One attachment, three content sources; aria-label only feeds icon-only triggers -->
 <div style="display: flex; gap: 1em; flex-wrap: wrap" {@attach tooltip()}>
   <button title="Read from the title attribute">title</button>
-  <button aria-label="Read from aria-label"
-    ><Icon icon={Info} aria-hidden="true" /></button
-  >
+  <button aria-label="Read from aria-label">
+    <Icon icon={Info} aria-hidden="true" />
+  </button>
   <button data-title="Read from data-title">data-title</button>
 </div>
 

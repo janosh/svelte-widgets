@@ -77,9 +77,9 @@
           <p class="detail">{detail}</p>
         {/if}
         {#if name === `authoring`}
-          <a href={resolve_path(`/markdown`)}
-            >Markdown API <span aria-hidden="true">→</span></a
-          >
+          <a href={resolve_path(`/markdown`)}>
+            Markdown API <span aria-hidden="true">→</span>
+          </a>
         {/if}
       </section>
     {/each}
@@ -96,24 +96,24 @@
   <div class="resources">
     <a href={resolve_path(`/markdown`)}>
       <strong>Markdown documentation <span aria-hidden="true">→</span></strong>
-      <span
-        >Markdown with Svelte, syntax highlighting, math, live examples, and validated
-        links.</span
-      >
+      <span>
+        Markdown with Svelte, syntax highlighting, math, live examples, and validated
+        links.
+      </span>
     </a>
     <a href={`${repository}#readme`}>
       <strong>Package API reference <span aria-hidden="true">↗</span></strong>
-      <span
-        >Headless helpers for storage, themes, clipboard, search, canvas, CSV, and URL
-        state. Full export reference in the README.</span
-      >
+      <span>
+        Headless helpers for storage, themes, clipboard, search, canvas, CSV, and URL
+        state. Full export reference in the README.
+      </span>
     </a>
     <a href={resolve_path(`/workbench`)}>
       <strong>Data workbench <span aria-hidden="true">→</span></strong>
-      <span
-        >A working data explorer combining file loading, JSON inspection, progress, and
-        resizable panels.</span
-      >
+      <span>
+        A working data explorer combining file loading, JSON inspection, progress, and
+        resizable panels.
+      </span>
     </a>
   </div>
   <nav class="project-links" aria-label="Project resources">

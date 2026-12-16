@@ -5,7 +5,7 @@ import source_links, {
 } from '#lib/source-links/vite-plugin.ts'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { describe, expect, it, onTestFinished } from 'vite-plus/test'
+import { assert, describe, expect, it, onTestFinished } from 'vite-plus/test'
 import { create_element, import_code, temp_dir } from './index'
 
 // Run the plugin's resolve + load hooks and evaluate the emitted module
@@ -15,10 +15,10 @@ const load_symbols = async (root?: string): Promise<SourceSymbols> => {
   const load = plugin.load as (id: string) => string | null
   expect(resolve(`some-other-module`)).toBeNull()
   const resolved = resolve(SOURCE_SYMBOLS_MODULE_ID)
-  if (!resolved) throw new Error(`virtual module not resolved`)
+  assert(resolved, `virtual module not resolved`)
   expect(load(`some-other-module`)).toBeNull()
   const code = load(resolved)
-  if (!code) throw new Error(`virtual module not loaded`)
+  assert(code, `virtual module not loaded`)
   return import_code(code) as Promise<SourceSymbols>
 }
 
@@ -32,15 +32,17 @@ describe(`source_links vite plugin`, () => {
     expect(files).toContain(`/src/lib/source-links/vite-plugin.ts`)
     expect(files).toEqual(files.toSorted())
     expect(files.some((file) => /\.(?:test|d)\.ts$/.test(file))).toBe(false)
-    expect(symbols.make_config).toMatch(/^\/src\/lib\/vite-config\.ts#L\d+$/)
-    expect(symbols.create_source_links).toMatch(
-      /^\/src\/lib\/source-links\/index\.ts#L\d+$/,
-    )
+    expect(symbols).toMatchObject({
+      make_config: expect.stringMatching(/^\/src\/lib\/vite-config\.ts#L\d+$/),
+      create_source_links: expect.stringMatching(
+        /^\/src\/lib\/source-links\/index\.ts#L\d+$/,
+      ),
+      // types and interfaces count as definitions too
+      SourceSymbols: expect.stringMatching(/^\/src\/lib\/source-links\/index\.ts#L\d+$/),
+    })
     expect(
       create_source_links(data).source_href(`create_markdown({ math: true })`),
     ).toMatch(/\/src\/lib\/markdown\/index\.ts#L\d+$/)
-    // types and interfaces count as definitions too
-    expect(symbols.SourceSymbols).toMatch(/^\/src\/lib\/source-links\/index\.ts#L\d+$/)
   })
 
   it(`keeps overloads in one file, indexes generators, dropping cross-file duplicates and non-source files`, async () => {
@@ -105,22 +107,16 @@ export function*tight_gen_a() {}
   })
 
   it.each([
-    `gist:11081aaa281`,
-    `github:group/sub/repo`,
-    `bitbucket:repo`,
-    `file:../repo`,
-  ])(`rejects unsupported repository shorthand %s`, (repository) => {
-    expect(() => repository_url(repository)).toThrow(
-      `"repository" shorthand "${repository}"`,
-    )
+    [`gist:11081aaa281`, `"repository" shorthand "gist:11081aaa281"`],
+    [`github:group/sub/repo`, `"repository" shorthand "github:group/sub/repo"`],
+    [`bitbucket:repo`, `"repository" shorthand "bitbucket:repo"`],
+    [`file:../repo`, `"repository" shorthand "file:../repo"`],
+    [undefined, `"repository"`],
+    [``, `"repository"`],
+    [{ url: 42 }, `"repository"`],
+  ])(`rejects repository %j`, (repository, message) => {
+    expect(() => repository_url(repository)).toThrow(message)
   })
-
-  it.each([undefined, ``, { url: 42 }])(
-    `rejects a missing repository (%j)`,
-    (repository) => {
-      expect(() => repository_url(repository)).toThrow(`"repository"`)
-    },
-  )
 })
 
 describe(`create_source_links`, () => {

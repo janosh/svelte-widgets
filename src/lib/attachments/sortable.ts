@@ -81,58 +81,39 @@ export const sortable =
     let sort_dir: SortDir = `asc`
 
     const listeners = new AbortController()
-    type HeaderState = {
-      header: HTMLTableCellElement
-      original_style: string
-      original_tabindex: string | null
-      original_aria_sort: string | null
-      arrow?: HTMLSpanElement
-    }
-    const header_states: HeaderState[] = []
-    const reset_header = (state: HeaderState) => {
-      const { header, original_style } = state
-      state.arrow?.remove()
-      state.arrow = undefined
-      if (original_style) header.setAttribute(`style`, original_style)
-      else header.removeAttribute(`style`)
-      header.removeAttribute(`aria-sort`)
-    }
-    const restore_header = (state: HeaderState) => {
-      reset_header(state)
-      const { header, original_tabindex, original_aria_sort } = state
-      if (original_tabindex === null) header.removeAttribute(`tabindex`)
-      else header.setAttribute(`tabindex`, original_tabindex)
-      if (original_aria_sort !== null)
-        header.setAttribute(`aria-sort`, original_aria_sort)
-    }
-
-    headers.forEach((header) => {
-      const column = column_start(header)
-      const state: HeaderState = {
-        header,
-        original_style: header.getAttribute(`style`) ?? ``,
-        original_tabindex: header.getAttribute(`tabindex`),
-        original_aria_sort: header.getAttribute(`aria-sort`),
+    let arrow: HTMLSpanElement | undefined
+    const set_attribute = (header: Element, name: string, value: string | null) =>
+      value === null ? header.removeAttribute(name) : header.setAttribute(name, value)
+    const originals = Array.from(headers, (header) => ({
+      header,
+      style: header.getAttribute(`style`),
+      tabindex: header.getAttribute(`tabindex`),
+      aria_sort: header.getAttribute(`aria-sort`),
+    }))
+    const reset_headers = () => {
+      arrow?.remove()
+      for (const { header, style } of originals) {
+        set_attribute(header, `style`, style)
+        header.removeAttribute(`aria-sort`)
+        header.style.cursor = `pointer`
       }
-      header_states.push(state)
-      header.style.cursor = `pointer`
+    }
+    reset_headers()
+
+    for (const header of headers) {
+      const column = column_start(header)
       header.tabIndex = 0
-      header.removeAttribute(`aria-sort`)
 
       const sort_column = () => {
-        // reset all headers to unsorted state
-        for (const stored of header_states) {
-          reset_header(stored)
-          stored.header.style.cursor = `pointer`
-        }
+        reset_headers()
         sort_dir = column === sort_col_idx && sort_dir === `asc` ? `desc` : `asc`
         sort_col_idx = column
         header.setAttribute(`aria-sort`, sort_dir === `asc` ? `ascending` : `descending`)
         header.style.backgroundColor = `var(--sortable-sorted-bg, rgba(255, 255, 255, 0.1))`
-        state.arrow = header.ownerDocument.createElement(`span`)
-        state.arrow.className = `sort-arrow`
-        state.arrow.textContent = ` ${arrows[sort_dir]}`
-        header.append(state.arrow)
+        arrow = header.ownerDocument.createElement(`span`)
+        arrow.className = `sort-arrow`
+        arrow.textContent = ` ${arrows[sort_dir]}`
+        header.append(arrow)
 
         const table_body = node.querySelector(`tbody`)
         if (!table_body) return
@@ -169,10 +150,15 @@ export const sortable =
       }
       header.addEventListener(`click`, on_click, { signal: listeners.signal })
       header.addEventListener(`keydown`, on_keydown, { signal: listeners.signal })
-    })
+    }
 
     return () => {
       listeners.abort()
-      for (const state of header_states) restore_header(state)
+      arrow?.remove()
+      for (const { header, style, tabindex, aria_sort } of originals) {
+        set_attribute(header, `style`, style)
+        set_attribute(header, `tabindex`, tabindex)
+        set_attribute(header, `aria-sort`, aria_sort)
+      }
     }
   }

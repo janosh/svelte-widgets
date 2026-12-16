@@ -35,14 +35,16 @@ Keeps a scroll container pinned to the end of growing content, such as a streami
   {#if !stick.stuck && stick.far_from_end}
     <button
       style="position: absolute; bottom: 0.5em; right: 1.5em"
-      onclick={() => stick.scroll_to_end()}>↓ Jump to latest</button
+      onclick={() => stick.scroll_to_end()}
     >
+      ↓ Jump to latest
+    </button>
   {/if}
 </div>
 <p>
-  <button onclick={() => (streaming = !streaming)}
-    >{streaming ? `Pause` : `Resume`} stream</button
-  >
+  <button onclick={() => (streaming = !streaming)}>
+    {streaming ? `Pause` : `Resume`} stream
+  </button>
   {stick.stuck ? `following` : `detached, ${Math.round(stick.distance)} px from the end`}
 </p>
 ```

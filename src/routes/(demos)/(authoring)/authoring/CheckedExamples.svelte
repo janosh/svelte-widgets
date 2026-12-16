@@ -39,8 +39,8 @@
 </script>
 
 <section aria-label="Checked examples lab">
-  <label
-    >Check scenario
+  <label>
+    Check scenario
     <select bind:value={selected} disabled={!ready}>
       {#each checks as example, idx}<option value={idx}>{example.title}</option>{/each}
     </select>
@@ -75,9 +75,9 @@ const document = assert_ok(await engine.parse(await readFile('guide.md', 'utf8')
 assert_ok(await check_document(document))`}
     />
   </details>
-  <Heading level={3} id="try-the-svelte-syntax-checker"
-    >Try the Svelte syntax checker</Heading
-  >
+  <Heading level={3} id="try-the-svelte-syntax-checker">
+    Try the Svelte syntax checker
+  </Heading>
   <p>
     Edit the component below and check it in your browser. This uses the real Svelte
     compiler; it checks syntax and compiler warnings, not TypeScript semantics.
@@ -88,17 +88,17 @@ assert_ok(await check_document(document))`}
       void check_syntax()
     }}
   >
-    <label
-      >Svelte source<SourceInput
+    <label>
+      Svelte source<SourceInput
         bind:value={source}
         language="svelte"
         label="Svelte source"
         rows={6}
-      /></label
-    >
-    <button type="submit" disabled={!ready || working}
-      >{working ? `Checking…` : `Check Svelte syntax`}</button
-    >
+      />
+    </label>
+    <button type="submit" disabled={!ready || working}>
+      {working ? `Checking…` : `Check Svelte syntax`}
+    </button>
   </form>
   {#if feedback}<pre class:failed role={failed ? `alert` : `status`}>{feedback}</pre>{/if}
 </section>

@@ -161,19 +161,17 @@
   let scroll_target_timeout: ReturnType<typeof setTimeout> | undefined
   // Infinity so the first scroll event always passes the "distance increasing" check
   let prev_scroll_target_distance = Infinity
-  let discovered_items: TocHeadingData[] = $state([])
+  let discovered_items: TocHeadingData[] = $state.raw([])
   // rows are keyed by id and `#id` only reaches the first match, so keep each id's first entry
-  function first_per_id<T extends { id: string }>(entries: Iterable<T>): T[] {
+  const first_per_id = <T extends { id: string }>(entries: readonly T[]): T[] => {
     const seen_ids = new Set<string>()
-    const unique: T[] = []
-    for (const entry of entries) {
-      if (seen_ids.has(entry.id)) continue
-      seen_ids.add(entry.id)
-      unique.push(entry)
-    }
-    return unique
+    return entries.filter(({ id }) => !seen_ids.has(id) && seen_ids.add(id))
   }
   const heading_data = $derived(items ? first_per_id(items) : discovered_items)
+  // `headings` is a deep proxy, whose per-read cost a scroll pays once per heading. A host may
+  // also bind it to a plain variable, which signals nothing: `discovered_items`, replaced along
+  // with it, re-reads it then.
+  const heading_list = $derived((void discovered_items, [...headings]))
   // without this a heading-less page can't tell its first update_toc_headings pass apart
   // from "nothing changed": both compare an empty query result against an empty headings
   let headings_initialized = false
@@ -217,20 +215,16 @@
   })
 
   const levels = $derived(heading_data.map(({ level }) => level))
-  const min_level = $derived(
-    levels.reduce((min, level) => Math.min(min, level), Infinity),
-  )
+  const min_level = $derived(Math.min(...levels))
 
-  function get_collapse_threshold(mode: CollapseMode): number {
-    if (mode === false) return Infinity
-    if (mode === true) return 6
-    if (/^h[2-6]$/u.test(mode)) return Number(mode[1])
-    throw new Error(`Toc received invalid collapse_subheadings='${mode}'`)
-  }
-
-  // Infinity disables both the visibility calculation and the collapsible UI.
-  let collapse_threshold = $derived(get_collapse_threshold(collapse_subheadings))
-  let collapse_enabled = $derived(collapse_threshold !== Infinity)
+  // Infinity disables both the visibility calculation and the collapsible UI
+  const collapse_threshold = $derived.by(() => {
+    if (typeof collapse_subheadings === `boolean`)
+      return collapse_subheadings ? 6 : Infinity
+    if (/^h[2-6]$/u.test(collapse_subheadings)) return Number(collapse_subheadings[1])
+    throw new Error(`Toc received invalid collapse_subheadings='${collapse_subheadings}'`)
+  })
+  const collapse_enabled = $derived(collapse_threshold !== Infinity)
 
   // Per-key so a scroll re-renders only rows whose highlight or visibility changes.
   const is_active_id = create_key_selector(() => active_heading?.id)
@@ -266,29 +260,9 @@
   const nav_blur = (node: Element) =>
     blur(node, animate_nav && blur_params !== null ? blur_params : { duration: 0 })
   $effect(() => {
-    void headings // heading changes can move the aside; check_toc_overlap reads the rest
+    void heading_list // heading changes can move the aside; check_toc_overlap reads the rest
     check_toc_overlap()
   })
-
-  const close = (event: MouseEvent) => {
-    if (!aside || !event.composedPath().includes(aside)) {
-      change_open(false, `pointer`)
-    }
-  }
-
-  function visible_toc_sibling(
-    node: HTMLLIElement,
-    prop: `nextElementSibling` | `previousElementSibling`,
-  ) {
-    for (
-      let sibling = node[prop];
-      sibling instanceof HTMLLIElement;
-      sibling = sibling[prop]
-    ) {
-      if (!sibling.classList.contains(`collapsed`)) return sibling
-    }
-    return null
-  }
 
   const first_custom_interactive = (node: HTMLLIElement | null) =>
     node?.querySelector<HTMLElement>(custom_interactive_selector) ?? null
@@ -537,35 +511,25 @@
       }
     }
 
+    // last heading whose top lies above `limit`. One without a box (display: none) reports top
+    // 0, so it is skipped rather than counted as passed.
+    const last_above = (limit: number) =>
+      heading_list.findLast(
+        (heading) =>
+          heading.getBoundingClientRect().top - root_top < limit && is_shown(heading),
+      )
     // At the very bottom, short trailing sections can never pass the offset line, so the last
     // heading inside the viewport wins. scrollTop > 0 leaves unscrollable pages alone.
     // scrollingElement: in quirks mode the body, not <html>, scrolls the page
     const root = scroll_root ?? document.scrollingElement ?? document.documentElement
     const { scrollTop, clientHeight, scrollHeight, clientTop } = root
-    if (scrollTop > 0 && scrollTop + clientHeight >= scrollHeight - 1) {
+    const at_bottom = scrollTop > 0 && scrollTop + clientHeight >= scrollHeight - 1
+    active_heading =
       // a pane's scrollport starts below its top border
-      const in_view = headings.findLast(
-        (heading) =>
-          is_shown(heading) &&
-          heading.getBoundingClientRect().top - root_top - clientTop < clientHeight,
-      )
-      if (in_view) {
-        active_heading = in_view
-        return
-      }
-    }
-
-    // last heading the viewport (or pane) has scrolled past, else the first visible one. A
-    // heading without a box (display: none) reports top 0, so it counts as never passed.
-    let idx = headings.length
-    while (idx--) {
-      const top = headings[idx].getBoundingClientRect().top - root_top
-      if (top < active_heading_scroll_offset && is_shown(headings[idx])) {
-        active_heading = headings[idx]
-        return
-      }
-    }
-    active_heading = headings.find(is_shown) ?? null
+      (at_bottom ? last_above(clientTop + clientHeight) : undefined) ??
+      last_above(active_heading_scroll_offset) ??
+      heading_list.find(is_shown) ??
+      null
   }
 
   function check_toc_overlap() {
@@ -593,7 +557,7 @@
   let forwarding_navigation = false
   // click/key handler on ToC items: scrolls to the heading
   const li_click_key_handler = (id: string) => (event: LiEvent) => {
-    const node = headings.find((heading) => heading.id === id)
+    const node = heading_list.find((heading) => heading.id === id)
     if (!node || forwarding_navigation) return
     if (event instanceof KeyboardEvent) li_props.onkeydown?.(event)
     else li_props.onclick?.(event)
@@ -670,40 +634,30 @@
   })
 
   function on_keydown(event: KeyboardEvent) {
+    const { key } = event
+    if (!react_to_keys || !react_to_keys.includes(key) || key === `Escape`) return
     // IME composition, chords (Cmd+Arrow etc.) and Shift+Space (page up) stay the browser's
-    if (
-      event.defaultPrevented ||
-      event.key === `Escape` ||
-      is_composing(event) ||
-      is_modifier_chord(event) ||
-      (event.key === ` ` && event.shiftKey)
-    )
-      return
-    if (!react_to_keys || !react_to_keys.includes(event.key)) return
+    if (event.defaultPrevented || is_composing(event) || is_modifier_chord(event)) return
+    if (key === ` ` && event.shiftKey) return
 
     const toc_has_focus = focus_within(nav)
-    const is_open = open
-
-    if (
-      // ignore keyboard events when ToC is closed on mobile or inactive on desktop. :hover
-      // matches every ancestor of the pointer, so nav.matches() asks the same question as
-      // scanning the whole document for hovered elements on each page-scrolling keystroke.
-      (!desktop && !is_open) ||
-      (desktop && !toc_has_focus && !nav?.matches(`:hover`))
-    )
-      return
+    // Keys act on an open mobile ToC, or on a focused or hovered desktop one. :hover matches
+    // every ancestor of the pointer, so this needs no scan of the document for hovered
+    // elements on each page-scrolling keystroke.
+    if (desktop ? !toc_has_focus && !nav?.matches(`:hover`) : !open) return
 
     const focused = deep_active_element()
     // Supplemental links and disclosure controls keep native keyboard behavior.
     if (focused?.closest(`[data-toc-footer]`)) return
-    if (event.key === `Tab`) {
+    if (key === `Tab`) {
       if (toc_has_focus) change_open(false, `tab`)
       return
     }
-    const focused_li = focused?.closest(`li`)
+    const activates = is_activation_key(event)
+    const focused_li = focused?.closest(`li`) ?? null
     if (
-      is_activation_key(event) &&
-      nav?.contains(focused_li ?? null) &&
+      activates &&
+      nav?.contains(focused_li) &&
       in_custom_interactive(focused, focused_li)
     )
       return
@@ -713,21 +667,22 @@
     // a text field owns its arrows even when a custom toc_item renders it inside nav
     const key_belongs_elsewhere = !toc_has_focus || is_editable_event_target(focused)
     if (!focus_is_idle && key_belongs_elsewhere) return
-    if (event.key === `Enter` && focused?.matches(`a[href]`)) return
+    if (key === `Enter` && focused?.matches(`a[href]`)) return
 
     event.preventDefault()
-    if (!current_toc_li) return
-    if (event.key === `ArrowDown` || event.key === `ArrowUp`) {
-      const sibling_prop =
-        event.key === `ArrowDown` ? `nextElementSibling` : `previousElementSibling`
-      const next_toc_li =
-        visible_toc_sibling(current_toc_li, sibling_prop) ?? current_toc_li
+    if (active_idx === null || !current_toc_li) return
+    if (key === `ArrowDown` || key === `ArrowUp`) {
+      const step = key === `ArrowDown` ? 1 : -1
+      let next_idx = active_idx + step
+      while (toc_items[next_idx]?.classList.contains(`collapsed`)) next_idx += step
+      if (!toc_items[next_idx]) next_idx = active_idx
       // move DOM focus along, else the previously focused link's keydown handler hijacks
       // the next Enter/Space (tab -> arrow -> Enter)
-      focus_toc_item(next_toc_li)
-      const next_id = heading_data[toc_items.indexOf(next_toc_li)]?.id
-      active_heading = headings.find(({ id }) => id === next_id) ?? null
-    } else if (is_activation_key(event)) {
+      focus_toc_item(toc_items[next_idx])
+      // Focusing an item can synchronously remove it.
+      const next_id = heading_data[next_idx]?.id
+      active_heading = heading_list.find(({ id }) => id === next_id) ?? null
+    } else if (activates) {
       const link = toc_item
         ? null
         : current_toc_li.querySelector<HTMLAnchorElement>(`a[href]`)
@@ -758,7 +713,9 @@
 <svelte:window
   bind:innerWidth={window_width}
   onscroll={on_scroll}
-  onclick={close}
+  onclick={(event) => {
+    if (!aside || !event.composedPath().includes(aside)) change_open(false, `pointer`)
+  }}
   onscrollend={on_scrollend}
   onresize={on_resize}
   onkeydown={on_keydown}
@@ -844,6 +801,7 @@
           {@const collapsed = is_collapsed_id(heading.id)}
           {@const is_active = is_active_id(heading.id)}
           {@const item_tabindex = collapsed ? -1 : 0}
+          {@const on_activate = li_click_key_handler(heading.id)}
           {@const use_fallback_toc_item =
             toc_item && toc_item_has_interactive[idx] === false}
           <!-- svelte-ignore a11y_no_noninteractive_tabindex - fallback for custom toc_item snippets without their own focusable element -->
@@ -859,8 +817,8 @@
             tabindex={use_fallback_toc_item ? item_tabindex : undefined}
             style:margin-left={`calc(${indent} * var(--toc-indent-per-level, 1em))`}
             style:font-size={`max(var(--toc-li-font-size-min, 2ex), calc(var(--toc-li-font-size-base, 3ex) - ${indent} * var(--toc-li-font-size-step, 0.1ex)))`}
-            onclick={li_click_key_handler(heading.id)}
-            onkeydown={li_click_key_handler(heading.id)}
+            onclick={on_activate}
+            onkeydown={on_activate}
           >
             {#if toc_item}
               {@render toc_item(heading)}
@@ -962,11 +920,8 @@
   aside.toc.collapsible > nav > ol > li {
     max-height: var(--toc-li-max-height, 10em);
     overflow: hidden;
-    transition:
-      max-height var(--toc-collapse-duration, 0.2s) ease-out,
-      opacity var(--toc-collapse-duration, 0.2s) ease-out,
-      padding var(--toc-collapse-duration, 0.2s) ease-out,
-      margin var(--toc-collapse-duration, 0.2s) ease-out;
+    transition: var(--toc-collapse-duration, 0.2s) ease-out;
+    transition-property: max-height, opacity, padding, margin;
   }
   aside.toc.collapsible > nav > ol > li.collapsed {
     max-height: 0;
@@ -1051,9 +1006,8 @@
     grid-area: 1 / 1;
     opacity: 0;
     transform: rotate(-90deg) scale(0.7);
-    transition:
-      opacity var(--toc-mobile-btn-transition-duration, 0.2s) linear,
-      transform var(--toc-mobile-btn-transition-duration, 0.2s) linear;
+    transition: var(--toc-mobile-btn-transition-duration, 0.2s) linear;
+    transition-property: opacity, transform;
   }
   aside.toc > button > svg.shown {
     opacity: 1;

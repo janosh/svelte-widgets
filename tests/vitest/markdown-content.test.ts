@@ -8,7 +8,11 @@ import {
   validate_content,
   assert_valid_content,
 } from '#lib/markdown/index.ts'
-import { compile_source as compile_markdown } from './markdown-helpers'
+import {
+  compile_source as compile_markdown,
+  parse_source,
+  render_source,
+} from './markdown-helpers'
 import spec_cases from './fixtures/markdown-spec-cases.json' with { type: 'json' }
 import { describe, expect, test } from 'vite-plus/test'
 
@@ -16,19 +20,6 @@ const document_manifest = async (source: string, filename = `/guide.md`) =>
   (await compile_markdown(source, { filename })).manifest
 
 describe(`Markdown content manifests`, () => {
-  test.each([
-    `> - [Next](/next) `,
-    `> - [Next](/next) \n\n`,
-    `> > - [Next](/next)  \n\n`,
-    `> - [Next](/next)\t\n\n`,
-  ])(`maps quoted lists with trailing whitespace: %j`, async (source) => {
-    const { code, manifest } = await compile_markdown(source)
-    expect(code).toContain(`<li><a href="/next">Next</a></li>`)
-    expect(manifest.links).toMatchObject([
-      { url: `/next`, range: { start: { line: 1, column: source.indexOf(`[`) + 1 } } },
-    ])
-  })
-
   test(`extracts nested content once with original positions and rendered heading IDs`, async () => {
     const source = `---\r\ntitle: Guide\r\n---\r\n# Hello **world**\r\n\r\n> ## Hello world\r\n>\r\n> \`\`\`ts\r\n> const value = 1\r\n> \`\`\`\r\n\r\n- [Next][next]\r\n\r\n  \`\`\`ts\r\n  const value = 1\r\n  \`\`\`\r\n\r\n![Plot](./plot%20one.svg)\r\n\r\n[next]: ./next.md#target\r\n\r\n<div id="hello-world"></div>\r\n<h2>Raw &amp; title</h2>\r\n<pre><h2 id="ignored">Not a heading</h2></pre>`
     const result = await compile_markdown(source, { filename: `/guide.md` })
@@ -44,19 +35,16 @@ describe(`Markdown content manifests`, () => {
       { url: `./next.md#target`, range: { start: { line: 12, column: 3 } } },
     ])
     expect(manifest.assets).toMatchObject([{ url: `./plot%20one.svg` }])
-    expect(manifest.fences).toMatchObject([
-      {
-        language: `ts`,
-        code: `const value = 1`,
-        range: { start: { line: 8, column: 3 } },
-        code_range: { start: { line: 9, column: 3 } },
-      },
-      {
-        language: `ts`,
-        code: `const value = 1`,
-        range: { start: { line: 14, column: 3 } },
-        code_range: { start: { line: 15, column: 3 } },
-      },
+    expect(
+      manifest.fences.map(({ language, code, range, code_range }) => [
+        language,
+        code,
+        [range.start.line, range.start.column],
+        [code_range.start.line, code_range.start.column],
+      ]),
+    ).toEqual([
+      [`ts`, `const value = 1`, [8, 3], [9, 3]],
+      [`ts`, `const value = 1`, [14, 3], [15, 3]],
     ])
     for (const fence of manifest.fences)
       expect(
@@ -101,12 +89,6 @@ describe(`Markdown content manifests`, () => {
     await expect(
       compile_markdown(`# Title`, { filename: `bad.md`, validate_frontmatter }),
     ).rejects.toThrow(`bad.md:1:1 [frontmatter] title must be a string`)
-    const cyclic: Record<string, unknown> = {}
-    cyclic.self = cyclic
-    const invalid = await create_markdown({ validate_frontmatter: () => cyclic }).parse(
-      `# Title`,
-    )
-    expect(invalid).toMatchObject({ ok: false, diagnostics: [{ code: `frontmatter` }] })
   })
 
   test(`uses rendered text and ignores dynamic links and markup inside code`, async () => {
@@ -139,9 +121,7 @@ describe(`Markdown content manifests`, () => {
     `raw heading offsets after İ, closing with %s`,
     async (close) => {
       const source = `<div title="İ"><h2>Title${close}</div>`
-      const document = assert_ok(
-        await create_markdown().parse(source, { dialect: `markdown` }),
-      )
+      const document = await parse_source(source, { dialect: `markdown` })
       expect(assert_ok(await render_markdown(document))).toContain(
         `<h2 id="title">Title<a data-heading-anchor`,
       )
@@ -175,7 +155,7 @@ describe(`Markdown content manifests`, () => {
     `link and image text resolves escapes and emphasis in the %s dialect`,
     async (dialect) => {
       const source = `[a \\*b\\* *c* \\{d\\}](/x)\n\n![a \\*b\\* *c* \\{d\\}](/x.png)`
-      const { manifest } = assert_ok(await create_markdown().parse(source, { dialect }))
+      const { manifest } = await parse_source(source, { dialect })
       expect(manifest.links.map(({ text }) => text)).toEqual([`a *b* c {d}`])
       expect(manifest.assets.map(({ text }) => text)).toEqual([`a *b* c {d}`])
     },
@@ -183,9 +163,7 @@ describe(`Markdown content manifests`, () => {
 
   test(`plain Markdown keeps literal braces in headings, IDs, links, and search text`, async () => {
     const source = `<h2>Set {x}</h2>\n<h2 id="set{x}">Explicit</h2>\n\n[Jump](#set%7Bx%7D)\n\n<a href="./missing{literal}.md">Broken {link}</a>\n\n[Broken {link}](./missing{literal}.md)\n\n![Plot](./plot{literal}.svg)`
-    const document = assert_ok(
-      await create_markdown().parse(source, { dialect: `markdown` }),
-    )
+    const document = await parse_source(source, { dialect: `markdown` })
     const { manifest } = document
     expect(manifest.headings.map(({ id, text }) => ({ id, text }))).toEqual([
       { id: `set-x`, text: `Set {x}` },
@@ -196,9 +174,7 @@ describe(`Markdown content manifests`, () => {
     )
     // braces in plain HTML attributes cannot hide an authored anchor
     const authored = `## A <a data-x="{" aria-hidden="true" data-y="}">#</a>`
-    expect(assert_ok(await create_markdown().render(authored))).not.toContain(
-      `data-heading-anchor`,
-    )
+    expect(await render_source(authored)).not.toContain(`data-heading-anchor`)
     expect(manifest.links).toHaveLength(3)
     expect(manifest.links[2].text).toBe(`Broken {link}`)
     expect(manifest.text).toContain(`Broken {link}`)
@@ -209,7 +185,10 @@ describe(`Markdown content manifests`, () => {
     ])
   })
 
+  const cyclic: Record<string, unknown> = {}
+  cyclic.self = cyclic
   test.each([
+    cyclic,
     { value: Infinity },
     { value: NaN },
     { value: undefined },
@@ -342,6 +321,11 @@ describe(`Markdown content manifests`, () => {
   test.each([
     [`- first\n\t[Link](next.md)`, 2, 2],
     [`| some \\| text [Link](next.md) |\n|---|\n| body |`, 1, 16],
+    // trailing whitespace after a quoted list
+    [`> - [Link](next.md) `, 1, 5],
+    [`> - [Link](next.md) \n\n`, 1, 5],
+    [`> > - [Link](next.md)  \n\n`, 1, 7],
+    [`> - [Link](next.md)\t\n\n`, 1, 5],
     // Marked expands a tab after `>` or a list marker to the next tab stop
     [`>\t[Link](next.md)`, 1, 3],
     [`- >\t[Link](next.md)`, 1, 5],
@@ -471,20 +455,18 @@ describe(`Markdown content manifests`, () => {
     // both transforms at once: the tab after `>` and the escaped bracket
     [
       `>\t[a\\]b](https://example.com)`,
-      // Marked keeps the two columns the tab fills past `> `
-      `<blockquote>\n<p>  <a href="https://example.com">a]b</a></p>\n</blockquote>`,
+      `<blockquote>\n<p><a href="https://example.com">a]b</a></p>\n</blockquote>`,
     ],
   ])(`renders escaped brackets in link and image labels: %s`, async (source, html) => {
-    const result = await create_markdown().render(source, { filename: `/guide.md` })
-    expect(result).toMatchObject({ ok: true, value: `${html}\n` })
+    expect(await render_source(source)).toBe(`${html}\n`)
   })
 })
 
 test(`analyzes typed fence settings once, including defaults and explicit false`, async () => {
-  const engine = create_markdown({ examples: { collapsible: true, hide_style: true } })
   const source =
     '```svelte example check test="counter" collapsible=false id="demo"\n<p>Example</p>\n```'
-  const document = assert_ok(await engine.parse(source))
+  const examples = { collapsible: true, hide_style: true }
+  const document = await parse_source(source, { examples })
   const { settings } = document.manifest.fences[0]
   expect(settings).toEqual({
     example: true,
@@ -509,20 +491,34 @@ test.each([
   `wrapper=["", "Wrapper"]`,
   // an unknown key with invalid JSON is a typo, not another tool's text
   `label=Demo`,
-])(
-  `rejects invalid settings during analysis without enabling rendering: %s`,
-  async (info) => {
-    const result = await create_markdown().parse(`\n\n\`\`\`js ${info}\nx\n\`\`\``, {
-      filename: `settings.md`,
-    })
+  `example csr="yes"`,
+  `example hide_style=1`,
+  `example wrapper=[1,2]`,
+  `example wrapper=["pkg","not-valid-name"]`,
+  `example malformed=[no]`,
+  `example invalid!`,
+  `example id=1`,
+  `example id=""`,
+  `example id="a" id="b"`,
+])(`rejects invalid settings with examples on or off: %s`, async (info) => {
+  for (const examples of [undefined, {}]) {
+    const result = await create_markdown({ examples }).parse(
+      `\n\n\`\`\`svelte ${info}\nx\n\`\`\``,
+      { filename: `settings.md` },
+    )
     expect(result).toMatchObject({
       ok: false,
       diagnostics: [
         { code: `fence`, range: { start: { filename: `settings.md`, line: 3 } } },
       ],
     })
-  },
-)
+  }
+})
+
+test(`validates plain JS fence settings even without example rendering`, async () => {
+  const result = await create_markdown().parse(`\`\`\`js unsupported\nx\n\`\`\``)
+  expect(result).toMatchObject({ ok: false, diagnostics: [{ code: `fence` }] })
+})
 
 // a range ends before trailing whitespace, which Marked keeps in nested raws only
 test.each([

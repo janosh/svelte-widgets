@@ -19,31 +19,26 @@ const file_entry = (
   }) as unknown as FileSystemFileEntry
 
 // `batch_size` mirrors the browser: readEntries returns at most 100 per call and ends
-// with an empty batch, so one call is not enough.
+// with an empty batch, so one call is not enough. A function lists children lazily.
 const dir_entry = (
   name: string,
-  children: FileSystemEntry[],
-  batch_size = children.length,
-): FileSystemDirectoryEntry => {
-  const entry = {
+  children: FileSystemEntry[] | (() => FileSystemEntry[]),
+  batch_size = Infinity,
+): FileSystemDirectoryEntry =>
+  ({
     isFile: false,
     isDirectory: true,
     name,
     fullPath: `/${name}`,
-    // per-reader cursor like the browser's: a second reader restarts the listing
+    // per-reader queue like the browser's cursor: a second reader restarts the listing
     createReader: () => {
-      let read_idx = 0
+      const unread = [...(typeof children === `function` ? children() : children)]
       return {
-        readEntries: (on_entries: (entries: FileSystemEntry[]) => void) => {
-          const batch = children.slice(read_idx, read_idx + Math.max(batch_size, 1))
-          read_idx += batch.length
-          on_entries(batch)
-        },
+        readEntries: (on_entries: (entries: FileSystemEntry[]) => void) =>
+          on_entries(unread.splice(0, batch_size)),
       }
     },
-  }
-  return entry as unknown as FileSystemDirectoryEntry
-}
+  }) as unknown as FileSystemDirectoryEntry
 
 const drop = (entries: (FileSystemEntry | null)[], files: File[] = []): DataTransfer =>
   ({
@@ -162,22 +157,10 @@ test(`directory nesting is capped`, async () => {
 test(`a branching cycle is stopped by the entry budget`, async () => {
   let reads = 0
   const fanout_dir = (): FileSystemEntry =>
-    ({
-      isFile: false,
-      isDirectory: true,
-      name: `loop`,
-      fullPath: `/loop`,
-      createReader: () => {
-        let drained = false
-        return {
-          readEntries: (on_entries: (entries: FileSystemEntry[]) => void) => {
-            if (++reads > 50_000) throw new Error(`budget never tripped after ${reads}`)
-            on_entries(drained ? [] : [fanout_dir(), fanout_dir()])
-            drained = true
-          },
-        }
-      },
-    }) as unknown as FileSystemDirectoryEntry
+    dir_entry(`loop`, () => {
+      if (++reads > 50_000) throw new Error(`budget never tripped after ${reads}`)
+      return [fanout_dir(), fanout_dir()]
+    })
 
   const walk = files_from_data_transfer(drop([fanout_dir()]))
   await expect(walk).rejects.toThrow(

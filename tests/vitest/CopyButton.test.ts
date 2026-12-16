@@ -12,13 +12,11 @@ const mock_write_text = vi.fn()
 vi.stubGlobal(`navigator`, { clipboard: { writeText: mock_write_text } })
 
 const default_labels = { ready: `ready`, success: `success`, error: `error` } as const
-const default_icons = { ready: Copy, success: Check, error: Alert } as const
 const mount_copy_button = (props: Partial<ComponentProps<typeof CopyButton>> = {}) => {
   const unmount_button = render(CopyButton, {
     content: `test`,
     as: `div`,
     labels: default_labels,
-    icons: default_icons,
     ...props,
   })
   return { unmount_button, copy_button: doc_query(`[data-sms-copy]`) }
@@ -192,36 +190,22 @@ test.each([
   expect(copy_text(copy_button)).toContain(final_state)
 })
 
-test(`second click clears previous reset timer`, async () => {
+test(`a second click restarts the reset timer, unmounting clears it`, async () => {
   vi.useFakeTimers()
-  const { copy_button } = mount_copy_button({ reset_ms: 100 })
-  await click(copy_button)
-  expect(copy_text(copy_button)).toContain(`success`)
-
-  await vi.advanceTimersByTimeAsync(50)
-  await click(copy_button)
-
-  await vi.advanceTimersByTimeAsync(60)
-  expect(copy_text(copy_button)).toContain(`success`)
-
-  await vi.advanceTimersByTimeAsync(40)
-  expect(copy_text(copy_button)).toContain(`ready`)
-})
-
-test(`unmount clears outstanding reset timer`, async () => {
-  vi.useFakeTimers()
-  const set_timeout_spy = vi.spyOn(globalThis, `setTimeout`)
-  const clear_timeout_spy = vi.spyOn(globalThis, `clearTimeout`)
   const { unmount_button, copy_button } = mount_copy_button({ reset_ms: 100 })
   await click(copy_button)
-  // pick the reset timer out of any others Svelte scheduled
-  const reset_idx = set_timeout_spy.mock.calls.findIndex((call) => call[1] === 100)
-  expect(reset_idx).not.toBe(-1)
-  const reset_timer_id = set_timeout_spy.mock.results[reset_idx].value
+  await vi.advanceTimersByTimeAsync(50)
+  await click(copy_button)
+  await vi.advanceTimersByTimeAsync(60)
+  expect(copy_text(copy_button)).toContain(`success`)
+  await vi.advanceTimersByTimeAsync(40)
+  expect(copy_text(copy_button)).toContain(`ready`)
 
-  void unmount_button()
-  // identity match: toHaveBeenCalledWith's deep equality would accept any Timeout object
-  expect(clear_timeout_spy.mock.calls.map((call) => call[0])).toContain(reset_timer_id)
+  await click(copy_button)
+  await vi.advanceTimersByTimeAsync(50) // only the reset timer is left pending
+  expect(vi.getTimerCount()).toBe(1)
+  await unmount_button()
+  expect(vi.getTimerCount()).toBe(0)
 })
 
 // $state is unavailable here (file isn't Svelte-compiled), so a fromStore getter/setter

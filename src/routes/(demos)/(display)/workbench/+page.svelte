@@ -67,9 +67,9 @@
 <Heading level={2} id="workbench-widgets" icon={Widgets}>Workbench widgets</Heading>
 <p>
   Compose controls for settings, file loading, pane layouts, and large data explorers.
-  Start with the focused examples and API guides for <a href={resolve(`tree-view`)}
-    >TreeView</a
-  >,
+  Start with the focused examples and API guides for <a href={resolve(`tree-view`)}>
+    TreeView
+  </a>,
   <a href={resolve(`json-tree`)}>JsonTree</a>,
   <a href={resolve(`split-pane`)}>SplitPane</a>,
   <a href={resolve(`virtual-list`)}>VirtualList</a>, and
@@ -83,13 +83,13 @@
   waits for Enter, blur, or change. <code>on_commit</code> receives accepted changes.
   Native input attributes go in <code>number_props</code> and <code>range_props</code>.
 </p>
-<NumberRangeInput label="Opacity" bind:value min={0} max={1} step={0.1} commit="change"
-  >Opacity</NumberRangeInput
->
+<NumberRangeInput label="Opacity" bind:value min={0} max={1} step={0.1} commit="change">
+  Opacity
+</NumberRangeInput>
 <p>Committed: {value}</p>
-<Heading level={3} id="splitpane-and-treeview" icon={FileTree}
-  >SplitPane and TreeView</Heading
->
+<Heading level={3} id="splitpane-and-treeview" icon={FileTree}>
+  SplitPane and TreeView
+</Heading>
 <p>
   SplitPane sizes its parent through <code>--split-pane-size</code>. Bind
   <code>ratio</code>
@@ -109,10 +109,10 @@
   </section>
 </div>
 <p>
-  TreeView accepts stable unique IDs, labels, children, or an async <code
-    >load(signal)</code
-  > function. It renders expanded nodes only and supports arrow keys, Home/End, selection, and
-  type-to-focus. JsonTree adds search, copy, paths, editing callbacks and comparison highlighting
+  TreeView accepts stable unique IDs, labels, children, or an async <code>
+    load(signal)
+  </code> function. It renders expanded nodes only and supports arrow keys, Home/End, selection,
+  and type-to-focus. JsonTree adds search, copy, paths, editing callbacks and comparison highlighting
   for object data.
 </p>
 <Heading level={3} id="virtuallist" icon={ListBulleted}>VirtualList</Heading>
@@ -135,9 +135,9 @@
   including FileDetails for text.
 </p>
 <FileInput accept=".json,.txt" multiple max_files={3} max_size={1000000} />
-<Heading level={3} id="progress-and-taskstatus" icon={Progress}
-  >Progress and TaskStatus</Heading
->
+<Heading level={3} id="progress-and-taskstatus" icon={Progress}>
+  Progress and TaskStatus
+</Heading>
 <p>
   Progress uses a native progress element; omit value for indeterminate work. TaskStatus
   adds a live label and caller-owned cancellation/retry callbacks, so it can be used
@@ -171,9 +171,9 @@
   {/if}
 </div>
 
-<Heading level={3} id="codeblock-and-statgrid" icon={Braces}
-  >CodeBlock and StatGrid</Heading
->
+<Heading level={3} id="codeblock-and-statgrid" icon={Braces}>
+  CodeBlock and StatGrid
+</Heading>
 <p>
   <code>CodeBlock</code> accepts plain code or an optional
   <code>highlight(code, language, signal)</code>
@@ -202,9 +202,9 @@
   copy
 >
   {#snippet actions()}
-    <a href="https://github.com/janosh/svelte-widgets" aria-label="View on GitHub"
-      ><Icon icon={GitHub} /></a
-    >
+    <a href="https://github.com/janosh/svelte-widgets" aria-label="View on GitHub">
+      <Icon icon={GitHub} />
+    </a>
   {/snippet}
 </CodeBlock>
 <p>
@@ -266,9 +266,9 @@
     <GlassChip>{n_points} points</GlassChip>
   </div>
 </div>
-<Heading level={3} id="canvas-and-keyboard-primitives" icon={Keyboard}
-  >Canvas and keyboard primitives</Heading
->
+<Heading level={3} id="canvas-and-keyboard-primitives" icon={Keyboard}>
+  Canvas and keyboard primitives
+</Heading>
 <p>
   <code>create_canvas_surface</code> from <code>svelte-widgets/canvas</code> takes
   reactive canvas and optional overlay getters, an optional CSS height, draw callbacks and

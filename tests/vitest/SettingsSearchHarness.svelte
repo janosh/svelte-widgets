@@ -1,27 +1,18 @@
 <script lang="ts">
   import { SettingsGroup, SettingsSearch, SettingsSection } from '#lib'
-  import { untrack } from 'svelte'
 
-  // seeds the field like a restored session or deep link would, and owns `query` so the
-  // component's writes land somewhere live
+  // `query` seeds the field like a restored session or deep link would
   let {
     trigger = `inline`,
-    initial_query = ``,
+    query = $bindable(``),
+    zoom_speed_hidden = false,
   }: {
     trigger?: `inline` | `icon`
-    initial_query?: string
+    query?: string
+    zoom_speed_hidden?: boolean
   } = $props()
-  let query = $state(untrack(() => initial_query))
-  let [appearance_open, camera_open, zoom_speed_hidden] = $state([true, false, false])
+  let [appearance_open, camera_open] = $state([true, false])
 </script>
-
-<button
-  type="button"
-  data-testid="hide-zoom-speed"
-  onclick={() => (zoom_speed_hidden = true)}
->
-  Hide zoom speed
-</button>
 
 <SettingsSearch {trigger} bind:query>
   <!-- Keyed content outside settings sections must remain visible while filtering. -->
@@ -31,11 +22,12 @@
       <label
         data-key="atom_radius"
         data-description="Radius multiplier for rendered atoms"
-        ><span>Atom radius</span><input type="range" /></label
       >
-      <label data-key="color_scheme" data-description="Element color palette" hidden
-        ><span>Color scheme</span><select></select></label
-      >
+        <span>Atom radius</span><input type="range" />
+      </label>
+      <label data-key="color_scheme" data-description="Element color palette" hidden>
+        <span>Color scheme</span><select></select>
+      </label>
       <!-- no data-key: nothing resets it individually, but search must still find it -->
       <label><span>Sphere segments</span><input type="number" /></label>
       <!-- a keyed wrapper whose own rows are keyed too, so the two nest -->
@@ -51,8 +43,9 @@
       <label
         data-key="rotation_damping"
         data-description="Motion inertia after releasing the pointer"
-        ><span>Damping</span><input type="range" /></label
       >
+        <span>Damping</span><input type="range" />
+      </label>
       <label
         data-key="zoom_speed"
         data-description="Pointer wheel zoom sensitivity"

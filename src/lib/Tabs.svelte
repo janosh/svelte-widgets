@@ -51,10 +51,8 @@
       : selected_value,
   )
 
-  const tab_id = (item: TabItem<Value>) =>
-    `${base_id}-tab-${encodeURIComponent(item.value)}`
-  const panel_id = (item: TabItem<Value>) =>
-    `${base_id}-panel-${encodeURIComponent(item.value)}`
+  const id_of = (part: `tab` | `panel`, item: TabItem<Value>) =>
+    `${base_id}-${part}-${encodeURIComponent(item.value)}`
 
   const select = (next_value: Value) => {
     if (next_value === value) return
@@ -91,8 +89,8 @@
         class="tabs-tab"
         type="button"
         role="tab"
-        id={tab_id(item)}
-        aria-controls={panel_id(item)}
+        id={id_of(`tab`, item)}
+        aria-controls={id_of(`panel`, item)}
         aria-selected={selected}
         disabled={item.disabled}
         tabindex={focused ? 0 : -1}
@@ -117,8 +115,8 @@
     <div
       class="tabs-panel"
       role="tabpanel"
-      id={panel_id(item)}
-      aria-labelledby={tab_id(item)}
+      id={id_of(`panel`, item)}
+      aria-labelledby={id_of(`tab`, item)}
       tabindex="0"
       hidden={!selected}
       data-state={selected ? `active` : `inactive`}

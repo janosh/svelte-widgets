@@ -124,15 +124,11 @@ const component_ts = (svelte_source: string): string => {
     ...svelte_source.matchAll(
       /<script\b(?<attrs>(?:[^>"']|"[^"]*"|'[^']*')*)>(?<body>[\s\S]*?)<\/script>/g,
     ),
-  ].map(({ groups: { attrs = ``, body = `` } = {} }) => ({
-    attrs,
-    body,
-    is_module: /\bmodule\b/.test(attrs),
-  }))
-  const body = [
-    ...scripts.filter((s) => s.is_module),
-    ...scripts.filter((s) => !s.is_module),
-  ]
+  ].map(({ groups: { attrs = ``, body = `` } = {} }) => ({ attrs, body }))
+  const by_module = Object.groupBy(scripts, ({ attrs }) =>
+    /\bmodule\b/.test(attrs) ? `module` : `instance`,
+  )
+  const body = [...(by_module.module ?? []), ...(by_module.instance ?? [])]
     .map((script) => script.body)
     .join(`\n`)
   const generics = scripts
@@ -211,12 +207,10 @@ const resolve_literal = (
       : undefined
   if (!init || !ts.isObjectLiteralExpression(init))
     return init && resolve_literal(init, checker, depth + 1)
-  const entry = init.properties.find(
-    (prop) => ts.isPropertyAssignment(prop) && prop.name.getText() === `value`,
-  )
-  return entry && ts.isPropertyAssignment(entry)
-    ? resolve_literal(entry.initializer, checker, depth + 1)
-    : undefined
+  const entry = init.properties
+    .filter(ts.isPropertyAssignment)
+    .find(({ name }) => name.getText() === `value`)
+  return entry && resolve_literal(entry.initializer, checker, depth + 1)
 }
 
 // DOM interfaces whose tag isn't the stem lowercased (HTML) or with its first letter or `FE`

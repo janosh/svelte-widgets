@@ -1,3 +1,5 @@
+import { clamp } from '../utils.ts'
+
 export type DeepReadonly<Value> = Value extends object
   ? { readonly [Key in keyof Value]: DeepReadonly<Value[Key]> }
   : Value
@@ -61,27 +63,31 @@ export const diagnostic_result = <Value>(
 // Zero-based line and column of an offset in source
 export const line_index = (source: string) => {
   const starts = [0]
-  for (let offset = 0; offset < source.length; offset++)
-    if (source[offset] === `\n`) starts.push(offset + 1)
+  for (let end = source.indexOf(`\n`); end !== -1; end = source.indexOf(`\n`, end + 1))
+    starts.push(end + 1)
   return (offset: number): { line: number; column: number } => {
-    let low = 0
+    // inlined binary search: utils' lower_bound is 3x slower here, on the path of every position
+    let line = 0
     let high = starts.length
-    while (low + 1 < high) {
-      const middle = (low + high) >>> 1
-      if (starts[middle] <= offset) low = middle
+    while (line + 1 < high) {
+      const middle = (line + high) >>> 1
+      if (starts[middle] <= offset) line = middle
       else high = middle
     }
-    return { line: low, column: offset - starts[low] }
+    return { line, column: offset - starts[line] }
   }
 }
 
-export const source_locator = (source: string, filename: string) => {
+export const position_locator = (source: string, filename: string) => {
   const locate = line_index(source)
-  const position = (offset: number): SourcePosition => {
-    offset = Math.max(0, Math.min(offset, source.length))
+  return (source_offset: number): SourcePosition => {
+    const offset = clamp(source_offset, 0, source.length)
     const { line, column } = locate(offset)
     return { filename, offset, line: line + 1, column: column + 1 }
   }
+}
+export const source_locator = (source: string, filename: string) => {
+  const position = position_locator(source, filename)
   return (start: number, end = start): SourceRange => ({
     start: position(start),
     end: position(end),
@@ -92,7 +98,14 @@ export const make_diagnostic = (
   code: string,
   message: string,
   range: SourceRange,
-): Diagnostic => ({ code, severity: `error`, message, range })
+  related?: Diagnostic['related'],
+): Diagnostic => ({
+  code,
+  severity: `error`,
+  message,
+  range,
+  ...(related && { related }),
+})
 
 export const error_message = (error: unknown): string =>
   error instanceof Error ? error.message : String(error)

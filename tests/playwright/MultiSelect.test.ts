@@ -1,17 +1,15 @@
 import { foods, languages, octicons } from '#site/options.ts'
 import { expect, test, type Locator, type Page } from '@playwright/test'
-import { goto, reload } from './helpers'
+import { box_of, goto, reload } from './helpers'
 
 async function open_portal_modal(page: Page): Promise<Locator> {
-  await goto(page, `/portal`, { waitUntil: `networkidle` })
+  await goto(page, `/portal`)
   await page.getByRole(`button`, { name: `Open Modal` }).click()
   return page.locator(`div.modal-content.modal`)
 }
 
 const open_portalled = (page: Page): Locator =>
   page.locator(`body > ul.options:not(.hidden)`)
-const portalled_options = (page: Page, label: string): Locator =>
-  page.locator(`body > ul.options:not(.hidden):has(li:has-text("${label}"))`)
 
 const store_binding_input = `#store-binding input[placeholder='Select colors...']`
 
@@ -37,142 +35,91 @@ test(`array cloning infinite loop prevention (issue #309)`, async ({ page }) => 
   await expect(status).toContainText(/Modified: \d times/u) // fewer than 10 updates
 })
 
-test.describe(`input`, () => {
-  // https://github.com/janosh/svelte-widgets/issues/289
-  test(`programmatic focus opens dropdown`, async ({ page }) => {
-    await goto(page, `/ui`, { waitUntil: `networkidle` })
-    const dropdown = page.locator(`#foods div.multiselect > ul.options`)
-    // raw DOM focus/blur: locator.focus() skips an already-focused element and would bypass
-    // the component's .focus() override in the retry below
-    const input_method = (method: `focus` | `blur`) =>
-      page.evaluate((name) => {
-        document.querySelector<HTMLInputElement>(`#foods input[autocomplete]`)?.[name]()
-      }, method)
-
-    await expect(dropdown).toHaveClass(/hidden/u)
-    await expect(dropdown).toBeHidden()
-
-    await input_method(`focus`)
-    await expect(dropdown).not.toHaveClass(/hidden/u)
-    await expect(dropdown).toBeVisible()
-
-    await input_method(`blur`)
-    await expect(dropdown).toHaveClass(/hidden/u)
-    await expect(dropdown).toBeHidden()
-  })
-
-  // https://github.com/janosh/svelte-widgets/issues/423
-  test(`retain-focus keeps input focused after mouse selection`, async ({ page }) => {
-    await goto(page, `/ui`, { waitUntil: `networkidle` })
-    const input = page.locator(`#retain-focus input[autocomplete]`)
-    const dropdown = page.locator(`#retain-focus ul.options`)
-
-    await input.click()
-    await expect(input).toBeFocused()
-    await expect(dropdown).toBeVisible()
-
-    await dropdown.getByRole(`option`, { name: `Svelte`, exact: true }).click()
-
-    await expect(dropdown).toBeHidden()
-    await expect(input).toBeFocused()
-
-    await page.keyboard.type(`r`)
-
-    await expect(dropdown).toBeVisible()
-    await expect(
-      dropdown.getByRole(`option`, { name: `React`, exact: true }),
-    ).toBeVisible()
-  })
+// https://github.com/janosh/svelte-widgets/issues/289
+test(`programmatic focus opens dropdown`, async ({ page }) => {
+  await goto(page, `/ui`)
+  const input = page.locator(`#foods input[autocomplete]`)
+  const dropdown = page.locator(`#foods div.multiselect > ul.options`)
+  await expect(dropdown).toBeHidden()
+  // raw DOM calls: locator.focus() would bypass the component's .focus() override
+  await input.evaluate((element: HTMLInputElement) => element.focus())
+  await expect(dropdown).toBeVisible()
+  await input.evaluate((element: HTMLInputElement) => element.blur())
+  await expect(dropdown).toBeHidden()
 })
 
-test.describe(`multiselect`, () => {
-  // https://github.com/janosh/svelte-widgets/issues/111
-  test(`loops through dropdown list with arrow keys making each option active in turn`, async ({
-    page,
-  }) => {
-    await goto(page, `/ui`, { waitUntil: `networkidle` })
-    const input = page.locator(`#foods input[autocomplete]`)
-    await input.click()
-    await expect(input).toBeFocused()
-    // without a portal, the dropdown renders inside the component, not in body
-    await expect(page.locator(`#foods > div.multiselect > ul.options`)).toBeVisible()
-    await expect(open_portalled(page)).toHaveCount(0)
+// https://github.com/janosh/svelte-widgets/issues/423
+test(`retain-focus keeps input focused after mouse selection`, async ({ page }) => {
+  await goto(page, `/ui`)
+  const input = page.locator(`#retain-focus input[autocomplete]`)
+  const dropdown = page.locator(`#retain-focus ul.options`)
 
-    const active_option = page.locator(`#foods ul.options > li.active`)
-    for (const expected_fruit of foods) {
-      await input.press(`ArrowDown`)
-      await expect(active_option).toHaveCount(1)
-      await expect(active_option).toHaveText(expected_fruit)
-    }
+  await input.click()
+  await expect(input).toBeFocused()
+  await expect(dropdown).toBeVisible()
 
+  await dropdown.getByRole(`option`, { name: `Svelte`, exact: true }).click()
+  await expect(dropdown).toBeHidden()
+  await expect(input).toBeFocused()
+
+  await page.keyboard.type(`r`)
+  await expect(dropdown.getByRole(`option`, { name: `React`, exact: true })).toBeVisible()
+})
+
+// https://github.com/janosh/svelte-widgets/issues/111 and 357
+test(`arrow keys loop through all options, ignoring mouseover until the pointer moves`, async ({
+  page,
+}) => {
+  await goto(page, `/ui`)
+  const input = page.locator(`#foods input[autocomplete]`)
+  await input.click()
+  await expect(input).toBeFocused()
+  // without a portal, the dropdown renders inside the component, not in body
+  await expect(page.locator(`#foods > div.multiselect > ul.options`)).toBeVisible()
+  await expect(open_portalled(page)).toHaveCount(0)
+
+  const options = page.locator(`#foods ul.options > li`)
+  const active_option = page.locator(`#foods ul.options > li.active`)
+  for (const expected_fruit of [...foods, foods[0]]) {
     await input.press(`ArrowDown`)
-    await expect(active_option).toHaveText(foods[0])
+    await expect(active_option).toHaveText(expected_fruit)
+  }
+  await input.press(`ArrowUp`)
+  await expect(active_option).toHaveText(foods.at(-1) ?? ``)
 
-    await input.press(`ArrowUp`)
-    await expect(active_option).toHaveText(foods.at(-1) ?? ``)
-  })
+  // keyboard navigation scrolls rows under a still pointer, which fires mouseover
+  await options.first().dispatchEvent(`mouseover`)
+  await expect(active_option).toHaveText(foods.at(-1) ?? ``)
+  await options.nth(4).hover()
+  await expect(active_option).toHaveText(foods[4])
+})
 
-  // https://github.com/janosh/svelte-widgets/issues/357
-  test(`keyboard nav ignores scroll-triggered mouseover but re-enables on mouse movement`, async ({
-    page,
-  }) => {
-    await goto(page, `/ui`, { waitUntil: `networkidle` })
-    await page.click(`#foods input[autocomplete]`)
-
-    for (let idx = 0; idx < 3; idx++) await page.keyboard.press(`ArrowDown`)
-    const active_option = page.locator(`#foods ul.options > li.active`)
-    await expect(active_option).toHaveText(foods[2])
-
-    await page.evaluate(() => {
-      const first_option = document.querySelector(`#foods ul.options > li`)
-      first_option?.dispatchEvent(new MouseEvent(`mouseover`, { bubbles: true }))
-    })
-
-    await expect(active_option).toHaveText(foods[2])
-
-    await page.locator(`#foods ul.options > li`).nth(4).hover()
-
-    await expect(active_option).toHaveText(foods[4])
-  })
-
-  test(`validates and retains its selected state in sessionStorage across reloads`, async ({
-    page,
-  }) => {
-    await goto_persistent(page)
-    const defaults = [`Python`, `TypeScript`, `C`, `Haskell`]
-    for (const [stored, expected] of [
-      [`invalid JSON`, defaults],
-      [`42`, defaults],
-      [`["Python", 42]`, defaults],
-      [`["Unknown language"]`, defaults],
-      [`[]`, []],
-      [`["Ruby"]`, [`Ruby`]],
-    ] as const) {
-      await page.evaluate((value) => sessionStorage.setItem(`languages`, value), stored)
-      await reload(page)
-      await expect
-        .poll(() => page.evaluate(() => sessionStorage.getItem(`languages`)))
-        .toBe(JSON.stringify(expected))
-      await expect(page.locator(`#languages ul.selected > li`)).toHaveCount(
-        expected.length,
-      )
-    }
-    await page.evaluate(() => sessionStorage.clear())
+test(`validates and retains its selected state in sessionStorage across reloads`, async ({
+  page,
+}) => {
+  await goto_persistent(page)
+  const stored = () => page.evaluate(() => sessionStorage.getItem(`languages`))
+  const selected = page.locator(`#languages ul.selected > li`)
+  const defaults = [`Python`, `TypeScript`, `C`, `Haskell`]
+  await expect.poll(stored).toBe(JSON.stringify(defaults)) // nothing stored yet
+  for (const [value, expected] of [
+    [`[]`, []],
+    [`["Ruby"]`, [`Ruby`]],
+    [`invalid JSON`, defaults],
+    [`42`, defaults],
+    [`["Python", 42]`, defaults],
+    [`["Unknown language"]`, defaults],
+  ] as const) {
+    await page.evaluate((text) => sessionStorage.setItem(`languages`, text), value)
     await reload(page)
-    await expect(page.locator(`#languages input[autocomplete]`)).toBeVisible()
+    await expect.poll(stored, value).toBe(JSON.stringify(expected))
+    await expect(selected).toHaveCount(expected.length)
+  }
 
-    const selected = page.locator(`#languages ul.selected`)
-    await expect(selected).toContainText(`Python`)
-
-    await page.click(`#languages input[autocomplete]`)
-    await expect(page.locator(`#languages ul.options`)).toBeVisible()
-    await page.locator(`#languages ul.options li:has-text("Ruby")`).first().click()
-
-    await reload(page)
-
-    await expect(selected).toContainText(`Ruby`)
-    await expect(selected).toContainText(`Python`)
-  })
+  await page.click(`#languages input[autocomplete]`)
+  await page.locator(`#languages ul.options li:has-text("Ruby")`).first().click()
+  await reload(page)
+  await expect(selected).toContainText([...defaults, `Ruby`])
 })
 
 // https://github.com/janosh/svelte-widgets/issues/176
@@ -181,9 +128,8 @@ test(`browser drag reorders selected options`, async ({ page }) => {
   const selected = page.locator(`#languages ul.selected`)
   await expect(selected).toHaveText(`1  Python 2  TypeScript 3  C 4  Haskell`)
 
-  const first_selected_option = page.locator(`#languages ul.selected li:nth-child(1)`)
-  const second_selected_option = page.locator(`#languages ul.selected li:nth-child(2)`)
-  await first_selected_option.dragTo(second_selected_option)
+  const chips = selected.locator(`li`)
+  await chips.nth(0).dragTo(chips.nth(1))
 
   await expect(selected).toHaveText(`1  TypeScript 2  Python 3  C 4  Haskell`)
 })
@@ -201,11 +147,10 @@ test.describe(`portal feature`, () => {
       )
       await multiselect.locator(`input[placeholder='${placeholder}']`).click()
 
-      const portalled = portalled_options(page, label)
-      await expect(portalled).toBeVisible()
+      await expect(open_dropdown).toContainText(label)
       await expect(multiselect.locator(`> ul.options`)).not.toBeAttached()
 
-      await portalled.getByRole(`option`, { name: label, exact: true }).click()
+      await open_dropdown.getByRole(`option`, { name: label, exact: true }).click()
       // clicks inside the portalled list must not count as clicks outside the component
       // https://github.com/janosh/svelte-widgets/issues/336
       await expect(open_dropdown).toBeVisible()
@@ -226,155 +171,103 @@ test.describe(`portal feature`, () => {
   }) => {
     await page.setViewportSize({ width: 900, height: 700 })
     const modal_content = await open_portal_modal(page)
-    const languages_input_selector = `div.multiselect input[placeholder='Choose languages...']`
-    const languages_input = modal_content.locator(languages_input_selector)
-
-    await page.evaluate(() => {
-      const modal = document.querySelector<HTMLElement>(`div.modal-content.modal`)
-      const first_multiselect = modal?.querySelector(`div.multiselect`)
-      if (!modal || !first_multiselect) throw new Error(`portal modal setup missing`)
-
-      modal.style.maxHeight = `220px`
-      modal.style.overflowY = `auto`
+    const wrapper = modal_content.locator(
+      `div.multiselect:has(input[placeholder='Choose languages...'])`,
+    )
+    await modal_content.evaluate((modal: HTMLElement) => {
+      modal.style.cssText += `max-height: 220px; overflow-y: auto`
       const spacer = document.createElement(`div`)
       spacer.style.height = `120px`
-      spacer.textContent = `scroll spacer`
-      first_multiselect.before(spacer)
+      modal.querySelector(`div.multiselect`)?.before(spacer)
     })
+    await wrapper.locator(`input[placeholder]`).click()
+    const dropdown = open_portalled(page)
+    await expect(dropdown).toContainText(languages[0])
 
-    await languages_input.click()
-    const portalled_languages_options = portalled_options(page, languages[0])
-    await expect(portalled_languages_options).toBeVisible()
-
-    // resolves only once the portalled dropdown is aligned with its trigger
-    const assert_aligned = () =>
-      page.waitForFunction((input_selector) => {
-        const input = document.querySelector<HTMLInputElement>(
-          `div.modal-content.modal ${input_selector}`,
-        )
-        const wrapper = input?.closest<HTMLElement>(`div.multiselect`)
-        const dropdown = document.querySelector<HTMLElement>(
-          `body > ul.options:not(.hidden)`,
-        )
-        if (!wrapper || !dropdown) return false
-
-        const wrapper_rect = wrapper.getBoundingClientRect()
-        const dropdown_rect = dropdown.getBoundingClientRect()
+    const expect_aligned = (viewport_width: number) =>
+      expect(async () => {
+        const [anchor, list] = [await box_of(wrapper), await box_of(dropdown)]
         // auto placement may flip the dropdown above the trigger, so measure the gap on
         // whichever edge the portal chose
-        const top_delta =
-          dropdown.dataset.placement === `top`
-            ? Math.abs(wrapper_rect.top - dropdown_rect.bottom)
-            : Math.abs(dropdown_rect.top - wrapper_rect.bottom)
-        return (
-          Math.abs(dropdown_rect.left - wrapper_rect.left) <= 2 &&
-          top_delta <= 10 &&
-          Math.abs(dropdown_rect.width - wrapper_rect.width) <= 2 &&
-          dropdown_rect.top >= 0 &&
-          dropdown_rect.right <= globalThis.innerWidth + 1
-        )
-      }, languages_input_selector)
+        const gap =
+          (await dropdown.getAttribute(`data-placement`)) === `top`
+            ? anchor.y - list.y - list.height
+            : list.y - anchor.y - anchor.height
+        expect(Math.abs(gap)).toBeLessThanOrEqual(10)
+        expect(Math.abs(list.x - anchor.x)).toBeLessThanOrEqual(2)
+        expect(Math.abs(list.width - anchor.width)).toBeLessThanOrEqual(2)
+        expect(list.y).toBeGreaterThanOrEqual(0)
+        expect(list.x + list.width).toBeLessThanOrEqual(viewport_width + 1)
+      }).toPass({ timeout: 5000 })
 
-    await assert_aligned()
-
-    await page.evaluate(() => {
-      const modal = document.querySelector<HTMLElement>(`div.modal-content.modal`)
-      if (!modal) throw new Error(`portal modal missing`)
-      modal.scrollTop = 80
-      modal.dispatchEvent(new Event(`scroll`, { bubbles: true }))
-    })
-    await assert_aligned()
-
+    await expect_aligned(900)
+    const before = await box_of(wrapper)
+    await modal_content.evaluate((modal) => (modal.scrollTop = 80))
+    expect((await box_of(wrapper)).y).toBeLessThan(before.y)
+    await expect_aligned(900)
     await page.setViewportSize({ width: 760, height: 620 })
-    await assert_aligned()
+    await expect_aligned(760)
   })
 })
 
 // Windowing needs real layout (happy-dom reports zero heights). The internal /multiselect-virtual-list
 // page mounts 2000 options, which MultiSelect pins to the default 30px item_height.
-test.describe(`virtual_list`, () => {
-  const item_height = 30
-  const total_options = 2000
-  const rendered_options = (page: Page): Locator =>
-    page.locator(`.virtual ul.options > li[role="option"]`)
-  const spacers = (page: Page): Locator =>
-    page.locator(`.virtual ul.options > li[aria-hidden="true"]`)
-
-  const goto_virtual_list = async (page: Page): Promise<void> => {
-    await goto(page, `/multiselect-virtual-list`, { waitUntil: `networkidle` })
-    await expect(page.locator(`.virtual ul.options`)).toBeVisible()
+test(`virtual_list keeps the active option in view and re-windows the 2000-option list on scroll`, async ({
+  page,
+}) => {
+  await goto(page, `/multiselect-virtual-list`)
+  const options_list = page.locator(`.virtual ul.options`)
+  const rendered = options_list.locator(`> li[role="option"]`)
+  const spacers = options_list.locator(`> li[aria-hidden="true"]`)
+  // spacers keep scrollHeight at the full 2000 * 30px list height
+  const expect_full_scroll_height = async () => {
+    const scroll_height = await options_list.evaluate((ul_el) => ul_el.scrollHeight)
+    expect(Math.abs(scroll_height - 2000 * 30)).toBeLessThanOrEqual(100)
   }
 
-  test(`renders a small window of the 2000-option list and re-windows it on scroll`, async ({
-    page,
-  }) => {
-    await goto_virtual_list(page)
-    const options_list = page.locator(`.virtual ul.options`)
-    // spacers keep scrollHeight at the full 2000 * 30px list height
-    const expect_full_scroll_height = async () => {
-      const scroll_height = await options_list.evaluate((ul_el) => ul_el.scrollHeight)
-      expect(Math.abs(scroll_height - total_options * item_height)).toBeLessThanOrEqual(
-        100,
-      )
-    }
+  await expect(rendered.first()).toHaveText(`Option 0`)
+  const option_count = await rendered.count()
+  expect(option_count).toBeGreaterThan(5)
+  expect(option_count).toBeLessThan(100)
+  await expect(spacers).toHaveCount(2)
+  await expect_full_scroll_height()
 
-    await expect(rendered_options(page).first()).toHaveText(`Option 0`)
-    const option_count = await rendered_options(page).count()
-    expect(option_count).toBeGreaterThan(5)
-    expect(option_count).toBeLessThan(100)
-    await expect(spacers(page)).toHaveCount(2)
-    await expect_full_scroll_height()
-
-    const target_scroll = 15_000 // row 500 of 2000
-    await options_list.evaluate(
-      (ul_el, scroll_top) => (ul_el.scrollTop = scroll_top),
-      target_scroll,
-    )
-
-    // window start = floor(15_000 / 30) - default overscan 10 = 490
-    await expect(rendered_options(page).first()).toHaveText(`Option 490`)
-    await expect(
-      options_list.getByRole(`option`, { name: `Option 0`, exact: true }),
-    ).toHaveCount(0)
-
-    const [top_spacer_height, bottom_spacer_height] = await spacers(page).evaluateAll(
-      (spacer_els) => spacer_els.map((el) => (el as HTMLElement).offsetHeight),
-    )
-    expect(top_spacer_height).toBe(490 * item_height)
-    expect(bottom_spacer_height).toBeGreaterThan(40_000)
-
-    expect(await options_list.evaluate((ul_el) => ul_el.scrollTop)).toBe(target_scroll)
-    await expect_full_scroll_height()
-  })
-
-  test(`ArrowDown navigation keeps the active option rendered and visible`, async ({
-    page,
-  }) => {
-    await goto_virtual_list(page)
-    const input = page.locator(`.virtual input[autocomplete]`)
-    await input.click()
-
-    const active_option = page.locator(`.virtual ul.options > li.active`)
-    // 15 rows * 30px > 300px dropdown viewport → navigation must scroll the window
-    for (let idx = 0; idx < 15; idx++) {
-      await input.press(`ArrowDown`)
-      await expect(active_option).toHaveCount(1)
-      await expect(active_option).toHaveText(`Option ${idx}`)
-    }
-
-    // the active row must lie fully inside the dropdown's scroll viewport
-    const in_view = await page.waitForFunction(() => {
-      const ul_el = document.querySelector(`.virtual ul.options`)
-      const active_el = ul_el?.querySelector(`li.active`)
-      if (!ul_el || !active_el) return false
-      const ul_rect = ul_el.getBoundingClientRect()
-      const active_rect = active_el.getBoundingClientRect()
+  // 15 rows * 30px > 300px dropdown viewport → navigation must scroll the window
+  const input = page.locator(`.virtual input[autocomplete]`)
+  await input.click()
+  for (let idx = 0; idx < 15; idx++) await input.press(`ArrowDown`)
+  const active_option = options_list.locator(`> li.active`)
+  await expect(active_option).toHaveText(`Option 14`)
+  // the active row must lie fully inside the dropdown's scroll viewport
+  await expect
+    .poll(async () => {
+      const [list, active] = [await box_of(options_list), await box_of(active_option)]
       return (
-        active_rect.top >= ul_rect.top - 2 && active_rect.bottom <= ul_rect.bottom + 2
+        active.y >= list.y - 2 && active.y + active.height <= list.y + list.height + 2
       )
     })
-    expect(await in_view.jsonValue()).toBe(true)
-  })
+    .toBe(true)
+
+  const target_scroll = 15_000 // row 500 of 2000
+  await options_list.evaluate(
+    (ul_el, scroll_top) => (ul_el.scrollTop = scroll_top),
+    target_scroll,
+  )
+
+  // window start = floor(15_000 / 30) - default overscan 10 = 490
+  await expect(rendered.first()).toHaveText(`Option 490`)
+  await expect(
+    options_list.getByRole(`option`, { name: `Option 0`, exact: true }),
+  ).toHaveCount(0)
+
+  const [top_spacer_height, bottom_spacer_height] = await spacers.evaluateAll(
+    (spacer_els) => spacer_els.map((el) => (el as HTMLElement).offsetHeight),
+  )
+  expect(top_spacer_height).toBe(490 * 30)
+  expect(bottom_spacer_height).toBeGreaterThan(40_000)
+
+  expect(await options_list.evaluate((ul_el) => ul_el.scrollTop)).toBe(target_scroll)
+  await expect_full_scroll_height()
 })
 
 // `auto` placement flips the dropdown above the input when it would overflow the viewport
@@ -392,25 +285,16 @@ for (const [height, placeholder, placement] of [
     if (placement === `top`) {
       // the centered modal never leaves enough room above AND too little below, so pin it to
       // the viewport bottom to make the flip geometry deterministic
-      await page.evaluate(() => {
-        const backdrop = document.querySelector<HTMLElement>(`.modal-backdrop`)
-        if (!backdrop) throw new Error(`modal backdrop not found`)
-        backdrop.style.alignItems = `flex-end`
-      })
+      await page
+        .locator(`.modal-backdrop`)
+        .evaluate((backdrop: HTMLElement) => (backdrop.style.alignItems = `flex-end`))
     }
     const input = modal_content.locator(`input[placeholder='${placeholder}']`)
     const dropdown = open_portalled(page)
-    await expect(async () => {
-      await input.click()
-      await expect(dropdown).toBeVisible({ timeout: 1000 })
-    }).toPass()
+    await input.click()
     await expect(dropdown).toHaveAttribute(`data-placement`, placement)
 
-    const [dropdown_box, input_box] = [
-      await dropdown.boundingBox(),
-      await input.boundingBox(),
-    ]
-    if (!dropdown_box || !input_box) throw new Error(`missing bounding box`)
+    const [dropdown_box, input_box] = [await box_of(dropdown), await box_of(input)]
     if (placement === `top`)
       expect(dropdown_box.y + dropdown_box.height).toBeLessThanOrEqual(input_box.y + 1)
     else expect(dropdown_box.y).toBeGreaterThanOrEqual(input_box.y + input_box.height - 1)
@@ -418,7 +302,7 @@ for (const [height, placeholder, placement] of [
 }
 
 test(`input width minimizes when options are selected`, async ({ page }) => {
-  await goto(page, `/ui`, { waitUntil: `networkidle` })
+  await goto(page, `/ui`)
   const input = page.locator(`#foods input[autocomplete]`)
   await expect(input).toHaveCSS(`min-width`, `32px`)
 
@@ -433,7 +317,7 @@ test(`input width minimizes when options are selected`, async ({ page }) => {
 // Issue #380: CSS class specificity - user classes should override component defaults
 // https://github.com/janosh/svelte-widgets/issues/380
 test(`component buttons are styled correctly with border: none`, async ({ page }) => {
-  await goto(page, `/css-classes`, { waitUntil: `networkidle` })
+  await goto(page, `/css-classes`)
   const button = page.locator(`ul.selected > li button`).first()
   await expect(button).toBeVisible()
   await expect(button).toHaveCSS(`border-style`, `none`)
@@ -445,31 +329,19 @@ test(`component buttons are styled correctly with border: none`, async ({ page }
 test.describe(`schemeless-dark-page text-color readability`, () => {
   test.use({ colorScheme: `light` }) // schemeless subtree takes light-dark()'s light branch
   const readable = `rgb(34, 34, 34)`
-  const computed_color = (page: Page, selector: string) =>
-    page
-      .locator(selector)
-      .first()
-      .evaluate((element) => getComputedStyle(element).color)
+  // a dark page that never declares color-scheme, with a distinctive color to inherit
+  const darken = (element: HTMLElement) =>
+    Object.assign(element.style, { colorScheme: `normal`, color: `rgb(255, 0, 0)` })
 
   // in-place: the div.multiselect root default cascades to the input the user types in
   test(`in-place widget text uses the light-dark() default, not the inherited page color`, async ({
     page,
   }) => {
-    await goto(page, `/ui`, { waitUntil: `networkidle` })
-
-    // simulate a dark page that never declares color-scheme, with a distinctive parent color
-    await page.evaluate(() => {
-      const parent =
-        document.querySelector<HTMLElement>(`#foods div.multiselect`)?.parentElement
-      if (!parent) throw new Error(`#foods div.multiselect parent not found`)
-      parent.style.colorScheme = `normal`
-      parent.style.color = `rgb(255, 0, 0)`
-    })
-
-    expect(await computed_color(page, `#foods div.multiselect`), `root`).toBe(readable)
-    expect(await computed_color(page, `#foods input[autocomplete]`), `input`).toBe(
-      readable,
-    )
+    await goto(page, `/ui`)
+    const root = page.locator(`#foods div.multiselect`)
+    await root.locator(`..`).evaluate(darken)
+    await expect(root).toHaveCSS(`color`, readable)
+    await expect(root.locator(`input[autocomplete]`)).toHaveCSS(`color`, readable)
   })
 
   // portalled ul.options moves to document.body and no longer inherits div.multiselect's
@@ -479,29 +351,18 @@ test.describe(`schemeless-dark-page text-color readability`, () => {
   }) => {
     const modal_content = await open_portal_modal(page)
     await modal_content.locator(`input[placeholder='Choose languages...']`).click()
-
-    await expect(open_portalled(page)).toBeVisible()
-
-    // schemeless dark page: the portalled dropdown inherits color-scheme + color from body
-    await page.evaluate(() => {
-      document.body.style.colorScheme = `normal`
-      document.body.style.color = `rgb(255, 0, 0)`
-    })
-
-    expect(await computed_color(page, `body > ul.options:not(.hidden)`), `dropdown`).toBe(
-      readable,
-    )
-    expect(
-      await computed_color(page, `body > ul.options:not(.hidden) > li`),
-      `option`,
-    ).toBe(readable)
+    const dropdown = open_portalled(page)
+    await expect(dropdown).toBeVisible()
+    await page.locator(`body`).evaluate(darken)
+    await expect(dropdown).toHaveCSS(`color`, readable)
+    await expect(dropdown.locator(`> li`).first()).toHaveCSS(`color`, readable)
   })
 })
 
 // spreading the submitted FormData into JSON.stringify() silently dropped every field but the
 // first (extra entries land in the replacer/space args)
 test(`form demo previews every submitted FormData field`, async ({ page }) => {
-  await goto(page, `/form`, { waitUntil: `networkidle` })
+  await goto(page, `/form`)
 
   const label = `Which colors would you pick for the Martian flag?`
   await page.getByLabel(label).click()
@@ -518,7 +379,7 @@ test(`form demo previews every submitted FormData field`, async ({ page }) => {
   await expect(
     page.locator(`pre code`).filter({ hasText: /^\["Red","Green"\]$/u }),
   ).toHaveCount(1)
-  await goto(page, `/kit-form-actions`, { waitUntil: `networkidle` })
+  await goto(page, `/kit-form-actions`)
   await page.getByText(label, { exact: true }).click()
   await expect(page.getByLabel(label)).toBeFocused()
 })
@@ -526,7 +387,7 @@ test(`form demo previews every submitted FormData field`, async ({ page }) => {
 test(`failed option loads can be retried from the keyboard without selecting an option`, async ({
   page,
 }) => {
-  await goto(page, `/infinite-scroll`, { waitUntil: `networkidle` })
+  await goto(page, `/infinite-scroll`)
   await page.getByRole(`checkbox`, { name: `Fail the next request` }).check()
   const input = page.getByPlaceholder(`Search 10,000 items...`)
   const multiselect = page.locator(`div.multiselect`).filter({ has: input })
@@ -538,11 +399,7 @@ test(`failed option loads can be retried from the keyboard without selecting an 
   await expect(
     page.getByRole(`listbox`).getByRole(`button`, { name: `Retry` }),
   ).toHaveCount(0)
-  const [input_box, retry_box] = await Promise.all([
-    input.boundingBox(),
-    retry.boundingBox(),
-  ])
-  if (!input_box || !retry_box) throw new Error(`Missing input or Retry button geometry`)
+  const [input_box, retry_box] = await Promise.all([box_of(input), box_of(retry)])
   expect(retry_box.y).toBeGreaterThanOrEqual(input_box.y + input_box.height)
   await retry.press(`Enter`)
   await expect(input).toBeFocused()

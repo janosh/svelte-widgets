@@ -1,3 +1,4 @@
+import { lower_bound } from '../utils.ts'
 import { line_index } from './diagnostics.ts'
 
 export type SourceMap = {
@@ -23,6 +24,16 @@ const encode_vlq = (value: number): string => {
 export type SourceSpan = { generated: number; original: number; length: number }
 export type MappedSource = { code: string; spans: SourceSpan[] }
 export type SourceEdit = { start: number; end: number; text: string }
+
+// Runs of consecutive source offsets, given one per generated character
+export function offset_spans(offsets: readonly number[]): SourceSpan[] {
+  const spans: SourceSpan[] = []
+  let last: SourceSpan | undefined
+  for (const [generated, original] of offsets.entries())
+    if (last && last.original + last.length === original) last.length++
+    else spans.push((last = { generated, original, length: 1 }))
+  return spans
+}
 
 // Numeric spans survive repeated text. Inserted markup is deliberately unmapped.
 export function edit_source(source: MappedSource, edits: SourceEdit[]): MappedSource {
@@ -61,46 +72,48 @@ export function source_map(
   filename: string,
   spans: SourceSpan[],
 ): SourceMap {
+  const locate = line_index(source)
   const ordered_spans = spans.toSorted((left, right) => left.generated - right.generated)
   let span_idx = 0
-  const locate = line_index(source)
-  let previous_line = 0
-  let previous_column = 0
-  let generated_column = 0
-  let previous_generated = 0
-  let has_segment = false
-  let mapped = false
+  const line_end = (start: number) => code.indexOf(`\n`, start) + 1 || code.length
+  let generated = { start: 0, end: line_end(0) } // line `idx` is in
+  let segment_start: number | undefined // of the last segment on that line
+  let mapped = false // whether the previous character on that line is
+  let previous = { line: 0, column: 0 }
   let mappings = ``
-  for (let idx = 0; idx < code.length; idx++) {
+  for (let idx = 0; idx < code.length;) {
     while (
       span_idx < ordered_spans.length &&
       idx >= ordered_spans[span_idx].generated + ordered_spans[span_idx].length
     )
       span_idx++
-    const span = ordered_spans[span_idx]
-    const offset =
-      span && idx >= span.generated ? span.original + idx - span.generated : undefined
-    if (offset !== undefined) {
+    const span = ordered_spans.at(span_idx)
+    const in_span = span !== undefined && idx >= span.generated
+    if (in_span || mapped) {
+      if (segment_start !== undefined) mappings += `,`
+      mappings += encode_vlq(idx - (segment_start ?? generated.start))
+      segment_start = idx
+    }
+    if (in_span) {
+      let offset = span.original + idx - span.generated
       const { line, column } = locate(offset)
-      mappings += `${has_segment ? `,` : ``}${encode_vlq(generated_column - previous_generated)}A${encode_vlq(line - previous_line)}${encode_vlq(column - previous_column)}`
-      previous_generated = generated_column
-      previous_line = line
-      previous_column = column
-      has_segment = true
-      mapped = true
-    } else if (mapped) {
-      mappings += `${has_segment ? `,` : ``}${encode_vlq(generated_column - previous_generated)}`
-      previous_generated = generated_column
-      has_segment = true
+      mappings += `A${encode_vlq(line - previous.line)}${encode_vlq(column - previous.column)}`
+      // every later character up to a line break on either side advances both by one column
+      const first = idx
+      const end = Math.min(span.generated + span.length, generated.end)
+      do idx++
+      while (idx < end && source[offset++] !== `\n`)
+      segment_start = idx - 1
+      mappings += `,CAAC`.repeat(segment_start - first)
+      previous = { line, column: column + segment_start - first }
+    } else idx = Math.min(span?.generated ?? code.length, generated.end)
+    mapped = in_span
+    if (code[idx - 1] === `\n`) {
+      mappings += `;`
+      generated = { start: idx, end: line_end(idx) }
+      segment_start = undefined
       mapped = false
     }
-    if (code[idx] === `\n`) {
-      mappings += `;`
-      generated_column = 0
-      previous_generated = 0
-      has_segment = false
-      mapped = false
-    } else generated_column++
   }
   return {
     version: 3,
@@ -165,12 +178,6 @@ export function decode_source_map(mappings: string): DecodedSourceMap {
 export function original_position(map: DecodedSourceMap, line: number, column: number) {
   const segments = map[line]
   if (!segments) return undefined
-  let low = 0
-  let high = segments.length
-  while (low < high) {
-    const middle = (low + high) >>> 1
-    if (segments[middle].column <= column) low = middle + 1
-    else high = middle
-  }
-  return segments[low - 1]?.original
+  const after = lower_bound(segments.length, (idx) => segments[idx].column > column)
+  return segments[after - 1]?.original
 }

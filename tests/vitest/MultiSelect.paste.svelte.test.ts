@@ -36,17 +36,6 @@ async function paste_into(extra_props: MultiSelectProps, paste_text: string) {
 }
 
 describe(`parse_paste`, () => {
-  test(`splits pasted text into multiple selected options`, async () => {
-    const { on_add, onpaste, event } = await paste_into(
-      { options: [`alpha`, `beta`, `gamma`] },
-      `alpha,beta`,
-    )
-    expect(event.defaultPrevented).toBe(true)
-    expect(on_add.mock.calls.map(([{ option }]) => option)).toEqual([`alpha`, `beta`])
-    expect(onpaste).toHaveBeenCalledExactlyOnceWith(event)
-    expect(onpaste).toHaveReturnedWith(get_input())
-  })
-
   test(`pasted text naming an option selects it, and naming a disabled one is rejected`, async () => {
     const options = [{ label: 1 }, { label: 2 }, { label: `off`, disabled: true }]
     const { props, on_create, on_parsed_paste } = await paste_into(
@@ -69,10 +58,11 @@ describe(`parse_paste`, () => {
   ])(
     `paste without allow_user_options rejects text naming no option`,
     async (options, kept) => {
-      const { props, on_create, on_parsed_paste } = await paste_into(
+      const { props, on_create, on_parsed_paste, event } = await paste_into(
         { options, value: [] },
         `alpha,zeta`,
       )
+      expect(event.defaultPrevented).toBe(true)
       expect(props.value).toEqual([kept])
       expect(on_create).not.toHaveBeenCalled()
       expect(on_parsed_paste).toHaveBeenCalledWith(
@@ -230,22 +220,24 @@ describe(`parse_paste`, () => {
     })
   })
 
-  test.each([`single`, `multiple`] as const)(
+  // single mode replaces its selection with the first pasted option
+  test.each<[string, MultiSelectProps, unknown, string[], string[]]>([
+    [`single`, { mode: `single`, value: `a` }, `b`, [`b`], [`c`]],
+    [`multiple`, { value: [`a`], max_select: 1 }, [`a`], [], [`b`, `c`]],
+  ])(
     `paste respects %s mode when one item is already selected`,
-    async (mode) => {
-      const selection: MultiSelectProps =
-        mode === `single` ? { mode, value: `a` } : { mode, value: [`a`], max_select: 1 }
+    async (mode, selection, expected_value, added, overflow) => {
       const { props, on_add, on_max_reached, on_parsed_paste } = await paste_into(
         { options: [`a`, `b`, `c`], ...selection },
         `b,c`,
       )
-      expect(props.value).toEqual(mode === `single` ? `b` : [`a`])
-      expect(on_add).toHaveBeenCalledTimes(mode === `single` ? 1 : 0)
+      expect(props.value).toEqual(expected_value)
+      expect(on_add).toHaveBeenCalledTimes(added.length)
       expect(on_max_reached).toHaveBeenCalledTimes(mode === `single` ? 0 : 1)
       expect(on_parsed_paste).toHaveBeenCalledWith({
-        added: mode === `single` ? [`b`] : [],
+        added,
         rejected: [],
-        overflow: mode === `single` ? [`c`] : [`b`, `c`],
+        overflow,
         raw_text: `b,c`,
       })
     },

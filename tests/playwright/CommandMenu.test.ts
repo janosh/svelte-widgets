@@ -1,28 +1,19 @@
 import { expect, test } from '@playwright/test'
 import { goto } from './helpers'
 
-test(`closing the native dialog restores focus to the opener`, async ({ page }) => {
-  await goto(page, `/command-menu`, { waitUntil: `networkidle` })
+// A modal stacked over the open menu owns the keyboard: the focused modal decides, so Escape
+// closes only the top one, though the menu is itself a modal containing its own listener
+test(`Escape closes a modal stacked over the menu, then the menu, refocusing its opener`, async ({
+  page,
+}) => {
+  await goto(page, `/command-menu`)
   const opener = page.getByRole(`button`, { name: `View code` }).first()
   await opener.focus()
 
   await page.keyboard.press(`Control+n`)
-  const dialog = page.getByRole(`dialog`, { name: `Command menu` })
-  await expect(dialog).toBeVisible()
-  await expect(dialog.getByRole(`combobox`)).toBeFocused()
-
-  await page.keyboard.press(`Escape`)
-  await expect(dialog).toBeHidden()
-  await expect(opener).toBeFocused()
-})
-
-// A modal stacked over the open menu owns the keyboard: the focused modal decides, so Escape
-// closes only the top one, though the menu is itself a modal containing its own listener
-test(`a modal stacked over the open menu takes Escape`, async ({ page }) => {
-  await goto(page, `/command-menu`, { waitUntil: `networkidle` })
-  await page.keyboard.press(`Control+n`)
   const menu = page.getByRole(`dialog`, { name: `Command menu` })
   await expect(menu).toBeVisible()
+  await expect(menu.getByRole(`combobox`)).toBeFocused()
   await page.evaluate(() => {
     const stacked = document.createElement(`dialog`)
     stacked.id = `stacked`
@@ -36,11 +27,15 @@ test(`a modal stacked over the open menu takes Escape`, async ({ page }) => {
   await page.keyboard.press(`Escape`)
   await expect(stacked).toBeHidden()
   await expect(menu).toBeVisible()
+
+  await page.keyboard.press(`Escape`)
+  await expect(menu).toBeHidden()
+  await expect(opener).toBeFocused()
 })
 
 // dialog.close() queues its close event; a reopen during the fade-out must not be undone by it
 test(`reopening right after running an action keeps the menu open`, async ({ page }) => {
-  await goto(page, `/command-menu`, { waitUntil: `networkidle` })
+  await goto(page, `/command-menu`)
   const dialog = page.getByRole(`dialog`, { name: `Command menu` })
   await page.keyboard.press(`Control+p`)
   await dialog.getByRole(`combobox`).fill(`open settings`)
@@ -56,7 +51,7 @@ test(`PageSearch navigates through the generated Pagefind index`, async ({ page 
   test.skip(!process.env.CI, `Pagefind index requires the CI build:site server`)
 
   const base = process.env.BASE_PATH ?? ``
-  await goto(page, `${base}/command-menu`, { waitUntil: `networkidle` })
+  await goto(page, `${base}/command-menu`)
   await page.keyboard.press(`Control+k`)
   const search = page.getByRole(`dialog`, { name: `Site search` })
   await search.getByRole(`combobox`).fill(`whitespace collapsing`)
@@ -70,7 +65,7 @@ test(`PageSearch navigates through the generated Pagefind index`, async ({ page 
 })
 
 test(`backdrop still dismisses when CommandMenu disables Escape`, async ({ page }) => {
-  await goto(page, `/shadow-dom`, { waitUntil: `networkidle` })
+  await goto(page, `/shadow-dom`)
   const menu = page.locator(`#shadow-host dialog`)
   await expect(menu).toBeVisible()
 

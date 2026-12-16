@@ -44,7 +44,8 @@
   const msg = $derived(merge_defaults(CODE_BLOCK_LABELS, labels))
   const title_id = $props.id()
 
-  let result = $state<{ code: string; language: string; value: CodeHighlight }>()
+  // Raw: a proxy per token took a third of a large block's render time
+  let result = $state.raw<{ code: string; language: string; value: CodeHighlight }>()
   let error = $state(``)
   const output = $derived(
     result?.code === code && result.language === language ? result.value : undefined,

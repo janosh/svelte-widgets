@@ -7,6 +7,7 @@ import {
   diagnostic_result,
   error_message,
   make_diagnostic,
+  position_locator,
   source_locator,
   type Diagnostic,
   type DiagnosticResult,
@@ -17,6 +18,7 @@ import {
   original_position,
   type DecodedSourceMap,
 } from './source-map.ts'
+import { is_object } from '../utils.ts'
 
 export type SvelteTypeChecker = {
   transform: (
@@ -40,17 +42,18 @@ export type CheckOptions = {
 export type CheckSummary = { checked: number; asserted: number }
 export type CheckResult = DiagnosticResult<CheckSummary> & { value: CheckSummary }
 
-const error_location = (error: unknown, key: 'start' | 'end' = 'start') => {
-  if (typeof error !== `object` || error === null) return undefined
-  const start: unknown = Reflect.get(error, key)
-  return typeof start === `object` &&
-    start !== null &&
-    `line` in start &&
-    `column` in start &&
-    typeof start.line === `number` &&
-    typeof start.column === `number`
-    ? { line: start.line - 1, column: start.column }
-    : undefined
+type Location = { line: number; column: number }
+// The zero-based `start` and `end` a compiler error or warning carries
+const error_locations = (error: unknown) => {
+  const location = (key: 'start' | 'end'): Location | undefined => {
+    const position = is_object(error) ? error[key] : undefined
+    return is_object(position) &&
+      typeof position.line === `number` &&
+      typeof position.column === `number`
+      ? { line: position.line - 1, column: position.column }
+      : undefined
+  }
+  return { start: location(`start`), end: location(`end`) }
 }
 
 function project_config(compiler: typeof TypeScript, path: string) {
@@ -88,10 +91,7 @@ const ts_path = (path: string): string => path.replaceAll(`\\`, `/`)
 type CheckedSource = Pick<ContentFence, 'code' | 'range' | 'line_positions'>
 type CheckedFile = { fence: CheckedSource; code: string; mappings?: DecodedSourceMap }
 
-const source_position = (
-  fence: CheckedSource,
-  location?: { line: number; column: number },
-): SourcePosition => {
+const source_position = (fence: CheckedSource, location?: Location): SourcePosition => {
   const start = location && fence.line_positions[location.line]
   if (!location || !start) return fence.range.start
   return {
@@ -101,10 +101,10 @@ const source_position = (
   }
 }
 
-// Check explicitly opted-in fences. The caller supplies execution and assertion semantics.
-// parsed TypeScript lib files per compiler, shared by every check in this process
+// Parsed TypeScript lib files per compiler, shared by every check in this process
 const lib_sources = new WeakMap<typeof TypeScript, Map<string, TypeScript.SourceFile>>()
 
+// Check explicitly opted-in fences. The caller supplies execution and assertion semantics.
 export async function check_examples(
   fences: readonly ContentFence[],
   options: CheckOptions = {},
@@ -117,41 +117,18 @@ export async function check_examples(
     fence: CheckedSource,
     code: string,
     error: unknown,
-    location?: { line: number; column: number },
-    severity: 'error' | 'warning' = `error`,
-    end_location?: { line: number; column: number },
+    located: { start?: Location; end?: Location } = {},
+    severity: Diagnostic['severity'] = `error`,
   ) => {
-    const start = source_position(fence, location)
-    diagnostics.push({
-      range: {
-        start,
-        end: end_location
-          ? source_position(fence, end_location)
-          : location
-            ? start
-            : fence.range.end,
-      },
-      code,
-      message: error_message(error),
-      severity,
-    })
+    const start = source_position(fence, located.start)
+    const end = located.end
+      ? source_position(fence, located.end)
+      : located.start
+        ? start
+        : fence.range.end
+    const message = error_message(error)
+    diagnostics.push({ range: { start, end }, code, message, severity })
   }
-  // Reports a compiler error or warning at the start/end locations it carries
-  const report_located = (
-    fence: CheckedSource,
-    code: string,
-    error: unknown,
-    text: unknown = error,
-    severity: 'error' | 'warning' = `error`,
-  ) =>
-    report(
-      fence,
-      code,
-      text,
-      error_location(error),
-      severity,
-      error_location(error, `end`),
-    )
   const filename = resolve(
     options.filename ?? fences[0]?.range.start.filename ?? `document.md`,
   )
@@ -220,7 +197,13 @@ export async function check_examples(
           generate: false,
         })
         for (const warning of result.warnings)
-          report_located(fence, warning.code, warning, warning.message, `warning`)
+          report(
+            fence,
+            warning.code,
+            warning.message,
+            error_locations(warning),
+            `warning`,
+          )
       }
       if (component && options.typecheck === false) continue
       compiler ??= require_peer(`typescript`, `typescript`) as typeof TypeScript
@@ -231,7 +214,7 @@ export async function check_examples(
       if (component) transform_component(fence, example_filename)
       else files.set(example_filename, { fence, code: fence.code })
     } catch (error) {
-      report_located(fence, `compile`, error)
+      report(fence, `compile`, error, error_locations(error))
     }
   }
   if (compiler && files.size) {
@@ -290,14 +273,10 @@ export async function check_examples(
             ? { line, column: character }
             : original_position(entry.mappings, line, character)
         }
-        report(
-          entry.fence,
-          code,
-          text,
-          authored(offset),
-          `error`,
-          authored(offset + length),
-        )
+        report(entry.fence, code, text, {
+          start: authored(offset),
+          end: authored(offset + length),
+        })
       } else {
         const locate = source_locator(source?.text ?? ``, source?.fileName ?? filename)
         diagnostics.push(make_diagnostic(code, text, locate(offset, offset + length)))
@@ -390,23 +369,20 @@ export async function check_examples(
             )
             return { resolvedModule: undefined }
           }
-          const locate = source_locator(source, component_filename)
-          let offset = 0
-          const line_positions = source.split(`\n`).map((line) => {
-            const position = locate(offset).start
-            offset += line.length + 1
-            return position
-          })
+          const position = position_locator(source, component_filename)
+          const line_starts = [...source.matchAll(/(?<=^|\n)/gu)].map(
+            ({ index }) => index,
+          )
           const imported_fence: CheckedSource = {
             code: source,
-            range: locate(0, source.length),
-            line_positions,
+            range: { start: position(0), end: position(source.length) },
+            line_positions: line_starts.map((offset) => position(offset)),
           }
           try {
             compile(source, { filename: component_filename, generate: false })
             transform_component(imported_fence, component_filename)
           } catch (error) {
-            report_located(imported_fence, `compile`, error)
+            report(imported_fence, `compile`, error, error_locations(error))
             return { resolvedModule: undefined }
           }
         }

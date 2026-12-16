@@ -169,9 +169,13 @@ test.each([
   },
 )
 
-test(`an initial ratio outside the pixel clamps is shown clamped`, () => {
-  const { aria, size } = mount_divider({ ratio: 0.2, clamps: { min_px: 160 } })
+// The parent outlives the separator, so a leftover size would keep sizing panes for it
+test(`an initial ratio is shown clamped to the pixel limits until unmounting`, () => {
+  const clamps = { min_px: 160 }
+  const { aria, size, unmount_divider } = mount_divider({ ratio: 0.2, clamps })
   expect([size(), aria().now]).toEqual([`40%`, `40`])
+  void unmount_divider()
+  expect(size()).toBe(``)
 })
 
 // Pixel mode (first_px set): the first pane is sized in px with no ratio clamps, so a 320 px
@@ -251,14 +255,6 @@ test.each([
   expect(size()).toBe(after_end)
   press_key(divider, `Home`)
   expect(size()).toBe(after_home)
-})
-
-// The parent outlives the separator, so a leftover size would keep sizing panes for it
-test(`unmounting removes --split-pane-size from the parent`, () => {
-  const { size, unmount_divider } = mount_divider({ ratio: 0.3 })
-  expect(size()).toBe(`30%`)
-  void unmount_divider()
-  expect(size()).toBe(``)
 })
 
 // pixel mode on an unmeasured container keeps first_px as is, so the value texts are exact

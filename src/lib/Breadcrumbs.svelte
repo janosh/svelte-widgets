@@ -93,8 +93,9 @@
               aria-label={msg.expand(hidden.end - hidden.start)}
               title={msg.expand(hidden.end - hidden.start)}
               onclick={(event) => expand(event.currentTarget.closest(`ol`), hidden.start)}
-              >…</button
             >
+              …
+            </button>
           {:else}
             <!-- svelte-ignore a11y_no_static_element_interactions (a span gets no onclick) -->
             <svelte:element

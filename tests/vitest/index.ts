@@ -258,6 +258,16 @@ export const next_task = () => new Promise<void>((resolve) => void setTimeout(re
 export const press_escape = (init: KeyboardEventInit = {}) =>
   press_key(document, `Escape`, init)
 
+// records open/close reports in order, so a test sees each change exactly once
+export const track_reports = () => {
+  const reports: [`open` | `close`, string][] = []
+  return {
+    reports,
+    on_open: ({ via }: { via: string }) => reports.push([`open`, via]),
+    on_close: ({ via }: { via: string }) => reports.push([`close`, via]),
+  }
+}
+
 // fresh directory under the OS temp dir, removed when the test finishes
 export const temp_dir = async (prefix: string): Promise<string> => {
   const directory = await mkdtemp(`${tmpdir()}/${prefix}`)
@@ -368,9 +378,8 @@ export const emulate_retargeting = () => {
   })
 }
 
-// A mount target inside a fresh open shadow root (a notebook widget's, as marimo renders
-// them) with retargeting emulated, or the body for `light`
-export type TreeMode = `light` | `open`
+// Mount in a fresh shadow root with retargeting emulated, or the body for `light`.
+export type TreeMode = `light` | ShadowRootMode
 export const tree_target = (mode: TreeMode): HTMLElement => {
   if (mode === `light`) return document.body
   emulate_retargeting()

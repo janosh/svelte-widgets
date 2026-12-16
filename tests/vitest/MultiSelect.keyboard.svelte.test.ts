@@ -1,7 +1,8 @@
 import { tick } from 'svelte'
 import { describe, expect, test, vi } from 'vite-plus/test'
+import type { Option } from '#lib'
 import type { MultiSelectProps } from '#lib/types.ts'
-import { click, create_element, doc_query, key_reads, press_key } from './index'
+import { click, doc_query, key_reads, press_key } from './index'
 import {
   active_text,
   focus_input,
@@ -14,11 +15,18 @@ import {
   type_search_text,
 } from './MultiSelect.test-utils'
 
+type MultipleProps = Extract<MultiSelectProps, { mode?: `multiple` }>
+// mounts a $state copy of the props, so tests can read what is bound and set props later
+const mount_bound = (initial: MultiSelectProps) => {
+  const props = $state(initial)
+  mount_multiselect(props)
+  return props
+}
+
 // https://github.com/janosh/svelte-widgets/issues/111
 // https://github.com/janosh/svelte-widgets/issues/112
 test(`can select 1st and last option with arrow and enter key`, async () => {
-  const props = $state<MultiSelectProps>({ open: true, options: [1, 2, 3], value: [] })
-  mount_multiselect(props)
+  const props = mount_bound({ open: true, options: [1, 2, 3], value: [] })
 
   const input = get_input()
 
@@ -90,22 +98,20 @@ test.each([
 )
 
 test(`option row Enter key selects option`, async () => {
-  const props = $state<MultiSelectProps>({ options: [`Red`, `Blue`], value: [] })
-  mount_multiselect(props)
+  const props = mount_bound({ options: [`Red`, `Blue`], value: [] })
 
   await press_sequence(doc_query(`ul.options li`), `Enter`)
   expect(props.value).toEqual([`Red`])
 })
 
 test(`Enter on a closed dropdown reopens it instead of selecting the auto-active option`, async () => {
-  const props = $state<MultiSelectProps>({
+  const props = mount_bound({
     options: [`Alpha`, `Beta`],
     auto_active_first_option: true,
     value: [],
     active_index: null,
     open: false,
   })
-  mount_multiselect(props)
   const input = await focus_input()
   expect(props.active_index).toBe(0)
 
@@ -121,14 +127,13 @@ test(`Enter on a closed dropdown reopens it instead of selecting the auto-active
 
 test(`a parent's open toggle reports via programmatic and drops the active row`, async () => {
   const [on_open, on_close] = [vi.fn(), vi.fn()]
-  const props = $state<MultiSelectProps>({
+  const props = mount_bound({
     options: [`a`, `b`],
     value: [],
     open: false,
     on_open,
     on_close,
   })
-  mount_multiselect(props)
   const input = get_input()
   props.open = true
   await tick()
@@ -148,12 +153,11 @@ test(`a parent's open toggle reports via programmatic and drops the active row`,
 })
 
 test(`an active_index set while closed is neither announced nor selected by Enter`, async () => {
-  const props = $state<MultiSelectProps>({
+  const props = mount_bound({
     options: [`a`, `b`],
     value: [],
     active_index: null,
   })
-  mount_multiselect(props)
   const input = get_input()
   props.active_index = 0
   await tick()
@@ -168,12 +172,11 @@ test.each([
   [`Shift`, {}],
   [`c`, { metaKey: true }],
 ])(`keydown %s %j activates nothing`, async (key, init) => {
-  const props = $state<MultiSelectProps>({
+  const props = mount_bound({
     options: [`a`, `b`],
     value: [],
     auto_active_first_option: false,
   })
-  mount_multiselect(props)
   const input = await focus_input()
   input.dispatchEvent(new KeyboardEvent(`keydown`, { key, bubbles: true, ...init }))
   await tick()
@@ -191,12 +194,11 @@ test.each([
 ])(
   `typing after %s activates the first match, which Enter selects`,
   async (_desc, key, init, text, first_match, auto_active_first_option) => {
-    const props = $state<MultiSelectProps>({
+    const props = mount_bound({
       options: [`bø`, `aø`, `ab`],
       value: [],
       ...(auto_active_first_option === undefined ? {} : { auto_active_first_option }),
     })
-    mount_multiselect(props)
     const input = await focus_input()
     if (key)
       input.dispatchEvent(new KeyboardEvent(`keydown`, { key, bubbles: true, ...init }))
@@ -220,8 +222,7 @@ test(`a changed search restarts at its first match after arrowing away`, async (
 })
 
 test(`clearing a search that matched nothing activates nothing`, async () => {
-  const props = $state<MultiSelectProps>({ options: [`a`, `b`], value: [] })
-  mount_multiselect(props)
+  const props = mount_bound({ options: [`a`, `b`], value: [] })
   const input = await focus_input()
   await type_search_text(`zz`, input)
   await type_search_text(``, input)
@@ -239,11 +240,10 @@ test(`a loader response arriving after typing activates its first match`, async 
     })
     return { options: [`${search}1`, `${search}2`], has_more: false }
   }
-  const props = $state<MultiSelectProps>({
+  const props = mount_bound({
     load_options: { fetch, debounce_ms: 0 },
     value: [],
   })
-  mount_multiselect(props)
   const input = await focus_input()
   await vi.runAllTimersAsync()
   await type_search_text(`a`, input)
@@ -263,27 +263,6 @@ test(`a loader response arriving after typing activates its first match`, async 
   expect(normalized_text(doc_query(`ul.options`))).toContain(`b1`)
   expect(document.querySelector(`ul.options > li.active`)).toBeNull()
   expect(input.getAttribute(`aria-activedescendant`)).toBeNull()
-})
-
-test(`closes dropdown on tab out and blur to external element`, async () => {
-  const on_close = vi.fn()
-  mount_multiselect({ options: [1, 2, 3], on_close })
-  expect(doc_query(`ul.options.hidden`)).toBeInstanceOf(HTMLUListElement)
-
-  const input = await focus_input()
-  expect(document.querySelector(`ul.options.hidden`)).toBeNull()
-
-  await press_sequence(input, `Tab`)
-  expect(doc_query(`ul.options.hidden`)).toBeInstanceOf(HTMLUListElement)
-  expect(on_close).toHaveBeenCalledTimes(1)
-
-  // reopen, then blur to an element outside the component
-  input.focus()
-  await tick()
-  const external = create_element(`button`)
-  input.dispatchEvent(new FocusEvent(`blur`, { bubbles: true, relatedTarget: external }))
-  await tick()
-  expect(on_close).toHaveBeenCalledTimes(2)
 })
 
 test(`Enter key deselection preserves search_text (matching mouse behavior)`, async () => {
@@ -392,14 +371,15 @@ describe(`arrow key navigation between selected items`, () => {
   // each removal leaves the highlighted index valid, so only an explicit reset clears it
   test.each([
     // removing Blue keeps the highlighted idx 1 (Green) in range
-    [`the last chip's X button`, {}, 2, `ul.selected li:nth-child(3) button.remove`],
+    [`ul.selected li:nth-child(3) button.remove`, {}, 2, `Red Green`],
     // min_select=1 keeps Red, the highlighted idx 0, through remove-all
-    [`remove-all`, { min_select: 1 }, 3, `button.remove-all`],
-  ])(`clicking %s clears highlight`, async (_name, extra_props, n_left, selector) => {
+    [`button.remove-all`, { min_select: 1 }, 3, `Red`],
+  ])(`clicking %s clears highlight`, async (selector, extra_props, n_left, kept) => {
     await press_sequence(setup(options, extra_props), ...Array(n_left).fill(`ArrowLeft`))
     expect(highlighted()).toHaveLength(1)
     await click(selector)
     expect(highlighted()).toHaveLength(0)
+    expect(selected_text()).toBe(kept)
   })
 
   test(`consecutive Backspace removals track highlight correctly`, async () => {
@@ -455,8 +435,7 @@ describe(`arrow key navigation between selected items`, () => {
     [`shrink clamps highlighted_idx`, [`Red`, `Green`], 1],
     [`clear nullifies highlighted_idx`, [], null],
   ])(`external selected %s`, async (_name, next_selected, expected_idx) => {
-    const props = $state<MultiSelectProps>({ options, value: [`Red`, `Green`, `Blue`] })
-    mount_multiselect(props)
+    const props = mount_bound({ options, value: [`Red`, `Green`, `Blue`] })
     const input = get_input()
     // highlight idx 2 (Blue)
     await press_sequence(input, `ArrowLeft`)
@@ -473,71 +452,75 @@ describe(`keyboard shortcuts`, () => {
   // mounts, focuses the input and dispatches one keydown, returning the bound props and
   // the cancelable event so callers can assert selection and defaultPrevented
   async function test_shortcut(
-    shortcut_props: Extract<MultiSelectProps, { mode?: `multiple` }>,
-    key_event: KeyboardEventInit & { key: string },
-  ): Promise<{
-    props: MultiSelectProps
-    input: HTMLInputElement
-    event: KeyboardEvent
-  }> {
-    const props = $state<MultiSelectProps>({
+    shortcut_props: MultipleProps,
+    { key, ...modifiers }: KeyboardEventInit & { key: string },
+  ) {
+    const props = mount_bound({
       options: [`a`, `b`, `c`],
       value: [],
       open: true,
       ...shortcut_props,
     })
-
-    mount_multiselect(props)
     await tick()
 
     const input = get_input()
     input.focus()
-    const { key, ...modifiers } = key_event
     const event = press_key(input, key, modifiers)
     await tick()
 
     return { props, input, event }
   }
+  const ctrl_a = { key: `a`, ctrlKey: true }
 
   test.each([
-    [`a`, `a`, {}],
-    [`ctrl+a`, `a`, { ctrlKey: true }],
-    [`meta+a`, `a`, { metaKey: true }],
-    [`cmd+a`, `a`, { metaKey: true }],
-    [`alt+a`, `a`, { altKey: true }],
-    [`ctrl+shift+alt+s`, `s`, { ctrlKey: true, shiftKey: true, altKey: true }],
-  ] as const)(`%s selects all and prevents default`, async (shortcut, key, modifiers) => {
-    const { props, event } = await test_shortcut(
-      { select_all_option: true, shortcuts: { select_all: shortcut } },
-      { key, ...modifiers },
-    )
-    expect(props.value).toEqual([`a`, `b`, `c`])
-    expect(event.defaultPrevented).toBe(true)
-  })
+    [`a`, { key: `a` }, true],
+    [`ctrl+a`, ctrl_a, true],
+    [`ctrl+a`, ctrl_a, false],
+    [`meta+a`, { key: `a`, metaKey: true }, true],
+    [`cmd+a`, { key: `a`, metaKey: true }, true],
+    [`alt+a`, { key: `a`, altKey: true }, true],
+    [`ctrl+shift+alt+s`, { key: `s`, ctrlKey: true, shiftKey: true, altKey: true }, true],
+  ])(
+    `select_all=%s selects all on %j with open=%s and prevents default`,
+    async (select_all, key_init, open) => {
+      const { props, event } = await test_shortcut(
+        { select_all_option: true, shortcuts: { select_all }, open },
+        key_init,
+      )
+      expect(props.value).toEqual([`a`, `b`, `c`])
+      expect(event.defaultPrevented).toBe(true)
+    },
+  )
 
-  test.each([
-    [`ctrl+backspace (default)`, `X11; Linux x86_64`, undefined, { ctrlKey: true }],
-    [
-      `meta+backspace (default)`,
-      `Macintosh; Intel Mac OS X`,
-      undefined,
-      { metaKey: true },
-    ],
+  const [linux, mac] = [`X11; Linux x86_64`, `Macintosh; Intel Mac OS X`]
+  test.each<[string, string, KeyboardEventInit, MultipleProps, Option[]]>([
+    [`ctrl+backspace (default)`, linux, { ctrlKey: true }, {}, []],
+    [`meta+backspace (default)`, mac, { metaKey: true }, {}, []],
     [
       `meta+backspace (explicit)`,
-      `X11; Linux x86_64`,
-      { clear_all: `meta+backspace` },
+      linux,
       { metaKey: true },
+      { shortcuts: { clear_all: `meta+backspace` } },
+      [],
+    ],
+    [`a closed dropdown`, linux, { ctrlKey: true }, { open: false }, []],
+    [`no chips (summary)`, linux, { ctrlKey: true }, { selected_display: `summary` }, []],
+    [
+      `min_select=1`,
+      linux,
+      { ctrlKey: true },
+      { value: [`a`, `b`, `c`], min_select: 1 },
+      [`a`],
     ],
   ])(
-    `%s clears all selected options and prevents default`,
-    async (_label, user_agent, shortcuts, modifiers) => {
+    `clear_all with %s clears what it may and prevents default`,
+    async (_label, user_agent, modifiers, extra_props, expected) => {
       vi.spyOn(navigator, `userAgent`, `get`).mockReturnValue(user_agent)
       const { props, event } = await test_shortcut(
-        { value: [`a`, `b`], shortcuts },
+        { value: [`a`, `b`], ...extra_props },
         { key: `Backspace`, ...modifiers },
       )
-      expect(props.value).toEqual([])
+      expect(props.value).toEqual(expected)
       expect(event.defaultPrevented).toBe(true)
     },
   )
@@ -546,7 +529,7 @@ describe(`keyboard shortcuts`, () => {
     // the default ctrl+a must stop working once select_all is rebound
     const { props, input } = await test_shortcut(
       { select_all_option: true, shortcuts: { select_all: `ctrl+e` } },
-      { key: `a`, ctrlKey: true },
+      ctrl_a,
     )
     expect(props.value).toEqual([])
 
@@ -563,7 +546,7 @@ describe(`keyboard shortcuts`, () => {
         shortcuts: { select_all: `ctrl+a` },
         keep_selected_in_dropdown: `checkboxes`,
       },
-      { key: `a`, ctrlKey: true },
+      ctrl_a,
     )
     expect(props.value).toEqual([`a`, `b`, `c`])
     press_key(input, `a`, { ctrlKey: true })
@@ -571,161 +554,70 @@ describe(`keyboard shortcuts`, () => {
     expect(props.value).toEqual([])
   })
 
-  test.each([
-    [`unbound by default`, { select_all_option: true }, { ctrlKey: true }],
-    [
-      `explicitly null`,
-      { select_all_option: true, shortcuts: { select_all: null } },
-      { ctrlKey: true },
-    ],
-    [
-      `select_all_option=false`,
-      { select_all_option: false, shortcuts: { select_all: `ctrl+a` } },
-      { ctrlKey: true },
-    ],
-    [
-      `disabled`,
-      { select_all_option: true, shortcuts: { select_all: `ctrl+a` }, disabled: true },
-      { ctrlKey: true },
-    ],
+  const select_all = { select_all_option: true, shortcuts: { select_all: `ctrl+a` } }
+  test.each<[string, MultipleProps, KeyboardEventInit & { key: string }]>([
+    [`select_all unbound by default`, { select_all_option: true }, ctrl_a],
+    [`select_all=null`, { ...select_all, shortcuts: { select_all: null } }, ctrl_a],
+    [`select_all_option=false`, { ...select_all, select_all_option: false }, ctrl_a],
+    [`disabled`, { ...select_all, disabled: true }, ctrl_a],
     [
       `invalid format "ctrl+"`,
-      { select_all_option: true, shortcuts: { select_all: `ctrl+` } },
-      { ctrlKey: true },
+      { ...select_all, shortcuts: { select_all: `ctrl+` } },
+      ctrl_a,
     ],
+    [`no rendered options`, { ...select_all, max_options: 0 }, ctrl_a],
+    [`empty string`, { ...select_all, shortcuts: { select_all: `` } }, { key: `a` }],
     [
-      `no rendered options`,
-      { select_all_option: true, shortcuts: { select_all: `ctrl+a` }, max_options: 0 },
-      { ctrlKey: true },
-    ],
-    [`empty string`, { select_all_option: true, shortcuts: { select_all: `` } }, {}],
-  ])(`select_all %s: the key is not swallowed`, async (_, extra_props, modifiers) => {
-    const { props, event } = await test_shortcut(extra_props, {
-      key: `a`,
-      ...modifiers,
-    })
-    expect(props.value).toEqual([])
-    expect(event.defaultPrevented).toBe(false)
-  })
-
-  test(`clear_all respects min_select`, async () => {
-    const { props } = await test_shortcut(
-      { value: [`a`, `b`, `c`], min_select: 1 },
-      { key: `Backspace`, ctrlKey: true },
-    )
-    expect(props.value).toHaveLength(1)
-  })
-
-  test(`clear_all works without chips in summary mode`, async () => {
-    const { props } = await test_shortcut(
-      { value: [`a`, `b`], selected_display: `summary` },
-      { key: `Backspace`, ctrlKey: true },
-    )
-    expect(props.value).toEqual([])
-  })
-
-  test(`clear_all skipped when search_text is non-empty`, async () => {
-    const { props, event } = await test_shortcut(
+      `clear_all with search text`,
       { value: [`a`, `b`], search_text: `xyz` },
       { key: `Backspace`, ctrlKey: true },
-    )
-    expect(props.value).toEqual([`a`, `b`])
-    expect(event.defaultPrevented).toBe(false)
-  })
-
-  test(`custom open and close shortcuts toggle the dropdown`, async () => {
-    const { props, input } = await test_shortcut(
-      { shortcuts: { open: `ctrl+o`, close: `ctrl+w` } },
-      { key: `w`, ctrlKey: true },
-    )
-    expect(props.open).toBe(false)
-
-    press_key(input, `o`, { ctrlKey: true })
-    await tick()
-    expect(props.open).toBe(true)
-  })
-
-  test.each([
-    [
-      `select_all`,
-      { select_all_option: true, value: [], shortcuts: { select_all: `ctrl+a` } },
-      `a`,
-      { ctrlKey: true },
-      [`a`, `b`, `c`],
     ],
-    [`clear_all`, { value: [`a`, `b`] }, `Backspace`, { ctrlKey: true }, []],
   ])(
-    `%s shortcut works when dropdown is closed`,
-    async (_name, extra_props, key, modifiers, expected) => {
-      const { props } = await test_shortcut(
-        { open: false, ...extra_props },
-        { key, ...modifiers },
-      )
-      expect(props.value).toEqual(expected)
+    `%s: the key is not swallowed and changes nothing`,
+    async (_, extra_props, key_init) => {
+      const { props, event } = await test_shortcut(extra_props, key_init)
+      expect(props.value).toEqual(extra_props.value ?? [])
+      expect(event.defaultPrevented).toBe(false)
     },
   )
 
-  test.each([
-    [`open`, true, { open: `ctrl+o` }, `o`],
-    [`close`, false, { close: `ctrl+w` }, `w`],
-  ] as const)(
-    `%s shortcut is no-op when already %s`,
-    async (_action, initial_open, shortcuts, key) => {
-      const { props } = await test_shortcut(
-        { shortcuts, open: initial_open },
-        { key, ctrlKey: true },
-      )
-      expect(props.open).toBe(initial_open)
-    },
-  )
-
-  test.each([
-    // [description, shortcuts, extra_props, key, expected_open, expected_selected]
+  test.each<[string, boolean, MultipleProps, KeyboardEventInit & { key: string }]>([
     [
-      `open=enter overrides Enter select`,
-      { open: `enter` },
-      { open: false },
-      `Enter`,
+      `open while open`,
       true,
-      [],
+      { shortcuts: { open: `ctrl+o` } },
+      { key: `o`, ctrlKey: true },
     ],
     [
-      `close=escape behaves same as default`,
-      { close: `escape` },
-      { open: true },
-      `Escape`,
+      `close while closed`,
       false,
-      [],
+      { open: false, shortcuts: { close: `ctrl+w` } },
+      { key: `w`, ctrlKey: true },
     ],
-    [
-      `close=enter overrides Enter select`,
-      { close: `enter` },
-      { open: true },
-      `Enter`,
-      false,
-      [],
-    ],
-    [
-      `select_all=arrowdown overrides navigation`,
-      { select_all: `arrowdown` },
-      { open: true, select_all_option: true },
-      `ArrowDown`,
-      true,
-      [`a`, `b`, `c`],
-    ],
-  ] as const)(
-    `shortcut precedence: %s`,
-    async (_desc, shortcuts, extra_props, key, expected_open, expected_selected) => {
-      const { props } = await test_shortcut({ shortcuts, ...extra_props }, { key })
+    [`open=enter`, true, { open: false, shortcuts: { open: `enter` } }, { key: `Enter` }],
+    [`close=enter`, false, { shortcuts: { close: `enter` } }, { key: `Enter` }],
+    [`close=escape`, false, { shortcuts: { close: `escape` } }, { key: `Escape` }],
+  ])(
+    `shortcut %s leaves open=%s and selects nothing`,
+    async (_desc, expected_open, extra_props, key_init) => {
+      const { props } = await test_shortcut(extra_props, key_init)
       expect(props.open).toBe(expected_open)
-      expect(props.value).toEqual(expected_selected)
+      expect(props.value).toEqual([])
     },
   )
+
+  test(`select_all=arrowdown overrides navigation`, async () => {
+    const { props } = await test_shortcut(
+      { select_all_option: true, shortcuts: { select_all: `arrowdown` } },
+      { key: `ArrowDown` },
+    )
+    expect(props.open).toBe(true)
+    expect(props.value).toEqual([`a`, `b`, `c`])
+  })
 })
 
 test(`falsy option values (0, '') are navigable and selectable via keyboard`, async () => {
-  const props = $state<MultiSelectProps>({ options: [0, 1, 2], value: [] })
-  mount_multiselect(props)
+  const props = mount_bound({ options: [0, 1, 2], value: [] })
   const input = get_input()
 
   // ArrowDown activates option 0 (previously reset to null because !0 is truthy)
@@ -761,8 +653,7 @@ test(`keyboard navigation respects max_options: arrow keys wrap within rendered 
 test.each([{ isComposing: true }, { keyCode: 229 }])(
   `IME composition guard: Enter during composition is ignored (%o)`,
   async (composing) => {
-    const props = $state<MultiSelectProps>({ options: [`foo`, `bar`], value: [] })
-    mount_multiselect(props)
+    const props = mount_bound({ options: [`foo`, `bar`], value: [] })
     const input = get_input()
 
     await press_sequence(input, `ArrowDown`)

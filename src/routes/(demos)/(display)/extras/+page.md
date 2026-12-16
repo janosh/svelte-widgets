@@ -146,8 +146,9 @@ To draw your own glyph in the same 24x24 frame, build it with `markup_icon(svg_m
         <small
           style="position: absolute; inset: 0; display: grid; place-items: center; background: var(--card-bg)"
           style:visibility={state === `ready` ? `hidden` : `visible`}
-          >{state === `error` ? `Failed` : `Copied`}</small
         >
+          {state === `error` ? `Failed` : `Copied`}
+        </small>
       {/snippet}
     </CopyButton>
   {:else}
@@ -247,9 +248,9 @@ An inline pill for categories, statuses, filters and counts. It is a static `<sp
     </li>
   {:else}
     <li>
-      <button onclick={() => (filters = [`open source`, `stars > 100`])}
-        >Reset filters</button
-      >
+      <button onclick={() => (filters = [`open source`, `stars > 100`])}>
+        Reset filters
+      </button>
     </li>
   {/each}
 </ul>

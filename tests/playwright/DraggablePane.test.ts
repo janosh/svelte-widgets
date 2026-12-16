@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
-import { box_of, center_of, mouse_drag, touch_drag, type Point, goto } from './helpers'
+import { box_of, center_of, goto, mouse_drag, touch_drag, type Point } from './helpers'
 
 // A touch drag never produces mousemove, which happy-dom cannot model — hence a real browser.
 
@@ -13,7 +13,7 @@ const anchoring_error = async (pane: Locator, toggle: Locator) => {
 }
 
 const open_pane = async (page: Page) => {
-  await goto(page, `/draggable-pane`, { waitUntil: `networkidle` })
+  await goto(page, `/draggable-pane`)
   const toggle = page.locator(`button.pane-toggle`).first()
   await toggle.click()
   const pane = page.locator(`div.draggable-pane`).first()
@@ -23,14 +23,30 @@ const open_pane = async (page: Page) => {
 }
 
 type Box = Awaited<ReturnType<typeof box_of>>
-// [title, press point from the pane box and handle center, drag delta, expected box change]
-const mouse_drags: [string, (pane: Box, grip: Point) => Point, number[], Partial<Box>][] =
-  [
-    [`a mouse drag moves the pane`, (_pane, grip) => grip, [-60, 40], { x: -60, y: 40 }],
+// how far the pane's box moved and resized, rounded to whole pixels
+const change_of = async (pane: Locator, act: () => Promise<void>) => {
+  const before = await box_of(pane)
+  await act()
+  const after = await box_of(pane)
+  const delta = (key: keyof Box) => Math.round(after[key] - before[key]) || 0 // not -0
+  return { x: delta(`x`), y: delta(`y`), width: delta(`width`), height: delta(`height`) }
+}
+// too short for its content, or there is no height to drag
+const cap_height = (pane: Locator) =>
+  pane.evaluate((node: HTMLElement) =>
+    node.style.setProperty(`--pane-max-height`, `130px`),
+  )
+
+test(`mouse drags move the pane by its handle and narrow it by its edge and corner`, async ({
+  page,
+}) => {
+  const { pane, handle } = await open_pane(page)
+  // [what is dragged, press point from the pane box and handle center, delta, box change]
+  const drags: [string, (pane: Box, grip: Point) => Point, number[], Partial<Box>][] = [
     // The resize strips anchor to the padding box and reach the pane's 1px border only via
     // their negative insets — press outside one and nothing resizes.
     [
-      `the outermost pixel of the right edge still resizes`,
+      `outermost pixel of the right edge`,
       ({ x, y, width, height }) => ({ x: x + width - 0.5, y: y + height / 2 }),
       [-70, 0],
       { width: -70 },
@@ -39,26 +55,19 @@ const mouse_drags: [string, (pane: Box, grip: Point) => Point, number[], Partial
     // which handle a press lands on is a browser hit-test fact. The pane shows all of its
     // content, so the corner's height axis has nothing to give.
     [
-      `a corner drag narrows the pane and cannot stretch it past its content`,
+      `corner`,
       ({ x, y, width, height }) => ({ x: x + width - 3, y: y + height - 3 }),
       [-80, 50],
       { width: -80, height: 0 },
     ],
+    [`handle`, (_pane, grip) => grip, [-60, 40], { x: -60, y: 40, width: 0, height: 0 }],
   ]
-// oxlint-disable-next-line vitest/prefer-each -- Playwright test has no each API
-for (const [title, press_at, delta, expected] of mouse_drags) {
-  test(title, async ({ page }) => {
-    const { pane, handle } = await open_pane(page)
-    const before = await box_of(pane)
-
-    await mouse_drag(page, press_at(before, await center_of(handle)), delta)
-
-    const after = await box_of(pane)
-    const keys = Object.keys(expected) as (keyof Box)[]
-    const change = keys.map((key) => [key, Math.round(after[key] - before[key])])
-    expect(Object.fromEntries(change)).toEqual(expected)
-  })
-}
+  for (const [title, press_at, delta, expected] of drags) {
+    const start = press_at(await box_of(pane), await center_of(handle))
+    const change = await change_of(pane, () => mouse_drag(page, start, delta))
+    expect(change, title).toMatchObject(expected)
+  }
+})
 
 // A pane too short for its content scrolls, and the bottom edge then moves its cap: down
 // from the height it has, and gone again once dragged back to it or past it.
@@ -72,9 +81,7 @@ test(`a bottom drag caps a pane whose content scrolls, up to all of it`, async (
     await mouse_drag(page, { x: x + width / 2, y: y + height - 3 }, [0, delta_y])
     return (await box_of(pane)).height
   }
-  await pane.evaluate((node: HTMLElement) =>
-    node.style.setProperty(`--pane-max-height`, `130px`),
-  )
+  await cap_height(pane)
   const cap = () =>
     pane.evaluate((node: HTMLElement) =>
       node.style.getPropertyValue(`--pane-resized-height`),
@@ -152,36 +159,28 @@ test(`--pane-color sets the pane's text color, else it inherits the host's`, asy
 test.describe(`touch`, () => {
   test.use({ hasTouch: true, isMobile: true, viewport: { width: 900, height: 800 } })
 
-  test(`a touch drag moves the pane`, async ({ page }) => {
-    const { pane, handle } = await open_pane(page)
-    const before = await box_of(pane)
-    const grip = await center_of(handle)
-
-    await touch_drag(page, grip, [-50, 30])
-
-    const after = await box_of(pane)
-    expect(Math.round(after.x - before.x)).toBe(-50)
-    expect(Math.round(after.y - before.y)).toBe(30)
-  })
-
   // A pen pans too and is fixed by the same touch-action, but CDP's injected pen events skip
   // the compositor gesture path, so only touch can show it here.
-  test(`a touch drag on the bottom edge resizes the pane`, async ({ page }) => {
-    const { pane } = await open_pane(page)
-    // too short for its content, or there is no height to drag
-    await pane.evaluate((node: HTMLElement) =>
-      node.style.setProperty(`--pane-max-height`, `130px`),
-    )
-    const before = await box_of(pane)
-    const scroll_before = await page.evaluate(() => globalThis.scrollY)
-    const edge = { x: before.x + before.width / 2, y: before.y + before.height - 3 }
+  test(`touch drags move the pane by its handle and resize it by its bottom edge`, async ({
+    page,
+  }) => {
+    const { pane, handle } = await open_pane(page)
+    const grip = await center_of(handle)
+    expect(await change_of(pane, () => touch_drag(page, grip, [-50, 30]))).toMatchObject({
+      x: -50,
+      y: 30,
+    })
 
-    await touch_drag(page, edge, [0, -20])
-
-    const after = await box_of(pane)
-    expect(Math.round(after.height - before.height)).toBe(-20)
-    expect(after.width).toBeCloseTo(before.width, 0)
-    expect(await page.evaluate(() => globalThis.scrollY)).toBe(scroll_before)
+    await cap_height(pane)
+    const scroll_y = () => page.evaluate(() => globalThis.scrollY)
+    const scroll_before = await scroll_y()
+    const { x, y, width, height } = await box_of(pane)
+    const edge = { x: x + width / 2, y: y + height - 3 }
+    expect(await change_of(pane, () => touch_drag(page, edge, [0, -20]))).toMatchObject({
+      height: -20,
+      width: 0,
+    })
+    expect(await scroll_y()).toBe(scroll_before)
   })
 })
 
@@ -211,7 +210,7 @@ test(`the default pane is capped to the viewport at phone width`, async ({ page 
 // than the clipping box.
 test.describe(`an absolute pane in a clipped query container`, () => {
   const open_contained = async (page: Page, query_container = true) => {
-    await goto(page, `/draggable-pane`, { waitUntil: `networkidle` })
+    await goto(page, `/draggable-pane`)
     const host = page.locator(`.contained-pane-demo`)
     await host.scrollIntoViewIfNeeded()
     if (!query_container)
@@ -246,21 +245,26 @@ test.describe(`an absolute pane in a clipped query container`, () => {
       }
     })
 
+  // 4px container gap, less 1px of host border and sub-pixel rounding
+  const gaps_kept = ({
+    left,
+    right,
+    bottom,
+    host_left,
+    host_right,
+    host_bottom,
+  }: Awaited<ReturnType<typeof geometry>>) => ({
+    beside: left >= host_left + 3 && right <= host_right - 3,
+    below: bottom <= host_bottom - 3,
+  })
+
   test(`sits inside the container and ends above the box that clips it`, async ({
     page,
   }) => {
     const { pane } = await open_contained(page)
     await expect
-      .poll(async () => {
-        const { left, right, bottom, host_left, host_right, host_bottom } =
-          await geometry(pane)
-        return {
-          // 4px container gap, less 1px of host border and sub-pixel rounding
-          contained: left >= host_left + 3 && right <= host_right - 3,
-          reachable: bottom <= host_bottom - 3,
-        }
-      })
-      .toEqual({ contained: true, reachable: true })
+      .poll(async () => gaps_kept(await geometry(pane)))
+      .toEqual({ beside: true, below: true })
     // capped by the clipping box, not by content that fits
     const content = pane.locator(`.pane-content`)
     expect(
@@ -273,12 +277,7 @@ test.describe(`an absolute pane in a clipped query container`, () => {
     page,
   }) => {
     const { pane } = await open_contained(page, false)
-    await expect
-      .poll(async () => {
-        const { bottom, host_bottom } = await geometry(pane)
-        return bottom <= host_bottom - 3
-      })
-      .toBe(true)
+    await expect.poll(async () => gaps_kept(await geometry(pane)).below).toBe(true)
   })
 
   test(`a dragged pane is pulled back in when the container narrows`, async ({
@@ -296,10 +295,8 @@ test.describe(`an absolute pane in a clipped query container`, () => {
     await page.setViewportSize({ width: 700, height: 800 })
     await expect
       .poll(async () => {
-        const { left, right, host_left, host_right } = await geometry(pane)
-        return (
-          host_right < before.right && left >= host_left + 3 && right <= host_right - 3
-        )
+        const narrowed = await geometry(pane)
+        return narrowed.host_right < before.right && gaps_kept(narrowed).beside
       })
       .toBe(true)
   })
@@ -309,9 +306,7 @@ test.describe(`an absolute pane in a clipped query container`, () => {
   }) => {
     const { host, pane, handle } = await open_contained(page)
     await host.getByRole(`button`, { name: `Fullscreen` }).click()
-    await page.waitForFunction(() =>
-      document.fullscreenElement?.classList.contains(`contained-pane-demo`),
-    )
+    await expect(host.and(page.locator(`:fullscreen`))).toBeVisible()
     // the press on the button, outside the pane, dismissed it
     await host.locator(`button.pane-toggle`).click()
     await expect(pane).toBeVisible()
@@ -329,40 +324,29 @@ test.describe(`an absolute pane in a clipped query container`, () => {
 // The pane's Escape layer listens on the document in capture phase, so it used to close the
 // whole pane before an open dropdown or popover inside it saw the key. The auto popover
 // closes through the browser's close watcher, which happy-dom lacks.
-test.describe(`Escape inside an open pane`, () => {
-  const open_fixture = async (page: Page) => {
-    await goto(page, `/pane-escape`, { waitUntil: `networkidle` })
-    await page.locator(`button.pane-toggle`).click()
-    const pane = page.locator(`div.draggable-pane`)
-    await expect(pane).toBeVisible()
-    return pane
-  }
+test(`Escape closes a MultiSelect dropdown or native Popover inside a pane before the pane`, async ({
+  page,
+}) => {
+  await goto(page, `/pane-escape`)
+  const toggle = page.locator(`button.pane-toggle`)
+  const pane = page.locator(`div.draggable-pane`)
+  await toggle.click()
+  const multiselect = pane.locator(`div.multiselect`)
+  await multiselect.getByPlaceholder(`Pick`).click()
+  await expect(multiselect).toHaveClass(/\bopen\b/)
+  await page.keyboard.press(`Escape`)
+  await expect(multiselect).not.toHaveClass(/\bopen\b/)
+  await expect(pane).toBeVisible()
+  await page.keyboard.press(`Escape`)
+  await expect(pane).toBeHidden()
 
-  test(`closes a MultiSelect dropdown first, the pane second`, async ({ page }) => {
-    const pane = await open_fixture(page)
-    const multiselect = pane.locator(`div.multiselect`)
-    await multiselect.getByPlaceholder(`Pick`).click()
-    await expect(multiselect).toHaveClass(/\bopen\b/)
-
-    await page.keyboard.press(`Escape`)
-    await expect(multiselect).not.toHaveClass(/\bopen\b/)
-    await expect(pane).toBeVisible()
-
-    await page.keyboard.press(`Escape`)
-    await expect(pane).toBeHidden()
-  })
-
-  test(`closes a native auto Popover first, the pane second`, async ({ page }) => {
-    const pane = await open_fixture(page)
-    await pane.getByRole(`button`, { name: `Details` }).click()
-    const popover = page.locator(`.popover`)
-    await expect(popover).toBeVisible()
-
-    await page.keyboard.press(`Escape`)
-    await expect(popover).toHaveCount(0)
-    await expect(page.getByText(`pane: true · popover: false`)).toBeVisible()
-
-    await page.keyboard.press(`Escape`)
-    await expect(pane).toBeHidden()
-  })
+  await toggle.click()
+  await pane.getByRole(`button`, { name: `Details` }).click()
+  const popover = page.locator(`.popover`)
+  await expect(popover).toBeVisible()
+  await page.keyboard.press(`Escape`)
+  await expect(popover).toHaveCount(0)
+  await expect(page.getByText(`pane: true · popover: false`)).toBeVisible()
+  await page.keyboard.press(`Escape`)
+  await expect(pane).toBeHidden()
 })

@@ -88,13 +88,11 @@ const anchor_rect = (anchor: CopyAnchor | undefined) => {
 }
 // closest() stops at a shadow root, so continue from each root's host
 const modal_dialog = (node: Element | null): Element | null => {
-  for (let el = node; el;) {
-    const dialog = el.closest(`dialog:modal`)
-    if (dialog) return dialog
-    const root = el.getRootNode()
-    el = root instanceof ShadowRoot ? root.host : null
-  }
-  return null
+  const root = node?.getRootNode()
+  return (
+    node?.closest(`dialog:modal`) ??
+    (root instanceof ShadowRoot ? modal_dialog(root.host) : null)
+  )
 }
 
 // Writes `text` to the clipboard, confirms it in a toast beside `anchor` and announces it to
@@ -132,9 +130,12 @@ export async function copy_text(
   clearTimeout(clear_timer)
   // a copy mid-fade: the old animation's fill would otherwise hold the toast at its opacity
   for (const animation of el.getAnimations?.() ?? []) animation.cancel()
-  el.textContent = ``
-  region.textContent = ``
-  el.style.opacity = `0`
+  const clear = () => {
+    el.style.opacity = `0`
+    el.textContent = ``
+    region.textContent = ``
+  }
+  clear()
   if (region.parentElement !== host) {
     host.append(region)
     live_ready_at = Date.now() + FRESH_LIVE_DELAY_MS
@@ -177,11 +178,6 @@ export async function copy_text(
   Object.assign(el.style, { top: `${top}px`, left: `${left}px`, opacity: `1` })
   const fade = { opacity: [0, 1, 1, 0], offset: [0, 0.15, 0.85, 1] }
   el.animate?.(fade, { duration: duration_ms, fill: `forwards` })
-  const clear = () => {
-    el.style.opacity = `0`
-    el.textContent = ``
-    region.textContent = ``
-  }
   clear_timer = setTimeout(clear, Math.max(duration_ms, FRESH_LIVE_DELAY_MS))
   return copied
 }

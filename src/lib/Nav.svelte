@@ -150,26 +150,17 @@
   }
   function handle_dropdown_pointer(event: PointerEvent, idx: number) {
     if (is_mobile || event.pointerType !== `mouse`) return
-    if (event.type === `pointerenter` && open_dropdown !== checked_routes[idx]) {
-      hover_open = true
-      open_dropdown = checked_routes[idx]
-    } else if (
-      event.type === `pointerleave` &&
-      open_dropdown === checked_routes[idx] &&
-      hover_open
-    ) {
-      hover_open = false
-      open_dropdown = null
-    }
+    const entering = event.type === `pointerenter`
+    const is_open = open_dropdown === checked_routes[idx]
+    // leaving closes only what hovering opened
+    if (entering ? is_open : !is_open || !hover_open) return
+    hover_open = entering
+    open_dropdown = entering ? checked_routes[idx] : null
   }
   function handle_toggle_keydown(event: KeyboardEvent, idx: number) {
     const { key } = event
-    if (
-      key !== `Enter` &&
-      key !== ` ` &&
-      (key !== `ArrowDown` || open_dropdown === checked_routes[idx])
-    )
-      return
+    const opens = key === `ArrowDown` && open_dropdown !== checked_routes[idx]
+    if (!opens && key !== `Enter` && key !== ` `) return
     event.preventDefault()
     toggle_dropdown(idx, true)
   }
@@ -278,8 +269,10 @@
       class={[{ disabled: route.disabled }, route.class]}
       style={route.style}
       aria-disabled={route.disabled || undefined}
-      {@attach route_tooltip(route)}>{@render item_content(route)}</span
+      {@attach route_tooltip(route)}
     >
+      {@render item_content(route)}
+    </span>
   {:else}
     <a
       {...link_props}
@@ -296,8 +289,10 @@
         (event: MouseEvent) => handle_link_click(event, route),
         link_props?.onclick,
       )}
-      {@attach route_tooltip(route)}>{@render item_content(route)}</a
+      {@attach route_tooltip(route)}
     >
+      {@render item_content(route)}
+    </a>
   {/if}
 {/snippet}
 
@@ -465,9 +460,9 @@
           </div>
         </div>
       {:else}
-        <span class:align-right={route.align === `right`}
-          >{@render default_link(route)}</span
-        >
+        <span class:align-right={route.align === `right`}>
+          {@render default_link(route)}
+        </span>
       {/if}
     {/each}
     {@render children?.({ open, panel_id, routes })}
@@ -673,7 +668,8 @@
     );
   }
   /* in columns, bands and hovers round only the sides facing a neighbour column: outer
-     sides sit flush with the panel edge (a middle column would round all four) */
+     sides sit flush with the panel edge (a middle column would round all four). An item
+     topping or ending a column squares that end, so it meets the column rule flush. */
   .two-columns :is(a, span.disabled, .submenu-section) {
     border-radius: var(--nav-item-radius, 3pt);
     &[data-column='first'] {
@@ -685,19 +681,13 @@
       border-end-end-radius: 0;
     }
   }
-  /* an item topping or ending a column squares the inner corner there, so its band or
-     hover meets the column rule flush */
-  .two-columns [data-column='first'][data-edge~='top'] {
+  .two-columns [data-column][data-edge~='top'] {
+    border-start-start-radius: 0;
     border-start-end-radius: 0;
   }
-  .two-columns [data-column='first'][data-edge~='bottom'] {
-    border-end-end-radius: 0;
-  }
-  .two-columns [data-column='last'][data-edge~='top'] {
-    border-start-start-radius: 0;
-  }
-  .two-columns [data-column='last'][data-edge~='bottom'] {
+  .two-columns [data-column][data-edge~='bottom'] {
     border-end-start-radius: 0;
+    border-end-end-radius: 0;
   }
   /* a heading topping a column follows the panel's outer corner */
   .two-columns .submenu-section[data-column='first']:first-child {

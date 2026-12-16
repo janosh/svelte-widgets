@@ -3,7 +3,7 @@ import { goto } from './helpers'
 
 // Real cascade (happy-dom drops nested CSS): hosts restyle the box through vars instead of
 // out-specifying its per-type padding rule
-test(`--status-message-padding and --status-message-font-size override the defaults`, async ({
+test(`vars override the box's padding and font size and the info type's thin solid border`, async ({
   page,
 }) => {
   await goto(page, `/workbench`)
@@ -22,18 +22,13 @@ test(`--status-message-padding and --status-message-font-size override the defau
     host?.style.setProperty(`--status-message-font-size`, `11px`)
   })
   expect(await read()).toEqual({ padding: `3px 5px`, fontSize: `11px` })
-})
 
-test(`info box draws a thin solid border that --info-border overrides`, async ({
-  page,
-}) => {
-  await goto(page, `/workbench`)
   // the demo shows a success box: switch its type class to read the info rule
-  const box = page.locator(`.status-message`)
-  await box.evaluate((node) => node.classList.replace(`success`, `info`))
-  await expect(box).toHaveCSS(`border-top`, /^1px solid/u)
-  await box.evaluate((node) =>
+  const info_box = page.locator(`.status-message`)
+  await info_box.evaluate((node) => node.classList.replace(`success`, `info`))
+  await expect(info_box).toHaveCSS(`border-top`, /^1px solid/u)
+  await info_box.evaluate((node) =>
     node.parentElement?.style.setProperty(`--info-border`, `3px dotted red`),
   )
-  await expect(box).toHaveCSS(`border-top`, `3px dotted rgb(255, 0, 0)`)
+  await expect(info_box).toHaveCSS(`border-top`, `3px dotted rgb(255, 0, 0)`)
 })

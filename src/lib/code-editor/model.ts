@@ -11,11 +11,22 @@ import type {
 } from './types'
 
 const BOM = `\uFEFF`
-const CHUNK_SIZE = 32 * 1024
+const CHUNK_SIZE = 16 * 1024
 const DEFAULT_HISTORY_LIMIT = 8 * 1024 * 1024
 const GROUP_INTERVAL_MS = 750
 const editor_text = (raw: string): string =>
   (raw.startsWith(BOM) ? raw.slice(BOM.length) : raw).replaceAll(/\r\n?/g, `\n`)
+const break_offsets = (text: string): number[] => {
+  const offsets: number[] = []
+  for (
+    let offset = text.indexOf(`\n`);
+    offset !== -1;
+    offset = text.indexOf(`\n`, offset + 1)
+  )
+    offsets.push(offset)
+  return offsets
+}
+// === Rope: a treap of text chunks ===
 let node_sequence = 0
 const priority_for = (sequence: number): number => {
   let mixed = sequence + 0x9e3779b9
@@ -27,47 +38,44 @@ class RopeNode {
   readonly priority = priority_for(++node_sequence)
   left: RopeNode | null = null
   right: RopeNode | null = null
+  // Totals of the whole subtree
   length: number
-  readonly own_breaks: number
-  private cached_offsets: number[] | undefined
   breaks: number
-  constructor(readonly text: string) {
+  own_breaks: number
+  private cached_offsets: number[] | undefined
+  constructor(public text: string) {
     this.length = text.length
-    this.own_breaks = text.match(/\n/g)?.length ?? 0
+    this.own_breaks = break_offsets(text).length
     this.breaks = this.own_breaks
   }
-  // Most edited chunks are replaced before anyone asks for a line in them. Build the
+  // Most edited chunks change again before anyone asks for a line in them. Build the
   // offset index only on lookup, then share it across all viewport and cursor queries.
   get newline_offsets(): readonly number[] {
-    if (!this.cached_offsets) {
-      const offsets: number[] = []
-      for (
-        let offset = this.text.indexOf(`\n`);
-        offset !== -1;
-        offset = this.text.indexOf(`\n`, offset + 1)
-      )
-        offsets.push(offset)
-      this.cached_offsets = offsets
-    }
-    return this.cached_offsets
+    return (this.cached_offsets ??= break_offsets(this.text))
+  }
+  update_totals(): this {
+    this.length = rope_length(this.left) + this.text.length + rope_length(this.right)
+    this.breaks = rope_breaks(this.left) + this.own_breaks + rope_breaks(this.right)
+    return this
+  }
+  // Counts breaks in the changed text only, not the whole chunk
+  set_text(text: string, removed: string, inserted: string): void {
+    this.text = text
+    this.own_breaks += break_offsets(inserted).length - break_offsets(removed).length
+    this.cached_offsets = undefined
   }
 }
 const rope_length = (node: RopeNode | null): number => node?.length ?? 0
 const rope_breaks = (node: RopeNode | null): number => node?.breaks ?? 0
-const update_node = (node: RopeNode): RopeNode => {
-  node.length = rope_length(node.left) + node.text.length + rope_length(node.right)
-  node.breaks = rope_breaks(node.left) + node.own_breaks + rope_breaks(node.right)
-  return node
-}
 const merge = (left: RopeNode | null, right: RopeNode | null): RopeNode | null => {
   if (!left) return right
   if (!right) return left
   if (left.priority <= right.priority) {
     left.right = merge(left.right, right)
-    return update_node(left)
+    return left.update_totals()
   }
   right.left = merge(left, right.left)
-  return update_node(right)
+  return right.update_totals()
 }
 const split = (
   node: RopeNode | null,
@@ -79,12 +87,12 @@ const split = (
   if (offset <= left_length) {
     const [left, right] = split(node.left, offset)
     node.left = right
-    return [left, update_node(node)]
+    return [left, node.update_totals()]
   }
   if (offset >= text_end) {
     const [left, right] = split(node.right, offset - text_end)
     node.right = left
-    return [update_node(node), right]
+    return [node.update_totals(), right]
   }
   const [left_tree, right_tree] = [node.left, node.right]
   const within = offset - left_length
@@ -92,83 +100,67 @@ const split = (
   const right_piece = new RopeNode(node.text.slice(within))
   return [merge(left_tree, left_piece), merge(right_piece, right_tree)]
 }
+// The parts of the rope before `from` and after `to`
+const cut = (
+  root: RopeNode | null,
+  from: number,
+  to: number,
+): [RopeNode | null, RopeNode | null] => {
+  const [before, rest] = split(root, from)
+  return [before, split(rest, to - from)[1]]
+}
 const rope_from = (text: string): RopeNode | null => {
   let root: RopeNode | null = null
   for (let offset = 0; offset < text.length; offset += CHUNK_SIZE)
     root = merge(root, new RopeNode(text.slice(offset, offset + CHUNK_SIZE)))
   return root
 }
-const collect = (
-  node: RopeNode | null,
-  from: number,
-  to: number,
-  base: number,
-  parts: string[],
-): void => {
-  if (!node || to <= base || from >= base + node.length) return
-  const text_start = base + rope_length(node.left)
-  collect(node.left, from, to, base, parts)
-  const local_from = Math.max(0, from - text_start)
-  const local_to = Math.min(node.text.length, to - text_start)
-  if (local_to > local_from) parts.push(node.text.slice(local_from, local_to))
-  collect(node.right, from, to, text_start + node.text.length, parts)
+const slice_rope = (node: RopeNode | null, from: number, to: number): string => {
+  if (!node || from >= node.length || to <= Math.max(0, from)) return ``
+  const text_from = rope_length(node.left)
+  const text_to = text_from + node.text.length
+  return (
+    slice_rope(node.left, from, to) +
+    node.text.slice(Math.max(0, from - text_from), Math.max(0, to - text_from)) +
+    slice_rope(node.right, from - text_to, to - text_to)
+  )
 }
+// A newline right before `offset` counts: the offset starts the line after it
 const breaks_before = (root: RopeNode | null, offset: number): number => {
   let node = root
-  let remaining = offset
   let count = 0
   while (node) {
-    const left_length = rope_length(node.left)
-    if (remaining <= left_length) {
-      node = node.left
-      continue
+    const text_from = rope_length(node.left)
+    const text_to = text_from + node.text.length
+    if (offset <= text_from) node = node.left
+    else if (offset <= text_to) {
+      const { left, newline_offsets } = node
+      const is_past = (idx: number) => newline_offsets[idx] >= offset - text_from
+      return count + rope_breaks(left) + lower_bound(newline_offsets.length, is_past)
+    } else {
+      count += rope_breaks(node.left) + node.own_breaks
+      offset -= text_to
+      node = node.right
     }
-    count += rope_breaks(node.left)
-    remaining -= left_length
-    if (remaining <= node.text.length) {
-      // A newline at the cursor still belongs to the preceding line.
-      const offsets = node.newline_offsets
-      return count + lower_bound(offsets.length, (idx) => offsets[idx] >= remaining)
-    }
-    count += node.own_breaks
-    remaining -= node.text.length
-    node = node.right
   }
   return count
 }
-const break_offset = (root: RopeNode | null, target: number): number => {
+const break_offset = (root: RopeNode | null, break_idx: number): number => {
   let node = root
   let base = 0
-  let remaining = target
+  let idx = break_idx
   while (node) {
-    const left_count = rope_breaks(node.left)
-    const left_length = rope_length(node.left)
-    if (remaining < left_count) {
-      node = node.left
-      continue
+    const own_idx = idx - rope_breaks(node.left)
+    const text_from = base + rope_length(node.left)
+    if (own_idx < 0) node = node.left
+    else if (own_idx < node.own_breaks) return text_from + node.newline_offsets[own_idx]
+    else {
+      idx = own_idx - node.own_breaks
+      base = text_from + node.text.length
+      node = node.right
     }
-    remaining -= left_count
-    base += left_length
-    if (remaining < node.own_breaks) {
-      return base + node.newline_offsets[remaining]
-    }
-    remaining -= node.own_breaks
-    base += node.text.length
-    node = node.right
   }
-  throw new Error(`No newline ${target} in rope with ${rope_breaks(root)} newlines`)
-}
-const slice_rope = (root: RopeNode | null, from: number, to: number): string => {
-  const parts: string[] = []
-  collect(root, from, to, 0, parts)
-  return parts.join(``)
-}
-const pop_edge = (node: RopeNode, side: `left` | `right`): [RopeNode | null, string] => {
-  const child = node[side]
-  if (!child) return [node[side === `left` ? `right` : `left`], node.text]
-  const [rest, text] = pop_edge(child, side)
-  node[side] = rest
-  return [update_node(node), text]
+  throw new Error(`No newline ${break_idx} in rope with ${rope_breaks(root)} newlines`)
 }
 const replace_rope = (
   root: RopeNode | null,
@@ -176,22 +168,38 @@ const replace_rope = (
   to: number,
   insert: string,
 ): RopeNode | null => {
-  let [before, tail] = split(root, from)
-  let [, after] = split(tail, to - from)
-  if (before && insert.length <= CHUNK_SIZE) {
-    let boundary: string
-    ;[before, boundary] = pop_edge(before, `right`)
-    if (boundary.length + insert.length <= CHUNK_SIZE) insert = boundary + insert
-    else before = merge(before, new RopeNode(boundary))
+  if (!root) return rope_from(insert)
+  const path: RopeNode[] = []
+  let node: RopeNode | null = root
+  let start = 0
+  while (node) {
+    path.push(node)
+    const { text } = node
+    const text_from = start + rope_length(node.left)
+    const text_to = text_from + text.length
+    if (to <= text_from && node.left) node = node.left
+    else if (from >= text_to && node.right) {
+      node = node.right
+      start = text_to
+    } else if (from < text_from || to > text_to) break
+    else {
+      const [local_from, local_to] = [from - text_from, to - text_from]
+      const next_text = text.slice(0, local_from) + insert + text.slice(local_to)
+      if (next_text && next_text.length <= 2 * CHUNK_SIZE) {
+        node.set_text(next_text, text.slice(local_from, local_to), insert)
+        for (const ancestor of path.toReversed()) ancestor.update_totals()
+        return root
+      }
+      // Rechunk the whole outgrown chunk: cutting it at the edit instead would leave a
+      // trail of tiny chunks behind a long run of replacements
+      const [before, after] = cut(root, text_from, text_to)
+      return merge(merge(before, rope_from(next_text)), after)
+    }
   }
-  if (after && insert.length <= CHUNK_SIZE) {
-    let boundary: string
-    ;[after, boundary] = pop_edge(after, `left`)
-    if (insert.length + boundary.length <= CHUNK_SIZE) insert += boundary
-    else after = merge(new RopeNode(boundary), after)
-  }
-  return merge(merge(before, rope_from(insert)), after)
+  // The range spans chunks: delete it, then insert into a chunk beside the gap
+  return replace_rope(merge(...cut(root, from, to)), from, from, insert)
 }
+// === Undo history ===
 interface HistoryRecord {
   forward: readonly TextEdit[]
   inverse: readonly TextEdit[]
@@ -208,7 +216,6 @@ interface HistoryGroup {
 }
 const same_selection = (left: EditorSelection, right: EditorSelection): boolean =>
   left.anchor === right.anchor && left.head === right.head
-const copy_selection = (selection: EditorSelection): EditorSelection => ({ ...selection })
 // Edits are sequential (each in the coordinates left by the previous one), so an offset
 // inside a replaced range lands after its replacement and later offsets shift once.
 const map_offset = (offset: number, edits: readonly TextEdit[]): number => {
@@ -225,46 +232,43 @@ const map_selection = (
   anchor: map_offset(anchor, edits),
   head: map_offset(head, edits),
 })
+// One edit doing what two adjacent typed ones did, with the text it deleted
+const merge_typed_edits = (
+  { forward: [left], inverse: [{ insert: left_deleted }] }: HistoryRecord,
+  { forward: [right], inverse: [{ insert: right_deleted }] }: HistoryRecord,
+  key: string,
+): [TextEdit, string] | null => {
+  const left_end = left.from + left.insert.length
+  if (key === `insert`)
+    return left.from === left.to && right.from === right.to && right.from === left_end
+      ? [{ ...left, insert: left.insert + right.insert }, ``]
+      : null
+  if (key.startsWith(`composition-`))
+    return right.from === left.from && right.to === left_end
+      ? [{ ...left, insert: right.insert }, left_deleted]
+      : null
+  if (left.insert || right.insert) return null
+  if (key === `backspace` && right.to === left.from)
+    return [{ ...left, from: right.from }, right_deleted + left_deleted]
+  if (key === `delete` && right.from === left.from)
+    return [
+      { ...left, to: left.to + right.to - right.from },
+      left_deleted + right_deleted,
+    ]
+  return null
+}
 const merge_typed_records = (
   previous: HistoryRecord,
   next: HistoryRecord,
   key: string,
 ): boolean => {
-  // History records pair each forward edit with exactly one inverse edit
   if (previous.forward.length !== 1 || next.forward.length !== 1) return false
-  const left = previous.forward[0]
-  const right = next.forward[0]
-  const left_inverse = previous.inverse[0]
-  const right_inverse = next.inverse[0]
-  let forward: TextEdit | undefined
-  let deleted = ``
-  if (
-    key === `insert` &&
-    left.from === left.to &&
-    right.from === right.to &&
-    right.from === left.from + left.insert.length
-  )
-    forward = { ...left, insert: left.insert + right.insert }
-  else if (
-    key.startsWith(`composition-`) &&
-    right.from === left.from &&
-    right.to === left.from + left.insert.length
-  ) {
-    forward = { ...left, insert: right.insert }
-    deleted = left_inverse.insert
-  } else if (left.insert === `` && right.insert === ``) {
-    if (key === `backspace` && right.to === left.from) {
-      forward = { from: right.from, to: left.to, insert: `` }
-      deleted = right_inverse.insert + left_inverse.insert
-    } else if (key === `delete` && right.from === left.from) {
-      forward = { from: left.from, to: left.to + right.to - right.from, insert: `` }
-      deleted = left_inverse.insert + right_inverse.insert
-    }
-  }
-  if (!forward) return false
-  previous.forward = [forward]
+  const merged = merge_typed_edits(previous, next, key)
+  if (!merged) return false
+  const [edit, deleted] = merged
+  previous.forward = [edit]
   previous.inverse = [
-    { from: forward.from, to: forward.from + forward.insert.length, insert: deleted },
+    { from: edit.from, to: edit.from + edit.insert.length, insert: deleted },
   ]
   previous.selection = next.selection
   previous.after_state = next.after_state
@@ -280,7 +284,7 @@ export const create_editor_model = (init: EditorModelInit): EditorModel => {
   const history_limit = init.history_limit_chars ?? DEFAULT_HISTORY_LIMIT
   if (!Number.isInteger(history_limit) || history_limit < 0)
     throw new Error(`Invalid history_limit_chars=${history_limit}`)
-  let selection: EditorSelection = { anchor: 0, head: 0 }
+  let selection: EditorSelection = Object.freeze({ anchor: 0, head: 0 })
   let revision = 0
   let next_state = 0
   let state = 0
@@ -301,22 +305,18 @@ export const create_editor_model = (init: EditorModelInit): EditorModel => {
     if (!Number.isInteger(value) || Number(value) < 0 || Number(value) > length)
       throw new Error(`Invalid ${label}=${String(value)} for length ${length}`)
   }
+  // Frozen, so updates, transactions and undo records can all share the one object
   const validate_selection = (
     next: EditorSelection,
-    length = rope_length(root),
+    length?: number,
   ): EditorSelection => {
     validate_offset(next?.anchor, `selection anchor`, length)
     validate_offset(next?.head, `selection head`, length)
-    return copy_selection(next)
+    return Object.freeze({ anchor: next.anchor, head: next.head })
   }
   const notify = (transaction?: EditorTransaction): void => {
     for (const listener of listeners)
-      listener({
-        revision,
-        selection: copy_selection(selection),
-        dirty: state !== saved_state,
-        transaction,
-      })
+      listener({ revision, selection, dirty: state !== saved_state, transaction })
   }
   const validate_edits = (edits: readonly TextEdit[]): number => {
     let length = rope_length(root)
@@ -339,51 +339,37 @@ export const create_editor_model = (init: EditorModelInit): EditorModel => {
     }
     return length
   }
+  // Records the edits undoing this transaction in `inverse`, when given
   const apply = (
     edits: readonly TextEdit[],
     next_selection: EditorSelection,
     source: EditorUpdateSource,
-    capture_history: boolean,
-    target_state?: number,
-  ): { transaction: EditorTransaction; record: HistoryRecord; cost: number } => {
+    target_state: number,
+    inverse?: TextEdit[],
+  ): EditorTransaction => {
     const final_length = validate_edits(edits)
-    const valid_selection = validate_selection(next_selection, final_length)
-    const selection_before = copy_selection(selection)
-    const inverse: TextEdit[] = []
+    const selection_before = selection
+    selection = validate_selection(next_selection, final_length)
     let undo_delta = 0
-    let cost = 0
     for (const { from, to, insert } of edits) {
-      if (capture_history) {
+      if (inverse) {
         const deleted = slice_rope(root, from, to)
-        const next_from = from + undo_delta
-        inverse.push({ from: next_from, to: next_from + insert.length, insert: deleted })
+        const undo_from = from + undo_delta
+        inverse.push({ from: undo_from, to: undo_from + insert.length, insert: deleted })
         undo_delta += deleted.length - insert.length
-        cost += insert.length + deleted.length
       }
       root = replace_rope(root, from, to, insert)
     }
-    const base_revision = revision
     revision += 1
-    selection = valid_selection
-    const before_state = state
-    state = target_state ?? ++next_state
-    const transaction = Object.freeze({
-      base_revision,
+    state = target_state
+    return Object.freeze({
+      base_revision: revision - 1,
       revision,
       edits: Object.freeze(edits.map((edit) => Object.freeze({ ...edit }))),
-      selection_before: Object.freeze(selection_before),
-      selection: Object.freeze(copy_selection(selection)),
+      selection_before,
+      selection,
       source,
     })
-    const record = {
-      forward: transaction.edits,
-      inverse,
-      selection_before,
-      selection: copy_selection(selection),
-      before_state,
-      after_state: state,
-    }
-    return { transaction, record, cost }
   }
   const trim_history = (): void => {
     while (history.length > 1 && history_chars > history_limit)
@@ -399,13 +385,28 @@ export const create_editor_model = (init: EditorModelInit): EditorModel => {
     const timestamp = options.timestamp ?? performance.now()
     if (add_to_history && !Number.isFinite(timestamp))
       throw new Error(`Invalid history timestamp=${timestamp}`)
-    const { transaction, record, cost } = apply(
+    const before_state = state
+    const inverse: TextEdit[] = []
+    const transaction = apply(
       edits,
       options.selection ?? map_selection(selection, edits),
       options.source ?? `external`,
-      add_to_history,
+      next_state + 1,
+      add_to_history ? inverse : undefined,
     )
+    next_state += 1
+    redo_groups = []
     if (add_to_history) {
+      const record: HistoryRecord = {
+        forward: transaction.edits,
+        inverse,
+        selection_before: transaction.selection_before,
+        selection,
+        before_state,
+        after_state: state,
+      }
+      let cost = 0
+      for (const { insert } of [...edits, ...inverse]) cost += insert.length
       const key = options.history_group ?? null
       const previous = history.at(-1)
       const previous_record = previous?.records.at(-1)
@@ -429,18 +430,30 @@ export const create_editor_model = (init: EditorModelInit): EditorModel => {
       history = []
       history_chars = 0
     }
-    redo_groups = []
     notify(transaction)
     return transaction
   }
-  const replay_group = (group: HistoryGroup, direction: `undo` | `redo`): void => {
-    const undo = direction === `undo`
-    for (const record of undo ? group.records.toReversed() : group.records) {
-      const [edits, next_selection, target_state] = undo
-        ? [record.inverse, record.selection_before, record.before_state]
-        : [record.forward, record.selection, record.after_state]
-      notify(apply(edits, next_selection, direction, false, target_state).transaction)
+  const replay = (direction: `undo` | `redo`): boolean => {
+    const undoing = direction === `undo`
+    const group = (undoing ? history : redo_groups).pop()
+    if (!group) return false
+    // Later typing may join neither the replayed group nor the one before it
+    group.key = null
+    break_history_group()
+    if (undoing) history_chars -= group.cost
+    for (const record of undoing ? group.records.toReversed() : group.records)
+      notify(
+        undoing
+          ? apply(record.inverse, record.selection_before, direction, record.before_state)
+          : apply(record.forward, record.selection, direction, record.after_state),
+      )
+    if (undoing) redo_groups.push(group)
+    else {
+      history.push(group)
+      history_chars += group.cost
+      trim_history()
     }
+    return true
   }
   const model: EditorModel = {
     uri: init.uri,
@@ -454,7 +467,7 @@ export const create_editor_model = (init: EditorModelInit): EditorModel => {
       return rope_breaks(root) + 1
     },
     get selection() {
-      return copy_selection(selection)
+      return selection
     },
     get dirty() {
       return state !== saved_state
@@ -465,27 +478,24 @@ export const create_editor_model = (init: EditorModelInit): EditorModel => {
       validate_offset(from, `slice from`)
       validate_offset(to, `slice to`)
       if (to < from)
-        throw new Error(
-          `Invalid slice from=${from}, to=${to}, length=${rope_length(root)}`,
-        )
+        throw new Error(`Invalid slice from=${from}, to=${to}, length=${model.length}`)
       return slice_rope(root, from, to)
     },
     line: (line_idx) => {
-      const line_count = rope_breaks(root) + 1
+      const { line_count } = model
       if (!Number.isInteger(line_idx) || line_idx < 0 || line_idx >= line_count)
         throw new Error(`Invalid line ${line_idx} for ${line_count} lines`)
       const from = line_idx === 0 ? 0 : break_offset(root, line_idx - 1) + 1
-      const to =
-        line_idx + 1 < line_count ? break_offset(root, line_idx) : rope_length(root)
+      const to = line_idx + 1 < line_count ? break_offset(root, line_idx) : model.length
       return { line_idx, from, to, text: slice_rope(root, from, to) }
     },
     line_at: (offset) => {
       validate_offset(offset, `offset`)
       return model.line(breaks_before(root, offset))
     },
-    text: () => slice_rope(root, 0, rope_length(root)),
+    text: () => slice_rope(root, 0, model.length),
     disk_text: () => {
-      const text = slice_rope(root, 0, rope_length(root))
+      const text = slice_rope(root, 0, model.length)
       return `${had_bom ? BOM : ``}${eol === `crlf` ? text.replaceAll(`\n`, `\r\n`) : text}`
     },
     transact,
@@ -496,25 +506,8 @@ export const create_editor_model = (init: EditorModelInit): EditorModel => {
       selection = valid
       notify()
     },
-    undo: () => {
-      const group = history.pop()
-      if (!group) return false
-      break_history_group()
-      history_chars -= group.cost
-      replay_group(group, `undo`)
-      redo_groups.push(group)
-      return true
-    },
-    redo: () => {
-      const group = redo_groups.pop()
-      if (!group) return false
-      group.key = null
-      replay_group(group, `redo`)
-      history.push(group)
-      history_chars += group.cost
-      trim_history()
-      return true
-    },
+    undo: () => replay(`undo`),
+    redo: () => replay(`redo`),
     checkpoint: () => {
       break_history_group()
       return state

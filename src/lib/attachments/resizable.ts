@@ -14,8 +14,10 @@ export type ResizeEvent = MouseEvent | KeyboardEvent
 export type ResizeCallback = (event: ResizeEvent, dimensions: Dimensions) => void
 export type ResizeLimit = number | ((node: HTMLElement) => number)
 
+type Edge = `top` | `right` | `bottom` | `left`
+
 export interface ResizableOptions {
-  edges?: (`top` | `right` | `bottom` | `left`)[]
+  edges?: Edge[]
   min_width?: number
   min_height?: number
   // a function is resolved at gesture time, for bounds moving with node or viewport
@@ -30,6 +32,21 @@ export interface ResizableOptions {
   on_resize_end?: ResizeCallback
   on_resize_reset?: ResizeCallback
 }
+
+const AXES = {
+  x: { start: `left`, end: `right`, size: `width`, offset: `offsetWidth` },
+  y: { start: `top`, end: `bottom`, size: `height`, offset: `offsetHeight` },
+} as const
+type Axis = keyof typeof AXES
+// the side grabbed on each axis: an edge strip drives one axis, a corner both
+type Grab = { x?: `left` | `right`; y?: `top` | `bottom` }
+
+const ARROW_STEPS = new Map<string, readonly [Axis, -1 | 1]>([
+  [`ArrowLeft`, [`x`, -1]],
+  [`ArrowRight`, [`x`, 1]],
+  [`ArrowUp`, [`y`, -1]],
+  [`ArrowDown`, [`y`, 1]],
+])
 
 // One `[data-resize-edge]` child per edge plus a `[data-resize-corner]` wherever two enabled
 // edges meet (touch-action has no per-region form). Handles are focusable, take arrow keys
@@ -62,140 +79,104 @@ export const resizable =
       )
       return undefined // Invalid config would cause clamp() to produce inconsistent results
     }
+    const limits = {
+      x: { min: min_width, max: max_width },
+      y: { min: min_height, max: max_height },
+    }
 
-    type Edge = `top` | `right` | `bottom` | `left`
-    // a corner drives both axes, so a grab is a pair; edge strips fill in one side only
-    type Grab = { horizontal?: `left` | `right`; vertical?: `top` | `bottom` }
     let is_resizing = false
     let stop_pointer_follow: (() => void) | undefined
+    // insets a left/top resize wrote, so a reset clears no offset of the consumer's
+    const repositioned = new Set<`left` | `top`>()
 
-    const computed = getComputedStyle(node)
-    const previous_position =
-      computed.position === `static` ? node.style.position : undefined
-    // Absolute children anchor to the padding box, so a strip at `edge: 0` sits inside the
-    // border and leaves the visible edge ungrabbable; negative insets restore the border box.
-    const inset = (edge: Edge) =>
-      -css_px(computed.getPropertyValue(`border-${edge}-width`))
-
-    const has_edge = (...sides: Edge[]) => sides.some((side) => edges.includes(side))
-    // Whether a left/top shrink moved the node, so dblclick can clear the resize offsets.
-    const repositioned = { left: false, top: false }
-
-    const measure = () => {
-      const current_style = getComputedStyle(node)
-      const style_px = (property: string) =>
-        css_px(current_style.getPropertyValue(property))
-      // what offsetWidth/Height carry beyond CSS width/height on a content-box node
-      const content_box_inset = (start: Edge, end: Edge) =>
-        current_style.boxSizing === `border-box`
-          ? 0
-          : style_px(`padding-${start}`) +
-            style_px(`padding-${end}`) +
-            style_px(`border-${start}-width`) +
-            style_px(`border-${end}-width`)
-      return {
-        width: node.offsetWidth,
-        height: node.offsetHeight,
-        left: css_px(current_style.left),
-        top: css_px(current_style.top),
-        width_inset: content_box_inset(`left`, `right`),
-        height_inset: content_box_inset(`top`, `bottom`),
-      }
+    const border_box = (): Dimensions => ({
+      width: node.offsetWidth,
+      height: node.offsetHeight,
+    })
+    const resolve_max = (axis: Axis) => {
+      const { max } = limits[axis]
+      return Math.max(0, typeof max === `function` ? max(node) : max)
     }
-    const read_maximum = (): Dimensions => {
-      const resolve = (limit: ResizeLimit) =>
-        Math.max(0, typeof limit === `function` ? limit(node) : limit)
-      return { width: resolve(max_width), height: resolve(max_height) }
+    // the box and bounds a gesture starts from
+    const measure = () => {
+      const style = getComputedStyle(node)
+      const px = (property: string) => css_px(style.getPropertyValue(property))
+      const along = (axis: Axis) => {
+        const { start, end, offset } = AXES[axis]
+        // what offsetWidth/Height carry beyond CSS width/height on a content-box node
+        const inset =
+          style.boxSizing === `border-box`
+            ? 0
+            : px(`padding-${start}`) +
+              px(`padding-${end}`) +
+              px(`border-${start}-width`) +
+              px(`border-${end}-width`)
+        const max = resolve_max(axis)
+        // padding and borders cannot shrink, so they set the real floor
+        const min = Math.min(Math.max(limits[axis].min, inset), max)
+        return { size: node[offset], position: px(start), inset, min, max }
+      }
+      return { x: along(`x`), y: along(`y`) }
     }
     // this instance's strips only: `querySelectorAll` would also rewrite a nested
     // resizable's separators, which report a different element's size
-    const separators: { handle: HTMLElement; controls_width: boolean }[] = []
+    const separators: { handle: HTMLElement; axis: Axis }[] = []
     const sync_separator_values = (
-      current: Dimensions = { width: node.offsetWidth, height: node.offsetHeight },
-      maximum: Dimensions = read_maximum(),
+      current = border_box(),
+      maximum = { x: resolve_max(`x`), y: resolve_max(`y`) },
     ) => {
-      for (const { handle, controls_width } of separators) {
-        const minimum = controls_width ? min_width : min_height
-        const limit = controls_width ? maximum.width : maximum.height
-        handle.setAttribute(`aria-valuemin`, `${Math.min(minimum, limit)}`)
-        handle.setAttribute(
-          `aria-valuemax`,
-          `${Number.isFinite(limit) ? limit : Number.MAX_SAFE_INTEGER}`,
-        )
-        handle.setAttribute(
-          `aria-valuenow`,
-          `${controls_width ? current.width : current.height}`,
-        )
+      for (const { handle, axis } of separators) {
+        const max = maximum[axis]
+        const aria_max = Number.isFinite(max) ? max : Number.MAX_SAFE_INTEGER
+        handle.setAttribute(`aria-valuemin`, `${Math.min(limits[axis].min, max)}`)
+        handle.setAttribute(`aria-valuemax`, `${aria_max}`)
+        handle.setAttribute(`aria-valuenow`, `${current[AXES[axis].size]}`)
       }
     }
     const apply_resize = (
       event: ResizeEvent,
       grab: Grab,
       measured: ReturnType<typeof measure>,
-      maximum: Dimensions,
-      delta_x: number,
-      delta_y: number,
+      delta: Record<Axis, number>,
       lock_aspect_ratio = false,
     ): Dimensions => {
+      const { x, y } = measured
+      const grabbed = ([`x`, `y`] as const).filter((axis) => grab[axis])
+      const sizes = { x: x.size, y: y.size }
       // grow from the far edge; a left/top shrink moves the node so the opposite corner stays
-      let width =
-        measured.width +
-        (grab.horizontal === `right` ? delta_x : grab.horizontal ? -delta_x : 0)
-      let height =
-        measured.height +
-        (grab.vertical === `bottom` ? delta_y : grab.vertical ? -delta_y : 0)
-      // content-box padding and borders cannot shrink, so they set the real floor
-      const minimum_width = Math.min(
-        Math.max(min_width, measured.width_inset),
-        maximum.width,
-      )
-      const minimum_height = Math.min(
-        Math.max(min_height, measured.height_inset),
-        maximum.height,
-      )
+      for (const axis of grabbed)
+        sizes[axis] += grab[axis] === AXES[axis].end ? delta[axis] : -delta[axis]
 
-      if (
-        lock_aspect_ratio &&
-        grab.horizontal &&
-        grab.vertical &&
-        measured.width > 0 &&
-        measured.height > 0
-      ) {
+      if (lock_aspect_ratio && grabbed.length === 2 && x.size > 0 && y.size > 0) {
         // clamp both axes in width space (scaling height bounds by the ratio makes the two
         // directions one computation); the axis that moved further drives
-        const aspect_ratio = measured.width / measured.height
-        const width_change = Math.abs(width - measured.width) / measured.width
-        const height_change = Math.abs(height - measured.height) / measured.height
-        const upper = Math.min(maximum.width, maximum.height * aspect_ratio)
-        const lower = Math.min(
-          Math.max(minimum_width, minimum_height * aspect_ratio),
-          upper,
-        )
-        const driven = width_change >= height_change ? width : height * aspect_ratio
-        width = clamp(driven, lower, upper)
-        height = width / aspect_ratio
+        const aspect_ratio = x.size / y.size
+        const width_change = Math.abs(sizes.x - x.size) / x.size
+        const height_change = Math.abs(sizes.y - y.size) / y.size
+        const upper = Math.min(x.max, y.max * aspect_ratio)
+        const lower = Math.min(Math.max(x.min, y.min * aspect_ratio), upper)
+        const driven = width_change >= height_change ? sizes.x : sizes.y * aspect_ratio
+        sizes.x = clamp(driven, lower, upper)
+        sizes.y = sizes.x / aspect_ratio
       } else {
-        if (grab.horizontal) width = clamp(width, minimum_width, maximum.width)
-        if (grab.vertical) height = clamp(height, minimum_height, maximum.height)
+        for (const axis of grabbed)
+          sizes[axis] = clamp(sizes[axis], measured[axis].min, measured[axis].max)
       }
 
-      if (grab.horizontal === `left`) {
-        node.style.left = `${measured.left - (width - measured.width)}px`
-        repositioned.left = true
-      }
-      if (grab.vertical === `top`) {
-        node.style.top = `${measured.top - (height - measured.height)}px`
-        repositioned.top = true
-      }
       // Callbacks and constraints are border-box, unlike CSS width/height on content-box
       // elements. Only the grabbed axis is written; pinning the other would freeze a
       // height-only node's natural width.
-      if (grab.horizontal)
-        node.style.width = `${Math.max(0, width - measured.width_inset)}px`
-      if (grab.vertical)
-        node.style.height = `${Math.max(0, height - measured.height_inset)}px`
-      const dimensions = { width, height }
-      sync_separator_values(dimensions, maximum)
+      for (const axis of grabbed) {
+        const { start, size } = AXES[axis]
+        const before = measured[axis]
+        if (grab[axis] === start) {
+          node.style[start] = `${before.position - (sizes[axis] - before.size)}px`
+          repositioned.add(start)
+        }
+        node.style[size] = `${Math.max(0, sizes[axis] - before.inset)}px`
+      }
+      const dimensions = { width: sizes.x, height: sizes.y }
+      sync_separator_values(dimensions, { x: x.max, y: y.max })
       on_resize?.(event, dimensions)
       return dimensions
     }
@@ -208,28 +189,23 @@ export const resizable =
       // start moving it. Claim rather than stopPropagation so outer listeners still see it.
       claimed_pointer_events.add(event)
 
-      const origin = { x: event.clientX, y: event.clientY }
-      const [measured, maximum] = [measure(), read_maximum()]
-      on_resize_start?.(event, { width: measured.width, height: measured.height })
+      const { clientX, clientY } = event
+      const measured = measure()
+      on_resize_start?.(event, { width: measured.x.size, height: measured.y.size })
+      const on_pointermove = (move: PointerEvent) => {
+        const delta = { x: move.clientX - clientX, y: move.clientY - clientY }
+        apply_resize(move, grab, measured, delta, move.shiftKey)
+      }
       stop_pointer_follow = follow_pointer(
         node,
         event.pointerId,
-        (move_event) =>
-          apply_resize(
-            move_event,
-            grab,
-            measured,
-            maximum,
-            move_event.clientX - origin.x,
-            move_event.clientY - origin.y,
-            move_event.shiftKey,
-          ),
+        on_pointermove,
         on_pointerup,
       )
     }
 
     const on_pointerup = (event: PointerEvent) => {
-      on_resize_end?.(event, { width: node.offsetWidth, height: node.offsetHeight })
+      on_resize_end?.(event, border_box())
       stop_pointer_follow?.()
       is_resizing = false
     }
@@ -237,112 +213,77 @@ export const resizable =
     // Only clear styles written by resizable; preserve consumer height and draggable offsets.
     const reset_size = (event: ResizeEvent) => {
       if (event instanceof KeyboardEvent) event.preventDefault()
-      if (has_edge(`left`, `right`)) node.style.width = ``
-      if (has_edge(`top`, `bottom`)) node.style.height = ``
-      for (const pos of [`left`, `top`] as const) {
-        if (!repositioned[pos]) continue
-        node.style[pos] = ``
-        repositioned[pos] = false
-      }
-      const dimensions = { width: node.offsetWidth, height: node.offsetHeight }
+      for (const { start, end, size } of Object.values(AXES))
+        if (edges.includes(start) || edges.includes(end)) node.style[size] = ``
+      for (const side of repositioned) node.style[side] = ``
+      repositioned.clear()
+      const dimensions = border_box()
       sync_separator_values(dimensions)
       on_resize_reset?.(event, dimensions)
     }
 
-    const abort_controller = new AbortController()
-    const { signal } = abort_controller
-    const arrow_steps: Record<string, { x: number; y: number } | undefined> = {
-      ArrowLeft: { x: -1, y: 0 },
-      ArrowRight: { x: 1, y: 0 },
-      ArrowUp: { x: 0, y: -1 },
-      ArrowDown: { x: 0, y: 1 },
-    }
     const on_keydown = (event: KeyboardEvent, grab: Grab) => {
       if (event.key === `Enter`) return reset_size(event)
-      const direction = arrow_steps[event.key]
-      // an edge strip ignores the axis it cannot move; a corner takes both
-      if (!direction) return
-      if ((direction.x && !grab.horizontal) || (direction.y && !grab.vertical)) return
+      const [axis, direction = 1] = ARROW_STEPS.get(event.key) ?? []
+      if (!axis || !grab[axis]) return // a strip ignores the axis it cannot move
       event.preventDefault()
-      const step = event.shiftKey ? 50 : 10
-      const [measured, maximum] = [measure(), read_maximum()]
-      on_resize_start?.(event, { width: measured.width, height: measured.height })
-      const dimensions = apply_resize(
-        event,
-        grab,
-        measured,
-        maximum,
-        direction.x * step,
-        direction.y * step,
-      )
+      const measured = measure()
+      on_resize_start?.(event, { width: measured.x.size, height: measured.y.size })
+      const delta = { x: 0, y: 0, [axis]: direction * (event.shiftKey ? 50 : 10) }
+      const dimensions = apply_resize(event, grab, measured, delta)
       on_resize_end?.(event, dimensions)
     }
-    // an edge grab names one side and drives one axis; a corner names and drives both
-    const create_handle = (grab: Grab, css: string) => {
+
+    const listeners = new AbortController()
+    const { signal } = listeners
+    const computed = getComputedStyle(node)
+    // Absolute children anchor to the padding box, so a strip at `edge: 0` sits inside the
+    // border and leaves the visible edge ungrabbable; negative insets restore the border box.
+    const pin_to = (edge: Edge) =>
+      `${edge}: ${-css_px(computed.getPropertyValue(`border-${edge}-width`))}px`
+
+    const create_handle = (grab: Grab) => {
+      const { x, y } = grab
       const handle = document.createElement(`div`)
-      const edge =
-        grab.horizontal && grab.vertical ? null : (grab.horizontal ?? grab.vertical)
-      if (edge) {
-        const arrow_keys = grab.horizontal
-          ? [`ArrowLeft`, `ArrowRight`]
-          : [`ArrowUp`, `ArrowDown`]
+      let css = `position: absolute; touch-action: none`
+      if (x) css += `; width: ${handle_size}px`
+      if (y) css += `; height: ${handle_size}px`
+      if (x && y) {
+        // top-left/bottom-right share a diagonal, as do top-right/bottom-left
+        const diagonal = (y === `top`) === (x === `left`) ? `nwse` : `nesw`
+        css += `; cursor: ${diagonal}-resize; ${pin_to(y)}; ${pin_to(x)}`
+        handle.dataset.resizeCorner = `${y}-${x}`
+        handle.setAttribute(`aria-hidden`, `true`)
+      } else {
+        const edge = x ?? y ?? `bottom`
+        const across = x ? AXES.y : AXES.x // the axis the strip spans
+        css += `; cursor: ${x ? `ew` : `ns`}-resize; ${[edge, across.start, across.end].map(pin_to).join(`; `)}`
+        const keys = x ? [`ArrowLeft`, `ArrowRight`] : [`ArrowUp`, `ArrowDown`]
+        const shifted = keys.map((key) => `Shift+${key}`)
         handle.tabIndex = 0
-        handle.setAttribute(
-          `aria-keyshortcuts`,
-          [...arrow_keys, ...arrow_keys.map((key) => `Shift+${key}`), `Enter`].join(` `),
-        )
         handle.dataset.resizeEdge = edge
+        handle.setAttribute(`aria-keyshortcuts`, [...keys, ...shifted, `Enter`].join(` `))
         handle.setAttribute(`role`, `separator`)
         handle.setAttribute(`aria-label`, msg.handle(edge))
-        handle.setAttribute(
-          `aria-orientation`,
-          grab.horizontal ? `vertical` : `horizontal`,
-        )
-        separators.push({ handle, controls_width: Boolean(grab.horizontal) })
+        handle.setAttribute(`aria-orientation`, x ? `vertical` : `horizontal`)
+        separators.push({ handle, axis: x ? `x` : `y` })
         handle.addEventListener(`keydown`, (event) => on_keydown(event, grab), { signal })
-      } else {
-        handle.dataset.resizeCorner = `${grab.vertical}-${grab.horizontal}`
-        handle.setAttribute(`aria-hidden`, `true`)
       }
-      handle.style.cssText = `position: absolute; touch-action: none; ${css}`
-      handle.addEventListener(`pointerdown`, (event) => on_pointerdown(event, grab), {
-        signal,
-      })
+      handle.style.cssText = css
+      const start = (event: PointerEvent) => on_pointerdown(event, grab)
+      handle.addEventListener(`pointerdown`, start, { signal })
       handle.addEventListener(`dblclick`, reset_size, { signal })
       return handle
     }
 
-    const vertical_edges = ([`top`, `bottom`] as const).filter((edge) => has_edge(edge))
-    const horizontal_edges = ([`left`, `right`] as const).filter((edge) => has_edge(edge))
-    const handles = [
-      ...([`top`, `left`, `bottom`, `right`] as const)
-        .filter((edge) => has_edge(edge))
-        .map((edge) => {
-          const across = edge === `left` || edge === `right`
-          const cross = across
-            ? ([`top`, `bottom`] as const)
-            : ([`left`, `right`] as const)
-          return create_handle(
-            across ? { horizontal: edge } : { vertical: edge },
-            `cursor: ${across ? `ew` : `ns`}-resize;
-            ${across ? `width` : `height`}: ${handle_size}px;
-            ${[edge, ...cross].map((side) => `${side}: ${inset(side)}px`).join(`; `)}`,
-          )
-        }),
-      // Square handle driving both axes where two enabled edges meet. Appended after the
-      // strips so it paints over their overlap, which would otherwise resize one axis.
-      ...vertical_edges.flatMap((vertical) =>
-        horizontal_edges.map((horizontal) =>
-          create_handle(
-            { horizontal, vertical },
-            // top-left/bottom-right share a diagonal, as do top-right/bottom-left
-            `cursor: ${(vertical === `top`) === (horizontal === `left`) ? `nwse` : `nesw`}-resize;
-            width: ${handle_size}px; height: ${handle_size}px;
-            ${vertical}: ${inset(vertical)}px; ${horizontal}: ${inset(horizontal)}px`,
-          ),
-        ),
-      ),
-    ]
+    const strips: Grab[] = [{ y: `top` }, { x: `left` }, { y: `bottom` }, { x: `right` }]
+    // after the strips, so they paint over their overlap, which would otherwise resize one axis
+    const corners = strips.flatMap(({ y }) =>
+      y ? strips.flatMap(({ x }) => (x ? [{ x, y }] : [])) : [],
+    )
+    const handles = [...strips, ...corners]
+      .filter(({ x, y }) => (!x || edges.includes(x)) && (!y || edges.includes(y)))
+      .map(create_handle)
 
     // Handles stay detached until all setup reads (borders above, size and limits here) are
     // done, as each read after a DOM write forces a synchronous style and layout pass.
@@ -350,12 +291,14 @@ export const resizable =
     // Untracked: a limit function is resolved per gesture, and state it reads (a caller's cap)
     // would otherwise rebuild the handles, dropping a gesture when it changes mid-resize.
     untrack(() => sync_separator_values())
+    const previous_position =
+      computed.position === `static` ? node.style.position : undefined
     if (previous_position !== undefined) node.style.position = `relative`
     node.append(...handles)
 
     return () => {
       stop_pointer_follow?.()
-      abort_controller.abort() // removal alone leaves a retained strip ref able to fire on_pointerdown
+      listeners.abort() // removal alone leaves a retained strip ref able to fire on_pointerdown
       for (const handle of handles) handle.remove()
       if (previous_position !== undefined) node.style.position = previous_position
     }

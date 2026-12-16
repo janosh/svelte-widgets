@@ -1,5 +1,5 @@
 import { create_wiggle, WIGGLE_DEFAULTS, wiggle_frames } from '#lib/attachments/wiggle.ts'
-import { afterEach, beforeEach, describe, expect, test, vi } from 'vite-plus/test'
+import { beforeEach, describe, expect, test, vi } from 'vite-plus/test'
 import type { MockInstance } from 'vite-plus/test'
 
 const FRAME_MS = 1000 / 60
@@ -60,20 +60,8 @@ describe(`wiggle_frames`, () => {
 })
 
 describe(`create_wiggle`, () => {
-  let reduce_motion = false
   let animate: MockInstance<HTMLElement[`animate`]>
-  beforeEach(() => {
-    reduce_motion = false
-    vi.spyOn(globalThis, `matchMedia`).mockImplementation(
-      (query) =>
-        ({ matches: query.includes(`reduce`) && reduce_motion }) as MediaQueryList,
-    )
-    animate = vi.spyOn(HTMLElement.prototype, `animate`)
-  })
-  afterEach(() => {
-    vi.restoreAllMocks()
-    vi.useRealTimers()
-  })
+  beforeEach(() => void (animate = vi.spyOn(HTMLElement.prototype, `animate`)))
 
   test(`trigger animates every attached node with the spring keyframes`, () => {
     const options = { scale: 1.2, duration_ms: 100 }
@@ -124,7 +112,9 @@ describe(`create_wiggle`, () => {
   })
 
   test(`does nothing while the user prefers reduced motion`, () => {
-    reduce_motion = true
+    vi.mocked(matchMedia).mockImplementationOnce(
+      (query) => ({ matches: query.includes(`reduce`) }) as MediaQueryList,
+    )
     const shake = create_wiggle({ angle: 20 })
     shake.attach(document.createElement(`span`))
     shake.trigger()

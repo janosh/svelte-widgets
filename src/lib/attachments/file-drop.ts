@@ -133,8 +133,6 @@ export const file_drop =
         }
       }
     }
-    // Capture phase, so an inner drop target that stops propagation can't leave it active
-    const on_drop_capture = (event: DragEvent) => reset_drag(event)
     const on_drop = (event: DragEvent) => {
       const { dataTransfer: data_transfer } = event
       if (event.defaultPrevented || options.disabled) return
@@ -151,12 +149,13 @@ export const file_drop =
       const generation = drop_generation
       queue_tail = queue_tail.then(() => deliver(read, generation))
     }
-    const event_controller = new AbortController()
-    const { signal } = event_controller
+    const listeners = new AbortController()
+    const { signal } = listeners
     node.addEventListener(`dragenter`, on_dragenter, { signal })
     node.addEventListener(`dragover`, on_dragover, { signal })
     node.addEventListener(`dragleave`, on_dragleave, { signal })
-    node.addEventListener(`drop`, on_drop_capture, { signal, capture: true })
+    // Capture phase, so an inner drop target that stops propagation can't leave it active
+    node.addEventListener(`drop`, reset_drag, { signal, capture: true })
     node.addEventListener(`drop`, on_drop, { signal })
     globalThis.addEventListener(`dragend`, reset_drag, { signal })
 
@@ -164,7 +163,7 @@ export const file_drop =
       drop_generation += 1
       callback_controller?.abort()
       callback_controller = undefined
-      event_controller.abort()
+      listeners.abort()
       reset_drag()
       if (previous_drag_active === null) node.removeAttribute(`data-drag-active`)
       else node.setAttribute(`data-drag-active`, previous_drag_active)

@@ -1,6 +1,6 @@
 import { draggable, type DraggableOptions } from '#lib/attachments/index.ts'
 import { describe, expect, it, onTestFinished, vi } from 'vite-plus/test'
-import { create_element, mock_rect, pointer_event } from '../index'
+import { create_element, mock_rect, pointer_event, stub_props } from '../index'
 
 describe(`draggable`, () => {
   // fixed positioning makes the attachment read getBoundingClientRect, which mock_rect
@@ -22,11 +22,6 @@ describe(`draggable`, () => {
     move(to[0], to[1])
   }
   const position = ({ style }: HTMLElement) => [style.left, style.top]
-  const with_offsets = (element: HTMLElement) =>
-    Object.defineProperties(element, {
-      offsetLeft: { value: 25, configurable: true },
-      offsetTop: { value: 35, configurable: true },
-    })
 
   it(`handles normal and rejected-capture drag lifecycles`, () => {
     const element = create_fixed_box()
@@ -108,7 +103,7 @@ describe(`draggable`, () => {
       const element = create_element(`div`, { position: `absolute` })
       parent.append(element)
       mock_rect(element, { left: 125, top: 235, width: 50, height: 40 })
-      with_offsets(element)
+      stub_props(element, { offsetLeft: 25, offsetTop: 35 })
       attach_draggable(element, { bounds: kind === `parent` ? `parent` : parent })
 
       drag(element, [0, 0], [500, 500])
@@ -121,9 +116,8 @@ describe(`draggable`, () => {
   it.each([`relative`, `static`] as const)(
     `drags an in-flow %s node from its insets, not its offset`,
     (css_position) => {
-      const element = with_offsets(
-        create_element(`div`, { position: css_position, left: `5px` }),
-      )
+      const element = create_element(`div`, { position: css_position, left: `5px` })
+      mock_rect(element, { left: 25, top: 35 })
       attach_draggable(element)
 
       drag(element, [0, 0], [10, 10])
@@ -132,23 +126,32 @@ describe(`draggable`, () => {
     },
   )
 
-  it(`ignores element bounds that generate no box`, () => {
-    const parent = create_element()
-    mock_rect(parent, { left: 0, top: 0, width: 0, height: 0 })
-    const element = create_fixed_box()
-    parent.append(element)
-    attach_draggable(element, { bounds: `parent` })
-
+  const boxless = document.createElement(`div`)
+  mock_rect(boxless, { left: 0, top: 0, width: 0, height: 0 })
+  it.each([
+    [`ignores element bounds that generate no box`, {}, boxless, [`20px`, `40px`]],
+    [
+      `ignores parent bounds that generate no box`,
+      {},
+      `parent` as const,
+      [`20px`, `40px`],
+    ],
+    [
+      `pins the leading edge when the node is larger than its bounds`,
+      { width: 150, height: 100 },
+      new DOMRect(0, 0, 100, 80),
+      [`0px`, `0px`],
+    ],
+  ])(`%s`, (_desc, size, bounds, expected) => {
+    const element = create_fixed_box({ left: 10, top: 20, ...size })
+    if (bounds === `parent`) {
+      const parent = create_element()
+      mock_rect(parent, { left: 0, top: 0, width: 0, height: 0 })
+      parent.append(element)
+    }
+    attach_draggable(element, { bounds })
     drag(element, [5, 5], [15, 25])
-    expect(position(element)).toEqual([`20px`, `40px`])
-  })
-
-  it(`pins the leading edge when the node is larger than its bounds`, () => {
-    const element = create_fixed_box({ left: 10, top: 20, width: 150, height: 100 })
-    attach_draggable(element, { bounds: new DOMRect(0, 0, 100, 80) })
-
-    drag(element, [0, 0], [100, 100])
-    expect(position(element)).toEqual([`0px`, `0px`])
+    expect(position(element)).toEqual(expected)
   })
 
   it.each([

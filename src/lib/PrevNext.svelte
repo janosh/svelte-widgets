@@ -58,7 +58,8 @@
               target={item.target ?? link_props?.target}
               rel={item.rel ?? link_props?.rel}
               title={item.title ?? link_props?.title}
-              >{item.label}
+            >
+              {item.label}
             </a>
           </div>
         {/if}

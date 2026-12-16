@@ -101,8 +101,9 @@
       fit_text
       title=""
     >
-      {#snippet trigger(trigger_props)}<span {...trigger_props} title="">{label}</span
-        >{/snippet}
+      {#snippet trigger(trigger_props)}<span {...trigger_props} title="">
+          {label}
+        </span>{/snippet}
       {@html render_html(hint)}
       {#if why}<em style="display: block">{why}</em>{/if}
     </Popover>

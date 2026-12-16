@@ -1,7 +1,7 @@
 import { alert_extension } from './alerts.ts'
 import { create_footnotes } from './footnotes.ts'
 import { indented_extension, strict_tokenizer } from './strict.ts'
-import { example_key, fence_info, is_markdown_file, type ExampleOptions } from './meta.ts'
+import { example_key, is_markdown_file, type ExampleOptions } from './meta.ts'
 import { scientific_references, type ReferenceOptions } from './references.ts'
 import { CORE_SCHEMA, load, YAMLException } from 'js-yaml'
 import {
@@ -20,6 +20,7 @@ import type { PreprocessorGroup } from 'svelte/compiler'
 import type { MermaidDiagramConfig } from './mermaid.ts'
 import { escape_attribute, escape_braces, escape_html_text } from '../highlight/hast.ts'
 import { assert_json_node, script_json } from '../serialization.ts'
+import { is_object } from '../utils.ts'
 import {
   decode_entities,
   heading_anchor_html,
@@ -28,6 +29,7 @@ import {
 import {
   source_map,
   edit_source,
+  offset_spans,
   type SourceMap,
   type SourceSpan,
   type SourceEdit,
@@ -50,6 +52,7 @@ import {
   escaped_at,
   table_cells,
   walk_tokens,
+  type ContentFence,
   type ContentManifest,
   type FrontmatterValidator,
   type TokenSource,
@@ -170,14 +173,12 @@ const copy_options = <Value>(
 // A quote opens after whitespace or an opening bracket, and at the start of a text token
 // unless inline content precedes it (`**bold**'s`), which `opens` reports
 const smart_quotes = (text: string, opens: boolean): string =>
-  text
-    .replaceAll(`...`, `…`)
-    .replaceAll(/(?<!-)--(?!-)/gu, `—`)
-    .replaceAll(opens ? /(?<=^|[\s([{])["']/gu : /(?<=[\s([{])["']/gu, (quote) =>
-      quote === `"` ? `“` : `‘`,
-    )
-    .replaceAll(`"`, `”`)
-    .replaceAll(`'`, `’`)
+  text.replaceAll(/\.{3}|(?<!-)--(?!-)|["']/gu, (match, offset: number) => {
+    if (match === `...`) return `…`
+    if (match === `--`) return `—`
+    const opening = offset ? /[\s([{]/u.test(text[offset - 1]) : opens
+    return match === `"` ? (opening ? `“` : `”`) : opening ? `‘` : `’`
+  })
 const inline_parents = new Set([`strong`, `em`, `del`, `link`, `text`])
 
 // Marked cuts each top-level paragraph at the earliest block `start` index, calling every
@@ -191,7 +192,7 @@ const bounded_start = (start: TokenizerStartFunction): TokenizerStartFunction =>
   }
 
 function serialize_metadata(value: unknown): Record<string, unknown> {
-  if (value === null || typeof value !== `object` || Array.isArray(value))
+  if (!is_object(value) || Array.isArray(value))
     throw new Error(`Frontmatter must be a mapping`)
   const serialized = JSON.stringify(
     value,
@@ -222,10 +223,7 @@ function frontmatter(source: string): {
   const header = source.slice(0, source.indexOf(`\n`) + 1)
   const value: unknown = load(header + match[1], { schema: CORE_SCHEMA })
   // non-mapping content between the fences usually means an opening thematic break
-  if (
-    match[1].trim() &&
-    (value === null || typeof value !== `object` || Array.isArray(value))
-  ) {
+  if (match[1].trim() && (!is_object(value) || Array.isArray(value))) {
     const only_comments = match[1]
       .split(`\n`)
       .every((line) => !line.trim() || line.trim().startsWith(`#`))
@@ -274,8 +272,9 @@ async function prepare_document(
     )
   }
   let math: typeof Temml.default | undefined
+  let rendering = false
   const examples: LiveExample[] = []
-  const imports: string[] = []
+  const imports = new Set<string>()
   const wrappers = new Map<string, string>()
   const example_keys = new Map<string, { identity: string; count: number }>()
   const positions = new Map<Token, TokenSource>()
@@ -320,7 +319,7 @@ async function prepare_document(
     })
     return {
       raw,
-      offsets: positions.get(origin)?.offsets,
+      offsets: positions.get(origin)?.offsets ?? [],
       url: field(token.href, braces.slice(0, url_count)),
       title: field(token.title ?? ``, braces.slice(url_count)),
     }
@@ -350,14 +349,9 @@ async function prepare_document(
       const expression = syntax?.read_expression(value.slice(idx))
       if (!expression) throw new Error(`Invalid expression in ${value}`)
       const raw_start = raw_braces[brace]
-      const spans: SourceSpan[] = []
-      if (offsets && raw.startsWith(expression, raw_start))
-        for (let char_idx = 0; char_idx < expression.length; char_idx++)
-          spans.push({
-            generated: char_idx,
-            original: offsets[raw_start + char_idx],
-            length: 1,
-          })
+      const spans = raw.startsWith(expression, raw_start)
+        ? offset_spans(offsets.slice(raw_start, raw_start + expression.length))
+        : []
       result += encode(value.slice(cursor, idx)) + retain(expression, spans)
       brace += expression.match(/[{}]/gu)?.length ?? 0
       idx += expression.length - 1
@@ -401,7 +395,7 @@ async function prepare_document(
         render_math ? (tex) => render_math(tex, true) : undefined,
       )
     : undefined
-  const footnotes = create_footnotes()
+  const footnotes = create_footnotes(() => rendering)
   const extensions: TokenizerAndRendererExtension[] = [
     ...footnotes.extensions,
     alert_extension,
@@ -544,7 +538,6 @@ async function prepare_document(
             tex: text.slice(open[0].length, end),
           }
         },
-        renderer: (token) => `${render_math(String(token.tex), true)}\n`,
       },
       {
         name: `math_block`,
@@ -598,7 +591,6 @@ async function prepare_document(
             return undefined
           return { type: `math_inline`, raw: match[0], tex, display: false }
         },
-        renderer: (token) => render_math(String(token.tex), false),
       },
     )
   }
@@ -686,14 +678,7 @@ async function prepare_document(
     },
   })
   const mapped_token = (token: Token): MappedSource => {
-    const offsets = positions.get(token)?.offsets ?? []
-    const spans: SourceSpan[] = []
-    for (let idx = 0; idx < offsets.length; idx++) {
-      const previous = spans.at(-1)
-      if (previous && previous.original + previous.length === offsets[idx])
-        previous.length++
-      else spans.push({ generated: idx, original: offsets[idx], length: 1 })
-    }
+    const spans = offset_spans(positions.get(token)?.offsets ?? [])
     return edit_source({ code: token.raw, spans }, html_edits.get(token) ?? [])
   }
   const restore_text = (text: string) =>
@@ -713,21 +698,20 @@ async function prepare_document(
         continue
       }
       const nested = token.type === `image` ? [] : child_tokens(token)
-      if (nested.length)
-        before = inline_parents.has(token.type)
-          ? scan_quotes(nested, before)
-          : (scan_quotes(nested), ``)
-      else {
-        if (!/^$|[\s([{]$/u.test(before)) after_inline.add(token)
-        if (/^(?:<br\b|<[a-z][^>]*(?<!\/)>|\{[#:])/iu.test(token.raw)) before = ``
+      if (nested.length) {
+        const inline = inline_parents.has(token.type)
+        const after = scan_quotes(nested, inline ? before : ``)
+        before = inline ? after : ``
+        continue
+      }
+      if (before && !/[\s([{]/u.test(before)) after_inline.add(token)
+      if (/^(?:<br\b|<[a-z][^>]*(?<!\/)>|\{[#:])/iu.test(token.raw)) before = ``
+      else if (!/^(?:<|\{\/)/u.test(token.raw)) {
         // a text token's rendered text, not its source: `A&#32;` and `A&nbsp;` end in a space,
         // not `;` (marked decodes numeric entities but leaves named ones)
-        else if (!/^(?:<|\{\/)/u.test(token.raw))
-          before =
-            (token.type === `text`
-              ? decode_entities((token as Tokens.Text).text)
-              : token.raw
-            ).at(-1) ?? before
+        const text = token.type === `text` ? (token as Tokens.Text).text : token.raw
+        const is_entity = token.type === `text` && text.endsWith(`;`)
+        before = (is_entity ? decode_entities(text) : text).at(-1) ?? before
       }
     }
     return before
@@ -768,9 +752,9 @@ async function prepare_document(
   )
   references?.update_manifest(manifest, positions)
   footnotes.update_manifest(manifest, positions)
-  const code_tokens: Tokens.Code[] = []
-  for (const [token] of positions) {
-    if (token.type === `code`) code_tokens.push(token as Tokens.Code)
+  const fences: { token: Token; fence: ContentFence }[] = []
+  for (const [token, { fence }] of positions) {
+    if (fence) fences.push({ token, fence })
     if (token.type !== `svelte_block` && token.type !== `svelte_inline`) continue
     const index = Number(String(token.text).slice(sentinel.length, -1))
     retained[index] = mapped_token(token)
@@ -783,115 +767,80 @@ async function prepare_document(
     manifest,
   })
   // Validate fence settings and assign identities during analysis, before rendering.
-  let mermaid_import = false
-  const render_fences = code_tokens.map((token) => {
+  const render_fences = fences.map(({ fence }): (() => Promise<string>) => {
+    const { code, language, settings: meta } = fence
     try {
-      const fence = positions.get(token)?.fence
-      const { language } = fence ?? fence_info(token)
-      const meta = fence?.settings ?? {}
-      const live =
-        Boolean(options.examples && meta.example) &&
-        (language === `svelte` || language === `html`)
       if (options.mermaid && language === `mermaid`) {
         // Svelte pages render their own diagrams; HTML strings need the mermaid_diagrams
         // attachment (or render_mermaid) on a container in the browser
-        if (syntax && !mermaid_import) {
-          imports.push(
+        if (syntax)
+          imports.add(
             `import { mermaid_diagrams as WidgetsMermaidDiagrams } from 'svelte-widgets/markdown/mermaid';\n`,
           )
-          mermaid_import = true
-        }
         const config = options.mermaid === true ? `` : JSON.stringify(options.mermaid)
         const attach = syntax ? ` {@attach WidgetsMermaidDiagrams(${config})}` : ``
-        code_html.set(
-          token,
-          `<pre class="mermaid"${attach}>${escape_braces(escape_html_text(token.text))}</pre>\n`,
-        )
-        return async () => undefined
+        const diagram = escape_braces(escape_html_text(code))
+        return async () => `<pre class="mermaid"${attach}>${diagram}</pre>\n`
       }
-      let display_code = token.text
-      let wrapper_alias = ``
-      let component = ``
-      let module_id = ``
-      if (live) {
-        if (!syntax) throw new Error(`Live examples require Svelte output`)
-        display_code = syntax.visible_code(
-          token.text,
-          meta.hide_script === true,
-          meta.hide_style === true,
-        )
-        const wrapper = meta.wrapper ?? [`svelte-widgets`, `CodeExample`]
-        const key = JSON.stringify(wrapper)
-        let alias = wrappers.get(key)
-        if (alias === undefined) {
-          alias = `WidgetsExampleWrapper${wrappers.size}`
-          const [path, binding] =
-            typeof wrapper === `string`
-              ? [wrapper, alias]
-              : [wrapper[0], `{ ${wrapper[1]} as ${alias} }`]
-          imports.push(`import ${binding} from ${script_json(path)};\n`)
-          wrappers.set(key, alias)
-        }
-        wrapper_alias = alias
-        const identity =
-          meta.id === undefined ? `${language}\0${token.text}` : `id:${meta.id}`
-        const identity_key = example_key(identity)
-        const existing = example_keys.get(identity_key)
-        if (existing && existing.identity !== identity)
-          throw new Error(
-            `Example identity collision; assign distinct explicit id values`,
-          )
-        if (existing && meta.id !== undefined)
-          throw new Error(`Duplicate example id: ${meta.id}`)
-        const occurrence = existing?.count ?? 0
-        example_keys.set(identity_key, { identity, count: occurrence + 1 })
-        component = `WidgetsLiveExample_${identity_key.replaceAll(`-`, `_`)}_${occurrence}`
-        module_id = `${filename}.widgets-example-${identity_key}-${occurrence}.svelte`
-        examples.push({ id: module_id, source: token.text })
-        if (!meta.csr)
-          imports.push(`import ${component} from ${script_json(module_id)};\n`)
+      const highlight = async (text: string): Promise<string> =>
+        options.highlight ? options.highlight(text, language) : escape_html_text(text)
+      const live =
+        options.examples && meta.example && (language === `svelte` || language === `html`)
+      if (!live) {
+        const language_class = language && ` highlight-${escape_attribute(language)}`
+        return async () =>
+          `<pre class="highlight${language_class}"><code>${html(`${await highlight(code)}\n`)}</code></pre>\n`
       }
-      return async () => {
-        const highlighted = options.highlight
-          ? await options.highlight(display_code, language)
-          : escape_html_text(display_code)
-        if (!live) {
-          code_html.set(
-            token,
-            `<pre class="highlight${language ? ` highlight-${escape_attribute(language)}` : ``}"><code>${html(`${highlighted}\n`)}</code></pre>\n`,
-          )
-          return undefined
-        }
-        const example = meta.csr
-          ? `{#if typeof window !== 'undefined'}{#await import(${script_json(module_id)}) then module}{@const ${component} = module.default}<${component} />{/await}{/if}`
-          : `<${component} />`
-        code_html.set(
-          token,
-          `<${wrapper_alias} src={${script_json(display_code)}} meta={${script_json({ ...meta, lang: language })}}>{#snippet example()}${example}{/snippet}{#snippet code()}${html(highlighted)}{/snippet}</${wrapper_alias}>\n`,
-        )
-        return undefined
-      }
-    } catch (error) {
-      throw new DiagnosticError(
-        error_diagnostics(error, `fence`, positions.get(token)?.range ?? locate(0)),
+      if (!syntax) throw new Error(`Live examples require Svelte output`)
+      const display_code = syntax.visible_code(
+        code,
+        meta.hide_script === true,
+        meta.hide_style === true,
       )
+      const wrapper = meta.wrapper ?? [`svelte-widgets`, `CodeExample`]
+      const wrapper_key = JSON.stringify(wrapper)
+      const alias = wrappers.get(wrapper_key) ?? `WidgetsExampleWrapper${wrappers.size}`
+      wrappers.set(wrapper_key, alias)
+      const [path, binding] =
+        typeof wrapper === `string`
+          ? [wrapper, alias]
+          : [wrapper[0], `{ ${wrapper[1]} as ${alias} }`]
+      imports.add(`import ${binding} from ${script_json(path)};\n`)
+      const identity = meta.id === undefined ? `${language}\0${code}` : `id:${meta.id}`
+      const identity_key = example_key(identity)
+      const existing = example_keys.get(identity_key)
+      if (existing && existing.identity !== identity)
+        throw new Error(`Example identity collision; assign distinct explicit id values`)
+      if (existing && meta.id !== undefined)
+        throw new Error(`Duplicate example id: ${meta.id}`)
+      const occurrence = existing?.count ?? 0
+      example_keys.set(identity_key, { identity, count: occurrence + 1 })
+      const component = `WidgetsLiveExample_${identity_key.replaceAll(`-`, `_`)}_${occurrence}`
+      const module_id = `${filename}.widgets-example-${identity_key}-${occurrence}.svelte`
+      examples.push({ id: module_id, source: code })
+      if (!meta.csr) imports.add(`import ${component} from ${script_json(module_id)};\n`)
+      const example = meta.csr
+        ? `{#if typeof window !== 'undefined'}{#await import(${script_json(module_id)}) then module}{@const ${component} = module.default}<${component} />{/await}{/if}`
+        : `<${component} />`
+      return async () =>
+        `<${alias} src={${script_json(display_code)}} meta={${script_json({ ...meta, lang: language })}}>{#snippet example()}${example}{/snippet}{#snippet code()}${html(await highlight(display_code))}{/snippet}</${alias}>\n`
+    } catch (error) {
+      throw new DiagnosticError(error_diagnostics(error, `fence`, fence.range))
     }
   })
   let pending: Promise<PreparedDocument> | undefined
   const emit = async () => {
     math = options.math ? (await import('temml')).default : undefined
+    rendering = true
     const rendered_fences = await Promise.allSettled(
       render_fences.map((render) => render()),
     )
-    const diagnostics = rendered_fences.flatMap((result, idx) =>
-      result.status === `rejected`
-        ? error_diagnostics(
-            result.reason,
-            `highlight`,
-            positions.get(code_tokens[idx])?.range ?? locate(0),
-          )
-        : [],
-    )
+    const diagnostics: Diagnostic[] = []
+    for (const [idx, result] of rendered_fences.entries()) {
+      const { token, fence } = fences[idx]
+      if (result.status === `fulfilled`) code_html.set(token, result.value)
+      else diagnostics.push(...error_diagnostics(result.reason, `highlight`, fence.range))
+    }
     if (diagnostics.length) throw new DiagnosticError(diagnostics)
     // GitHub puts footnotes last, after everything including a bibliography
     const rendered =
@@ -916,7 +865,7 @@ async function prepare_document(
     if (syntax)
       mapped = edit_source(
         mapped,
-        syntax.script_edits(mapped.code, imports.join(``), metadata),
+        syntax.script_edits(mapped.code, [...imports].join(``), metadata),
       )
     return {
       code: mapped.code,

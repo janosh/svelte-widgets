@@ -1,15 +1,12 @@
-import type { Locator, Page } from '@playwright/test'
-import { expect, test } from '@playwright/test'
-import { goto } from './helpers'
+import { expect, test, type Page } from '@playwright/test'
+import { box_of, center_of, goto } from './helpers'
 
 // The corner trigger and the filtered-row override are pure CSS, which happy-dom applies no
 // layout for. Every locator is scoped to this demo: other examples repeat these classes.
 
 const open_demo = async (page: Page) => {
-  await goto(page, `/settings`, { waitUntil: `networkidle` })
+  await goto(page, `/settings`)
   const demo = page.locator(`#settings-search`).first()
-  // `networkidle` lands before Markdown compiles the live examples on a cold dev server
-  await expect(demo).toBeVisible()
   await demo.scrollIntoViewIfNeeded()
   return {
     pane: demo.locator(`.settings-search`).first(),
@@ -21,12 +18,6 @@ const open_demo = async (page: Page) => {
     camera: demo.locator(`.group-title`, { hasText: `Camera` }),
     group: demo.locator(`details.settings-group`).first(),
   }
-}
-
-const box_of = async (locator: Locator) => {
-  const box = await locator.boundingBox()
-  if (!box) throw new Error(`no box for ${locator}`)
-  return box
 }
 
 test(`the corner trigger expands into the content flow`, async ({ page }) => {
@@ -98,10 +89,9 @@ test(`per-setting reset buttons preserve control width and restore keyboard focu
 test(`grid sections pack lone-checkbox rows into columns and put legends in the label track`, async ({
   page,
 }) => {
-  await goto(page, `/settings`, { waitUntil: `networkidle` })
+  await goto(page, `/settings`)
   const demo = page.locator(`#settings-section`)
   const section = demo.locator(`.settings-section`)
-  await expect(section).toBeVisible()
   const boxes = () =>
     section.evaluate((element) => {
       const rect = (selector?: string) => {
@@ -145,15 +135,99 @@ test(`grid sections pack lone-checkbox rows into columns and put legends in the 
   await expect(error).toBeVisible()
   const invalid = await boxes()
   expect(invalid.color_controls.width).toBe(packed.color_controls.width)
-  expect((await error.boundingBox())?.x).toBe(packed.swatch.left)
+  expect((await box_of(error)).x).toBe(packed.swatch.left)
   await hex.press(`Escape`)
 
-  // a changed row shows its reset button and stays packed, so toggling doesn't move it
-  await demo.locator(`[data-key="show_labels"] input`).click()
-  await expect(
-    demo.locator(`[data-key="show_labels"] .setting-reset-button`),
-  ).toBeVisible()
+  // A checkbox can be toggled back directly. Section reset still includes it.
+  const row = demo.locator(`[data-key="show_labels"]`)
+  await row.locator(`input`).uncheck()
+  await expect(row.locator(`.setting-reset-button`)).toHaveCount(0)
+  await expect(row).toHaveCSS(`padding-inline-end`, `0px`)
   const changed = await boxes()
   expect(changed.labels.width).toBe(packed.labels.width)
   expect(changed.bonds.top).toBe(changed.labels.top)
+  await demo.locator(`.reset-button`).click()
+  await expect(row.locator(`input`)).toBeChecked()
+
+  // A checkbox paired with a swatch still gets a reset. In a wide cell it follows
+  // the label, even when the row has room to stretch much farther.
+  await row.evaluate((label) => {
+    const swatch = document.createElement(`input`)
+    swatch.type = `color`
+    label.append(swatch)
+    label.style.cssText = `display:flex; grid-column:1/-1; align-items:center`
+    const text = label.querySelector(`span`)
+    if (!text) throw new Error(`missing checkbox label`)
+    label.append(text)
+  })
+  await row.locator(`input[type="checkbox"]`).uncheck()
+  const reset = row.locator(`.setting-reset-button`)
+  await expect(reset).toBeVisible()
+  const text = await box_of(row.locator(`span`))
+  const button = await box_of(reset)
+  const gap = button.x - text.x - text.width
+  expect(gap).toBeGreaterThanOrEqual(0)
+  expect(gap).toBeLessThan(button.width)
+})
+
+// Chromium rounds native log positions by 1.75 machine eps; allow 4, keeping real values exact
+test(`logarithmic NumberRangeInputs keep typed and dragged values in real units`, async ({
+  page,
+}) => {
+  await goto(page, `/settings`)
+  const pressure = {
+    number: page.getByRole(`spinbutton`, { name: `Pressure bar` }),
+    range: page.getByRole(`slider`, { name: `Pressure in bar` }),
+  }
+  const gain = {
+    number: page.getByRole(`spinbutton`, { name: `Gain` }),
+    range: page.getByRole(`slider`, { name: `Logarithmic gain` }),
+  }
+  await expect(gain.range).toHaveValue(`1`)
+  for (const { number, range } of [pressure, gain]) {
+    await number.fill(`2.5`)
+    await number.press(`Enter`)
+    await expect(range).toHaveAttribute(`aria-valuenow`, `2.5`)
+    const position = await range.evaluate(
+      (element: HTMLInputElement) => element.valueAsNumber,
+    )
+    expect(Math.abs(position - Math.log10(2.5))).toBeLessThanOrEqual(4 * Number.EPSILON)
+  }
+
+  // The former native spinner hit area must not add 1 in logarithmic mode.
+  const { width, height } = await box_of(gain.number)
+  await gain.number.click({ position: { x: width - 8, y: height / 4 } })
+  await expect(gain.number).toHaveValue(`2.5`)
+  const middle = await center_of(gain.range)
+  await page.mouse.move(middle.x, middle.y)
+  await page.mouse.down()
+  await expect(gain.range).toHaveValue(`0.6`)
+  await expect(gain.number).toHaveValue(`2.5`)
+  await page.mouse.up()
+  await expect(gain.number).toHaveValue(String(10 ** 0.6))
+})
+
+test(`NumberRangeInput sliders keep their panel's inset on the trailing side`, async ({
+  page,
+}) => {
+  await goto(page, `/settings`)
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 900 })
+    const insets = await page
+      .locator(`#number-range-input input[type="range"]`)
+      .evaluateAll((sliders) =>
+        sliders.map((slider) => {
+          const row = slider.parentElement
+          const panel = row?.parentElement
+          if (!row || !panel) throw new Error(`Missing NumberRangeInput row or panel`)
+          const panel_box = panel.getBoundingClientRect()
+          return {
+            left: row.getBoundingClientRect().left - panel_box.left,
+            right: panel_box.right - slider.getBoundingClientRect().right,
+          }
+        }),
+      )
+    expect(insets).toHaveLength(4)
+    for (const { left, right } of insets) expect(right).toBeGreaterThanOrEqual(left)
+  }
 })

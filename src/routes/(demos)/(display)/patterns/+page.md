@@ -94,8 +94,8 @@ The bar can sit inside `root`, as here: its own status text and controls are nev
   let closedby = $state<DialogProps[`closedby`]>(`any`)
 </script>
 
-<label
-  >Dismissal policy
+<label>
+  Dismissal policy
   <select bind:value={closedby}>
     <option value="any">Backdrop and Escape</option>
     <option value="closerequest">Escape only</option>

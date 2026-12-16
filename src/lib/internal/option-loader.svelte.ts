@@ -24,18 +24,13 @@ export function create_option_loader<T extends Option>(get: {
     )
     return () => clearTimeout(timer)
   })
-  // normalizes the function-or-config-object prop into one shape
-  const load_options_config = $derived.by(() => {
+  const config = $derived.by(() => {
     const load_options = get.config()
     if (!load_options) return null
     const load_config: LoadOptionsConfig<T> =
       typeof load_options === `function` ? { fetch: load_options } : load_options
-    return {
-      fetch: load_config.fetch,
-      debounce_ms: load_config.debounce_ms ?? 300,
-      batch_size: load_config.batch_size ?? 50,
-      should_fetch_on_open: load_config.on_open ?? true,
-    }
+    const { fetch, debounce_ms = 300, batch_size = 50, on_open = true } = load_config
+    return { fetch, debounce_ms, batch_size, on_open }
   })
 
   const loader = $state({
@@ -45,26 +40,29 @@ export function create_option_loader<T extends Option>(get: {
     debouncing: false,
     error: null as Error | null,
     get config() {
-      return load_options_config
+      return config
     },
-    // A → B → A still has to reload A after B cleared its results.
     get pending() {
       return loader.loading || loader.debouncing
     },
-    load: load_dynamic_options,
-    on_scroll: handle_options_scroll,
+    load,
+    on_scroll,
   })
   // undefined before the first dispatch this open, null once a query invalidates its batch
   let last_search: string | null | undefined
-  let load_request_id = 0 // monotonic counter to invalidate stale in-flight fetches
-  let load_abort_controller: AbortController | null = null
+  // the latest load; a newer one or a cancel replaces it, which marks it stale
+  let live_request: AbortController | null = null
   let previous_fetch: LoadOptionsConfig<T>[`fetch`] | undefined
   let auto_fill_count = 0
   const MAX_AUTO_FILL_ROUNDS = 20
 
+  // only in flight: a consumer may still be using the signal of a settled request
+  const abort_load = () => {
+    if (untrack(() => loader.loading)) live_request?.abort()
+  }
   function cancel_in_flight_load() {
-    load_request_id++
-    load_abort_controller?.abort()
+    abort_load()
+    live_request = null
     loader.loading = false
   }
   function reset_loaded_batch() {
@@ -75,10 +73,10 @@ export function create_option_loader<T extends Option>(get: {
   }
 
   // captures `search` at call time. reset=true bypasses the loading mutex so a new search
-  // can start mid-flight; request_id discards the stale result and the old fetch is aborted.
-  async function load_dynamic_options(reset: boolean) {
+  // can start mid-flight, aborting the old fetch and discarding its result.
+  async function load(reset: boolean) {
     if (
-      !load_options_config ||
+      !config ||
       // paginating from nothing repeats the first page and hands out offset 0, which the
       // documented cursor pattern reads as "reset"
       (!reset &&
@@ -87,13 +85,13 @@ export function create_option_loader<T extends Option>(get: {
       return
     if (reset) {
       auto_fill_count = 0
-      load_abort_controller?.abort()
+      abort_load()
     }
     const search = get.query()
     const offset = reset ? 0 : loader.options.length
-    const request_id = ++load_request_id
-    const abort_controller = new AbortController()
-    load_abort_controller = abort_controller
+    const request = new AbortController()
+    const is_live = () => live_request === request
+    live_request = request
     last_search = search
     loader.debouncing = false
     loader.loading = true
@@ -101,13 +99,13 @@ export function create_option_loader<T extends Option>(get: {
     // whether this batch moved the next offset; one that didn't would only repeat itself
     let advanced = false
     try {
-      const result = await load_options_config.fetch({
+      const result = await config.fetch({
         search,
         offset,
-        limit: load_options_config.batch_size,
-        signal: abort_controller.signal,
+        limit: config.batch_size,
+        signal: request.signal,
       })
-      if (request_id !== load_request_id) return // stale request, discard
+      if (!is_live()) return
       loader.options =
         reset || result.replace ? result.options : [...loader.options, ...result.options]
       // an empty page still reporting has_more leaves the offset where it was; a shorter
@@ -118,43 +116,32 @@ export function create_option_loader<T extends Option>(get: {
     } catch (error) {
       // a consumer forwarding `signal` rejects with a self-inflicted AbortError on cancel,
       // but one ignoring `signal` still reports real failures — so swallow aborts only
-      if (abort_controller.signal.aborted && (error as Error)?.name === `AbortError`) {
-        return
-      }
+      if (request.signal.aborted && (error as Error)?.name === `AbortError`) return
       console.error(`OptionList: load_options error:`, error)
       // a superseded request must not clobber the live request's state
-      if (request_id === load_request_id) loader.error = to_error(error)
+      if (is_live()) loader.error = to_error(error)
     } finally {
-      // only the active request may clear loading; a newer reset may have started meanwhile
-      if (request_id === load_request_id) {
-        loader.loading = false
-        load_abort_controller = null
-      }
+      if (is_live()) loader.loading = false
     }
     // auto-fill: a batch that doesn't overflow the dropdown yields no scrollbar, so onscroll
     // can never fire — keep loading until scrollable or done. A batch that didn't move the
     // offset stops it, since the next request would be identical (and an empty first batch
     // keeps offset=0 meaning "reset").
-    const live_list = () =>
-      request_id === load_request_id && get.open() ? get.element() : undefined
-    if (
-      !advanced ||
-      loader.error ||
-      !loader.has_more ||
-      auto_fill_count >= MAX_AUTO_FILL_ROUNDS ||
-      !live_list()
-    )
-      return
+    const can_fill =
+      advanced &&
+      !loader.error &&
+      loader.has_more &&
+      auto_fill_count < MAX_AUTO_FILL_ROUNDS
+    if (!can_fill || !is_live() || !get.open() || !get.element()) return
     await tick()
-    const list = live_list()
+    const list = is_live() && get.open() ? get.element() : undefined
     if (!list || list.clientHeight <= 0 || list.scrollHeight > list.clientHeight) return
     auto_fill_count++
-    void load_dynamic_options(false)
+    void load(false)
   }
 
   // Single effect handles initial load + search changes.
   $effect(() => {
-    const config = load_options_config
     const open = config && get.open()
     if (!open || config.fetch !== previous_fetch) {
       reset_loaded_batch()
@@ -165,8 +152,8 @@ export function create_option_loader<T extends Option>(get: {
 
     const search = get.query()
     const is_first_load = last_search === undefined
-    if (is_first_load && config.should_fetch_on_open) {
-      void load_dynamic_options(true)
+    if (is_first_load && config.on_open) {
+      void load(true)
       return undefined
     }
     if (search === last_search || (is_first_load && !search)) return undefined
@@ -176,10 +163,7 @@ export function create_option_loader<T extends Option>(get: {
       last_search = null
     }
     loader.debouncing = true
-    const debounce_timer = setTimeout(
-      () => void load_dynamic_options(true),
-      config.debounce_ms,
-    )
+    const debounce_timer = setTimeout(() => void load(true), config.debounce_ms)
     return () => {
       clearTimeout(debounce_timer)
       loader.debouncing = false
@@ -188,12 +172,12 @@ export function create_option_loader<T extends Option>(get: {
   // abort on unmount so callers forwarding `signal` can bail
   $effect(() => () => cancel_in_flight_load())
 
-  function handle_options_scroll(event: Event) {
+  function on_scroll(event: Event) {
     if (!(event.target instanceof HTMLElement)) return
+    if (!config || loader.loading || loader.error || !loader.has_more) return
     const { scrollTop, scrollHeight, clientHeight } = event.target
-    if (!load_options_config || loader.loading || loader.error || !loader.has_more) return
     auto_fill_count = 0
-    if (scrollHeight - scrollTop - clientHeight <= 100) void load_dynamic_options(false)
+    if (scrollHeight - scrollTop - clientHeight <= 100) void load(false)
   }
   return loader
 }

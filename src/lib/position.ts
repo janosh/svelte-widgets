@@ -81,15 +81,15 @@ export function compute_position(
 
   // `flip: false` pins the requested side, else least main-axis overflow wins. A named
   // placement stays first choice, a `flip` list queuing up behind it.
-  const explicit_order = Array.isArray(flip) ? flip : null
-  let candidates = explicit_order ?? FLIP_ORDER[requested]
-  if (flip === false) candidates = [requested]
-  else if (explicit_order && placement !== `auto`)
-    candidates = [requested, ...explicit_order.filter((side) => side !== requested)]
+  const fallbacks = Array.isArray(flip) ? flip : flip ? FLIP_ORDER[requested] : []
+  const candidates =
+    placement === `auto` && flip
+      ? fallbacks
+      : [requested, ...fallbacks.filter((side) => side !== requested)]
 
   // Plain `auto` breaks overflow ties above or below before beside (a tooltip beside a
   // trigger in a row of chips covers its neighbors), then on free space
-  const rank_by_space = flip !== false && placement === `auto` && !explicit_order
+  const rank_by_space = flip === true && placement === `auto`
   let chosen = requested
   let least_overflow = Infinity
   let greatest_space = -Infinity

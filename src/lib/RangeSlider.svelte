@@ -326,16 +326,18 @@
           aria-valuetext={format_value(values[thumb])}
           aria-orientation="horizontal"
           onfocus={() => (active = thumb)}
-          onkeydown={(event) => keydown(event, thumb)}><span class="knob"></span></button
+          onkeydown={(event) => keydown(event, thumb)}
         >
+          <span class="knob"></span>
+        </button>
       {/each}
     </div>
     {#if interior_ticks.length}
       <div class="ticks" aria-hidden="true">
         {#each interior_ticks as tick}
-          <span style:inset-inline-start={`${tick.position}%`}
-            >{format_value(tick.value)}</span
-          >
+          <span style:inset-inline-start={`${tick.position}%`}>
+            {format_value(tick.value)}
+          </span>
         {/each}
       </div>
     {/if}

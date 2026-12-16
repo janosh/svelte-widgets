@@ -2,7 +2,7 @@ import { DemoNav } from '#site'
 import CategoryOverview from '#site/CategoryOverview.svelte'
 import Home from '../../src/routes/+page.svelte'
 import { beforeEach, expect, test, vi } from 'vite-plus/test'
-import { app, render } from './index'
+import { app, doc_query, render } from './index'
 import {
   demo_labels,
   demo_nav_routes,
@@ -54,10 +54,9 @@ test(`home catalog exposes every main demo and resolves guide links under the ba
   expect(document.querySelector(`.catalog section > a`)?.textContent).toContain(
     `Markdown API`,
   )
-  expect(document.querySelector(`a[href="/docs/markdown"]`)).not.toBeNull()
-  expect(document.querySelector(`a[href="/docs/workbench"]`)).not.toBeNull()
-  expect(document.querySelector(`a[href="/docs/contributing"]`)).not.toBeNull()
-  expect(document.querySelector(`#home-languages`)).not.toBeNull()
+  for (const guide of [`markdown`, `workbench`, `contributing`])
+    doc_query(`a[href="${base}/${guide}"]`)
+  doc_query(`#home-languages`)
   expect(document.querySelector(`.getting-started pre > code`)?.textContent).toBe(
     `npm install svelte-widgets`,
   )
@@ -119,14 +118,8 @@ test(`DemoNav lists components while recipes remain in the complete searchable c
       ).toBe(true)
     }
   }
-  expect(
-    document.querySelector(
-      `.dropdown[data-href="/docs/inputs"] a[href="/docs/multiselect"]`,
-    ),
-  ).not.toBeNull()
-  expect(
-    document.querySelector(`.dropdown[data-href="/docs/navigation"] a[href="/docs/nav"]`),
-  ).not.toBeNull()
+  doc_query(`.dropdown[data-href="/docs/inputs"] a[href="/docs/multiselect"]`)
+  doc_query(`.dropdown[data-href="/docs/navigation"] a[href="/docs/nav"]`)
   expect(demo_labels).toMatchObject({
     '/attachments/tooltip': `tooltip`,
     '/attachments/dismiss-on-outside-press': `dismiss_on_outside_press`,

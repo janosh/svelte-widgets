@@ -1,12 +1,12 @@
 import { SettingsGroup } from '#lib'
-import { tick } from 'svelte'
+import { tick, type ComponentProps } from 'svelte'
 import { expect, test } from 'vite-plus/test'
-import { doc_query, raw_snippet, render } from './index'
+import { click, doc_query, raw_snippet, render } from './index'
 
-const children = raw_snippet(`<p>Controls</p>`)
+const children = raw_snippet(`<label>Gap <input type="number" /></label>`)
 
-test(`renders title, subtitle, children and details props`, () => {
-  render(SettingsGroup, {
+test(`renders title, subtitle, children and details props and binds open both ways`, async () => {
+  const props = $state<ComponentProps<typeof SettingsGroup>>({
     title: `Appearance`,
     subtitle: `3 settings`,
     open: true,
@@ -14,6 +14,7 @@ test(`renders title, subtitle, children and details props`, () => {
     class: `extra`,
     children,
   })
+  render(SettingsGroup, props)
   const group = doc_query<HTMLDetailsElement>(`details.settings-group.extra`)
   expect([
     group.open,
@@ -22,25 +23,17 @@ test(`renders title, subtitle, children and details props`, () => {
     doc_query(`summary .group-subtitle`).textContent,
     doc_query(`.group-body`).textContent,
     doc_query(`summary svg`).getAttribute(`aria-hidden`),
-  ]).toEqual([true, `appearance`, `Appearance`, `3 settings`, `Controls`, `true`])
-})
+  ]).toEqual([true, `appearance`, `Appearance`, `3 settings`, `Gap `, `true`])
 
-test(`binds open in both directions and omits unset subtitle`, async () => {
-  const props = $state({ title: `Camera`, open: false, children })
-  render(SettingsGroup, props)
-  const group = doc_query<HTMLDetailsElement>(`details.settings-group`)
-  expect(document.querySelector(`.group-subtitle`)).toBeNull()
-
-  doc_query(`summary`).click()
-  await tick()
-  expect(props.open).toBe(true)
-
+  props.subtitle = undefined
   props.open = false
   await tick()
+  expect(document.querySelector(`.group-subtitle`)).toBeNull()
   expect(group.open).toBe(false)
-})
 
-const controls = raw_snippet(`<label>Gap <input type="number" /></label>`)
+  await click(`summary`)
+  expect(props.open).toBe(true)
+})
 
 // both modes put the controls in a fieldset named by the title, so disabled covers them all
 test.each([true, false])(
@@ -52,7 +45,7 @@ test.each([true, false])(
       disabled: true,
       class: `caller`,
       style: `margin-top: 3px`,
-      children: controls,
+      children,
     })
     const root = doc_query(`.settings-group.caller`)
     expect([root.tagName, root.style.marginTop]).toEqual([

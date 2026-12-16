@@ -132,8 +132,10 @@ describe(`Tag`, () => {
     expect(content().textContent?.trim()).toBe(`custom`)
   })
 
+  const contrast = () => doc_query(`.tag`).style.getPropertyValue(`--tag-contrast-color`)
+
   // a fill gets readable text picked from its painted background; tints don't
-  test.each<[string, TagProps, string | undefined]>([
+  test.each<[string, TagProps, string]>([
     [`dark solid fill`, { variant: `solid`, color: `#1a1a2e` }, `white`],
     [`light solid fill`, { variant: `solid`, color: `#f7d154` }, `black`],
     [`active soft tag fills`, { color: `#1a1a2e`, active: true }, `white`],
@@ -142,11 +144,10 @@ describe(`Tag`, () => {
       { variant: `solid`, style: `--tag-color: #1a1a2e` },
       `white`,
     ],
-    [`soft tint keeps inherited text`, { color: `#1a1a2e` }, undefined],
-  ])(`%s sets --tag-contrast-color=%s`, (_desc, props, expected) => {
+    [`soft tint keeps inherited text`, { color: `#1a1a2e` }, ``],
+  ])(`%s sets --tag-contrast-color=%j`, (_desc, props, expected) => {
     render(Tag, { label: `x`, ...props })
-    const contrast = doc_query(`.tag`).style.getPropertyValue(`--tag-contrast-color`)
-    expect(contrast || undefined).toBe(expected)
+    expect(contrast()).toBe(expected)
   })
 
   test(`contrast is re-picked when the color, theme, variant or style changes`, async () => {
@@ -164,8 +165,6 @@ describe(`Tag`, () => {
       color: `var(--brand)`,
     })
     render(Tag, props)
-    const contrast = () =>
-      doc_query(`.tag`).style.getPropertyValue(`--tag-contrast-color`)
     expect(contrast()).toBe(`white`)
     apply_theme_mode(`dark`) // the same color prop now paints a light fill
     await next_task()

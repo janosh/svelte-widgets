@@ -34,7 +34,7 @@
     // Omit to reset every changed key through `on_reset_key`. Pass one only when reset has to
     // do more than restore values (clearing validation state, say).
     on_reset?: () => void
-    // Rows opt in with `data-key`; the caller restores or deletes the requested key.
+    // Keyed rows get reset buttons except for lone checkboxes. Section reset covers both.
     on_reset_key?: (key: string) => void
   } = $props()
 
@@ -66,12 +66,11 @@
     else for (const key of changed_keys.slice()) reset_key(key)
     await tick()
     if (focused && !focused.isConnected && section_element) {
-      const target =
-        section_element.querySelector<HTMLElement>(
-          `input:not(:disabled), select:not(:disabled), textarea:not(:disabled), button:not(:disabled), [tabindex="0"]`,
-        ) ?? section_element
-      if (target === section_element) target.tabIndex = -1
-      target.focus()
+      const control = section_element.querySelector<HTMLElement>(
+        `:is(input, select, textarea, button):not(:disabled), [tabindex="0"]`,
+      )
+      if (!control) section_element.tabIndex = -1
+      ;(control ?? section_element).focus()
     }
   })
 
@@ -142,8 +141,9 @@
       return text.replaceAll(/\s+/gu, ` `).trim()
     }
 
-    const sync_labeled_controls = (row: HTMLElement, label: string): void => {
-      for (const control of owned_controls(row, `input, select, textarea`)) {
+    const sync_labeled_controls = (controls: HTMLElement[], label: string): void => {
+      for (const control of controls) {
+        if (control instanceof HTMLButtonElement) continue
         const marker = control.getAttribute(AUTO_LABEL_ATTR)
         // Preserve author-set names that differ from the recorded generated label.
         if (control.getAttribute(`aria-label`) !== marker) {
@@ -164,17 +164,25 @@
       if (!key) return
       enhanced_rows.add(row)
       const label = label_text(row)
-      sync_labeled_controls(row, row instanceof HTMLLabelElement ? label : ``)
+      const controls = owned_controls(
+        row,
+        `input, select, textarea, button:not(.setting-reset-button)`,
+      )
+      sync_labeled_controls(controls, row instanceof HTMLLabelElement ? label : ``)
 
       // Reserve the gutter before the value changes, including during keyboard edits.
-      const resettable = Boolean(on_reset_key)
+      // One click already undoes a checkbox. A checkbox paired with a swatch or
+      // another control still needs a way to restore the whole row.
+      const lone_checkbox =
+        controls.length === 1 && controls[0].matches(`input[type="checkbox"]`)
+      const resettable = Boolean(on_reset_key) && !lone_checkbox
       row.classList.toggle(`setting-resettable`, resettable)
       if (!resettable || !changed_keys.includes(key)) remove_reset_button(row)
       else {
         let reset_button = row.querySelector<HTMLButtonElement>(RESET_SELECTOR)
         if (!reset_button) {
           reset_button = document.createElement(`button`)
-          reset_button.setAttribute(`type`, `button`)
+          reset_button.type = `button`
           reset_button.className = `setting-reset-button`
           reset_button.innerHTML = `<svg viewBox="${Reset.viewBox}" width="1em" height="1em" fill="currentColor" aria-hidden="true"><path d="${Reset.d}" /></svg>`
           // Resolve the key at click time so a row that changes data-key needs no rewiring
@@ -209,7 +217,7 @@
 
     const stop_observing = observe_subtree(
       section,
-      [`data-key`, `data-label`],
+      [`data-key`, `data-label`, `type`],
       refresh,
       true,
     )
@@ -290,10 +298,16 @@
     box-sizing: border-box;
     padding-inline-end: 1.6em;
   }
+  /* A compact toggle with a swatch can occupy a wide grid cell. Keep its reset
+     next to the content and let the label shrink in a narrow cell. */
+  section :global(label.setting-resettable:has(> input[type='checkbox'])) {
+    inline-size: fit-content;
+    max-inline-size: 100%;
+  }
   section :global(.setting-reset-button) {
     position: absolute;
     top: 50%;
-    right: 1pt;
+    inset-inline-end: 1pt;
     translate: 0 -50%;
     display: grid;
     place-items: center;
@@ -368,17 +382,15 @@
       padding: 0;
     }
   }
-  /* A label and a lone checkbox (bare or alone in a wrapper element) need no full row: runs of
-     them pack into columns, box first. A reset button keeps a row packed so toggling doesn't
-     move it. :where() keeps this at the row rule's specificity, so callers can unpack a row as
-     easily as restyle it. */
+  /* A label and a lone checkbox (bare or alone in a wrapper element) pack into columns,
+     box first. :where() keeps this at the row rule's specificity. */
   section.grid
     > :global(
       :is(label, .setting):where(
         :has(
-          > input[type='checkbox']:nth-child(2),
-          > :nth-child(2) > input[type='checkbox']:only-child
-        ):not(:has(> :nth-child(n + 3):not(.setting-reset-button)))
+          > input[type='checkbox']:nth-child(2):last-child,
+          > :nth-child(2):last-child > input[type='checkbox']:only-child
+        )
       )
     ) {
     grid-column: auto;

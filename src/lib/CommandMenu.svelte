@@ -428,9 +428,9 @@ caller's option snippet too -->
           {#each page_stack as page, idx (page.id)}
             <li>
               {#if idx < page_stack.length - 1}
-                <button type="button" onclick={() => go_to(page_stack.slice(0, idx + 1))}
-                  >{page.label}</button
-                >
+                <button type="button" onclick={() => go_to(page_stack.slice(0, idx + 1))}>
+                  {page.label}
+                </button>
               {:else}<span aria-current="page">{page.label}</span>{/if}
             </li>
           {/each}

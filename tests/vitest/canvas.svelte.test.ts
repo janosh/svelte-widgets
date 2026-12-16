@@ -1,7 +1,7 @@
 import { create_canvas_surface } from '#lib/canvas.svelte.ts'
 import { flushSync } from 'svelte'
 import { beforeEach, expect, onTestFinished, test, vi } from 'vite-plus/test'
-import { resize_observers, stub_resize_observer } from './index'
+import { create_element, resize_observers, stub_resize_observer } from './index'
 
 const frames = new Map<number, FrameRequestCallback>()
 const { created: observers } = resize_observers
@@ -10,8 +10,6 @@ const media_queries: EventTarget[] = []
 beforeEach(() => {
   frames.clear()
   media_queries.length = 0
-  // registered first, so it runs after each test's surface cleanup
-  onTestFinished(() => void vi.unstubAllGlobals())
   let next_frame = 0
   vi.stubGlobal(`devicePixelRatio`, 1)
   vi.stubGlobal(`requestAnimationFrame`, (callback: FrameRequestCallback) => {
@@ -62,13 +60,11 @@ const expect_drawn_once = (pairs: [Layer, ReturnType<typeof vi.fn>][]) => {
     })
 }
 const setup = (width = 400, height = 300, padding = ``) => {
-  const parent = document.createElement(`div`)
-  parent.style.padding = padding
+  const parent = create_element(`div`, { padding })
   Object.defineProperties(parent, {
     clientWidth: { value: width, configurable: true },
     clientHeight: { value: height, configurable: true },
   })
-  document.body.append(parent)
   const base = make_canvas(parent)
   const overlay = make_canvas(parent)
   base.canvas.style.boxSizing = `border-box`

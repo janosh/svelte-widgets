@@ -117,40 +117,34 @@ const is_expired = (toast: ToastItem<string>, now_ms: number): boolean =>
 const queued_toasts = <Priority extends string>(queue: ToastQueue<Priority>) =>
   queue.active_toast ? [queue.active_toast, ...queue.pending] : queue.pending
 
-// Bank the unspent visibility budget: a toast pushed back into the queue was not read,
-// so its clock stops until it is on screen again.
-const pause_visibility_timeout = <Priority extends string>(
+// A visible-only budget beats a wall-clock deadline (see ToastRequest.visible_duration_ms), so
+// a toast with one only counts down while on screen: it takes whatever deadline the queue sets.
+const set_budget_deadline = <Priority extends string>(
   toast: ToastItem<Priority>,
-  now_ms: number,
+  expires_at_ms: number | null,
 ): ToastItem<Priority> =>
-  toast.visible_duration_ms === undefined
+  toast.visible_duration_ms === undefined || toast.expires_at_ms === expires_at_ms
     ? toast
-    : {
-        ...toast,
-        expires_at_ms: null,
-        visible_duration_ms:
-          toast.expires_at_ms === null
-            ? toast.visible_duration_ms
-            : Math.max(0, toast.expires_at_ms - now_ms),
-      }
-
-// A budget beats a deadline (see ToastRequest.visible_duration_ms), so a queued toast with
-// both stops its wall clock. The budget stays untouched: nothing was spent yet, and banking
-// would mistake the caller's deadline for one this queue derived.
-const drop_unseen_deadline = <Priority extends string>(
-  toast: ToastItem<Priority>,
-): ToastItem<Priority> =>
-  toast.visible_duration_ms === undefined || toast.expires_at_ms === null
-    ? toast
-    : { ...toast, expires_at_ms: null }
+    : { ...toast, expires_at_ms }
 
 const start_visibility_timeout = <Priority extends string>(
   toast: ToastItem<Priority>,
   now_ms: number,
+) => set_budget_deadline(toast, now_ms + (toast.visible_duration_ms ?? 0))
+
+// Bank the unspent budget: a toast pushed back into the queue was not read, so its clock
+// stops until it is on screen again.
+const pause_visibility_timeout = <Priority extends string>(
+  toast: ToastItem<Priority>,
+  now_ms: number,
 ): ToastItem<Priority> =>
-  toast.visible_duration_ms === undefined
+  toast.visible_duration_ms === undefined || toast.expires_at_ms === null
     ? toast
-    : { ...toast, expires_at_ms: now_ms + toast.visible_duration_ms }
+    : {
+        ...toast,
+        expires_at_ms: null,
+        visible_duration_ms: Math.max(0, toast.expires_at_ms - now_ms),
+      }
 
 const rebalance_queue = <Priority extends string>(
   queue: ToastQueue<Priority>,
@@ -163,15 +157,16 @@ const rebalance_queue = <Priority extends string>(
     rank(right) - rank(left) ||
     left.created_at_ms - right.created_at_ms ||
     left.seq - right.seq
-  const pending = queue.pending.map(drop_unseen_deadline)
+  // nothing spent yet, so the budget stays whole: banking would mistake the caller's deadline
+  // for one this queue derived
+  const pending = queue.pending.map((toast) => set_budget_deadline(toast, null))
   pending.sort(highest_first)
-  if (!active_toast) {
-    const promoted = pending.shift()
-    active_toast = promoted ? start_visibility_timeout(promoted, now_ms) : null
-  } else if (pending[0] && rank(pending[0]) > rank(active_toast)) {
+  if (pending[0] && (!active_toast || rank(pending[0]) > rank(active_toast))) {
     const [next_up] = pending.splice(0, 1)
-    pending.push(pause_visibility_timeout(active_toast, now_ms))
-    pending.sort(highest_first)
+    if (active_toast) {
+      pending.push(pause_visibility_timeout(active_toast, now_ms))
+      pending.sort(highest_first)
+    }
     active_toast = start_visibility_timeout(next_up, now_ms)
   }
 
@@ -306,7 +301,7 @@ export const enqueue_toast = <Priority extends string>(
           on_close: request.on_close ?? carried.on_close,
         }
     let transition: ToastQueueTransition<Priority>
-    if (is_expired(drop_unseen_deadline(updated), now_ms)) {
+    if (is_expired(set_budget_deadline(updated, null), now_ms)) {
       const [without_existing] = remove_toast(queue, existing.id, now_ms)
       transition = {
         queue: without_existing,
@@ -340,7 +335,7 @@ export const enqueue_toast = <Priority extends string>(
   }
   const next_id = queue.next_id + 1
   const transition: ToastQueueTransition<Priority> = is_expired(
-    drop_unseen_deadline(toast),
+    set_budget_deadline(toast, null),
     now_ms,
   )
     ? { queue: { ...queue, next_id }, effects: [{ reason: `timeout`, toast }] }
@@ -481,10 +476,7 @@ export class ToastStore<Priority extends string = ToastPriority> {
   // reading it or reaching for its button. Only the visible toast has a running clock.
   pause(): void {
     const { active_toast } = this.#queue
-    // a null deadline means already paused, or never counting in the first place; an
-    // absolute deadline has no budget to bank and comes back unchanged
-    if (active_toast && active_toast.expires_at_ms !== null)
-      this.#set_active(pause_visibility_timeout(active_toast, Date.now()))
+    if (active_toast) this.#set_active(pause_visibility_timeout(active_toast, Date.now()))
   }
 
   resume(): void {

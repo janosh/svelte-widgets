@@ -1,12 +1,13 @@
 import { expect, test } from '@playwright/test'
 import { box_of, goto } from './helpers'
 
+test.beforeEach(({ page }) => goto(page, `/table`))
+
 // An angled label leans over the ordinary header after it, which paints later at the same
 // level: the label must stay on top there, visible and clickable along its length
 test(`an angled header label stays on top over the next ordinary header`, async ({
   page,
 }) => {
-  await goto(page, `/table`)
   const demo = page.locator(`#data-table-angled`)
   await expect(demo.locator(`.angled-label`)).toHaveCount(2)
   // elementFromPoint only sees the viewport
@@ -39,9 +40,8 @@ test(`an angled header label stays on top over the next ordinary header`, async 
 test(`a selected row keeps its height and pinned cells show its edges and tint`, async ({
   page,
 }) => {
-  await goto(page, `/table`)
   const rows = page.locator(`#data-table tbody tr`)
-  const height = async (idx: number) => (await rows.nth(idx).boundingBox())?.height
+  const height = async (idx: number) => (await box_of(rows.nth(idx))).height
   const unselected_height = await height(1)
   for (const idx of [0, 1]) await rows.nth(idx).locator(`td.select-col input`).check()
   await expect(rows.nth(1)).toHaveClass(/\bselected\b/)
@@ -63,7 +63,6 @@ test(`a selected row keeps its height and pinned cells show its edges and tint`,
 test(`striped rows keep column colors and reach pinned cells under the hover wash`, async ({
   page,
 }) => {
-  await goto(page, `/table`)
   const demo = page.locator(`#data-table`)
   // an opaque stripe, the case that would hide column color fills painted beneath it
   await demo.evaluate((el: HTMLElement) =>
@@ -103,7 +102,6 @@ test(`striped rows keep column colors and reach pinned cells under the hover was
 test(`a large table scrolls in a bounded box rendering the rows in view`, async ({
   page,
 }) => {
-  await goto(page, `/table`)
   const scroller = page.locator(`#data-table-large .table-scroll`)
   const rendered = scroller.locator(`tbody tr:not(.virtual-spacer)`)
   await expect(rendered).toHaveCount(60)

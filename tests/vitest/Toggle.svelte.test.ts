@@ -20,29 +20,19 @@ describe(`Toggle`, () => {
     return () => [get_input().checked, props.checked]
   }
 
-  test(`toggles on click`, () => {
-    const state = mount_bindable_toggle(true)
-    expect(state()).toEqual([true, true])
-
-    get_input().click()
-    expect(state()).toEqual([false, false])
-
-    get_input().click()
-    expect(state()).toEqual([true, true])
-  })
-
   test(`Enter toggles, fires change, prevents default and runs onkeydown first`, () => {
     const call_order: string[] = []
     const onchange = vi.fn()
     const onkeydown = vi.fn(() => call_order.push(`onkeydown`))
-    const state = mount_bindable_toggle(false, {
+    const state = mount_bindable_toggle(true, {
       onkeydown,
       input_props: { onchange, onclick: () => call_order.push(`click`) },
     })
 
+    expect(state()).toEqual([true, true])
     const event = keydown(`Enter`)
 
-    expect(state()).toEqual([true, true])
+    expect(state()).toEqual([false, false])
     expect(onchange).toHaveBeenCalledWith(expect.any(Event))
     expect(event.defaultPrevented).toBe(true)
     expect(onkeydown).toHaveBeenCalledWith(expect.any(KeyboardEvent))
@@ -50,7 +40,7 @@ describe(`Toggle`, () => {
     expect(call_order).toEqual([`onkeydown`, `click`])
 
     keydown(`Enter`)
-    expect(state()).toEqual([false, false])
+    expect(state()).toEqual([true, true])
     expect(onchange).toHaveBeenCalledTimes(2)
   })
 

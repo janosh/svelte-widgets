@@ -1,6 +1,8 @@
 <script lang="ts" generics="Item">
   import { untrack, type Snippet } from 'svelte'
   import type { HTMLAttributes } from 'svelte/elements'
+  import { observe_resize } from './attachments/shared'
+  import { clamp } from './utils'
   import { reveal_scroll, virtual_window } from './virtual'
 
   let {
@@ -54,7 +56,7 @@
     if (!element) return
     const spacer = element.firstElementChild
     if (spacer instanceof HTMLElement) spacer.style.height = `${total_height}px`
-    element.scrollTop = Math.max(0, Math.min(top, total_height - viewport))
+    element.scrollTop = clamp(top, 0, total_height - viewport)
     scroll_top = element.scrollTop
   }
 
@@ -66,12 +68,9 @@
   })
 
   const observe = (node: HTMLDivElement): (() => void) => {
-    const observer = new ResizeObserver(() => {
-      viewport = node.clientHeight
-    })
-    viewport = node.clientHeight
-    observer.observe(node)
-    return () => observer.disconnect()
+    const measure = () => (viewport = node.clientHeight)
+    measure()
+    return observe_resize([node], measure)
   }
 
   // Bring an item into view without rendering the intervening rows.
@@ -79,7 +78,7 @@
     if (!Number.isInteger(idx))
       throw new TypeError(`VirtualList requires an integer index; got ${idx}`)
     if (!element || !items.length) return
-    const top = Math.max(0, Math.min(items.length - 1, idx)) * item_size
+    const top = clamp(idx, 0, items.length - 1) * item_size
     set_scroll(reveal_scroll(top, item_size, viewport, element.scrollTop))
   }
 </script>

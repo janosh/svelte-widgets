@@ -102,22 +102,6 @@ describe(`sortable`, () => {
       (row) => row.children[col_idx].textContent,
     )
 
-  it(`sorts ascending then descending on repeated clicks`, () => {
-    const table = create_table()
-    attach_sortable(table)
-    const [planet_header] = headers_of(table)
-
-    click(planet_header)
-    expect(column_values(table)).toEqual([`Earth`, `Jupiter`, `Mars`])
-    click(planet_header)
-    expect(column_values(table)).toEqual([`Mars`, `Jupiter`, `Earth`])
-
-    // sort keys must refresh after cell edits between clicks
-    table.rows[1].cells[0].textContent = `Venus`
-    click(planet_header)
-    expect(column_values(table)).toEqual([`Earth`, `Jupiter`, `Venus`])
-  })
-
   it(`sorts from the keyboard and restores header a11y attributes`, () => {
     const table = create_table()
     const [first, second] = headers_of(table)
@@ -177,26 +161,32 @@ describe(`sortable`, () => {
   })
 
   // direction is styled through aria-sort, the highlight through --sortable-sorted-bg
-  it(`marks the sorted header, resetting other columns`, () => {
+  it(`sorts by the clicked header, toggling its direction and custom arrow`, () => {
     const table = create_table()
-    attach_sortable(table)
+    attach_sortable(table, { arrows: { asc: `▲`, desc: `▼` } })
     const [h1, h2] = headers_of(table)
     const sorted_bg = `var(--sortable-sorted-bg, rgba(255, 255, 255, 0.1))`
     const state = (header: HTMLElement) => [
+      header.textContent,
       header.getAttribute(`aria-sort`),
       header.style.backgroundColor,
     ]
 
     click(h1)
-    expect(state(h1)).toEqual([`ascending`, sorted_bg])
+    expect(column_values(table)).toEqual([`Earth`, `Jupiter`, `Mars`])
+    expect(state(h1)).toEqual([`Planet ▲`, `ascending`, sorted_bg])
     click(h1)
-    expect(state(h1)).toEqual([`descending`, sorted_bg])
+    expect(column_values(table)).toEqual([`Mars`, `Jupiter`, `Earth`])
+    expect(state(h1)).toEqual([`Planet ▼`, `descending`, sorted_bg])
+    // sort keys must refresh after cell edits between clicks
+    table.rows[1].cells[0].textContent = `Venus`
+    click(h1)
+    expect(column_values(table)).toEqual([`Earth`, `Jupiter`, `Venus`])
 
     click(h2)
-    expect(h1.textContent).not.toContain(`↑`)
-    expect(state(h1)).toEqual([null, ``]) // the highlight resets too, not just aria-sort
+    expect(state(h1)).toEqual([`Planet`, null, ``])
     expect(h1.style.cursor).toBe(`pointer`) // reset must not strip the pointer cursor
-    expect(state(h2)).toEqual([`ascending`, sorted_bg])
+    expect(state(h2)).toEqual([`Moons ▲`, `ascending`, sorted_bg])
   })
 
   it(`handles an empty table body and a custom header_selector`, () => {
@@ -213,16 +203,6 @@ describe(`sortable`, () => {
     click(sortable_header)
     expect(sortable_header.textContent).toBe(`A ↑`)
     expect(sortable_header.getAttribute(`aria-sort`)).toBe(`ascending`)
-  })
-
-  it(`appends custom arrows`, () => {
-    const table = create_table()
-    attach_sortable(table, { arrows: { asc: `▲`, desc: `▼` } })
-    const [header] = headers_of(table)
-    click(header)
-    expect(header.textContent).toBe(`Planet ▲`)
-    click(header)
-    expect(header.textContent).toBe(`Planet ▼`)
   })
 
   const one_column = (...cells: string[]) =>
@@ -324,18 +304,13 @@ describe(`sortable`, () => {
   // a same-origin iframe's rows are another realm's HTMLTableRowElement: stubbing this
   // realm's class makes every row foreign, as they are to an iframe-unaware instanceof
   it(`sorts rows that aren't this realm's HTMLTableRowElement by their own column`, () => {
-    vi.stubGlobal(
-      `HTMLTableRowElement`,
-      class ForeignRow {
-        readonly foreign = true
-      },
-    )
+    vi.stubGlobal(`HTMLTableRowElement`, HTMLCanvasElement)
     onTestFinished(() => {
       vi.unstubAllGlobals()
     })
     const table = create_table(header_rowspan)
     attach_sortable(table)
-    click(headers_of(table).at(-1) as HTMLTableCellElement)
+    click(headers_of(table)[3]) // Max
     expect(column_values(table)).toEqual([`Bob`, `Cy`, `Ann`])
   })
 

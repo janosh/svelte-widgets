@@ -51,11 +51,6 @@ const candidate_tab_index = (element: Element) =>
 const candidate_order = (element: Element) =>
   candidate_tab_index(element) || Number.MAX_SAFE_INTEGER
 
-const is_tab_candidate = (element: Element): element is HTMLElement | SVGElement =>
-  focusable(element) !== null &&
-  candidate_tab_index(element) >= 0 &&
-  is_focus_available(element)
-
 const is_named_radio = (element: Element): element is HTMLInputElement =>
   element instanceof HTMLInputElement && element.type === `radio` && Boolean(element.name)
 
@@ -71,8 +66,10 @@ const collect_tab_candidates = (
   }
 }
 
-// Covers light DOM and open shadow roots; closed roots are necessarily opaque.
-const get_tab_candidates = (roots: Element[]): (HTMLElement | SVGElement)[] => {
+// Tab order over light DOM and open shadow roots; closed roots are necessarily opaque.
+// Hidden and disabled elements are still listed: availability reads styles, so callers test
+// only the few candidates they reach.
+const get_tab_candidates = (roots: Element[]): Element[] => {
   const candidate_set = new Set<Element>()
   for (const root of roots) collect_tab_candidates(root, candidate_set)
   const candidates = [...candidate_set]
@@ -88,15 +85,15 @@ const get_tab_candidates = (roots: Element[]): (HTMLElement | SVGElement)[] => {
     if (!names) checked_radios.set(group, (names = new Map()))
     if (!names.has(element.name)) names.set(element.name, element)
   }
-  const tabbable = candidates.filter((element): element is HTMLElement | SVGElement => {
-    if (is_named_radio(element)) {
+  return candidates
+    .filter((element) => {
+      // not `< 0`: an unparsable tabindex reads NaN and takes no focus either
+      if (!focusable(element) || !(candidate_tab_index(element) >= 0)) return false
+      if (!is_named_radio(element)) return true
       const checked_peer = checked_radios.get(group_of(element))?.get(element.name)
-      if (checked_peer && checked_peer !== element) return false
-    }
-    return is_tab_candidate(element)
-  })
-  tabbable.sort((left, right) => candidate_order(left) - candidate_order(right))
-  return tabbable
+      return !checked_peer || checked_peer === element
+    })
+    .toSorted((left, right) => candidate_order(left) - candidate_order(right))
 }
 
 // Keep Tab inside a surface and hand focus back when it closes.
@@ -124,7 +121,7 @@ export const focus_trap =
           : root) ?? node
     // `root` narrows Tab order, but the whole node stays inside the trap. Recollected per
     // keystroke: menus grow, filter and disable items while open.
-    const tabbables = () => get_tab_candidates([resolve_root(), ...extra_containers])
+    const tab_candidates = () => get_tab_candidates([resolve_root(), ...extra_containers])
     const is_inside = (target: unknown): target is Element =>
       target instanceof Element && containers.some((el) => composed_contains(el, target))
     const holds_focus = () => containers.some(focus_within)
@@ -147,7 +144,7 @@ export const focus_trap =
         [is_inside(last_inside) ? last_inside : null, requested].find(
           (element) => element?.isConnected && is_focus_available(element),
         ) ??
-        tabbables()[0] ??
+        tab_candidates().find(is_focus_available) ??
         root_el
       if (target === root_el && !root_el.hasAttribute(`tabindex`)) {
         root_el.setAttribute(`tabindex`, `-1`)
@@ -194,18 +191,16 @@ export const focus_trap =
     const on_tab = (event: KeyboardEvent) => {
       // A document-wide trap must ignore Tab until focus has entered it.
       if (!holds_focus()) return false
-      const items = tabbables()
       event.preventDefault() // even with nothing to focus, Tab must not leave
-      if (items.length === 0) return true
-      const step = event.shiftKey ? -1 : 1
+      const candidates = tab_candidates()
+      if (event.shiftKey) candidates.reverse()
       const active = deep_active_element()
-      // findIndex keeps the SVG candidate type compatible: indexOf won't take an Element | null
-      // oxlint-disable-next-line prefer-array-index-of
-      const idx = items.findIndex((item) => item === active)
-      // Focus on the container enters at the edge Tab would reach first.
-      const edge = event.shiftKey ? items.at(-1) : items[0]
-      const next = idx === -1 ? edge : items[(idx + step + items.length) % items.length]
-      next?.focus()
+      // Focus on the container, or on an element Tab cannot reach, enters at the edge
+      const position =
+        active && is_focus_available(active) ? candidates.indexOf(active) : -1
+      const ahead = candidates.slice(position + 1)
+      const wrapped = candidates.slice(0, position + 1)
+      focusable([...ahead, ...wrapped].find(is_focus_available))?.focus()
       return true
     }
 

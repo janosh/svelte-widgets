@@ -1,5 +1,6 @@
 // Shared heading text, Markdown IDs, and opt-in dynamic DOM enhancement.
 import { decodeHTML } from 'entities/decode'
+import { reserve_heading_id } from './internal/heading-ids.ts'
 import {
   mask_svelte_expressions,
   strip_svelte_expressions,
@@ -12,6 +13,7 @@ const markup_regex = new RegExp(
   String.raw`<!--[^]*?-->|<\/?[A-Za-z][^\s/>]*(?<attrs>${heading_attrs})>`,
   `gu`,
 )
+const attribute_regex = new RegExp(HTML_ATTR_SRC, `g`)
 const html_string_expression_regex = /\{@html\s+(?<json>"(?:\\.|[^"\\])*")\s*\}/gu
 const tex_annotation_regex =
   /<annotation\b[^>]*encoding="application\/x-tex"[^>]*>(?<tex>[\s\S]*?)<\/annotation>/iu
@@ -55,25 +57,52 @@ export const slugify_heading = (text: string): string =>
     .replaceAll(/[^\p{L}\p{M}\p{N}_]+/gu, `-`)
     .replaceAll(/^-|-$/gu, ``) // trim leading/trailing dashes
 
-// Ids already in the document, for `unique_heading_id` to avoid. Lazy and memoized: the
-// scan is expensive and only needed when a heading actually lacks an id.
-const document_used_ids = (): (() => Set<string>) => {
-  let used_ids: Set<string> | undefined
-  return () =>
-    (used_ids ??= new Set(
-      Array.from(document.querySelectorAll<HTMLElement>(`[id]`), ({ id }) => id),
-    ))
-}
+const id_cursors = new WeakMap<
+  Set<string>,
+  {
+    tail: SetIterator<string>
+    size: number
+    suffixes: Map<string, number>
+  }
+>()
 
-// Allocates and reserves an id in one step. Every heading-id producer shares this `-1`,
-// `-2`, ... collision policy, including collisions with already suffixed slugs.
+// Reserve the first free id, including holes left by earlier deletions.
 export function unique_heading_id(base_id: string, used_ids: Set<string>): string {
   const base = base_id || `section`
-  let id = base
-  let suffix = 1
-  while (used_ids.has(id)) id = `${base}-${suffix++}`
-  used_ids.add(id)
-  return id
+  if (!used_ids.has(base)) {
+    used_ids.add(base)
+    return base
+  }
+  // Only a native Set can undo a tentative insertion without notifying observers.
+  if (
+    used_ids.add !== Set.prototype.add ||
+    used_ids.delete !== Set.prototype.delete ||
+    used_ids.values !== Set.prototype.values
+  )
+    return reserve_heading_id(base, used_ids)
+
+  let cursor = id_cursors.get(used_ids)
+  if (!cursor) {
+    // Avoid walking a large pre-filled set for a single collision.
+    if (!used_ids.has(`${base}-1`)) return reserve_heading_id(base, used_ids)
+    cursor = { tail: used_ids.values(), size: 0, suffixes: new Map() }
+    id_cursors.set(used_ids, cursor)
+  }
+  const id = reserve_heading_id(base, used_ids, cursor.suffixes)
+  // Set iterators see later insertions until exhausted. Stop at our new id, the
+  // last entry, so the next call sees only additions since this one. Counting
+  // those catches a deletion even if another insertion kept the size unchanged.
+  let expected = cursor.size
+  for (const added of cursor.tail) {
+    expected++
+    if (added === id) break
+  }
+  cursor.size = used_ids.size
+  if (expected === used_ids.size) return id
+
+  id_cursors.delete(used_ids)
+  used_ids.delete(id)
+  return reserve_heading_id(base, used_ids)
 }
 
 const link_svg = `<svg width="16" height="16" viewBox="0 0 16 16" aria-label="Link to heading" role="img"><path d="M7.775 3.275a.75.75 0 0 0 1.06 1.06l1.25-1.25a2 2 0 1 1 2.83 2.83l-2.5 2.5a2 2 0 0 1-2.83 0 .75.75 0 0 0-1.06 1.06 3.5 3.5 0 0 0 4.95 0l2.5-2.5a3.5 3.5 0 0 0-4.95-4.95l-1.25 1.25zm-4.69 9.64a2 2 0 0 1 0-2.83l2.5-2.5a2 2 0 0 1 2.83 0 .75.75 0 0 0 1.06-1.06 3.5 3.5 0 0 0-4.95 0l-2.5 2.5a3.5 3.5 0 0 0 4.95 4.95l1.25-1.25a.75.75 0 0 0-1.06-1.06l-1.25 1.25a2 2 0 0 1-2.83 0z" fill="currentColor"/></svg>`
@@ -99,7 +128,7 @@ export const has_heading_anchor = (inner: string, svelte = true): boolean =>
   [...(svelte ? mask_svelte_expressions(inner) : inner).matchAll(markup_regex)].some(
     (match) =>
       /^<a[\s>]/iu.test(match[0]) &&
-      [...(match.groups?.attrs ?? ``).matchAll(new RegExp(HTML_ATTR_SRC, `g`))].some(
+      [...(match.groups?.attrs ?? ``).matchAll(attribute_regex)].some(
         ([, name, double, single, unquoted]) =>
           name.toLowerCase() === `aria-hidden` &&
           (double ?? single ?? unquoted) === `true`,
@@ -113,33 +142,6 @@ export interface HeadingAnchorsOptions {
   // Assigned via innerHTML, so pass trusted content only; sanitize untrusted input first,
   // e.g. new DOMParser().parseFromString(svg, 'image/svg+xml').documentElement
   icon_svg?: string
-}
-
-function add_anchor_to_heading(
-  heading: Element,
-  get_used_ids: () => Set<string>,
-  icon_svg: string,
-): void {
-  if (
-    heading.closest(`a, button`) ||
-    heading.getAttribute(`data-heading-anchor`) === `false`
-  )
-    return
-  const existing_anchor =
-    heading.querySelector<HTMLAnchorElement>(`a[aria-hidden="true"]`)
-  if (existing_anchor && !existing_anchor.hasAttribute(`data-heading-anchor`)) return
-  if (!heading.id) {
-    // fall back to the text content, for dynamic headings
-    const text = [...heading.childNodes]
-      .filter((child) => child !== existing_anchor)
-      .map((child) => child.textContent ?? ``)
-      .join(``)
-    const base_id = slugify_heading(text.trim())
-    if (!base_id) return
-    heading.id = unique_heading_id(base_id, get_used_ids())
-  }
-  if (existing_anchor) existing_anchor.href = fragment_href(heading.id)
-  else heading.insertAdjacentHTML(`beforeend`, heading_anchor_html(heading.id, icon_svg))
 }
 
 const is_heading = (element: Element): boolean => /^H[1-6]$/u.test(element.tagName)
@@ -173,14 +175,40 @@ export const heading_anchors =
     const { selector } = options
     const icon_svg = options.icon_svg ?? link_svg
     const add_anchors = () => {
-      const get_used_ids = document_used_ids()
+      // ids already in the document, collected only once a heading lacks one
+      let used_ids: Set<string> | undefined
+      const next_suffixes = new Map<string, number>()
       const headings = selector
         ? node.querySelectorAll(selector)
         : [...node.children].flatMap((child) =>
             [child, ...child.children].filter(is_heading),
           )
-      for (const heading of headings)
-        add_anchor_to_heading(heading, get_used_ids, icon_svg)
+      for (const heading of headings) {
+        if (
+          heading.closest(`a, button`) ||
+          heading.getAttribute(`data-heading-anchor`) === `false`
+        )
+          continue
+        const anchor = heading.querySelector<HTMLAnchorElement>(`a[aria-hidden="true"]`)
+        if (anchor && !anchor.hasAttribute(`data-heading-anchor`)) continue
+        if (!heading.id) {
+          // fall back to the text content, for dynamic headings
+          const text = [...heading.childNodes]
+            .filter((child) => child !== anchor)
+            .map((child) => child.textContent ?? ``)
+            .join(``)
+          const base_id = slugify_heading(text.trim())
+          if (!base_id) continue
+          used_ids ??= new Set([...document.querySelectorAll(`[id]`)].map(({ id }) => id))
+          heading.id = reserve_heading_id(base_id, used_ids, next_suffixes)
+        }
+        if (anchor) anchor.href = fragment_href(heading.id)
+        else
+          heading.insertAdjacentHTML(
+            `beforeend`,
+            heading_anchor_html(heading.id, icon_svg),
+          )
+      }
     }
     add_anchors()
 

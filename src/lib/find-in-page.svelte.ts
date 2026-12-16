@@ -51,15 +51,12 @@ export const create_find_state = (get_options: () => FindOptions = () => ({})) =
     const count = occurrences.length
     if (count === 0) return
     current_idx = ((idx % count) + count) % count
-    const match = occurrences[current_idx]?.element
+    const match = occurrences[current_idx].element
     // Open collapsed <details> ancestors so the match can scroll into view.
-    // An opened <details> no longer matches, so closest() moves on to its ancestors.
-    let details = match?.closest<HTMLDetailsElement>(`details:not([open])`)
-    while (details) {
+    let details: HTMLDetailsElement | null
+    while ((details = match.closest<HTMLDetailsElement>(`details:not([open])`)))
       details.open = true
-      details = details.closest<HTMLDetailsElement>(`details:not([open])`)
-    }
-    jump.start(match ?? null)
+    jump.start(match)
   }
 
   // Without a cursor, forward starts first and backward wraps to last.
@@ -70,27 +67,26 @@ export const create_find_state = (get_options: () => FindOptions = () => ({})) =
   const refresh = (root?: Element | null): void => {
     const { before_search } = get_options()
     before_search?.(query.trim())
-    // Preserve cursor by element and ordinal because ranges are rebuilt.
-    const [previous, previous_idx, ordinal_within_element] = untrack(() => {
-      const current = occurrences[current_idx]
-      const ordinal = current
-        ? occurrences
-            .slice(0, current_idx)
-            .filter((hit) => hit.element === current.element).length
-        : 0
-      return [current, current_idx, ordinal] as const
+    // Keep the cursor on the same hit, by element and ordinal because ranges are rebuilt.
+    const { element, ordinal, previous_idx } = untrack(() => {
+      const current = occurrences[current_idx]?.element
+      const before = occurrences.slice(0, Math.max(0, current_idx))
+      return {
+        element: current,
+        ordinal: before.filter((hit) => hit.element === current).length,
+        previous_idx: current_idx,
+      }
     })
     const next_occurrences = root
       ? search_text(root, query, { node_filter: make_node_filter() })
       : []
     occurrences = next_occurrences
-    // Keep the same hit across re-search when it survives.
-    const same_element = next_occurrences.flatMap((hit, hit_idx) =>
-      previous && hit.element === previous.element ? [hit_idx] : [],
+    const same_element = next_occurrences.flatMap((hit, idx) =>
+      hit.element === element ? [idx] : [],
     )
-    const preserved_idx =
-      same_element[Math.min(ordinal_within_element, same_element.length - 1)]
-    current_idx = preserved_idx ?? Math.min(previous_idx, next_occurrences.length - 1)
+    current_idx =
+      same_element[Math.min(ordinal, same_element.length - 1)] ??
+      Math.min(previous_idx, next_occurrences.length - 1)
     release?.()
     release = highlight_ranges(
       next_occurrences.map((hit) => hit.range),

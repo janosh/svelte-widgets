@@ -1,151 +1,143 @@
 import { PrevNext } from '#lib'
 import type { ComponentProps } from 'svelte'
-import { describe, expect, test, vi } from 'vite-plus/test'
+import { expect, test, vi } from 'vite-plus/test'
 import { doc_query, render, raw_snippet } from './index'
 import TestSnippetHarness from './TestSnippetHarness.svelte'
 
-const items = [`page1`, `page2`, `page3`, `page4`].map((href) => ({ href, label: href }))
+const items = [1, 2, 3, 4].map((num) => ({ href: `page${num}`, label: `Page ${num}` }))
 
-describe(`PrevNext`, () => {
-  const link_hrefs = () =>
-    [...document.querySelectorAll(`a`)].map((link) => link.getAttribute(`href`))
-  const mount_prev_next = (props: ComponentProps<typeof PrevNext>) =>
-    render(PrevNext, props)
-  const child_snippets = () => [
-    ...document.querySelectorAll<HTMLElement>(`[data-testid="prevnext-child"]`),
-  ]
+const link_hrefs = () =>
+  [...document.querySelectorAll(`a`)].map((link) => link.getAttribute(`href`))
+const mount_prev_next = (props: ComponentProps<typeof PrevNext>) =>
+  render(PrevNext, props)
 
-  test.each<[string, Omit<ComponentProps<typeof PrevNext>, `current`>, number]>([
-    [`fewer items than the default min_items`, { items: items.slice(0, 2) }, 0],
-    [`fewer items than a custom min_items`, { items, min_items: 5 }, 0],
-    [`exactly min_items`, { items: items.slice(0, 2), min_items: 2 }, 2],
-  ])(`min_items gate: %s renders %d links`, (_desc, props, expected_links) => {
-    mount_prev_next({ ...props, current: `page1` })
-    expect(document.querySelectorAll(`a`)).toHaveLength(expected_links)
-  })
+test.each<[string, Omit<ComponentProps<typeof PrevNext>, `current`>, number]>([
+  [`fewer items than the default min_items`, { items: items.slice(0, 2) }, 0],
+  [`fewer items than a custom min_items`, { items, min_items: 5 }, 0],
+  [`exactly min_items`, { items: items.slice(0, 2), min_items: 2 }, 2],
+])(`min_items gate: %s renders %d links`, (_desc, props, expected_links) => {
+  mount_prev_next({ ...props, current: `page1` })
+  expect(document.querySelectorAll(`a`)).toHaveLength(expected_links)
+})
 
-  test.each([
-    [`middle item`, `page2`, [`page1`, `page3`]],
-    [`first item wraps`, `page1`, [`page4`, `page2`]],
-    [`last item wraps`, `page4`, [`page3`, `page1`]],
-  ] as const)(`prev/next links for %s`, (_desc, current, expected_hrefs) => {
-    mount_prev_next({ items, current })
-    expect(link_hrefs()).toEqual(expected_hrefs)
-  })
+test.each([
+  [`middle item`, `page2`, [`page1`, `page3`]],
+  [`first item wraps`, `page1`, [`page4`, `page2`]],
+  [`last item wraps`, `page4`, [`page3`, `page1`]],
+] as const)(`prev/next links for %s`, (_desc, current, expected_hrefs) => {
+  mount_prev_next({ items, current })
+  expect(link_hrefs()).toEqual(expected_hrefs)
+  expect(
+    [...document.querySelectorAll(`a`)].map((link) => link.textContent?.trim()),
+  ).toEqual(expected_hrefs.map((href) => href.replace(`page`, `Page `)))
+})
 
-  test.each([
-    [`custom`, { previous: `Back`, next: `Forward` }, [`Back`, `Forward`]],
-    [`empty`, { previous: ``, next: `` }, []],
-  ] as const)(`%s labels`, (_label, labels, expected_labels) => {
-    mount_prev_next({ items, current: `page2`, labels })
-    expect(
-      [...document.querySelectorAll(`span`)].map((span) => span.textContent),
-    ).toEqual(expected_labels)
-    expect(document.querySelectorAll(`a`)).toHaveLength(2)
-  })
-
-  test(`leaves global arrow shortcuts to the app and forwards local DOM events`, () => {
-    const replace_state = vi.spyOn(history, `replaceState`)
-    const push_state = vi.spyOn(history, `pushState`)
-    const scroll_to = vi.spyOn(globalThis, `scrollTo`)
-    const onkeyup = vi.fn()
-    mount_prev_next({ items, current: `page2`, onkeyup })
-    for (const key of [`ArrowLeft`, `ArrowRight`]) {
-      globalThis.dispatchEvent(new KeyboardEvent(`keyup`, { key }))
-    }
-    expect(onkeyup).not.toHaveBeenCalled()
-    const event = new KeyboardEvent(`keyup`, { key: `ArrowRight`, bubbles: true })
-    document.querySelector(`a`)?.dispatchEvent(event)
-    expect(onkeyup).toHaveBeenCalledExactlyOnceWith(event)
-    expect(link_hrefs()).toEqual([`page1`, `page3`])
-    for (const spy of [replace_state, push_state, scroll_to])
-      expect(spy).not.toHaveBeenCalled()
-  })
-
-  test.each([
-    [`without between`, undefined],
-    [`with between content`, raw_snippet(`<span>|</span>`)],
-  ])(`only the next link is end-aligned %s`, (_desc, between) => {
-    mount_prev_next({ items, current: `page2`, between })
-    // positional nth-child(2) styling landed on the between content instead
-    const aligns = [...document.querySelectorAll(`.prev-next > *`)].map(
-      (element) => getComputedStyle(element).textAlign,
-    )
-    expect(aligns.at(-1)).toBe(`end`)
-    expect(aligns.slice(0, -1)).not.toContain(`end`)
-  })
-
-  test(`custom wrapper preserves its class`, () => {
-    mount_prev_next({ items, current: `page2`, as: `div`, class: `custom` })
-    expect(doc_query(`.prev-next.custom`).tagName).toBe(`DIV`)
-    expect(link_hrefs()).toEqual([`page1`, `page3`]) // links still render inside the div
-  })
-
-  test(`uses explicit href and label`, () => {
-    const pages = [1, 2, 3, 4].map((num) => ({ href: `/page/${num}`, label: `P${num}` }))
-    mount_prev_next({ items: pages, current: `/page/2` })
-    expect(link_hrefs()).toEqual([`/page/1`, `/page/3`])
-    expect(
-      [...document.querySelectorAll(`a`)].map((link) => link.textContent?.trim()),
-    ).toEqual([`P1`, `P3`])
-  })
-
-  test.each([
-    [`page2`, `1`, [`page1`, `page3`]],
-    [`page1`, `0`, [`page4`, `page2`]],
-  ])(
-    `children snippet receives kind, index and total (current=%s)`,
-    (current, index, [prev, next]) => {
-      render(TestSnippetHarness, { component: `prev-next-children`, items, current })
-      expect(
-        child_snippets().map(({ dataset, textContent }) => [
-          dataset.kind,
-          dataset.index,
-          dataset.total,
-          textContent?.trim(),
-        ]),
-      ).toEqual([
-        [`prev`, index, `4`, prev],
-        [`next`, index, `4`, next],
-      ])
-      expect(
-        document.querySelector(`[data-testid="prevnext-between"]`)?.textContent,
-      ).toBe(`between`)
-    },
+test.each([
+  [`custom`, { previous: `Back`, next: `Forward` }, [`Back`, `Forward`]],
+  [`empty`, { previous: ``, next: `` }, []],
+] as const)(`%s labels`, (_label, labels, expected_labels) => {
+  mount_prev_next({ items, current: `page2`, labels })
+  expect([...document.querySelectorAll(`span`)].map((span) => span.textContent)).toEqual(
+    expected_labels,
   )
+  expect(document.querySelectorAll(`a`)).toHaveLength(2)
+})
 
-  test(`rejects an unknown current destination but allows empty lists`, () => {
-    expect(() => mount_prev_next({ items, current: `missing` })).toThrow(
-      `current="missing" is absent`,
+test(`leaves global arrow shortcuts to the app and forwards local DOM events`, () => {
+  const replace_state = vi.spyOn(history, `replaceState`)
+  const push_state = vi.spyOn(history, `pushState`)
+  const scroll_to = vi.spyOn(globalThis, `scrollTo`)
+  const onkeyup = vi.fn()
+  mount_prev_next({ items, current: `page2`, onkeyup })
+  for (const key of [`ArrowLeft`, `ArrowRight`]) {
+    globalThis.dispatchEvent(new KeyboardEvent(`keyup`, { key }))
+  }
+  expect(onkeyup).not.toHaveBeenCalled()
+  const event = new KeyboardEvent(`keyup`, { key: `ArrowRight`, bubbles: true })
+  document.querySelector(`a`)?.dispatchEvent(event)
+  expect(onkeyup).toHaveBeenCalledExactlyOnceWith(event)
+  expect(link_hrefs()).toEqual([`page1`, `page3`])
+  for (const spy of [replace_state, push_state, scroll_to])
+    expect(spy).not.toHaveBeenCalled()
+})
+
+test.each([
+  [`without between`, undefined],
+  [`with between content`, raw_snippet(`<span>|</span>`)],
+])(`only the next link is end-aligned %s`, (_desc, between) => {
+  mount_prev_next({ items, current: `page2`, between })
+  // positional nth-child(2) styling landed on the between content instead
+  const aligns = [...document.querySelectorAll(`.prev-next > *`)].map(
+    (element) => getComputedStyle(element).textAlign,
+  )
+  expect(aligns.at(-1)).toBe(`end`)
+  expect(aligns.slice(0, -1)).not.toContain(`end`)
+})
+
+test(`custom wrapper preserves its class`, () => {
+  mount_prev_next({ items, current: `page2`, as: `div`, class: `custom` })
+  expect(doc_query(`.prev-next.custom`).tagName).toBe(`DIV`)
+  expect(link_hrefs()).toEqual([`page1`, `page3`]) // links still render inside the div
+})
+
+test.each([
+  [`page2`, `1`, [`page1`, `page3`]],
+  [`page1`, `0`, [`page4`, `page2`]],
+])(
+  `children snippet receives kind, index and total (current=%s)`,
+  (current, index, [prev, next]) => {
+    render(TestSnippetHarness, { component: `prev-next-children`, items, current })
+    const children = document.querySelectorAll<HTMLElement>(
+      `[data-testid="prevnext-child"]`,
     )
-    mount_prev_next({ items: [], current: `missing` })
-    expect(document.querySelector(`nav`)).toBeNull()
+    expect(
+      [...children].map(({ dataset, textContent }) => [
+        dataset.kind,
+        dataset.index,
+        dataset.total,
+        textContent?.trim(),
+      ]),
+    ).toEqual([
+      [`prev`, index, `4`, prev],
+      [`next`, index, `4`, next],
+    ])
+    expect(document.querySelector(`[data-testid="prevnext-between"]`)?.textContent).toBe(
+      `between`,
+    )
+  },
+)
+
+test(`rejects an unknown current destination but allows empty lists`, () => {
+  expect(() => mount_prev_next({ items, current: `missing` })).toThrow(
+    `current="missing" is absent`,
+  )
+  mount_prev_next({ items: [], current: `missing` })
+  expect(document.querySelector(`nav`)).toBeNull()
+})
+
+test(`item attributes override shared link_props`, () => {
+  const link_props = {
+    class: `custom-class`,
+    'data-testid': `nav-link`,
+    target: `_blank`,
+    'data-sveltekit-preload-data': `hover`,
+  }
+  mount_prev_next({
+    items: [
+      { ...items[0], target: `_self`, rel: `author`, title: `First page` },
+      ...items.slice(1),
+    ],
+    current: `page2`,
+    link_props,
   })
 
-  test(`item attributes override shared link_props`, () => {
-    const link_props = {
-      class: `custom-class`,
-      'data-testid': `nav-link`,
-      target: `_blank`,
-      'data-sveltekit-preload-data': `hover`,
-    }
-    mount_prev_next({
-      items: [
-        { ...items[0], target: `_self`, rel: `author`, title: `First page` },
-        ...items.slice(1),
-      ],
-      current: `page2`,
-      link_props,
-    })
-
-    const link_attrs = [...document.querySelectorAll(`a`)].map((link) => [
-      link.classList.contains(`custom-class`),
-      ...[`data-testid`, `target`, `rel`, `title`].map((name) => link.getAttribute(name)),
-      link.getAttribute(`data-sveltekit-preload-data`), // caller-owned router policy
-    ])
-    expect(link_attrs).toEqual([
-      [true, `nav-link`, `_self`, `author`, `First page`, `hover`],
-      [true, `nav-link`, `_blank`, null, null, `hover`],
-    ])
-  })
+  const link_attrs = [...document.querySelectorAll(`a`)].map((link) => [
+    link.classList.contains(`custom-class`),
+    ...[`data-testid`, `target`, `rel`, `title`].map((name) => link.getAttribute(name)),
+    link.getAttribute(`data-sveltekit-preload-data`), // caller-owned router policy
+  ])
+  expect(link_attrs).toEqual([
+    [true, `nav-link`, `_self`, `author`, `First page`, `hover`],
+    [true, `nav-link`, `_blank`, null, null, `hover`],
+  ])
 })

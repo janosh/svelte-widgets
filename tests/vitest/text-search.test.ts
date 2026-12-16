@@ -28,6 +28,24 @@ const range_bounds = (range: StaticRangeInit): [string, number, string, number] 
 ]
 
 describe(`search_text`, () => {
+  it(`reuses folded text across queries without retaining stale offsets or nodes`, () => {
+    const root = render(`<p>Cafe\u0301 café</p>`)
+    for (const query of [`cafe`, `fé`, `fe`, `cafe`]) {
+      const initial = query.startsWith(`c`) ? 0 : 2
+      const ranges = ranges_of(root, query)
+      expect(
+        ranges.map(({ startOffset, endOffset }) => [startOffset, endOffset]),
+      ).toEqual([
+        [initial, 5],
+        [6 + initial, 10],
+      ])
+      expect(ranges[0].startContainer).toBe(root.firstElementChild?.firstChild)
+      root.innerHTML = `<p>Cafe\u0301 café</p>`
+    }
+    root.textContent = `Café`
+    expect(ranges_of(root, `cafe`)[0].endOffset).toBe(4)
+  })
+
   it.each([
     [`<li>ab<p>c<b>d</b></p></li>`, `cd`, `p`],
     [`<li>ab<p>cd</p>ef</li>`, `ef`, `li`],
@@ -137,6 +155,13 @@ describe(`search_text`, () => {
     [`medial sigma query`, `<p>ΟΔΟΣ</p>`, `οδος`, [`ΟΔΟΣ`, 0, `ΟΔΟΣ`, 4]],
     [`reordered combining marks`, `<p>${marks}</p>`, marks, [marks, 0, marks, 3]],
     [`only reordered marks`, `<p>${marks}</p>`, `\u0301\u0328`, [marks, 1, marks, 3]],
+    // canonical order puts the dot below before the circumflex composed into ê
+    [
+      `a mark composed into its letter`,
+      `<p>viê\u0323t</p>`,
+      `\u0302`,
+      [`viê\u0323t`, 2, `viê\u0323t`, 4],
+    ],
     // whitespace runs collapse in both the source and the query
     [`source whitespace runs`, formatted, `form submit`, [`form\n  `, 0, `submit`, 6]],
     [`a padded query`, formatted, `  Form   Submit  `, [`form\n  `, 0, `submit`, 6]],
@@ -298,17 +323,11 @@ describe(`highlight_ranges`, () => {
 
   it(`registers more hits than a constructor argument list can hold`, () => {
     const [first, last] = search(`<p>aa</p>`, `a`)
-    const release = highlight_ranges([
-      ...Array<StaticRangeInit>(150_000).fill(first),
-      last,
-    ])
+    const hits = [...Array<StaticRangeInit>(150_000).fill(first), last]
+    highlight_ranges(hits)
     const installed = installed_ranges()
-    expect([installed.length, installed[0], installed.at(-1)]).toEqual([
-      150_001,
-      first,
-      last,
-    ])
-    release?.()
+    expect(installed).toHaveLength(150_001)
+    expect([installed[0], installed.at(-1)]).toEqual([first, last])
   })
 
   it(`unions ranges from several owners until the last releases`, () => {
@@ -341,20 +360,25 @@ describe(`highlight_ranges`, () => {
     expect(registry.has(`two`)).toBe(false)
   })
 
-  it(`yields the name to another writer, but reclaims it once vacant`, () => {
-    highlight_ranges(search(`<p>alpha</p>`, `alpha`))
+  it(`yields the name to another writer and reclaims it once vacant`, () => {
+    const releases = [highlight_ranges(search(`<p>alpha</p>`, `alpha`))]
     const foreign = new globalThis.Highlight()
     registry.set(`text-search-match`, foreign)
 
     // someone else holds the name now, so a later sync leaves their highlight alone
-    highlight_ranges(search(`<p>beta</p>`, `beta`))
+    releases.push(highlight_ranges(search(`<p>beta</p>`, `beta`)))
     expect(registry.get(`text-search-match`)).toBe(foreign)
 
     // an external CSS.highlights.clear() leaves no successor; yielding to nobody
     // would strand the highlight for the page's life
     registry.clear()
-    highlight_ranges(search(`<p>gamma</p>`, `gamma`))
+    releases.push(highlight_ranges(search(`<p>gamma</p>`, `gamma`)))
     expect(installed_ranges()).toHaveLength(3)
+
+    // unlike joining a vacant name, releasing after a takeover preserves the new writer
+    registry.set(`text-search-match`, foreign)
+    for (const release of releases) release?.()
+    expect(registry.get(`text-search-match`)).toBe(foreign)
   })
 
   it(`restores a pre-existing highlight it did not install`, () => {
@@ -366,22 +390,6 @@ describe(`highlight_ranges`, () => {
 
     release?.()
     expect(registry.get(`text-search-match`)).toBe(foreign)
-  })
-
-  // Unlike reclaim-on-write above, release after takeover must preserve the new writer.
-  it(`releasing after a takeover leaves the new writer's highlight in place`, () => {
-    const ranges = search(`<p>alpha</p>`, `alpha`)
-    const release_first = highlight_ranges(ranges)
-    const usurper = new globalThis.Highlight()
-    registry.set(`text-search-match`, usurper)
-
-    // a second owner joining must not stomp the external writer
-    const release_second = highlight_ranges(ranges)
-    expect(registry.get(`text-search-match`)).toBe(usurper)
-
-    release_first?.()
-    release_second?.()
-    expect(registry.get(`text-search-match`)).toBe(usurper)
   })
 
   it.each<[string, HighlightRangesOptions, () => void]>([
@@ -406,10 +414,7 @@ describe(`highlight_ranges`, () => {
     })(root)
     expect(installed_ranges(`shared`)).toHaveLength(1)
 
-    const release = highlight_ranges(ranges_of(root, `world`), {
-      css_class: `shared`,
-    })
-    // both owners share one store, so the name holds their union, not the last write
+    const release = highlight_ranges(ranges_of(root, `world`), { css_class: `shared` })
     expect(installed_ranges(`shared`)).toHaveLength(2)
 
     // releasing one owner leaves the other's range installed rather than wiping it
@@ -444,35 +449,31 @@ describe(`observe_text_mutations and create_burst_debounce`, () => {
 
   it(`ignores mutations whose target skip rejects`, async () => {
     const { root, on_mutation } = observe(
-      {
-        debounce_ms: 10,
-        skip: (target) =>
-          Boolean(
-            (target instanceof Element ? target : target.parentElement)?.closest(
-              `.chrome`,
-            ),
-          ),
-      },
+      { debounce_ms: 10, skip: ({ nodeName }) => nodeName !== `MAIN` },
       `<p>content</p><div class="chrome"><span>1 of 2</span></div>`,
     )
-    const chrome = root.querySelector(`.chrome`)
-    const status = chrome?.querySelector(`span`)?.firstChild
-    if (!chrome || !status) throw new Error(`missing find bar chrome`)
-    status.nodeValue = `2 of 2` // characterData inside the skipped chrome
-    await mutate(chrome, 20) // childList inside it too
+    const status = doc_query(`.chrome > span`).firstChild as Text
+    status.data = `2 of 2` // characterData inside the skipped chrome
+    await mutate(doc_query(`.chrome`), 20) // childList inside it too
     expect(on_mutation).not.toHaveBeenCalled()
 
     await mutate(root, 20) // a mutation outside still counts
     expect(on_mutation).toHaveBeenCalledOnce()
   })
 
-  it(`collapses a burst of mutations into one call`, async () => {
-    const { root, on_mutation } = observe({ debounce_ms: 50 })
+  it(`collapses a burst into one call and cancels a pending one on cleanup`, async () => {
+    const { root, on_mutation, stop } = observe({ debounce_ms: 50 })
 
     for (let idx = 0; idx < 3; idx++) await mutate(root, 20)
     expect(on_mutation).not.toHaveBeenCalled()
 
     await vi.advanceTimersByTimeAsync(50)
+    expect(on_mutation).toHaveBeenCalledTimes(1)
+
+    await mutate(root, 10)
+    stop()
+    await vi.advanceTimersByTimeAsync(200)
+    await mutate(root, 200)
     expect(on_mutation).toHaveBeenCalledTimes(1)
   })
 
@@ -482,19 +483,6 @@ describe(`observe_text_mutations and create_burst_debounce`, () => {
     // without the max_wait ceiling these 6 x 20 ms steps would keep resetting the debounce
     for (let idx = 0; idx < 6; idx++) await mutate(root, 20)
     expect(on_mutation).toHaveBeenCalledTimes(1)
-  })
-
-  it(`stops observing and cancels a pending call after cleanup`, async () => {
-    const { root, on_mutation, stop } = observe({ debounce_ms: 50 })
-
-    await mutate(root, 10)
-    stop()
-
-    await vi.advanceTimersByTimeAsync(200)
-    expect(on_mutation).not.toHaveBeenCalled()
-
-    await mutate(root, 200)
-    expect(on_mutation).not.toHaveBeenCalled()
   })
 
   it(`cancel starts the next burst's max-wait window over`, () => {

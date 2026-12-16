@@ -1,6 +1,6 @@
 import { create_stick_to_bottom } from '#lib/attachments/index.ts'
 import type { StickToBottomOptions } from '#lib/attachments/index.ts'
-import { afterEach, beforeEach, describe, expect, test, vi } from 'vite-plus/test'
+import { beforeEach, describe, expect, test, vi } from 'vite-plus/test'
 import {
   pointer_event,
   press_key,
@@ -36,9 +36,6 @@ const scroll_to = (node: HTMLElement, offset: number) => {
 }
 
 beforeEach(() => void stub_resize_observer())
-afterEach(() => {
-  document.body.innerHTML = ``
-})
 
 describe(`stick_to_bottom`, () => {
   const setup = (options: StickToBottomOptions = {}, stuck = true) => {
@@ -121,20 +118,16 @@ describe(`stick_to_bottom`, () => {
 
   test(`a held scrollbar drag outlives the input window until release`, () => {
     vi.useFakeTimers()
-    try {
-      const { node, stick } = setup()
-      node.dispatchEvent(pointer_event(`pointerdown`, 0, 0))
-      vi.advanceTimersByTime(5000)
-      scroll_to(node, 300)
-      expect(stick.stuck).toBe(false)
-      scroll_to(node, 800)
-      globalThis.dispatchEvent(new Event(`pointerup`))
-      vi.advanceTimersByTime(1000)
-      scroll_to(node, 300) // released and the window lapsed: layout, not the reader
-      expect(stick.stuck).toBe(true)
-    } finally {
-      vi.useRealTimers()
-    }
+    const { node, stick } = setup()
+    node.dispatchEvent(pointer_event(`pointerdown`, 0, 0))
+    vi.advanceTimersByTime(5000)
+    scroll_to(node, 300)
+    expect(stick.stuck).toBe(false)
+    scroll_to(node, 800)
+    globalThis.dispatchEvent(new Event(`pointerup`))
+    vi.advanceTimersByTime(1000)
+    scroll_to(node, 300) // released and the window lapsed: layout, not the reader
+    expect(stick.stuck).toBe(true)
   })
 
   test(`threshold and far_threshold tune what counts as at and far from the end`, () => {
@@ -201,7 +194,6 @@ describe(`stick_to_bottom`, () => {
     } as Selection)
     globalThis.dispatchEvent(new Event(`pointerup`))
     expect([stick.selecting, stick.stuck]).toEqual([false, stuck_after])
-    vi.restoreAllMocks()
   })
 
   test.each([

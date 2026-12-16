@@ -104,8 +104,10 @@
       onclick={() => find.step(direction)}
       title={msg.match_shortcut(match_label, shortcut)}
       type="button"
-      {@attach tooltip()}>{arrow}</button
+      {@attach tooltip()}
     >
+      {arrow}
+    </button>
   {/each}
   <button
     aria-label={msg.close(label)}
@@ -113,8 +115,10 @@
     onclick={() => on_close({ via: `close` })}
     title={msg.close_shortcut}
     type="button"
-    {@attach tooltip()}>×</button
+    {@attach tooltip()}
   >
+    ×
+  </button>
 </div>
 
 <style>

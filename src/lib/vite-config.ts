@@ -31,114 +31,77 @@ export type SharedConfig = {
   staged: Record<string, string>
 }
 
-// Keep simple enabled rules compact so configured rules and exceptions remain visible.
-const error_rules = [
-  // extra rules not in the enabled categories
-  `no-template-curly-in-string no-constructor-return default-param-last guard-for-in
-  eslint-plugin-unicorn/prefer-array-find eslint-plugin-unicorn/no-typeof-undefined
-  eslint-plugin-unicorn/prefer-optional-catch-binding
-  eslint-plugin-unicorn/no-length-as-slice-end eslint-plugin-unicorn/prefer-node-protocol
-  eslint-plugin-unicorn/throw-new-error eslint-plugin-unicorn/prefer-type-error
-  eslint-plugin-unicorn/prefer-date-now
-  eslint-plugin-unicorn/require-number-to-fixed-digits-argument
-  eslint-plugin-unicorn/no-useless-promise-resolve-reject
-  eslint-plugin-unicorn/custom-error-definition
-  @typescript-eslint/no-non-null-assertion
-  @typescript-eslint/prefer-string-starts-ends-with @typescript-eslint/prefer-readonly
-  @typescript-eslint/prefer-regexp-exec @typescript-eslint/prefer-find
-  @typescript-eslint/no-deprecated @typescript-eslint/no-misused-promises
-  @typescript-eslint/restrict-plus-operands @typescript-eslint/no-dynamic-delete
-  @typescript-eslint/no-empty-object-type @typescript-eslint/no-explicit-any
-  @typescript-eslint/no-import-type-side-effects @typescript-eslint/no-invalid-void-type
-  @typescript-eslint/no-mixed-enums @typescript-eslint/no-require-imports
-  @typescript-eslint/only-throw-error @typescript-eslint/ban-ts-comment
-  @typescript-eslint/consistent-type-imports @typescript-eslint/prefer-function-type
-  @typescript-eslint/prefer-includes @typescript-eslint/prefer-optional-chain
-  @typescript-eslint/prefer-reduce-type-parameter
-  @typescript-eslint/prefer-ts-expect-error @typescript-eslint/return-await
-  @typescript-eslint/switch-exhaustiveness-check @typescript-eslint/unified-signatures
-  array-callback-return prefer-object-has-own eslint-plugin-promise/no-multiple-resolved
-  eslint-plugin-promise/no-return-in-finally eslint-plugin-promise/param-names
-  eslint-plugin-promise/valid-params @typescript-eslint/consistent-type-exports
-  eslint-plugin-unicorn/require-array-join-separator no-useless-computed-key
-  eslint-plugin-vitest/prefer-strict-boolean-matchers eslint-plugin-vitest/prefer-each
-  eslint-plugin-vitest/prefer-called-exactly-once-with
-  eslint-plugin-vitest/require-awaited-expect-poll`,
-  `no-var no-self-compare prefer-arrow-callback no-array-constructor no-new-wrappers
-  prefer-numeric-literals default-case-last no-object-constructor no-unreachable-loop
-  @typescript-eslint/prefer-enum-initializers
-  @typescript-eslint/prefer-literal-enum-member
-  @typescript-eslint/consistent-type-assertions eslint-plugin-unicorn/prefer-array-some
-  eslint-plugin-unicorn/prefer-array-flat eslint-plugin-unicorn/prefer-math-min-max
-  eslint-plugin-unicorn/prefer-negative-index eslint-plugin-unicorn/prefer-includes
-  eslint-plugin-unicorn/prefer-default-parameters
-  eslint-plugin-unicorn/prefer-logical-operator-over-ternary
-  eslint-plugin-unicorn/no-instanceof-array
-  eslint-plugin-unicorn/prefer-keyboard-event-key eslint-plugin-unicorn/error-message
-  eslint-plugin-unicorn/escape-case eslint-plugin-unicorn/prefer-prototype-methods
-  eslint-plugin-unicorn/no-console-spaces eslint-plugin-unicorn/prefer-dom-node-dataset
-  eslint-plugin-unicorn/prefer-query-selector eslint-plugin-unicorn/prefer-modern-dom-apis
-  eslint-plugin-unicorn/prefer-dom-node-text-content
-  eslint-plugin-unicorn/text-encoding-identifier-case
-  eslint-plugin-unicorn/no-unreadable-iife
-  eslint-plugin-unicorn/consistent-empty-array-spread
-  eslint-plugin-unicorn/no-unnecessary-slice-end oxc/bad-bitwise-operator
-  eslint-plugin-unicorn/no-confusing-array-with
-  eslint-plugin-unicorn/no-array-fill-with-reference-type
-  eslint-plugin-unicorn/explicit-timer-delay @typescript-eslint/no-floating-promises
-  @typescript-eslint/await-thenable @typescript-eslint/no-misused-spread
-  @typescript-eslint/no-for-in-array @typescript-eslint/no-array-delete
-  @typescript-eslint/no-base-to-string @typescript-eslint/require-array-sort-compare
-  eslint-plugin-vitest/no-identical-title eslint-plugin-vitest/prefer-comparison-matcher
-  eslint-plugin-vitest/prefer-equality-matcher eslint-plugin-vitest/prefer-to-contain
-  eslint-plugin-vitest/prefer-hooks-on-top eslint-plugin-vitest/prefer-hooks-in-order
-  eslint-plugin-vitest/no-test-return-statement`,
-  `no-else-return object-shorthand prefer-template operator-assignment no-multi-assign
-  no-lonely-if symbol-description no-useless-return @typescript-eslint/array-type
-  @typescript-eslint/consistent-generic-constructors
-  @typescript-eslint/consistent-indexed-object-style
-  @typescript-eslint/prefer-promise-reject-errors
-  eslint-plugin-unicorn/prefer-dom-node-append
-  eslint-plugin-unicorn/consistent-existence-index-check
-  eslint-plugin-unicorn/prefer-string-slice eslint-plugin-unicorn/no-hex-escape
-  eslint-plugin-unicorn/prefer-import-meta-properties
-  eslint-plugin-unicorn/prefer-native-coercion-functions
-  eslint-plugin-unicorn/prefer-number-coercion eslint-plugin-unicorn/prefer-math-trunc
-  eslint-plugin-unicorn/no-useless-collection-argument
-  eslint-plugin-unicorn/prefer-structured-clone
-  eslint-plugin-unicorn/consistent-date-clone eslint-plugin-unicorn/relative-url-style
-  eslint-plugin-unicorn/prefer-single-call
-  eslint-plugin-import/first eslint-plugin-import/newline-after-import
-  oxc/branches-sharing-code eslint-plugin-vitest/prefer-to-be prefer-object-spread
-  @typescript-eslint/prefer-for-of eslint-plugin-unicorn/prefer-string-raw
-  eslint-plugin-unicorn/prefer-modern-math-apis eslint-plugin-unicorn/prefer-regexp-test
-  @typescript-eslint/no-unnecessary-type-arguments @typescript-eslint/no-unnecessary-type-parameters
-  @typescript-eslint/no-useless-default-assignment
-  @typescript-eslint/use-unknown-in-catch-callback-variable`,
-  `@typescript-eslint/prefer-nullish-coalescing
-  eslint-plugin-unicorn/prefer-string-replace-all @typescript-eslint/dot-notation radix
-  prefer-exponentiation-operator no-implicit-coercion
-  eslint-plugin-vitest/prefer-to-have-length`,
-  // named capture groups self-document a match; `export ... from` beats importing to re-export
-  `prefer-named-capture-group eslint-plugin-unicorn/prefer-export-from`,
-  // codePointAt handles astral characters such as emoji that charCodeAt splits
-  `eslint-plugin-unicorn/prefer-code-point`,
-  // modern, shorter forms (style/pedantic categories, picked one by one)
-  `no-lone-blocks arrow-body-style logical-assignment-operators
-  @typescript-eslint/no-inferrable-types
-  eslint-plugin-unicorn/prefer-classlist-toggle eslint-plugin-unicorn/prefer-object-from-entries
-  eslint-plugin-unicorn/no-unnecessary-array-flat-depth
-  eslint-plugin-unicorn/no-unnecessary-array-splice-count
-  eslint-plugin-unicorn/prefer-string-trim-start-end eslint-plugin-unicorn/prefer-array-index-of
-  eslint-plugin-unicorn/no-useless-switch-case eslint-plugin-unicorn/prefer-event-target
-  eslint-plugin-unicorn/consistent-template-literal-escape
-  eslint-plugin-unicorn/no-immediate-mutation eslint-plugin-unicorn/no-array-method-this-argument
-  eslint-plugin-unicorn/prefer-dom-node-remove
-  eslint-plugin-unicorn/no-negation-in-equality-check
-  eslint-plugin-vitest/no-alias-methods eslint-plugin-vitest/no-unneeded-async-expect-function`,
-]
-  .join(` `)
-  .split(/\s+/u)
+// Rules at plain `error` severity beyond the categories enabled below, by plugin (`eslint` for
+// core rules). Those with options or a reason for being off are listed in `lint.rules`.
+const error_rules = {
+  eslint: `
+    array-callback-return arrow-body-style default-case-last default-param-last
+    guard-for-in logical-assignment-operators no-array-constructor
+    no-constructor-return no-else-return no-implicit-coercion no-lone-blocks
+    no-lonely-if no-multi-assign no-new-wrappers no-object-constructor no-self-compare
+    no-template-curly-in-string no-unreachable-loop no-useless-computed-key
+    no-useless-return no-var object-shorthand operator-assignment
+    prefer-arrow-callback prefer-exponentiation-operator prefer-named-capture-group
+    prefer-numeric-literals prefer-object-has-own prefer-object-spread prefer-template
+    radix symbol-description`,
+  '@typescript-eslint': `
+    array-type await-thenable ban-ts-comment consistent-generic-constructors
+    consistent-indexed-object-style consistent-type-assertions consistent-type-exports
+    consistent-type-imports dot-notation no-array-delete no-base-to-string
+    no-deprecated no-dynamic-delete no-empty-object-type no-explicit-any
+    no-floating-promises no-for-in-array no-import-type-side-effects
+    no-inferrable-types no-invalid-void-type no-misused-promises no-misused-spread
+    no-mixed-enums no-non-null-assertion no-require-imports
+    no-unnecessary-type-arguments no-unnecessary-type-parameters
+    no-useless-default-assignment only-throw-error prefer-enum-initializers
+    prefer-find prefer-for-of prefer-function-type prefer-includes
+    prefer-literal-enum-member prefer-nullish-coalescing prefer-optional-chain
+    prefer-promise-reject-errors prefer-readonly prefer-reduce-type-parameter
+    prefer-regexp-exec prefer-string-starts-ends-with prefer-ts-expect-error
+    require-array-sort-compare restrict-plus-operands return-await
+    switch-exhaustiveness-check unified-signatures
+    use-unknown-in-catch-callback-variable`,
+  'eslint-plugin-unicorn': `
+    consistent-date-clone consistent-empty-array-spread
+    consistent-existence-index-check consistent-template-literal-escape
+    custom-error-definition error-message escape-case explicit-timer-delay
+    no-array-fill-with-reference-type no-array-method-this-argument
+    no-confusing-array-with no-console-spaces no-hex-escape no-immediate-mutation
+    no-instanceof-array no-length-as-slice-end no-negation-in-equality-check
+    no-typeof-undefined no-unnecessary-array-flat-depth
+    no-unnecessary-array-splice-count no-unnecessary-slice-end no-unreadable-iife
+    no-useless-collection-argument no-useless-promise-resolve-reject
+    no-useless-switch-case prefer-array-find prefer-array-flat prefer-array-index-of
+    prefer-array-some prefer-classlist-toggle prefer-code-point prefer-date-now
+    prefer-default-parameters prefer-dom-node-append prefer-dom-node-dataset
+    prefer-dom-node-remove prefer-dom-node-text-content prefer-event-target
+    prefer-export-from prefer-import-meta-properties prefer-includes
+    prefer-keyboard-event-key prefer-logical-operator-over-ternary prefer-math-min-max
+    prefer-math-trunc prefer-modern-dom-apis prefer-modern-math-apis
+    prefer-native-coercion-functions prefer-negative-index prefer-node-protocol
+    prefer-number-coercion prefer-object-from-entries prefer-optional-catch-binding
+    prefer-prototype-methods prefer-query-selector prefer-regexp-test
+    prefer-single-call prefer-string-raw prefer-string-replace-all prefer-string-slice
+    prefer-string-trim-start-end prefer-structured-clone prefer-type-error
+    relative-url-style require-array-join-separator
+    require-number-to-fixed-digits-argument text-encoding-identifier-case
+    throw-new-error`,
+  'eslint-plugin-vitest': `
+    no-alias-methods no-identical-title no-test-return-statement
+    no-unneeded-async-expect-function prefer-called-exactly-once-with
+    prefer-comparison-matcher prefer-each prefer-equality-matcher
+    prefer-hooks-in-order prefer-hooks-on-top prefer-strict-boolean-matchers
+    prefer-to-be prefer-to-contain prefer-to-have-length require-awaited-expect-poll`,
+  'eslint-plugin-promise': `
+    no-multiple-resolved no-return-in-finally param-names valid-params`,
+  'eslint-plugin-import': `first newline-after-import`,
+  oxc: `bad-bitwise-operator branches-sharing-code`,
+}
+
+const plain_error_rules: Rules = {}
+for (const [plugin, names] of Object.entries(error_rules))
+  for (const name of names.trim().split(/\s+/u))
+    plain_error_rules[plugin === `eslint` ? name : `${plugin}/${name}`] = `error`
 
 const lint: SharedConfig[`lint`] = {
   plugins: [`oxc`, `typescript`, `unicorn`, `import`, `vitest`],
@@ -147,7 +110,7 @@ const lint: SharedConfig[`lint`] = {
   // Generic build-output dirs; projects append their own (e.g. `extensions/**`, `static/**`)
   ignorePatterns: [`build/**`, `.svelte-kit/**`, `package/**`, `dist/**`],
   rules: {
-    ...Object.fromEntries(error_rules.map((rule) => [rule, `error`] as const)),
+    ...plain_error_rules,
     // the rest carry an option, or a reason for being off
     'no-promise-executor-return': [`error`, { allowVoid: true }],
     // closures that read a binding before its single later assignment need `let`, and

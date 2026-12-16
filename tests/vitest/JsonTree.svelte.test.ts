@@ -1,9 +1,8 @@
-import JsonTreeReplacementHarness from './JsonTreeReplacementHarness.svelte'
 // Component tests for JsonTree, JsonNode, and JsonValue
 import { JsonTree } from '#lib'
 import { set_download_handler } from '#lib/browser/index.ts'
 import { set_at_path, to_json } from '#lib/json-tree/utils.ts'
-import type { JsonTreeLabels } from '#lib/labels.ts'
+import { JSON_TREE_LABELS, type JsonTreeLabels } from '#lib/labels.ts'
 import {
   active_in,
   click,
@@ -16,15 +15,13 @@ import {
   tree_target,
 } from './index'
 import { type ComponentProps, flushSync, tick } from 'svelte'
-import { fromStore, writable } from 'svelte/store'
+import { SvelteSet } from 'svelte/reactivity'
 import { describe, expect, it, onTestFinished, test, vi } from 'vite-plus/test'
 
 const mouse = (type: string, init: MouseEventInit = {}) =>
   new MouseEvent(type, { bubbles: true, ...init })
-const mock_clipboard_write = (error?: Error) => {
-  const mock = vi.spyOn(navigator.clipboard, `writeText`)
-  return error ? mock.mockRejectedValue(error) : mock.mockResolvedValue(undefined)
-}
+const mock_clipboard_write = () =>
+  vi.spyOn(navigator.clipboard, `writeText`).mockResolvedValue(undefined)
 
 const mount_tree = (props: ComponentProps<typeof JsonTree>) => render(JsonTree, props)
 // header-less and expanded 5 levels deep, the setup most node-level tests share
@@ -69,12 +66,17 @@ const menu_items = () =>
   Array.from(document.querySelectorAll<HTMLButtonElement>(`[role="menuitem"]`))
 const menu_button = (label: string) =>
   menu_items().find((btn) => btn.textContent?.includes(label)) ?? null
+const pin = async (path: string) => {
+  await open_menu(node_at(path))
+  await click(menu_button(`Pin this path`))
+}
 
+const search_input = () => doc_query<HTMLInputElement>(`.search-input`)
 const match_count = () => document.querySelector(`.match-count`)?.textContent ?? ``
 // Type into the search box, faking the 150 ms debounce, and check the reported `expected`
 async function type_search(query: string, expected?: string): Promise<void> {
   vi.useFakeTimers({ toFake: [`setTimeout`, `clearTimeout`] })
-  await fire_input(doc_query<HTMLInputElement>(`.search-input`), query, `input`)
+  await fire_input(search_input(), query, `input`)
   await vi.advanceTimersByTimeAsync(150)
   vi.useRealTimers()
   await tick()
@@ -186,20 +188,18 @@ describe(`rendering`, () => {
     [Symbol(`description`), `symbol`, `Symbol(description)`],
     [function example_fn() {}, `function`, `ƒ example_fn()`],
     [`<div>html</div>`, `string`, `"<div>html</div>"`],
-  ])(`renders leaf %p with class %s as %p`, (value, css_class, expected) => {
-    mount_expanded({ value: { test: value } })
-    const value_el = doc_query(`.json-value`)
-    expect(value_el.classList.contains(css_class)).toBe(true)
-    expect(value_el.textContent?.trim()).toBe(expected)
-  })
-
-  it.each([
-    [`just a string`, `"just a string"`],
-    [null, `null`],
-  ])(`renders primitive root %p`, (value, expected) => {
-    mount_expanded({ value })
-    expect(doc_query(`.json-value`).textContent?.trim()).toBe(expected)
-  })
+  ])(
+    `renders leaf %o with class %s as %o, nested and as the root`,
+    async (leaf, css_class, expected) => {
+      for (const value of [{ test: leaf }, leaf]) {
+        const unmount = mount_expanded({ value })
+        const value_el = doc_query(`.json-value`)
+        expect(value_el.classList.contains(css_class)).toBe(true)
+        expect(value_el.textContent?.trim()).toBe(expected)
+        await unmount()
+      }
+    },
+  )
 
   it(`uses [] for arrays, {} for objects and sorts keys with sort_keys`, () => {
     mount_expanded({
@@ -223,7 +223,7 @@ describe(`rendering`, () => {
     [{ empty: {} }, `{0 keys}`],
     [{ m: new Map([[`a`, 1]]) }, `Map(1)`],
     [{ s: new Set([1, 2, 3, 4]) }, `Set(4)`],
-  ])(`collapsed %j previews as %p with a byte-size hint`, (value, expected) => {
+  ])(`collapsed %j previews as %o with a byte-size hint`, (value, expected) => {
     mount_expanded({ value, default_fold_level: 1 })
     expect(doc_query(`.preview`).textContent?.trim()).toBe(expected)
     expect(doc_query(`.size-hint`).textContent?.trim()).toMatch(/^\d+ B$/)
@@ -249,7 +249,7 @@ describe(`rendering`, () => {
     // already percent-encoded URLs must not be encoded twice (%20 -> %2520)
     [`  https://example.com/a%20b?q=%C3%A9  `, `https://example.com/a%20b?q=%C3%A9`],
     [`not a url`, null],
-  ])(`URL auto-link for %p -> %s`, (text, href) => {
+  ])(`URL auto-link for %o -> %s`, (text, href) => {
     mount_expanded({ value: { link: text } })
     const link = document.querySelector<HTMLAnchorElement>(`.url-link`)
     expect(link?.href ?? null).toBe(href)
@@ -259,7 +259,7 @@ describe(`rendering`, () => {
     }
   })
 
-  it.each([`#fff`, `hello`])(`color swatch for %p`, (color) => {
+  it.each([`#fff`, `hello`])(`color swatch for %o`, (color) => {
     mount_expanded({ value: { color } })
     const swatch = document.querySelector<HTMLSpanElement>(`.color-swatch`)
     expect(Boolean(swatch)).toBe(color !== `hello`)
@@ -273,38 +273,25 @@ describe(`rendering`, () => {
 })
 
 describe(`folding`, () => {
-  it.each([
+  it.each<[string, Partial<ComponentProps<typeof JsonTree>>, string]>([
+    [`{1 key}`, { value: { a: { b: 1 } }, default_fold_level: 1 }, `8 B`],
+    [`Array(11)`, { value: Array(11).fill(0), auto_fold_arrays: 10 }, `24 B`],
     [
-      `default_fold_level`,
-      { level1: { level2: { level3: `deep` } } },
-      { default_fold_level: 1 },
-      `{1 key}`,
-    ],
-    [
-      `auto_fold_arrays`,
-      Array.from({ length: 15 }, (_, idx) => idx),
-      { auto_fold_arrays: 10 },
-      `Array(15)`,
-    ],
-    [
-      `auto_fold_objects`,
-      Object.fromEntries(Array.from({ length: 25 }, (_, idx) => [`key${idx}`, idx])),
-      { auto_fold_objects: 20 },
-      `{25 keys}`,
+      `{21 keys}`,
+      { value: Object.fromEntries(Array(21).fill(0).entries()), auto_fold_objects: 20 },
+      `139 B`,
     ],
   ])(
-    `%s collapses nodes and the toggle re-expands them`,
-    async (_name, value, props, preview) => {
-      mount_expanded({ value, ...props })
+    `a folded container previews as %s with a size hint until its toggle expands it`,
+    async (preview, props, size) => {
+      mount_expanded({ value: null, ...props })
       const collapsed = doc_query(`.json-node.collapsed`)
-      const own_preview = () =>
-        collapsed.querySelector(`:scope > .node-content > .preview`)
       expect(collapsed.getAttribute(`aria-expanded`)).toBe(`false`)
-      expect(own_preview()?.textContent?.trim()).toBe(preview)
+      expect(texts(`.preview, .size-hint`, collapsed)).toEqual([preview, size])
 
       await click(collapsed.querySelector(`.collapse-toggle`))
       expect(collapsed.getAttribute(`aria-expanded`)).toBe(`true`)
-      expect(own_preview()).toBeNull()
+      expect(texts(`.preview, .size-hint`, collapsed)).toEqual([])
     },
   )
 
@@ -393,29 +380,46 @@ describe(`folding`, () => {
     expect(expanded_paths()).toEqual([``])
   })
 
-  it.each([
-    [`expands a collapsed`, 1, [`a.b.c`, `a.d`]],
-    [`collapses an expanded`, 10, []],
-  ])(`double-click %s subtree`, async (_desc, default_fold_level, rendered_after) => {
-    mount_expanded({ value: { a: { b: { c: 1 }, d: 2 } }, default_fold_level })
-    fire(node_at(`a`), mouse(`dblclick`))
+  it(`matching the root itself leaves later automatic folding intact`, async () => {
+    let value = $state<string | number[]>(`needle`)
+    mount_tree({
+      get value() {
+        return value
+      },
+    })
+    await type_search(`needle`, `1 of 1`)
+    await type_search(``)
+    value = Array.from({ length: 12 }, (_, idx) => idx)
     await tick()
-    expect(
-      [node_at(`a.b.c`), node_at(`a.d`)].flatMap((el) => el?.dataset.path ?? []),
-    ).toEqual(rendered_after)
+    expect(paths_of(`.json-node`)).toEqual([``])
   })
 
-  it(`double-click on the unlabeled root toggles every descendant`, async () => {
-    mount_expanded({ value: { a: { b: { c: 1 }, d: 2 } }, default_fold_level: 10 })
-    const root = node_at(``)
-    fire(root, mouse(`dblclick`))
-    await tick()
-    expect(root?.getAttribute(`aria-expanded`)).toBe(`false`)
-    expect(node_at(`a`)).toBeNull()
-    fire(root, mouse(`dblclick`))
-    await tick()
-    expect(node_at(`a`)?.getAttribute(`aria-expanded`)).toBe(`true`)
-    expect(node_at(`a.b.c`)).toBeInstanceOf(HTMLElement)
+  // an unlabeled root's path is empty, and 12 items auto-fold it
+  it(`expand all and search open a folded unlabeled root`, async () => {
+    const value = Array.from({ length: 12 }, (_, idx) => ({ name: `item ${idx}` }))
+    for (const reveal of [
+      () => click(control_group(1)[0]),
+      () => type_search(`item 3`, `1 of 1`),
+    ]) {
+      const unmount = mount_tree({ value })
+      expect(node_at(`[3].name`)).toBeNull()
+      await reveal()
+      expect(node_at(`[3].name`)).toBeInstanceOf(HTMLElement)
+      await unmount()
+    }
+  })
+
+  const whole_tree = [``, `a`, `a.b`, `a.b.c`, `a.d`]
+  it.each([
+    [`a`, whole_tree, [``, `a`]],
+    [``, [``], whole_tree], // the unlabeled root starts expanded
+  ])(`double-clicks on %j toggle its whole subtree`, async (path, ...rendered_after) => {
+    mount_expanded({ value: { a: { b: { c: 1 }, d: 2 } }, default_fold_level: 1 })
+    for (const rendered of rendered_after) {
+      fire(node_at(path), mouse(`dblclick`))
+      await tick()
+      expect(paths_of(`.json-node`)).toEqual(rendered)
+    }
   })
 
   it(`⊟ collapses children while keeping the node itself open`, async () => {
@@ -442,84 +446,82 @@ describe(`folding`, () => {
   })
 
   it(`preserves search state and prunes invalid collapsed paths on value replacement`, async () => {
-    render(JsonTreeReplacementHarness, {})
-    const collapsed_count = () => doc_query(`[data-testid="collapsed-count"]`).textContent
+    const props = $state<ComponentProps<typeof JsonTree>>({
+      value: { nested: { stale: `old`, findme: `old` } },
+      collapsed_paths: new SvelteSet<string>(),
+      default_fold_level: 5,
+    })
+    mount_tree(props)
     await type_search(`findme`, `1 of 1`)
-    const search_input = doc_query<HTMLInputElement>(`.search-input`)
-    expect(search_input.value).toBe(`findme`)
 
-    await click(`[data-testid="replace-json"]`)
-    expect(search_input.value).toBe(`findme`)
+    props.value = { nested: { fresh: `new`, findme: `new` } }
+    await tick()
+    expect(search_input().value).toBe(`findme`)
+    expect(match_count()).toBe(`1 of 1`)
     expect(document.querySelector(`.json-value.changed`)).toBeNull()
 
     await click(node_at(`nested`)?.querySelector(`.collapse-toggle`))
-    expect(collapsed_count()).toBe(`1`)
-    await click(`[data-testid="replace-flat-json"]`)
-    expect(collapsed_count()).toBe(`0`)
-  })
-
-  it(`flashes a leaf that changes from undefined`, () => {
-    const value = $state<{ leaf?: number }>({ leaf: undefined })
-    mount_expanded({ value })
-    expect(document.querySelector(`.json-value.changed`)).toBeNull()
-    value.leaf = 1
-    flushSync()
-    expect(document.querySelector(`.json-value.changed`)?.textContent).toContain(`1`)
+    expect(props.collapsed_paths).toEqual(new SvelteSet([`nested`]))
+    props.value = { other: { fresh: `new` } }
+    await tick()
+    expect(props.collapsed_paths).toEqual(new SvelteSet())
   })
 
   // The un-flash timer hung off an effect cleanup rerunning on every ctx.settings change, so a
   // toggle mid-flash cancelled it without rescheduling and the node stayed highlighted
-  it(`un-flashes a changed value even when a setting is toggled mid-flash`, async () => {
+  it(`flashes a changed leaf for 1 s, even from undefined or with a setting toggled mid-flash`, async () => {
     vi.useFakeTimers()
-    render(JsonTreeReplacementHarness, {})
+    const value = $state<{ leaf?: number }>({ leaf: undefined })
+    mount_tree({ value })
     const flashing = () => document.querySelector(`.json-value.changed`)
-    await click(`[data-testid="mutate-leaf"]`)
-    expect(flashing()).not.toBeNull()
-    vi.advanceTimersByTime(500)
-    await click(control_group(0)[0]) // T: show data types
-    expect(flashing()).not.toBeNull()
-    vi.advanceTimersByTime(600)
-    flushSync()
     expect(flashing()).toBeNull()
+    for (const next of [1, 2]) {
+      value.leaf = next
+      flushSync()
+      vi.advanceTimersByTime(500)
+      await click(control_group(0)[0]) // T: show data types
+      expect(flashing()?.textContent).toContain(String(next))
+      vi.advanceTimersByTime(600)
+      flushSync()
+      expect(flashing()).toBeNull()
+    }
   })
 })
 
-describe(`header toggles`, () => {
-  it(`T and # toggle type annotations and array indices from their initial props`, async () => {
-    // counts reads of the array's elements, i.e. a node re-listing its children
-    let array_reads = 0
-    const value = new Proxy([`a`, `b`, `c`], {
-      get: (target, key) => {
-        if (typeof key === `string` && /^\d+$/.test(key)) array_reads++
-        return Reflect.get(target, key)
-      },
-    })
-    mount_tree({
-      value,
-      default_fold_level: 5,
-      show_data_types: true,
-      show_array_indices: false,
-    })
-    const [type_toggle, index_toggle] = control_group(0)
-    const state = () => [
-      type_toggle.classList.contains(`active`),
-      index_toggle.classList.contains(`active`),
-      document.querySelectorAll(`.type-annotation`).length,
-      document.querySelectorAll(`.array-index .index`).length,
-    ]
-    expect([type_toggle.textContent, index_toggle.textContent]).toEqual([`T`, `#`])
-    expect(state()).toEqual([true, false, 3, 0])
-    array_reads = 0
-    await click(type_toggle)
-    await click(index_toggle)
-    expect(state()).toEqual([false, true, 0, 3])
-    // only a sort_keys change re-lists a node's children
-    expect(array_reads).toBe(0)
+it(`T and # toggle type annotations and array indices from their initial props`, async () => {
+  // counts reads of the array's elements, i.e. a node re-listing its children
+  let array_reads = 0
+  const value = new Proxy([`a`, `b`, `c`], {
+    get: (target, key) => {
+      if (typeof key === `string` && /^\d+$/.test(key)) array_reads++
+      return Reflect.get(target, key)
+    },
   })
+  mount_tree({
+    value,
+    default_fold_level: 5,
+    show_data_types: true,
+    show_array_indices: false,
+  })
+  const [type_toggle, index_toggle] = control_group(0)
+  const state = () => [
+    type_toggle.classList.contains(`active`),
+    index_toggle.classList.contains(`active`),
+    document.querySelectorAll(`.type-annotation`).length,
+    document.querySelectorAll(`.array-index .index`).length,
+  ]
+  expect([type_toggle.textContent, index_toggle.textContent]).toEqual([`T`, `#`])
+  expect(state()).toEqual([true, false, 3, 0])
+  array_reads = 0
+  await click(type_toggle)
+  await click(index_toggle)
+  expect(state()).toEqual([false, true, 0, 3])
+  // only a sort_keys change re-lists a node's children
+  expect(array_reads).toBe(0)
 })
 
 describe(`copy and download`, () => {
-  it(`copy-all writes the JSON, shows feedback and fires on_copy`, async () => {
+  it(`copy-all writes the JSON with feedback and fires on_copy unless the write fails`, async () => {
     const write_text = mock_clipboard_write()
     const on_copy = vi.fn()
     const value = { name: `test`, count: 42, nested: { a: 1 } }
@@ -530,17 +532,12 @@ describe(`copy and download`, () => {
     const copied_text = write_text.mock.calls[0][0]
     expect(JSON.parse(copied_text)).toEqual(value)
     expect(doc_query(`.copy-toast`).textContent).toBe(`Copied!`)
-    expect(on_copy).toHaveBeenCalledWith(`[root]`, copied_text)
-  })
-
-  it(`shows error feedback when the clipboard write fails`, async () => {
-    const write_text = mock_clipboard_write(new Error(`Clipboard error`))
-    mount_tree({ value: { a: 1 } })
-    control_group(2)[0].click()
-    await vi.waitFor(() => expect(write_text).toHaveBeenCalled())
-    flushSync()
-    await tick()
-    expect(doc_query(`.copy-toast[data-error]`).textContent).toBe(`Copy failed`)
+    write_text.mockRejectedValue(new Error(`Clipboard error`))
+    await click(copy_btn)
+    await vi.waitFor(() =>
+      expect(doc_query(`.copy-toast[data-error]`).textContent).toBe(`Copy failed`),
+    )
+    expect(on_copy).toHaveBeenCalledExactlyOnceWith(`[root]`, copied_text)
   })
 
   it.each([
@@ -577,23 +574,23 @@ describe(`copy and download`, () => {
     if (!override) expect(revoke_url).toHaveBeenCalledWith(`blob:download`)
   })
 
-  // beside the copied value, centered on its row, not at the pointer
-  it(`clicking a value copies it with feedback beside it and fires on_copy`, async () => {
-    const write_text = mock_clipboard_write()
-    const on_copy = vi.fn()
-    mount_expanded({ value: { name: `test` }, on_copy })
-    const value_el = doc_query(`.json-value`)
-    value_el.getBoundingClientRect = () => new DOMRect(30, 50, 70, 20)
-    fire(value_el, mouse(`click`, { clientX: 40, clientY: 55 }))
-    await vi.waitFor(() => expect(on_copy).toHaveBeenCalledWith(`name`, `test`))
-    expect(write_text).toHaveBeenCalledWith(`test`)
-    const { textContent, style } = doc_query(`.copy-toast`)
-    expect([textContent, style.left, style.top]).toEqual([`Copied!`, `106px`, `60px`])
-  })
-
-  // every copy trigger shows its feedback beside the element it copied, never in a corner
-  const name_row = () => node_at(`name`)?.querySelector(`:scope > .node-content`) ?? null
-  it.each<[string, () => Promise<void> | void, () => Element | null]>([
+  // every copy trigger shows its feedback beside the element it copied, centered on its row,
+  // never at the pointer or in a corner
+  const name_row = () => doc_query(`[data-path=name] > .node-content`)
+  const name_value = () => doc_query(`.json-value`)
+  it.each<[string, () => Promise<void> | void, () => Element, [string, string]]>([
+    [
+      `click on a value`,
+      () => fire(name_value(), mouse(`click`, { clientX: 40, clientY: 55 })),
+      name_value,
+      [`name`, `test`],
+    ],
+    [
+      `Enter on a value`,
+      () => press(name_value(), `Enter`),
+      name_value,
+      [`name`, `test`],
+    ],
     [
       `Enter on a focused leaf`,
       () => {
@@ -601,28 +598,22 @@ describe(`copy and download`, () => {
         press(node_at(`name`), `Enter`)
       },
       name_row,
+      [`name`, `test`],
     ],
     [
       `middle-click on a node row`,
       () => fire(node_at(`name`), mouse(`auxclick`, { button: 1 })),
       name_row,
-    ],
-    [
-      `Enter on a value`,
-      () => press(doc_query(`.json-value`), `Enter`),
-      () => doc_query(`.json-value`),
+      [`name`, `name`],
     ],
     [
       `context menu Copy value`,
       async () => {
-        fire(node_at(`name`), mouse(`contextmenu`))
-        await tick()
-        const copy = [
-          ...document.querySelectorAll<HTMLButtonElement>(`[role="menuitem"]`),
-        ].find((btn) => btn.textContent?.includes(`Copy value`))
-        fire(copy, mouse(`click`))
+        await open_menu(node_at(`name`))
+        await click(menu_button(`Copy value`))
       },
       name_row,
+      [`name`, `test`],
     ],
     [
       `Ctrl+C on a selection`,
@@ -631,18 +622,22 @@ describe(`copy and download`, () => {
         press(tree(), `c`, { ctrlKey: true })
       },
       name_row,
+      [`[selection]`, `test`],
     ],
-  ])(`%s anchors the copy feedback to what it copied`, async (_desc, act, anchor_of) => {
-    mock_clipboard_write()
-    mount_expanded({ value: { name: `test` } })
-    const anchor = anchor_of()
-    if (!anchor) throw new Error(`no anchor element`)
-    anchor.getBoundingClientRect = () => new DOMRect(30, 50, 70, 20)
-    await act()
-    await vi.waitFor(() => expect(document.querySelector(`.copy-toast`)).not.toBeNull())
-    const { left, top } = doc_query(`.copy-toast`).style
-    expect([left, top]).toEqual([`106px`, `60px`])
-  })
+  ])(
+    `%s anchors the copy feedback to what it copied`,
+    async (_desc, act, anchor_of, [path, text]) => {
+      const write_text = mock_clipboard_write()
+      const on_copy = vi.fn()
+      mount_expanded({ value: { name: `test` }, on_copy })
+      anchor_of().getBoundingClientRect = () => new DOMRect(30, 50, 70, 20)
+      await act()
+      await vi.waitFor(() => expect(on_copy).toHaveBeenCalledExactlyOnceWith(path, text))
+      expect(write_text).toHaveBeenCalledExactlyOnceWith(text)
+      const { textContent, style } = doc_query(`.copy-toast`)
+      expect([textContent, style.left, style.top]).toEqual([`Copied!`, `106px`, `60px`])
+    },
+  )
 
   it(`Shift+click and middle-click on a key or node row copy only that path`, async () => {
     const write_text = mock_clipboard_write()
@@ -685,7 +680,7 @@ describe(`search`, () => {
     await type_search(`bat`, `1 of 1`)
     expect(doc_query(`.current-match`).dataset.path).toBe(`bat`)
 
-    const input = doc_query<HTMLInputElement>(`.search-input`)
+    const input = search_input()
     press(input, `Escape`)
     await tick()
     expect(input.value).toBe(``)
@@ -693,7 +688,7 @@ describe(`search`, () => {
     expect(document.querySelector(`.current-match`)).toBeNull()
   })
 
-  const key_targets = { tree, input: () => doc_query(`.search-input`) }
+  const key_targets = { tree, input: search_input }
   it.each([
     [`F3`, false, `tree`, `2 of 3`],
     [`F3`, true, `tree`, `3 of 3`],
@@ -739,7 +734,7 @@ describe(`search`, () => {
   it(`a new query restarts at its first match`, async () => {
     mount_tree({ value: { a: 1, ab: 2, abc: 3, abcd: 4 }, default_fold_level: 5 })
     await type_search(`a`, `1 of 4`)
-    const input = doc_query<HTMLInputElement>(`.search-input`)
+    const input = search_input()
     press(input, `Enter`)
     press(input, `Enter`)
     expect(match_count()).toBe(`3 of 4`)
@@ -759,7 +754,7 @@ describe(`search`, () => {
     const write_text = mock_clipboard_write()
     mount_tree({ value: { bar: 1, baz: 2, bat: 3 }, default_fold_level: 5 })
     fire(node_at(`bar`), mouse(`click`, { ctrlKey: true }))
-    const input = doc_query<HTMLInputElement>(`.search-input`)
+    const input = search_input()
     input.focus()
     for (const key of [`ArrowLeft`, `ArrowRight`, `ArrowDown`, `ArrowUp`]) {
       press(input, key)
@@ -944,11 +939,14 @@ describe(`keyboard navigation and selection`, () => {
 })
 
 describe(`context menu and pinning`, () => {
-  it(`opens a flat menu on nodes and leaf values, keeps arrow keys in it, closes on an outside press`, async () => {
+  it(`opens a flat menu on nodes and leaf values, which owns the arrow and Escape keys`, async () => {
     mount_expanded({ value: { key: { a: 1 } } })
     fire(node_at(`key`), mouse(`click`))
+    fire(node_at(`key`), mouse(`click`, { ctrlKey: true }))
     const menu = await open_menu(node_at(`key`))
     expect(menu.getAttribute(`aria-label`)).toBe(`JSON node actions`)
+    // inside the tree so its CSS vars reach the menu (happy-dom inherits no custom properties)
+    expect(menu.closest(`.json-tree`)).toBe(tree())
     expect(menu.querySelectorAll(`[role="group"]`)).toHaveLength(0)
     expect(menu_items().map((btn) => btn.textContent?.trim())).toEqual([
       `Copy value`,
@@ -961,8 +959,8 @@ describe(`context menu and pinning`, () => {
     press(document.activeElement, `ArrowDown`)
     expect(document.activeElement).toBe(menu_button(`Copy path`))
     expect(paths_of(`.json-node.focused`)).toEqual([`key`])
-    fire(document.body, new PointerEvent(`pointerdown`, { bubbles: true, button: 2 }))
-    expect(document.querySelector(`[role="menu"]`)).toBeNull()
+    press(document.activeElement, `Escape`)
+    expect(paths_of(`.json-node.selected`)).toEqual([`key`])
 
     await open_menu(doc_query(`.json-value`))
     expect(menu_items().map((btn) => btn.textContent?.trim())).toEqual([
@@ -970,17 +968,8 @@ describe(`context menu and pinning`, () => {
       `Copy path`,
       `Pin this path`,
     ])
-  })
-
-  it(`renders the menu inside the tree so its CSS vars reach it, keeping Escape in the menu`, async () => {
-    mount_expanded({ value: { key: { a: 1 } }, style: `--action-menu-bg: rgb(1, 2, 3)` })
-    fire(node_at(`key`), mouse(`click`, { ctrlKey: true }))
-    const menu = await open_menu(node_at(`key`))
-    // happy-dom resolves no inherited custom properties, so check the ancestry they follow
-    expect(menu.closest(`.json-tree`)).toBe(tree())
-    // Escape belongs to the menu: the tree's selection survives it
-    press(document.activeElement, `Escape`)
-    expect(paths_of(`.json-node.selected`)).toEqual([`key`])
+    fire(document.body, new PointerEvent(`pointerdown`, { bubbles: true, button: 2 }))
+    expect(document.querySelector(`[role="menu"]`)).toBeNull()
   })
 
   it(`copies value/path and folds children from the menu`, async () => {
@@ -1020,8 +1009,7 @@ describe(`context menu and pinning`, () => {
     fire(node_at(`a.b.c`), mouse(`click`))
     for (const path of [`a.b.c`, `a.d`]) {
       fire(node_at(path), mouse(`click`, { ctrlKey: true }))
-      await open_menu(node_at(path))
-      await click(menu_button(`Pin this path`))
+      await pin(path)
     }
     props.value = set_at_path(props.value, `a`, { b: { c: 5 } })
     await tick()
@@ -1063,16 +1051,10 @@ describe(`context menu and pinning`, () => {
   })
 
   it(`hoists focus out of an ancestor a lowered fold level folds`, async () => {
-    let fold_level = $state(5)
-    mount_tree({
-      value: { a: { b: { c: 1 } } },
-      ui: { header: false },
-      get default_fold_level() {
-        return fold_level
-      },
-    })
+    const props = $state({ value: { a: { b: { c: 1 } } }, default_fold_level: 5 })
+    mount_tree(props)
     fire(node_at(`a.b.c`), mouse(`click`))
-    fold_level = 1
+    props.default_fold_level = 1
     await tick()
     expect(node_at(`a`)?.getAttribute(`aria-expanded`)).toBe(`false`)
     expect(paths_of(`.json-node.focused`)).toEqual([`a`])
@@ -1080,23 +1062,15 @@ describe(`context menu and pinning`, () => {
 
   it(`pins paths into a panel that copies, unpins and clears`, async () => {
     const write_text = mock_clipboard_write()
-    const node_actions = fromStore(writable(true))
-    mount_tree({
-      value: { a: 1, b: { c: 2 } },
-      get ui() {
-        return { header: false, node_actions: node_actions.current }
-      },
-      default_fold_level: 5,
-    })
-    await open_menu(node_at(`a`))
-    await click(menu_button(`Pin this path`))
+    const ui = $state({ header: false, node_actions: true })
+    mount_expanded({ value: { a: 1, b: { c: 2 } }, ui })
+    await pin(`a`)
+    await pin(`b`)
     await open_menu(node_at(`b`))
-    await click(menu_button(`Pin this path`))
-    await open_menu(node_at(`b`))
-    node_actions.current = false
+    ui.node_actions = false
     flushSync()
     expect(document.querySelector(`.pinned-panel, [role="menu"]`)).toBeNull()
-    node_actions.current = true
+    ui.node_actions = true
     flushSync()
     expect(document.querySelector(`[role="menu"]`)).toBeNull()
     const panel = doc_query(`.pinned-panel`)
@@ -1190,26 +1164,34 @@ describe(`inline editing`, () => {
   )
 
   test(`a value update inside the click-to-copy delay does not cancel the pending copy`, async () => {
+    vi.useFakeTimers()
     mock_clipboard_write()
     const on_copy = vi.fn()
-    render(JsonTreeReplacementHarness, { editable: true, on_change: vi.fn(), on_copy })
-    fire(node_at(`nested.findme`)?.querySelector(`.json-value`), mouse(`click`))
+    const props = $state({
+      value: { a: `old` },
+      editable: true,
+      on_change: vi.fn(),
+      on_copy,
+    })
+    mount_tree(props)
+    fire(doc_query(`.json-value`), mouse(`click`))
     // live data: the leaf re-renders with a new value before the 250 ms copy delay elapses
-    await click(`[data-testid="replace-json"]`)
-    await vi.waitFor(() => expect(on_copy).toHaveBeenCalledWith(`nested.findme`, `new`))
+    props.value = { a: `new` }
+    await vi.advanceTimersByTimeAsync(249)
+    expect(on_copy).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(1)
+    expect(on_copy).toHaveBeenCalledExactlyOnceWith(`a`, `new`)
   })
 })
 
-describe(`unmount`, () => {
-  test(`pending search debounce timer is cleared`, async () => {
-    vi.useFakeTimers()
-    const unmount_tree = mount_tree({ value: { a: 1 } })
-    await fire_input(doc_query<HTMLInputElement>(`.search-input`), `a`, `input`)
-    await vi.advanceTimersByTimeAsync(0) // flush mount-time zero-delay work
-    expect(vi.getTimerCount()).toBe(1)
-    await unmount_tree()
-    expect(vi.getTimerCount()).toBe(0)
-  })
+test(`unmounting clears a pending search debounce timer`, async () => {
+  vi.useFakeTimers()
+  const unmount_tree = mount_tree({ value: { a: 1 } })
+  await fire_input(search_input(), `a`, `input`)
+  await vi.advanceTimersByTimeAsync(0) // flush mount-time zero-delay work
+  expect(vi.getTimerCount()).toBe(1)
+  await unmount_tree()
+  expect(vi.getTimerCount()).toBe(0)
 })
 
 test.each([5, Infinity])(
@@ -1230,7 +1212,6 @@ test.each([5, Infinity])(
 
 describe(`labels`, () => {
   const new_label = `⟦label⟧`
-  const as_label = () => new_label
   const base_value = { obj: { a: 1 }, url: `https://example.com`, long: `x`.repeat(30) }
   const cyclic: Record<string, unknown> = {}
   cyclic.self = cyclic
@@ -1240,10 +1221,7 @@ describe(`labels`, () => {
     auto_fold_arrays: Infinity,
   }
   const menu_on_obj = () => open_menu(node_at(`obj`))
-  const pin_obj = async () => {
-    await menu_on_obj()
-    await click(menu_button(`Pin this path`))
-  }
+  const pin_obj = () => pin(`obj`)
   // the tooltip attachment strips a title into its popover, which opens on focus
   const show_tooltip = async (target: Element | null | undefined) => {
     fire(target, new FocusEvent(`focusin`, { bubbles: true }))
@@ -1252,118 +1230,97 @@ describe(`labels`, () => {
   const header_tooltip = (group_idx: number, btn_idx: number) => () =>
     show_tooltip(control_group(group_idx)[btn_idx])
   const search = () => type_search(`a`)
-  type LabelCase = [
-    Partial<JsonTreeLabels>,
-    Partial<ComponentProps<typeof JsonTree>>,
-    (() => Promise<unknown>)?,
-  ]
-  const label_cases = {
-    tree: [{ tree: new_label }, {}],
-    search: [{ search: new_label }, {}],
-    search_placeholder: [{ search_placeholder: new_label }, {}],
-    clear_search: [
-      { clear_search: new_label },
-      {},
-      () => fire_input(doc_query<HTMLInputElement>(`.search-input`), `a`, `input`),
-    ],
-    previous_match: [{ previous_match: new_label }, {}, search],
-    next_match: [{ next_match: new_label }, {}, search],
-    match_position: [{ match_position: as_label }, {}, search],
-    show_data_types: [{ show_data_types: new_label }, {}, header_tooltip(0, 0)],
-    hide_data_types: [
-      { hide_data_types: new_label },
-      { show_data_types: true },
-      header_tooltip(0, 0),
-    ],
-    show_array_indices: [
-      { show_array_indices: new_label },
-      { show_array_indices: false },
-      header_tooltip(0, 1),
-    ],
-    hide_array_indices: [{ hide_array_indices: new_label }, {}, header_tooltip(0, 1)],
-    expand_all: [{ expand_all: new_label }, {}],
-    collapse_all: [{ collapse_all: new_label }, {}],
-    collapse_to_level: [{ collapse_to_level: as_label }, {}, header_tooltip(1, 2)],
-    copy_json: [{ copy_json: new_label }, {}],
-    download_json: [{ download_json: new_label }, {}],
+  // what shows each label: extra props, then a step revealing it
+  type LabelCase = [Partial<ComponentProps<typeof JsonTree>>?, (() => Promise<unknown>)?]
+  const label_cases: Record<keyof JsonTreeLabels, LabelCase> = {
+    tree: [],
+    search: [],
+    search_placeholder: [],
+    clear_search: [{}, () => fire_input(search_input(), `a`, `input`)],
+    previous_match: [{}, search],
+    next_match: [{}, search],
+    match_position: [{}, search],
+    show_data_types: [{}, header_tooltip(0, 0)],
+    hide_data_types: [{ show_data_types: true }, header_tooltip(0, 0)],
+    show_array_indices: [{ show_array_indices: false }, header_tooltip(0, 1)],
+    hide_array_indices: [{}, header_tooltip(0, 1)],
+    expand_all: [],
+    collapse_all: [],
+    collapse_to_level: [{}, header_tooltip(1, 2)],
+    copy_json: [],
+    download_json: [],
     copied: [
-      { copied: new_label },
       {},
-      async () => {
+      () => {
         mock_clipboard_write()
-        await click(control_group(2)[0])
+        return click(control_group(2)[0])
       },
     ],
     copy_failed: [
-      { copy_failed: new_label },
       {},
       async () => {
-        const write_text = mock_clipboard_write(new Error(`denied`))
+        mock_clipboard_write().mockRejectedValue(new Error(`denied`))
         await click(control_group(2)[0])
-        await vi.waitUntil(() => write_text.mock.calls.length > 0)
-        await tick()
+        await vi.waitFor(() => doc_query(`.copy-toast`))
       },
     ],
     copy_focused_path: [
-      { copy_focused_path: new_label },
       {},
       async () => {
         fire(node_at(`obj`), mouse(`click`))
         await show_tooltip(document.querySelector(`.copy-path-btn`))
       },
     ],
-    pinned: [{ pinned: as_label }, {}, pin_obj],
-    clear_pinned: [{ clear_pinned: new_label }, {}, pin_obj],
+    pinned: [{}, pin_obj],
+    clear_pinned: [{}, pin_obj],
     copy_pinned_value: [
-      { copy_pinned_value: new_label },
       {},
       async () => {
         await pin_obj()
         await show_tooltip(document.querySelector(`.pinned-path`))
       },
     ],
-    unpin: [{ unpin: new_label }, {}, pin_obj],
-    unpin_path: [{ unpin_path: as_label }, {}, pin_obj],
-    node_actions: [{ node_actions: new_label }, {}, menu_on_obj],
-    copy_value: [{ copy_value: new_label }, {}, menu_on_obj],
-    copy_path: [{ copy_path: new_label }, {}, menu_on_obj],
-    expand_children: [
-      { expand_children: new_label },
-      { default_fold_level: 1 },
-      menu_on_obj,
-    ],
-    collapse_children: [{ collapse_children: new_label }, {}, menu_on_obj],
-    pin_this_path: [{ pin_this_path: new_label }, {}, menu_on_obj],
+    unpin: [{}, pin_obj],
+    unpin_path: [{}, pin_obj],
+    node_actions: [{}, menu_on_obj],
+    copy_value: [{}, menu_on_obj],
+    copy_path: [{}, menu_on_obj],
+    expand_children: [{ default_fold_level: 1 }, menu_on_obj],
+    collapse_children: [{}, menu_on_obj],
+    pin_this_path: [{}, menu_on_obj],
     unpin_this_path: [
-      { unpin_this_path: new_label },
       {},
       async () => {
         await pin_obj()
         await menu_on_obj()
       },
     ],
-    expand_node: [{ expand_node: new_label }, { default_fold_level: 1 }],
-    collapse_node: [{ collapse_node: new_label }, {}],
-    collapse_to_this_level: [{ collapse_to_this_level: new_label }, {}],
-    circular: [{ circular: new_label }, { value: cyclic }],
-    n_keys: [{ n_keys: as_label }, { default_fold_level: 1 }],
-    anonymous_function: [{ anonymous_function: new_label }, { value: [() => {}] }],
-    show_more: [{ show_more: as_label }, paged],
-    show_all: [{ show_all: as_label }, paged],
-    edit_hint: [{ edit_hint: new_label }, { editable: true, on_change: () => {} }],
-    open_url: [{ open_url: new_label }, {}],
-    show_full_string: [{ show_full_string: new_label }, {}],
-    collapse_string: [{ collapse_string: new_label }, {}, () => click(`.expand-btn`)],
-  } satisfies Record<keyof JsonTreeLabels, LabelCase>
-  it.each(Object.entries<LabelCase>(label_cases))(
+    expand_node: [{ default_fold_level: 1 }],
+    collapse_node: [],
+    collapse_to_this_level: [],
+    circular: [{ value: cyclic }],
+    n_keys: [{ default_fold_level: 1 }],
+    anonymous_function: [{ value: [() => {}] }],
+    show_more: [paged],
+    show_all: [paged],
+    edit_hint: [{ editable: true, on_change: () => {} }],
+    open_url: [],
+    show_full_string: [],
+    collapse_string: [{}, () => click(`.expand-btn`)],
+  }
+  it.each(Object.keys(label_cases) as (keyof JsonTreeLabels)[])(
     `labels.%s replaces its built-in text`,
-    async (_key, [labels, props, open]) => {
+    async (key) => {
+      const [props, open] = label_cases[key]
       mount_tree({
         value: base_value,
         default_fold_level: 5,
         max_string_length: 10,
         ...props,
-        labels,
+        labels: {
+          [key]:
+            typeof JSON_TREE_LABELS[key] === `function` ? () => new_label : new_label,
+        },
       })
       await open?.()
       expect(document.body.innerHTML).toContain(new_label)
