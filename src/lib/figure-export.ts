@@ -29,6 +29,8 @@ export type ExportPainter = (target: HTMLCanvasElement, pixel_ratio: number) => 
 // a GPU scene re-renders its own drawing buffer at the export size and encodes that.
 // `background` is the color the export paints behind the figure (none on a transparent one),
 // for effects that blend into the page, like a depth fade.
+// All panels start capture in one turn. Snapshot live state before awaiting encoding.
+// Renderers sharing a GPU buffer must coordinate access to it.
 export type ExportRenderer = (dpi: number, background?: string) => Promise<Blob>
 
 // Stored on the canvas under registered symbols, so duplicate copies of this package (an
@@ -388,29 +390,30 @@ const walk_state = (frame: WalkState[`frame`] = null): WalkState => ({
 // A <canvas> is a live bitmap, not markup: the serializer would emit an empty element. Each
 // one's stand-in <image> gets its content as a data URL: rendered at `dpi` when it has an
 // export renderer, repainted at that scale when it has a painter, else its screen pixels.
-// One at a time, since GPU renderers resize a drawing buffer they share with the live view.
-// A canvas tainted by a cross-origin draw cannot be read back: the export fails, since a
-// figure missing its canvas would pass for the whole one.
+// Start every capture alongside the HTML snapshot, before playback can advance. Even on
+// failure, wait for the other renderers to restore their live buffers before returning.
 async function embed_canvases(
   canvases: WalkState[`canvases`],
   dpi: number,
   background?: string,
 ) {
-  for (const [canvas, image] of canvases) {
-    const renderer = (canvas as ExportableCanvas)[EXPORT_RENDERER]
-    try {
+  const results = await Promise.allSettled(
+    canvases.map(async ([canvas, image]) => {
+      const renderer = (canvas as ExportableCanvas)[EXPORT_RENDERER]
       const href = renderer
         ? await blob_to_data_url(await renderer(dpi, background))
         : painted(canvas, dpi_to_scale(dpi)).toDataURL(`image/png`)
       image.setAttribute(`href`, href)
-    } catch (error) {
-      if (!(error instanceof DOMException && error.name === `SecurityError`)) throw error
-      throw new Error(
-        `Cannot export a canvas holding cross-origin content: load its images with CORS (crossorigin="anonymous")`,
-        { cause: error },
-      )
-    }
-  }
+    }),
+  )
+  const failure = results.find((result) => result.status === `rejected`)
+  if (!failure) return
+  const error: unknown = failure.reason
+  if (!(error instanceof DOMException && error.name === `SecurityError`)) throw error
+  throw new Error(
+    `Cannot export a canvas holding cross-origin content: load its images with CORS (crossorigin="anonymous")`,
+    { cause: error },
+  )
 }
 
 // A nested <svg> draws inside its own viewport, so its strokes never pad the figure around it

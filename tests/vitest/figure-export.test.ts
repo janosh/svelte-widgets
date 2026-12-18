@@ -716,6 +716,39 @@ describe(`export_figure of a figure holding canvases`, () => {
     return { viewer, frame, layer }
   }
 
+  test(`both panels snapshot before playback advances, even if encoding finishes out of order`, async () => {
+    const { viewer, frame, layer } = mount_scene()
+    const gate = Promise.withResolvers<undefined>()
+    let step = 10
+    for (const canvas of [frame, layer])
+      set_export_renderer(canvas, async () => {
+        const snapshot = new Blob([String(step)], { type: `image/png` })
+        if (canvas === frame) await gate.promise
+        return snapshot
+      })
+    const pending = export_svg(viewer)
+    step++
+    gate.resolve(undefined)
+    const images = (await pending).querySelectorAll(`image`)
+    expect(Array.from(images, (image) => image.getAttribute(`href`))).toEqual(
+      Array(2).fill(`data:image/png;base64,${btoa(`10`)}`),
+    )
+  })
+
+  test(`a failed panel waits for the remaining captures to finish`, async () => {
+    const { viewer, frame, layer } = mount_scene()
+    const gate = Promise.withResolvers<Blob>()
+    set_export_renderer(frame, () => Promise.reject(new Error(`device lost`)))
+    set_export_renderer(layer, () => gate.promise)
+    const failed = vi.fn()
+    const pending = export_svg(viewer).catch(failed)
+    await flush()
+    expect(failed).not.toHaveBeenCalled()
+    gate.resolve(png_blob())
+    await pending
+    expect(failed).toHaveBeenCalledExactlyOnceWith(new Error(`device lost`))
+  })
+
   test(`SVG embeds each canvas at its box under the HTML drawn over it`, async () => {
     const { viewer, frame, layer } = mount_scene()
     // a renderer (a GPU scene re-rendering itself) wins over the canvas's pixels

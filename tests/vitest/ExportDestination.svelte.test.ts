@@ -82,6 +82,38 @@ test.each([
   expect(download.mock.calls.map(([data]) => data)).toEqual(saved)
 })
 
+test.each([`downloads`, `sink`] as const)(
+  `%s receives a complete streamed file`,
+  async (mode) => {
+    const state = new FileExportState(() => `run`)
+    await state.run(
+      async ({ open }) => {
+        const write = await open(`run.xyz`, `chemical/x-xyz`)
+        const bytes = new TextEncoder().encode(`atom data`)
+        const scratch = new Uint8Array(1)
+        let idx = 0
+        const stream = new ReadableStream<Chunk>(
+          {
+            pull(controller) {
+              if (idx === bytes.length) return controller.close()
+              scratch[0] = bytes[idx++]
+              controller.enqueue(scratch)
+            },
+          },
+          { highWaterMark: 0 },
+        )
+        // A stream from another realm has a different constructor.
+        if (mode === `sink`) vi.stubGlobal(`ReadableStream`, vi.fn())
+        await write(stream)
+      },
+      mode === `sink` ? ({ data }) => download(data) : undefined,
+    )
+    const [[file]] = download.mock.calls
+    expect(file.type).toBe(`chemical/x-xyz`)
+    expect(await file.text()).toBe(`atom data`)
+  },
+)
+
 test(`filename follows the source until edited, then keeps the typed name`, async () => {
   let source = $state(`initial`)
   const export_state = new FileExportState(() => source)
@@ -266,6 +298,8 @@ test.each([
   [`dialog dismissed`, `chart.csv`, `text/csv`, ``, 0, 0, 0],
   [`aborted`, `chart.csv`, `text/csv`, ``, 1, 0, 1],
   [`write error`, `chart.csv`, `text/csv`, `Disk full`, 1, 1, 1],
+  [`locked stream`, `chart.csv`, `text/csv`, `Export stream is locked`, 1, 0, 1],
+  [`stream error`, `chart.csv`, `text/csv`, `Read failed`, 1, 1, 1],
   // an AbortError that is neither the dialog's nor the task's signal is a real failure
   [`encoder abort`, `chart.csv`, `text/csv`, `Encoder gave up`, 1, 0, 1],
 ] as const)(
@@ -294,6 +328,17 @@ test.each([
     const encode = vi.fn(() => {
       if (outcome === `encoder abort`)
         throw new DOMException(`Encoder gave up`, `AbortError`)
+      if (outcome === `locked stream`) {
+        const stream = new ReadableStream<Chunk>()
+        stream.getReader()
+        return stream
+      }
+      if (outcome === `stream error`)
+        return new ReadableStream<Chunk>({
+          pull() {
+            throw new Error(`Read failed`)
+          },
+        })
       return `a,b`
     })
     await export_state.run(async ({ open }) => {
@@ -315,6 +360,7 @@ test.each([
     expect(handle.createWritable).toHaveBeenCalledTimes(opened)
     if (opened && !error_message) expect(await new Blob(file.chunks).text()).toBe(`a,b`)
     expect(handle.remove).toHaveBeenCalledTimes(removed)
+    expect(handle.abort).toHaveBeenCalledTimes(outcome === `stream error` ? 1 : 0)
     expect(download).not.toHaveBeenCalled()
   },
 )
