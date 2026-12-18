@@ -4,16 +4,18 @@ import { clamp } from './utils'
 
 export type Placement = `top` | `right` | `bottom` | `left`
 
+export type AnchorRect = { top: number; left: number; bottom: number; right: number }
+
 export type PositionOptions = {
   placement?: Placement | `auto`
   align?: `center` | `start` | `end` // start/end line up the matching anchor/floating edges
   offset?: number // gap between anchor and floating box
   cross_axis_offset?: number // nudge perpendicular to the chosen side
   padding?: number // closest the floating box may come to a viewport edge
-  boundary?: { top: number; left: number; right: number; bottom: number }
+  boundary?: AnchorRect
   // true tries the opposite side then the perpendicular ones. A list is the sides `auto` picks
   // from, or a named placement's fallbacks after it, so e.g. a dropdown never lands beside its input
-  flip?: boolean | Placement[]
+  flip?: boolean | readonly Placement[]
   // true slides along any viewport edge rather than overflow it. An edge list only clamps
   // against those edges: a dropdown passes [`top`] so it never slides up over its input
   // when overflowing below, yet its first entries never leave the top of the screen
@@ -31,7 +33,7 @@ const FLIP_ORDER: Record<Placement, Placement[]> = {
 
 // Viewport coordinates by default; callers add scroll offsets when positioning absolutely.
 export function compute_position(
-  anchor: { top: number; left: number; bottom: number; right: number },
+  anchor: AnchorRect,
   floating: { width: number; height: number },
   options: PositionOptions = {},
 ): PositionResult {
@@ -51,21 +53,6 @@ export function compute_position(
     shift = true,
   } = options
   const requested = placement === `auto` ? `bottom` : placement
-  const cross_position = (start: number, end: number, size: number): number => {
-    if (align === `start`) return start + cross_axis_offset
-    if (align === `end`) return end - size + cross_axis_offset
-    return start + (end - start - size) / 2 + cross_axis_offset
-  }
-  const cross_x = cross_position(anchor.left, anchor.right, floating.width)
-  const cross_y = cross_position(anchor.top, anchor.bottom, floating.height)
-
-  const coords: Record<Placement, { top: number; left: number }> = {
-    top: { top: anchor.top - floating.height - offset, left: cross_x },
-    bottom: { top: anchor.bottom + offset, left: cross_x },
-    left: { top: cross_y, left: anchor.left - floating.width - offset },
-    right: { top: cross_y, left: anchor.right + offset },
-  }
-
   // Room between the anchor and the boundary on each side, gap already deducted.
   const free_space: Record<Placement, number> = {
     top: anchor.top - boundary.top - padding - offset,
@@ -76,16 +63,14 @@ export function compute_position(
   const vertical = (side: Placement): boolean => side === `top` || side === `bottom`
   // Only main-axis overflow flips; counting the cross axis (shifting's job) would send an
   // edge-aligned bottom tooltip to the left instead.
-  const main_axis_overflow = (side: Placement): number =>
-    Math.max(0, (vertical(side) ? floating.height : floating.width) - free_space[side])
-
-  // `flip: false` pins the requested side, else least main-axis overflow wins. A named
-  // placement stays first choice, a `flip` list queuing up behind it.
-  const fallbacks = Array.isArray(flip) ? flip : flip ? FLIP_ORDER[requested] : []
   const candidates =
-    placement === `auto` && flip
-      ? fallbacks
-      : [requested, ...fallbacks.filter((side) => side !== requested)]
+    typeof flip !== `boolean`
+      ? placement === `auto`
+        ? flip
+        : [requested, ...flip]
+      : flip
+        ? FLIP_ORDER[requested]
+        : [requested]
 
   // Plain `auto` breaks overflow ties above or below before beside (a tooltip beside a
   // trigger in a row of chips covers its neighbors), then on free space
@@ -94,7 +79,8 @@ export function compute_position(
   let least_overflow = Infinity
   let greatest_space = -Infinity
   for (const candidate of candidates) {
-    const candidate_overflow = main_axis_overflow(candidate)
+    const size = vertical(candidate) ? floating.height : floating.width
+    const candidate_overflow = Math.max(0, size - free_space[candidate])
     if (
       candidate_overflow < least_overflow ||
       (rank_by_space &&
@@ -105,25 +91,32 @@ export function compute_position(
     ) {
       chosen = candidate
       least_overflow = candidate_overflow
+      if (!rank_by_space && candidate_overflow === 0) break
       greatest_space = free_space[candidate]
     }
   }
 
-  let { top, left } = coords[chosen]
-  const min_left = boundary.left + padding
-  const max_left = boundary.right - floating.width - padding
-  const min_top = boundary.top + padding
-  const max_top = boundary.bottom - floating.height - padding
-  if (shift === true) {
-    // oversize boxes reverse the limits; between them overflow is minimal
-    left = clamp(left, Math.min(min_left, max_left), Math.max(min_left, max_left))
-    top = clamp(top, Math.min(min_top, max_top), Math.max(min_top, max_top))
-  } else if (shift) {
-    // far edges first, so a box too big for the boundary keeps its top/left on screen
-    if (shift.includes(`bottom`)) top = Math.min(top, max_top)
-    if (shift.includes(`right`)) left = Math.min(left, max_left)
-    if (shift.includes(`top`)) top = Math.max(top, min_top)
-    if (shift.includes(`left`)) left = Math.max(left, min_left)
+  function coordinate(near: Placement, far: Placement, size: number) {
+    const start = near === `top` ? anchor.top : anchor.left
+    const end = far === `bottom` ? anchor.bottom : anchor.right
+    let value: number
+    if (chosen === near) value = start - size - offset
+    else if (chosen === far) value = end + offset
+    else if (align === `start`) value = start + cross_axis_offset
+    else if (align === `end`) value = end - size + cross_axis_offset
+    else value = start + (end - start - size) / 2 + cross_axis_offset
+
+    if (!shift) return value
+    const min = (near === `top` ? boundary.top : boundary.left) + padding
+    const max = (far === `bottom` ? boundary.bottom : boundary.right) - size - padding
+    // Oversize boxes reverse the limits. For an explicit edge list, prefer top/left.
+    if (shift === true) return clamp(value, Math.min(min, max), Math.max(min, max))
+    if (shift.includes(far)) value = Math.min(value, max)
+    return shift.includes(near) ? Math.max(value, min) : value
   }
-  return { top, left, placement: chosen }
+  return {
+    top: coordinate(`top`, `bottom`, floating.height),
+    left: coordinate(`left`, `right`, floating.width),
+    placement: chosen,
+  }
 }

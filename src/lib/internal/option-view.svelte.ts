@@ -1,10 +1,13 @@
 import { tick, untrack } from 'svelte'
-import type { Option, OptionListProps } from '../types'
+import type { Option, OptionListEvents, OptionListProps } from '../types'
+import { create_option_loader, type LoaderInputs } from './option-loader.svelte.ts'
 import { has_group } from '../utils'
 import { reveal_scroll } from '../virtual'
 import { create_key_selector } from './key-selector.svelte.ts'
 import {
   create_option_rows,
+  type OptionLimits,
+  option_matches,
   group_names,
   group_options,
   navigable_options,
@@ -12,21 +15,20 @@ import {
   validate_option_list_config,
 } from './option-list'
 
-type ViewInputs<T extends Option> = {
-  matching: () => T[]
+type ViewInputs<T extends Option> = LoaderInputs<T> & {
+  filter: () => Required<
+    Pick<
+      OptionListProps<T>,
+      `options` | `filter_func` | `search_matches_groups` | `fuzzy`
+    >
+  >
   grouping: () => Parameters<typeof group_options>[1]
-  limits: () => { collapsible_groups: boolean; max_options?: number }
+  limits: () => OptionLimits
   key: () => NonNullable<OptionListProps<T>[`key`]>
   base_id: () => string
   virtual_list: () => OptionListProps[`virtual_list`]
-  config: () => Pick<
-    OptionListProps<T>,
-    | `load_options`
-    | `sticky_group_headers`
-    | `on_group_toggle`
-    | `on_collapse_all`
-    | `on_expand_all`
-  > & { options: T[] }
+  events: () => OptionListEvents<T>
+  sticky: () => boolean
   active_index: () => number | null
   // MultiSelect's user-message row: always mounted, so there is nothing to reveal
   user_message_active?: () => boolean
@@ -41,7 +43,19 @@ export class OptionView<T extends Option> {
   client_height = $state(0)
   // per-key, so an arrow key re-runs only the two rows it moves between
   is_active: (flat_idx: number) => boolean
+  readonly loader: ReturnType<typeof create_option_loader<T>>
   readonly #inputs: ViewInputs<T>
+  // Cache local results independently of arriving remote pages.
+  local_matches = $derived.by(() => {
+    const query = this.#inputs.query()
+    const { options, filter_func, search_matches_groups, fuzzy } = this.#inputs.filter()
+    const match_group = search_matches_groups && query
+    return options.filter(
+      (item) =>
+        filter_func(item, query) ||
+        (match_group && has_group(item) && option_matches(item.group, query, fuzzy)),
+    )
+  })
   readonly #build_rows = create_option_rows<T>()
   // IDs, callbacks and virtual scrolling must not invalidate grouping or keyboard order.
   readonly #grouping = $derived.by(() => this.#inputs.grouping())
@@ -49,24 +63,17 @@ export class OptionView<T extends Option> {
   groups = $derived.by(() => group_options(this.#inputs.matching(), this.#grouping))
   // options in keyboard order
   navigable = $derived.by(() => navigable_options(this.groups, this.#limits))
-  rows = $derived.by(() => {
-    const { collapsible_groups, max_options } = this.#limits
-    return this.#build_rows(
-      this.groups,
-      this.#inputs.key(),
-      collapsible_groups,
-      max_options,
-    )
-  })
-  window = $derived.by(() => {
-    const { scroll_top, client_height, rows } = this
-    return option_window(
+  rows = $derived.by(() =>
+    this.#build_rows(this.groups, this.#inputs.key(), this.#limits),
+  )
+  window = $derived.by(() =>
+    option_window(
       this.#inputs.virtual_list(),
-      scroll_top,
-      client_height,
-      rows.length,
-    )
-  })
+      this.scroll_top,
+      this.client_height,
+      this.rows.length,
+    ),
+  )
   // `options` as the list would show them, with no render limit
   keyboard_order = (options: T[]) =>
     navigable_options(group_options(options, this.#grouping), {
@@ -95,26 +102,28 @@ export class OptionView<T extends Option> {
 
   constructor(component: string, inputs: ViewInputs<T>) {
     this.#inputs = inputs
+    this.loader = create_option_loader(inputs, () => this.list)
     this.is_active = create_key_selector(inputs.active_index)
     // validate before rendering or any effect runs, then on prop changes and loaded groups
     const validate = (has_grouped_options: boolean) =>
       validate_option_list_config(
         {
-          ...inputs.config(),
+          sticky_group_headers: inputs.sticky(),
+          load_options: inputs.load_options(),
           max_options: this.#limits.max_options,
           virtual_list: inputs.virtual_list(),
           has_grouped_options,
         },
         component,
       )
-    untrack(() => validate(inputs.config().options.some(has_group)))
+    untrack(() => validate(inputs.filter().options.some(has_group)))
     $effect(() => validate(this.groups.some(({ group }) => group !== null)))
   }
 
   // reports once per group, unlike the bulk collapse_all and expand_all
   set_collapsed = (names: string[], collapsed: boolean) => {
     if (!names.length) return
-    const { on_group_toggle } = this.#inputs.config()
+    const { on_group_toggle } = this.#inputs.events()
     const updated = new Set(this.#grouping.collapsed_groups)
     for (const name of names) {
       if (collapsed) updated.add(name)
@@ -131,15 +140,19 @@ export class OptionView<T extends Option> {
     const groups = group_names(this.groups)
     if (!groups.length) return
     this.#inputs.write_collapsed(new Set(groups))
-    this.#inputs.config().on_collapse_all?.({ groups })
+    this.#inputs.events().on_collapse_all?.({ groups })
   }
   expand_all = () => {
     const groups = [...this.#grouping.collapsed_groups]
     if (!groups.length) return
     this.#inputs.write_collapsed(new Set())
-    this.#inputs.config().on_expand_all?.({ groups })
+    this.#inputs.events().on_expand_all?.({ groups })
   }
 
+  on_scroll = (event: Event & { currentTarget: HTMLUListElement }) => {
+    this.scroll_top = event.currentTarget.scrollTop
+    this.loader.on_scroll(event.currentTarget)
+  }
   // Mounts the active row of a virtual list, or resets to the top when a search clears it
   reveal_active = () => {
     const row_idx = this.#active_row_idx

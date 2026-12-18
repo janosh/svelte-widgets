@@ -505,8 +505,9 @@ describe(`virtualization`, () => {
     return rows_result(rows)
   }
 
-  test(`renders a bounded window and navigates to the next change`, async () => {
-    await mount_diff(large_result(2000))
+  test.each([DEFAULT_OPTIONS, UNIFIED])(`virtualizes $layout`, async (options) => {
+    const stride = options.layout === `unified` ? 101 : 100
+    await mount_diff(large_result(2000), { options })
     const previous_change = query_element<HTMLButtonElement>(
       `[aria-label='Previous change']`,
     )
@@ -517,17 +518,17 @@ describe(`virtualization`, () => {
     expect(code_texts()).not.toContain(`new 1000`)
 
     const scroller = query_element<HTMLDivElement>(`.diff-scroll`)
-    await scroll_to_row(1000)
+    await scroll_to_row(stride * 10)
     expect([previous_change.disabled, next_change.disabled]).toEqual([false, false])
     expect(code_texts()).toContain(`old 1000`)
     expect(code_texts()).not.toContain(`line 1`)
 
-    await scroll_to_row(1900)
+    await scroll_to_row(stride * 19)
     expect([previous_change.disabled, next_change.disabled]).toEqual([false, true])
 
     await scroll_to_row(0)
     await click(next_change)
-    expect(scroller.scrollTop).toBe(ROW_HEIGHT * 100)
+    expect(scroller.scrollTop).toBe(ROW_HEIGHT * stride)
     expect(code_texts()).toContain(`old 100`)
 
     const assigned: number[] = []
@@ -544,11 +545,11 @@ describe(`virtualization`, () => {
     await click(next_change)
     await click(next_change)
 
-    expect(assigned).toEqual([ROW_HEIGHT * 100, ROW_HEIGHT * 200])
+    expect(assigned).toEqual([ROW_HEIGHT * stride, ROW_HEIGHT * stride * 2])
     expect(scroller.scrollTop).toBe(ROW_HEIGHT * 10)
     // navigation follows the requested row, not the clamped offset
     await click(previous_change)
-    expect(assigned.at(-1)).toBe(ROW_HEIGHT * 100)
+    expect(assigned.at(-1)).toBe(ROW_HEIGHT * stride)
   })
 
   test(`keeps rows rendered when switching to a shorter layout while scrolled`, async () => {

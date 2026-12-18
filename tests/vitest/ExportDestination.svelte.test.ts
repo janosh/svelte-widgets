@@ -82,6 +82,38 @@ test.each([
   expect(download.mock.calls.map(([data]) => data)).toEqual(saved)
 })
 
+test.each([`downloads`, `sink`] as const)(
+  `%s receives a complete streamed file`,
+  async (mode) => {
+    const state = new FileExportState(() => `run`)
+    await state.run(
+      async ({ open }) => {
+        const write = await open(`run.xyz`, `chemical/x-xyz`)
+        const bytes = new TextEncoder().encode(`atom data`)
+        const scratch = new Uint8Array(1)
+        let idx = 0
+        const stream = new ReadableStream<Chunk>(
+          {
+            pull(controller) {
+              if (idx === bytes.length) return controller.close()
+              scratch[0] = bytes[idx++]
+              controller.enqueue(scratch)
+            },
+          },
+          { highWaterMark: 0 },
+        )
+        // A stream from another realm has a different constructor.
+        if (mode === `sink`) vi.stubGlobal(`ReadableStream`, vi.fn())
+        await write(stream)
+      },
+      mode === `sink` ? ({ data }) => download(data) : undefined,
+    )
+    const [[file]] = download.mock.calls
+    expect(file.type).toBe(`chemical/x-xyz`)
+    expect(await file.text()).toBe(`atom data`)
+  },
+)
+
 test(`filename follows the source until edited, then keeps the typed name`, async () => {
   let source = $state(`initial`)
   const export_state = new FileExportState(() => source)
@@ -229,13 +261,18 @@ test.each([
     } as unknown as FileSystemDirectoryHandle
     Object.assign(export_state, { destination: directory, folder: directory })
 
+    const cancel = vi.fn()
     const encode = vi.fn(() => new Blob([`encoded video`], { type: `video/mp4` }))
     await export_state.run(async ({ filename, open }) => {
       const write = await open(`${filename}.mp4`, `video/mp4`, controller.signal)
       const blob = encode()
       // same-name writes started together: the second must not reopen the first's file
       const writes = outcome === `concurrent` ? [write(blob)] : []
-      writes.push(write(blob))
+      writes.push(
+        write(
+          outcome === `created-meanwhile` ? new ReadableStream<Chunk>({ cancel }) : blob,
+        ),
+      )
       for (const result of await Promise.allSettled(writes))
         if (result.status === `rejected`) throw result.reason
     })
@@ -247,6 +284,7 @@ test.each([
     expect(encode).toHaveBeenCalledTimes(encoded)
     const create_calls = get_file.mock.calls.filter(([, options]) => options?.create)
     expect(create_calls).toEqual(created ? [[folder_file, { create: true }]] : [])
+    expect(cancel).toHaveBeenCalledTimes(outcome === `created-meanwhile` ? 1 : 0)
     expect(file.close).toHaveBeenCalledTimes(completed)
     expect(file.abort).toHaveBeenCalledTimes(outcome === `cancel-write` ? 1 : 0)
     if (completed) expect(await new Blob(file.chunks).text()).toBe(`encoded video`)
@@ -266,6 +304,10 @@ test.each([
   [`dialog dismissed`, `chart.csv`, `text/csv`, ``, 0, 0, 0],
   [`aborted`, `chart.csv`, `text/csv`, ``, 1, 0, 1],
   [`write error`, `chart.csv`, `text/csv`, `Disk full`, 1, 1, 1],
+  [`permission lost`, `chart.csv`, `text/csv`, `Permission lost`, 1, 1, 1],
+  [`locked during setup`, `chart.csv`, `text/csv`, `Export stream is locked`, 1, 1, 1],
+  [`locked stream`, `chart.csv`, `text/csv`, `Export stream is locked`, 1, 0, 1],
+  [`stream error`, `chart.csv`, `text/csv`, `Read failed`, 1, 1, 1],
   // an AbortError that is neither the dialog's nor the task's signal is a real failure
   [`encoder abort`, `chart.csv`, `text/csv`, `Encoder gave up`, 1, 0, 1],
 ] as const)(
@@ -275,6 +317,15 @@ test.each([
     const file = mock_file(() => {
       if (outcome === `write error`) throw new Error(`Disk full`)
     })
+    const cancel = vi.fn()
+    const stream = new ReadableStream<Chunk>({ cancel })
+    const failure = new Error(`Permission lost`)
+    if (outcome === `permission lost`) file.createWritable.mockRejectedValueOnce(failure)
+    if (outcome === `locked during setup`)
+      file.createWritable.mockImplementationOnce(async () => {
+        stream.getReader()
+        return new WritableStream<Chunk>({ abort: file.abort })
+      })
     const handle = {
       ...file,
       name: filename,
@@ -294,6 +345,19 @@ test.each([
     const encode = vi.fn(() => {
       if (outcome === `encoder abort`)
         throw new DOMException(`Encoder gave up`, `AbortError`)
+      if (outcome === `locked stream`) stream.getReader()
+      if (
+        [`permission lost`, `aborted`, `locked during setup`, `locked stream`].includes(
+          outcome,
+        )
+      )
+        return stream
+      if (outcome === `stream error`)
+        return new ReadableStream<Chunk>({
+          pull() {
+            throw new Error(`Read failed`)
+          },
+        })
       return `a,b`
     })
     await export_state.run(async ({ open }) => {
@@ -315,6 +379,14 @@ test.each([
     expect(handle.createWritable).toHaveBeenCalledTimes(opened)
     if (opened && !error_message) expect(await new Blob(file.chunks).text()).toBe(`a,b`)
     expect(handle.remove).toHaveBeenCalledTimes(removed)
+    expect(handle.abort).toHaveBeenCalledTimes(
+      outcome === `stream error` || outcome === `locked during setup` ? 1 : 0,
+    )
+    if (outcome === `permission lost`)
+      expect(cancel).toHaveBeenCalledExactlyOnceWith(failure)
+    else if (outcome === `aborted`)
+      expect(cancel).toHaveBeenCalledExactlyOnceWith(controller.signal.reason)
+    else expect(cancel).not.toHaveBeenCalled()
     expect(download).not.toHaveBeenCalled()
   },
 )

@@ -1,8 +1,8 @@
 import type { Attachment } from 'svelte/attachments'
-import type { Placement, PositionOptions } from '../position'
+import type { Placement, PositionOptions, PositionResult } from '../position'
 import { clamp } from '../utils'
 import { compute_position } from '../position'
-import { auto_update_position } from './float'
+import { apply_position, auto_update_position } from './float'
 import { css_px, escape_layer, fallback_name, shrink_to_text } from './shared'
 
 export type TooltipTrigger = `hover-focus` | `hover` | `focus`
@@ -15,16 +15,10 @@ export type TooltipCloseVia = `pointer` | `blur` | `escape` | `visibility`
 export type TooltipOpenDetail = { trigger: HTMLElement; via: TooltipOpenVia }
 export type TooltipCloseDetail = { trigger: HTMLElement; via: TooltipCloseVia }
 
-export interface TooltipOptions {
+export interface TooltipOptions extends Omit<PositionOptions, `padding` | `boundary`> {
   content?: string | ((trigger: HTMLElement) => string)
-  placement?: Placement | `auto`
-  align?: PositionOptions[`align`]
-  offset?: number
-  cross_axis_offset?: number
   viewport_padding?: number
   boundary?: Element | `viewport`
-  flip?: PositionOptions[`flip`]
-  shift?: boolean
   strategy?: TooltipStrategy
   wrap?: TooltipWrap
   trigger?: TooltipTrigger
@@ -161,11 +155,9 @@ const resolve_boundary = ({ boundary }: TooltipOptions, doc: Document) => {
 const sync_arrow_styles = (
   surface: HTMLElement,
   arrow: HTMLElement,
-  placement: Placement,
+  { placement, top, left }: PositionResult,
   trigger_rect: DOMRect,
   surface_size: { width: number; height: number },
-  left: number,
-  top: number,
 ): void => {
   const styles = getComputedStyle(surface)
   const background = styles.backgroundColor
@@ -442,7 +434,7 @@ const create_tooltip_manager = (doc: Document) => {
     if (has_area && off_screen) return hide_active(`visibility`)
     const surface_rect = surface.getBoundingClientRect()
     // only placement and offset differ from compute_position's defaults
-    const { top, left, placement } = compute_position(trigger_rect, surface_rect, {
+    const position = compute_position(trigger_rect, surface_rect, {
       placement: options.placement ?? `auto`,
       offset: options.offset ?? 12,
       align: options.align,
@@ -454,21 +446,10 @@ const create_tooltip_manager = (doc: Document) => {
     })
     // absolute positioning offsets from the page origin
     const absolute = options.strategy !== `fixed` && !surface.hasAttribute(`popover`)
-    const scroll_view = absolute ? doc.defaultView : null
     surface.style.position = absolute ? `absolute` : `fixed`
-    surface.style.left = `${left + (scroll_view?.scrollX ?? 0)}px`
-    surface.style.top = `${top + (scroll_view?.scrollY ?? 0)}px`
-    surface.dataset.placement = placement
+    apply_position(surface, position, absolute ? doc.defaultView : null)
     if (options.show_arrow !== false)
-      sync_arrow_styles(
-        surface,
-        arrow_el,
-        placement,
-        trigger_rect,
-        surface_rect,
-        left,
-        top,
-      )
+      sync_arrow_styles(surface, arrow_el, position, trigger_rect, surface_rect)
     surface.style.opacity =
       surface.style.getPropertyValue(`--tooltip-opacity`).trim() || `1`
   }

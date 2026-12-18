@@ -5,6 +5,14 @@
 
 import { plural } from './internal/plural'
 
+// Top-level spreads retain the source labels in unrelated component bundles.
+/* #__NO_SIDE_EFFECTS__ */ function combine<Base extends object, Extra extends object>(
+  base: Base,
+  extra: Extra,
+) {
+  return { ...base, ...extra }
+}
+
 // keyed by ActionState; per-state icons live in ActionButton's separate `icons` prop
 export const ACTION_BUTTON_LABELS = {
   ready: `Run`,
@@ -127,11 +135,10 @@ export const DIFF_VIEW_LABELS = {
 }
 export type DiffViewLabels = typeof DIFF_VIEW_LABELS
 
-// out of alphabetical order because DRAGGABLE_PANE_LABELS seeds its own entry from this one
-export const RESIZABLE_LABELS = {
-  // accessible name of each drag handle; `edge` is the raw enum, so translate it here too
-  handle: (edge: `top` | `right` | `bottom` | `left`) => `Resize from ${edge} edge`,
-}
+// accessible name of each drag handle; `edge` is the raw enum, so translate it here too
+const resize_handle = (edge: `top` | `right` | `bottom` | `left`) =>
+  `Resize from ${edge} edge`
+export const RESIZABLE_LABELS = { handle: resize_handle }
 export type ResizableLabels = typeof RESIZABLE_LABELS
 
 export const DRAGGABLE_PANE_LABELS = {
@@ -143,7 +150,7 @@ export const DRAGGABLE_PANE_LABELS = {
   // aria-label naming the pane dialog; an aria-label in pane_props wins
   pane: `Draggable pane`,
   // handed to the `resizable` attachment, whose handles are focusable and get announced
-  resize_handle: RESIZABLE_LABELS.handle,
+  resize_handle,
 }
 export type DraggablePaneLabels = typeof DRAGGABLE_PANE_LABELS
 
@@ -166,8 +173,7 @@ const EXPORT_FORMAT_NAMES: Record<string, string> = {
   md: `Markdown`,
   tex: `LaTeX`,
 }
-export const EXPORT_PANEL_LABELS = {
-  ...EXPORT_DESTINATION_LABELS, // forwarded to ExportDestination
+export const EXPORT_PANEL_LABELS = combine(EXPORT_DESTINATION_LABELS, {
   // titles of the standard sections and names of their formats (see export_sections)
   image: `Image`,
   data: `Data`,
@@ -186,7 +192,7 @@ export const EXPORT_PANEL_LABELS = {
   // aria-labels of the hover popovers holding a section's or format's hint
   section_details: `Export section details`,
   format_details: `Export format details`,
-}
+})
 export type ExportPanelLabels = typeof EXPORT_PANEL_LABELS
 
 export const FILE_DETAILS_LABELS = {
@@ -196,22 +202,24 @@ export const FILE_DETAILS_LABELS = {
 }
 export type FileDetailsLabels = typeof FILE_DETAILS_LABELS
 
-// out of alphabetical order: FILE_INPUT_LABELS spreads it
+// Shared with FileInput
 export const TASK_STATUS_LABELS = { cancel: `Cancel`, retry: `Retry` }
 export type TaskStatusLabels = typeof TASK_STATUS_LABELS
 
-export const FILE_INPUT_LABELS = {
-  // visible text of the picker's <label>, which also names the file input
-  choose: `Choose files or drop them here`,
-  remove: `Remove`, // the per-file remove button's own text
-  remove_file: (file_name: string) => `Remove ${file_name}`, // and its accessible name
-  // shown after each rejected file's name, keyed by `rejected_${FileRejection['reason']}`
-  rejected_type: `File type not accepted`,
-  rejected_size: `File too large`,
-  rejected_count: `Too many files`,
-  processing: `Processing files`, // TaskStatus label while on_files runs
-  ...TASK_STATUS_LABELS, // forwarded to TaskStatus' cancel and retry buttons
-}
+export const FILE_INPUT_LABELS = combine(
+  {
+    // visible text of the picker's <label>, which also names the file input
+    choose: `Choose files or drop them here`,
+    remove: `Remove`, // the per-file remove button's own text
+    remove_file: (file_name: string) => `Remove ${file_name}`, // and its accessible name
+    // shown after each rejected file's name, keyed by `rejected_${FileRejection['reason']}`
+    rejected_type: `File type not accepted`,
+    rejected_size: `File too large`,
+    rejected_count: `Too many files`,
+    processing: `Processing files`, // TaskStatus label while on_files runs
+  },
+  TASK_STATUS_LABELS,
+)
 export type FileInputLabels = typeof FILE_INPUT_LABELS
 
 export const FIND_BAR_LABELS = {
@@ -291,6 +299,7 @@ export const JSON_TREE_LABELS = {
   n_keys: (count: number) => `${count} ${plural(count, `key`)}`,
   anonymous_function: `anonymous`,
   // paging buttons of a container with more children than fit in one page
+  show_previous: (count: number) => `Show previous ${count}`,
   show_more: (count: number) => `Show ${count} more`,
   show_all: (count: number) => `Show all ${count}`,
   // leaf values
@@ -360,8 +369,7 @@ export type MultiSelectLabels = typeof MULTI_SELECT_LABELS
 
 // out of alphabetical order: CommandMenu's option list reads the MultiSelect entries it shares
 // (loading, retry, groups, disabled options, the no-match row)
-export const COMMAND_MENU_LABELS = {
-  ...MULTI_SELECT_LABELS,
+export const COMMAND_MENU_LABELS = combine(MULTI_SELECT_LABELS, {
   menu: `Command menu`, // aria-label naming the dialog
   search: `Search commands`, // the search input's aria-label; an input_props one wins
   search_placeholder: `Type a command…`,
@@ -369,17 +377,16 @@ export const COMMAND_MENU_LABELS = {
   pages: `Command pages`, // aria-label of the nested-page breadcrumb
   root: `All commands`, // breadcrumb button back to the top level
   opens_page: `opens a page`, // screen-reader cue on entries that open a nested page
-}
+})
 export type CommandMenuLabels = typeof COMMAND_MENU_LABELS
 
 // PageSearch is a CommandMenu over a site's pages, so it only rewords CommandMenu's defaults
-export const PAGE_SEARCH_LABELS = {
-  ...COMMAND_MENU_LABELS,
+export const PAGE_SEARCH_LABELS = combine(COMMAND_MENU_LABELS, {
   menu: `Site search`,
   search: `Site search`,
   search_placeholder: `Search every page...`,
   no_matches: `No matching pages`,
-}
+})
 export type PageSearchLabels = typeof PAGE_SEARCH_LABELS
 
 export const NAV_LABELS = {

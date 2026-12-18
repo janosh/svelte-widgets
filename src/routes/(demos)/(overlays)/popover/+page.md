@@ -6,6 +6,8 @@ Both use the browser Popover API for top-layer rendering, light dismissal and Es
 
 The `trigger` snippet receives the event handlers and `aria-expanded`/`aria-haspopup`/`aria-controls` to spread onto whatever opens the popover. The browser closes the auto popover on an outside click or Escape and keeps nested popovers in order.
 
+Use `flip={false}` to keep a popover on its requested side or `flip={['top', 'bottom']}` with `placement="auto"` to restrict the available sides. Set `boundary` to a viewport rectangle, `shift` to the edges to stay inside, and `cross_axis_offset` to nudge the surface along the anchor.
+
 ```svelte example id="popover-basic"
 <script lang="ts">
   import { Popover } from 'svelte-widgets'

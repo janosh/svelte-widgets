@@ -5,10 +5,8 @@
   import { get_label, get_option_key } from '../utils'
   import type { OptionListProps } from '../types'
   import { merge_defaults, MULTI_SELECT_LABELS } from '../labels'
-  import { create_option_loader } from './option-loader.svelte.ts'
   import {
     group_id,
-    matches_query,
     next_option_index,
     option_disabled,
     option_matches,
@@ -81,45 +79,34 @@
   const msg = $derived(merge_defaults(MULTI_SELECT_LABELS, labels))
   const base_id = $derived(id ?? `options-${unique_id}`)
   const query = $derived(search_text.trim() ? search_text : ``)
-  const loader = create_option_loader<Item>({
-    config: () => load_options,
+  const view: OptionView<Item> = new OptionView<Item>(`OptionList`, {
+    filter: () => ({ options, filter_func, search_matches_groups, fuzzy }),
+    matching: () => matching,
+    load_options: () => load_options,
     query: () => query,
     open: () => true,
-    element: () => view.list,
     search_text: () => search_text,
-    matching_options: () => matching,
     on_search: () => on_search,
-  })
-  $effect(() => {
-    load_error = loader.error
-  })
-  // internal readers use the raw derived: the bindable copy proxies every option read
-  const matching = $derived.by((): Item[] => {
-    const config = { filter_func, search_matches_groups, fuzzy }
-    const text = query // read once, not per option
-    const local = options.filter((item) => matches_query(item, text, config))
-    return loader.config ? local.concat(loader.options) : local
-  })
-  $effect.pre(() => {
-    matching_options = matching
-  })
-  const view = new OptionView<Item>(`OptionList`, {
-    matching: () => matching,
     grouping: () => ({ collapsed_groups, group_sort_order, ungrouped_position }),
     limits: () => ({ collapsible_groups, max_options }),
     key: () => key,
     base_id: () => base_id,
     virtual_list: () => virtual_list,
-    config: () => ({
-      options,
-      load_options,
-      sticky_group_headers,
-      on_group_toggle,
-      on_collapse_all,
-      on_expand_all,
-    }),
+    events: () => ({ on_group_toggle, on_collapse_all, on_expand_all }),
+    sticky: () => sticky_group_headers,
     active_index: () => active_index,
     write_collapsed: (groups) => (collapsed_groups = groups),
+  })
+  const { loader } = view
+  $effect(() => {
+    load_error = loader.error
+  })
+  // internal readers use the raw derived: the bindable copy proxies every option read
+  const matching = $derived(
+    loader.config ? view.local_matches.concat(loader.options) : view.local_matches,
+  )
+  $effect.pre(() => {
+    matching_options = matching
   })
   collapse_all_groups = view.collapse_all
   expand_all_groups = view.expand_all
@@ -232,10 +219,7 @@
     role="listbox"
     bind:this={view.list}
     bind:clientHeight={view.client_height}
-    onscroll={(event) => {
-      view.scroll_top = event.currentTarget.scrollTop
-      loader.on_scroll(event)
-    }}
+    onscroll={view.on_scroll}
     {@attach highlight({
       query,
       disabled: !highlight_matches,

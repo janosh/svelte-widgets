@@ -8,8 +8,15 @@ export const DIACRITIC =
 export const DIACRITICS = new RegExp(DIACRITIC.source, `gu`)
 // Printable ASCII without space runs: folding it is lowercasing, which keeps every offset
 export const is_plain = (text: string) => /^[ -~]*$/.test(text) && !text.includes(`  `)
+// Most labels already use single spaces. Only allocate a replacement for other whitespace.
+export const collapse_spaces = (text: string) =>
+  /[^\S ]|  /.test(text) ? text.replaceAll(/\s+/g, ` `) : text
 // Lowercase with final sigma as medial, so a case fold doesn't depend on word position
 export const fold_case = (text: string): string => text.toLowerCase().replaceAll(`ς`, `σ`)
+export const fold_decomposed = (text: string, keep_marks: boolean): string => {
+  const folded = fold_case(text).normalize(`NFD`)
+  return keep_marks ? folded : folded.replaceAll(DIACRITICS, ``)
+}
 const COMBINING_MARK = /\p{M}/u
 // True when a hit ending at `after` would stop before a mark that belongs to its last letter
 // (か vs が, क vs क़), unless the query's next char is that mark.

@@ -96,6 +96,13 @@ export type CellSnippet<Row extends object = RowData> = Snippet<[CellSnippetArgs
 
 export type RowId = string | number
 
+// For virtual tables refreshed frequently. Keep ids stable while the order holds and
+// replace the source on each refresh. row_at(idx) must have row_key equal to ids[idx].
+export interface IndexedRows<Row extends object> {
+  ids: readonly RowId[]
+  row_at: (idx: number) => Row
+}
+
 // Statistics a summary row can show. Each names a field of ColumnStats.
 export type SummaryStat = `mean` | `median` | `min` | `max` | `count`
 
@@ -301,13 +308,17 @@ export type DataTableProps<
   ExportProps & {
     // Hold large datasets in $state.raw: a deep $state proxy routes every cell read through a
     // signal. Replace, don't mutate.
-    data: Row[]
+    // Indexed inputs need row_key. Sorting, searching, exporting, coloring and binding
+    // visible_rows read the full dataset. Inference for alignment samples the first 50.
+    data: Row[] | IndexedRows<Row>
     // Discovered from the first 50 rows' keys when omitted
     columns?: Column<Row>[]
     sort_hint?: SortHint
     cell?: CellSnippet<Row>
-    // Extra toolbar content, after the built-in buttons
-    controls?: Snippet
+    // Reuse the resolved columns and unfiltered numeric analysis in toolbar controls.
+    controls?: Snippet<
+      [columns: Column<Row>[], has_numeric: (col: Column<Row>) => boolean]
+    >
     // Sort keys by column ID in priority order: empty keeps the data's order, several sort by
     // each in turn (Shift+click adds or removes one). Its initial value is the starting sort;
     // bind it to control or persist the sort.
@@ -378,7 +389,7 @@ export type DataTableProps<
     row_animation_ms?: number
     selected_ids?: RowId[]
     // Read-only output: every row left after search and filters, in the current sort order
-    // and across all pages (bind it to export or pick from what the table shows)
+    // and across all pages (bind an array initialized to [] to request this output)
     visible_rows?: Row[]
     // Hidden column IDs. While undefined, the columns with `visible: false` are hidden (and
     // follow column changes); the first toggle writes the full list. Bindable for persistence:

@@ -276,6 +276,7 @@ describe(`folding`, () => {
   it.each<[string, Partial<ComponentProps<typeof JsonTree>>, string]>([
     [`{1 key}`, { value: { a: { b: 1 } }, default_fold_level: 1 }, `8 B`],
     [`Array(11)`, { value: Array(11).fill(0), auto_fold_arrays: 10 }, `24 B`],
+    [`Float32Array(11)`, { value: new Float32Array(11) }, `44 B`],
     [
       `{21 keys}`,
       { value: Object.fromEntries(Array(21).fill(0).entries()), auto_fold_objects: 20 },
@@ -340,10 +341,62 @@ describe(`folding`, () => {
       expect(node_at(match_path)).toBeNull()
       await type_search(`val230`, `1 of 1`)
       expect(node_at(match_path)?.classList.contains(`current-match`)).toBe(true)
-      expect(rendered_children()).toBe(231)
-      expect(more_labels()).toEqual([`Show 19 more`])
+      expect(rendered_children()).toBe(50)
+      expect(more_labels()).toEqual([`Show previous 100`, `Show all 250`])
+      await click(`.more-children button`)
+      expect(rendered_children()).toBe(150)
+      await click(document.querySelectorAll(`.more-children button`)[1])
+      expect(rendered_children()).toBe(250)
     },
   )
+
+  it(`pages removed entries alongside live entries in a shrinking typed array`, async () => {
+    mount_expanded({ value: Float32Array.of(1), compare_value: new Float32Array(500) })
+    expect(rendered_children()).toBe(100)
+    expect(document.querySelectorAll(`.ghost`)).toHaveLength(99)
+    expect(more_labels()).toEqual([`Show 100 more`, `Show all 500`])
+    await click(`.more-children button`)
+    expect(rendered_children()).toBe(200)
+    await click(document.querySelectorAll(`.more-children button`)[1])
+    expect(rendered_children()).toBe(500)
+  })
+
+  it(`restores manually expanded nested pages after a distant search`, async () => {
+    const value = [Array(200).fill(1), ...Array(199).fill(0), `last`]
+    mount_tree({ value, auto_fold_arrays: Infinity, default_fold_level: 5 })
+    await click(`.more-children button`)
+    expect(node_at(`[0][150]`)).not.toBeNull()
+    await type_search(`last`)
+    expect(node_at(`[0][150]`)).toBeNull()
+    await type_search(``)
+    expect(node_at(`[0][150]`)).not.toBeNull()
+  })
+
+  it(`jumps between distant typed array hits without losing selection or the manual page`, async () => {
+    const value = new Float32Array(50_000)
+    value[209] = -1
+    value[49_999] = -1
+    mount_tree({ value, sort_keys: true, auto_fold_arrays: Infinity })
+    await click(`.more-children button`)
+    fire(node_at(`[150]`), mouse(`click`, { ctrlKey: true }))
+    await click(node_at(`[150]`))
+    search_input().focus()
+    await type_search(`-1`, `1 of 2`)
+    expect(rendered_children()).toBe(100)
+    expect(doc_query(`.current-match`).dataset.path).toBe(`[209]`)
+    expect(paths_of(`.json-node[tabindex="0"]`)).toEqual([``])
+    expect(document.activeElement).toBe(search_input())
+    await click(document.querySelectorAll(`.more-children button`)[1])
+    expect(rendered_children()).toBe(200)
+    press(search_input(), `Enter`)
+    expect(rendered_children()).toBe(100)
+    expect(doc_query(`.current-match`).dataset.path).toBe(`[49999]`)
+    expect(node_at(`[49999]`)?.querySelector(`.comma`)).toBeNull()
+    await type_search(``)
+    expect(rendered_children()).toBe(200)
+    expect(paths_of(`.json-node.selected`)).toEqual([`[150]`])
+    expect(texts(`.array-index`).slice(0, 4)).toEqual([`0`, `1`, `2`, `3`])
+  })
 
   it(`clicking a collapsed key expands it, clicking an expanded key copies its value`, async () => {
     const write_text = mock_clipboard_write()
@@ -1301,6 +1354,7 @@ describe(`labels`, () => {
     circular: [{ value: cyclic }],
     n_keys: [{ default_fold_level: 1 }],
     anonymous_function: [{ value: [() => {}] }],
+    show_previous: [paged, () => type_search(`249`)],
     show_more: [paged],
     show_all: [paged],
     edit_hint: [{ editable: true, on_change: () => {} }],

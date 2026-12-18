@@ -199,6 +199,23 @@ describe(`set_png_dpi`, () => {
     },
   )
 
+  test(`skips large metadata and replaces a later pHYs without reading all pixels`, async () => {
+    const original = await set_png_dpi(png_blob(), 72)
+    const metadata = new Uint8Array(8204)
+    const view = new DataView(metadata.buffer)
+    view.setUint32(0, 8192)
+    metadata.set(new TextEncoder().encode(`tEXtComment\0`), 4)
+    view.setUint32(8200, crc32(metadata.subarray(4, 8200)))
+    const source = new Blob([original.slice(0, 33), metadata, original.slice(33)])
+    const read_all = vi.spyOn(source, `arrayBuffer`)
+    const result = await set_png_dpi(source, 300)
+    expect(read_all).not.toHaveBeenCalled()
+    expect(await read_png(result)).toEqual({
+      chunks: [`IHDR`, `pHYs`, `tEXt`, `IDAT`, `IEND`],
+      dpi: expect.closeTo(300, 1),
+    })
+  })
+
   test(`refuses bytes that are no PNG`, async () => {
     await expect(set_png_dpi(new Blob([`test`]), 300)).rejects.toThrow(
       `Canvas encoder returned no PNG (4 bytes)`,
@@ -715,6 +732,39 @@ describe(`export_figure of a figure holding canvases`, () => {
     )
     return { viewer, frame, layer }
   }
+
+  test(`both panels snapshot before playback advances, even if encoding finishes out of order`, async () => {
+    const { viewer, frame, layer } = mount_scene()
+    const gate = Promise.withResolvers<undefined>()
+    let step = 10
+    for (const canvas of [frame, layer])
+      set_export_renderer(canvas, async () => {
+        const snapshot = new Blob([String(step)], { type: `image/png` })
+        if (canvas === frame) await gate.promise
+        return snapshot
+      })
+    const pending = export_svg(viewer)
+    step++
+    gate.resolve(undefined)
+    const images = (await pending).querySelectorAll(`image`)
+    expect(Array.from(images, (image) => image.getAttribute(`href`))).toEqual(
+      Array(2).fill(`data:image/png;base64,${btoa(`10`)}`),
+    )
+  })
+
+  test(`a failed panel waits for the remaining captures to finish`, async () => {
+    const { viewer, frame, layer } = mount_scene()
+    const gate = Promise.withResolvers<Blob>()
+    set_export_renderer(frame, () => Promise.reject(new Error(`device lost`)))
+    set_export_renderer(layer, () => gate.promise)
+    const failed = vi.fn()
+    const pending = export_svg(viewer).catch(failed)
+    await flush()
+    expect(failed).not.toHaveBeenCalled()
+    gate.resolve(png_blob())
+    await pending
+    expect(failed).toHaveBeenCalledExactlyOnceWith(new Error(`device lost`))
+  })
 
   test(`SVG embeds each canvas at its box under the HTML drawn over it`, async () => {
     const { viewer, frame, layer } = mount_scene()

@@ -2,16 +2,20 @@ import { tick, untrack } from 'svelte'
 import type { LoadOptions, LoadOptionsConfig, Option, OptionListProps } from '../types'
 import { make_change_detector, to_error } from '../utils'
 
-// Owns cancellation, pagination, retry and query scheduling for option-based controls.
-export function create_option_loader<T extends Option>(get: {
-  config: () => LoadOptions<T> | undefined
+export type LoaderInputs<T extends Option> = {
+  load_options: () => LoadOptions<T> | undefined
   query: () => string
   open: () => boolean
-  element: () => HTMLElement | undefined
   search_text: () => string
-  matching_options: () => T[]
+  matching: () => T[]
   on_search: () => OptionListProps<T>[`on_search`]
-}) {
+}
+
+// Owns cancellation, pagination, retry and query scheduling for option-based controls.
+export function create_option_loader<T extends Option>(
+  get: LoaderInputs<T>,
+  element: () => HTMLElement | undefined,
+) {
   // Notify only after a search change, using the latest matches/callback when the timer
   // fires. Untracked so swapping the callback can't replay an unchanged search.
   const search_changed = make_change_detector()
@@ -19,13 +23,13 @@ export function create_option_loader<T extends Option>(get: {
     const search_text = get.search_text()
     if (!search_changed(search_text) || !untrack(get.on_search)) return undefined
     const timer = setTimeout(
-      () => get.on_search()?.({ search_text, matching_options: get.matching_options() }),
+      () => get.on_search()?.({ search_text, matching_options: get.matching() }),
       150,
     )
     return () => clearTimeout(timer)
   })
   const config = $derived.by(() => {
-    const load_options = get.config()
+    const load_options = get.load_options()
     if (!load_options) return null
     const load_config: LoadOptionsConfig<T> =
       typeof load_options === `function` ? { fetch: load_options } : load_options
@@ -132,9 +136,9 @@ export function create_option_loader<T extends Option>(get: {
       !loader.error &&
       loader.has_more &&
       auto_fill_count < MAX_AUTO_FILL_ROUNDS
-    if (!can_fill || !is_live() || !get.open() || !get.element()) return
+    if (!can_fill || !is_live() || !get.open() || !element()) return
     await tick()
-    const list = is_live() && get.open() ? get.element() : undefined
+    const list = is_live() && get.open() ? element() : undefined
     if (!list || list.clientHeight <= 0 || list.scrollHeight > list.clientHeight) return
     auto_fill_count++
     void load(false)
@@ -172,10 +176,9 @@ export function create_option_loader<T extends Option>(get: {
   // abort on unmount so callers forwarding `signal` can bail
   $effect(() => () => cancel_in_flight_load())
 
-  function on_scroll(event: Event) {
-    if (!(event.target instanceof HTMLElement)) return
+  function on_scroll(list: HTMLElement) {
     if (!config || loader.loading || loader.error || !loader.has_more) return
-    const { scrollTop, scrollHeight, clientHeight } = event.target
+    const { scrollTop, scrollHeight, clientHeight } = list
     auto_fill_count = 0
     if (scrollHeight - scrollTop - clientHeight <= 100) void load(false)
   }

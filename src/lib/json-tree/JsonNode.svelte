@@ -78,30 +78,35 @@
   const sort_keys = $derived(ctx.settings.sort_keys)
   const keys = $derived(child_keys(value, sort_keys))
   const child_count = $derived(keys?.length ?? get_child_count(value))
-  let shown_count = $state(CHILD_PAGE_SIZE)
-  // Only paged containers track the search match. Reveal up to its direct ancestor.
-  const revealed_count = $derived.by(() => {
-    if (child_count <= shown_count) return shown_count
+  // A distant search hit opens just its page. Clearing the search restores the prefix
+  // the user had expanded manually. Only paged containers track the current match.
+  const shown_count = $derived(ctx.shown_counts.get(path) ?? CHILD_PAGE_SIZE)
+  const match_page = $derived.by(() => {
+    if (child_count <= shown_count) return 0
     const match = ctx.current_match_path
     if (
       !match ||
       (path && !match.startsWith(`${path}.`) && !match.startsWith(`${path}[`))
     )
-      return shown_count
+      return 0
     const [key] = relative_path_segments(match, path)
     const idx = typeof key === `number` ? key : (keys?.indexOf(key) ?? -1)
-    return Math.max(shown_count, idx + 1)
+    return idx < shown_count ? 0 : idx - (idx % CHILD_PAGE_SIZE)
   })
+  let start = $derived(match_page)
+  let end = $derived(match_page ? match_page + CHILD_PAGE_SIZE : shown_count)
   const visible_children = $derived.by(() => {
-    if (!keys) return get_children(value, false, revealed_count)
+    if (!keys) return get_children(value, false, end - start, start)
     // Paging and stepping through matches reuse the object's sorted keys.
     const record = value as Record<string, unknown>
-    return keys.slice(0, revealed_count).map((key) => ({ key, value: record[key] }))
+    return keys.slice(start, end).map((key) => ({ key, value: record[key] }))
   })
-  const hidden_count = $derived(child_count - visible_children.length)
 
   // Only entries absent from the current value are marked removed.
   const ghost_children = $derived(ctx.ghost_map.get(path) ?? [])
+  const total_count = $derived(child_count + ghost_children.length)
+  const remaining = $derived(total_count - end)
+  const visible_ghosts = $derived(ghost_children.slice(0, Math.max(0, end - child_count)))
 
   // Expanded shallow nodes keep their header visible while scrolling through children
   const is_sticky = $derived(expandable && !is_collapsed && depth <= 2)
@@ -218,6 +223,9 @@
     {/if}
 
     {#if expandable}
+      {#if !is_collapsed && value_type === `array` && ArrayBuffer.isView(value)}
+        <span class="bracket">{format_preview(value, ctx.msg)}</span>
+      {/if}
       <span class="bracket open">{brackets[0]}</span>
       {#if is_collapsed}
         <button type="button" class="preview" tabindex="-1" onclick={toggle_collapse}>
@@ -249,6 +257,13 @@
 
   {#if expandable && !is_collapsed}
     <div class="children" role="group">
+      {#if start > 0}
+        <div class="more-children">
+          <button type="button" onclick={stopped(() => (start -= CHILD_PAGE_SIZE))}>
+            {ctx.msg.show_previous(CHILD_PAGE_SIZE)}
+          </button>
+        </div>
+      {/if}
       {#each visible_children as child, idx (child.key)}
         <JsonNode
           node_key={child.key}
@@ -256,25 +271,10 @@
           path={build_path(path, child.key)}
           depth={depth + 1}
           ancestors={child_ancestors}
-          is_last={idx === child_count - 1 && ghost_children.length === 0}
+          is_last={start + idx === total_count - 1}
         />
       {/each}
-      {#if hidden_count > 0}
-        <div class="more-children">
-          <button
-            type="button"
-            onclick={stopped(() => (shown_count = revealed_count + CHILD_PAGE_SIZE))}
-          >
-            {ctx.msg.show_more(Math.min(CHILD_PAGE_SIZE, hidden_count))}
-          </button>
-          {#if hidden_count > CHILD_PAGE_SIZE}
-            <button type="button" onclick={stopped(() => (shown_count = child_count))}>
-              {ctx.msg.show_all(child_count)}
-            </button>
-          {/if}
-        </div>
-      {/if}
-      {#each ghost_children as ghost (ghost.key)}
+      {#each visible_ghosts as ghost (ghost.key)}
         <div
           class="json-node ghost"
           data-path={ghost.path}
@@ -298,6 +298,32 @@
           </span>
         </div>
       {/each}
+      {#if remaining > 0 || start > 0}
+        <div class="more-children">
+          {#if remaining > 0}
+            <button
+              type="button"
+              onclick={stopped(() => {
+                if (match_page) end += CHILD_PAGE_SIZE
+                else ctx.shown_counts.set(path, shown_count + CHILD_PAGE_SIZE)
+              })}
+            >
+              {ctx.msg.show_more(Math.min(CHILD_PAGE_SIZE, remaining))}
+            </button>
+          {/if}
+          {#if start > 0 || remaining > CHILD_PAGE_SIZE}
+            <button
+              type="button"
+              onclick={stopped(() => {
+                start = 0
+                ctx.shown_counts.set(path, total_count)
+              })}
+            >
+              {ctx.msg.show_all(total_count)}
+            </button>
+          {/if}
+        </div>
+      {/if}
     </div>
     <span class="bracket close">{brackets[1]}</span>
   {/if}

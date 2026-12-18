@@ -450,13 +450,18 @@ describe(`sort_table_rows`, () => {
     const criteria: TableSort[] = [{ column: `val`, dir: `asc` }]
     expect(sort_table_rows(data, criteria).map(({ val }) => val.rank)).toEqual(ascending)
     expect(reads).toBe(40)
+    let tie_reads = 0
     const counted = ascending.toReversed().map((rank) => ({
+      get tie() {
+        return ++tie_reads
+      },
       get val() {
         cell_reads++
         return rank
       },
     }))
-    const sorted = sort_table_rows(counted, criteria)
+    const sorted = sort_table_rows(counted, [...criteria, { column: `tie`, dir: `asc` }])
+    expect(tie_reads).toBe(0)
     expect(cell_reads).toBe(40)
     expect(sorted.map(({ val }) => val)).toEqual(ascending)
     values[0].rank = -1

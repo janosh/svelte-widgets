@@ -63,14 +63,14 @@ export const to_error = (value: unknown): Error => {
 // reading a malformed `<b c <i>` as text up to the `<i>` tag. Comments come first and end at
 // `-->` (or `--!>`) whatever they hold, as in HTML: `<!-->` and `<!--->` are empty ones and an
 // unclosed one runs to the end of input.
-export const HTML_TAG_SRC = String.raw`<!--(?:-?>|[^]*?(?:--!?>|$))|<(?:/?[a-z]|!)(?:[^<>"']|"[^"]*"|'[^']*')*>`
+export const HTML_TAG_SRC = `<!--(?:-?>|[^]*?(?:--!?>|$))|<(?:/?[a-z]|!)(?:[^<>"']|"[^"]*"|'[^']*')*>`
 const HTML_TAG_RE = /* @__PURE__ */ new RegExp(HTML_TAG_SRC, `gi`)
 // One attribute per match in a start tag's attribute text, as groups [name (compare it
 // lowercased), double-quoted, single-quoted, unquoted value]; numbered, as named groups cost
 // an object per match. As in HTML, `/` separates attributes like whitespace, and a quoted value
 // can't start a match (`title="id=x"`); \x60 is a backtick. A source, not a shared /g regex:
 // an exec loop that returns early leaves lastIndex set, and matchAll starts from it.
-export const HTML_ATTR_SRC = String.raw`(?:^|[\s/])([^\s/"'=<>\x60]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>\x60]+))?)?`
+export const HTML_ATTR_SRC = `(?:^|[\\s/])([^\\s/"'=<>\\x60]+)(?:\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s"'=<>\\x60]+))?)?`
 // Tags only, entities kept, for plain-text uses (titles, search records, lengths). Not a sanitizer:
 // a split tag reassembles (`<<b>img onerror=x>` leaves `<img onerror=x>`), so escape_html or
 // sanitize the result before it reaches {@html} or any other HTML sink.
@@ -81,9 +81,10 @@ export const strip_html = (html: string): string => html.replaceAll(HTML_TAG_RE,
 // "0x1f" ID would read as 31, and blank strings as 0. The mantissa alternatives never
 // overlap: `\d+\.?\d*` split a digit run between its two quantifiers in O(n²) ways, so a
 // 30k-digit cell ending in a letter took over a second.
-export const DECIMAL_SRC = String.raw`[-+−]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][-+−]?\d+)?`
+export const DECIMAL_SRC = /[-+−]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][-+−]?\d+)?/.source
 
-export const HTML_ENTITY_SRC = String.raw`&(?:#(?<dec>\d+)|#x(?<hex>[\da-f]+)|(?<name>[a-z][\da-z]+));`
+export const HTML_ENTITY_SRC =
+  /&(?:#(?<dec>\d+)|#x(?<hex>[\da-f]+)|(?<name>[a-z][\da-z]+));/.source
 // Entity names: every HTML 4 name plus a few later ones, in a Map so `&constructor;` can't hit
 // Object.prototype. Built on first use, so importers of other utils don't keep the table.
 // The same table decides on server and client, so SSR text matches the first client render.
@@ -125,7 +126,7 @@ let named_entities: Map<string, string> | undefined
 // &#128;-&#159; stay C1 controls (browsers remap those to Windows-1252: &#128; reads €).
 // Numbered groups: named ones allocate a groups object per match (2x the time on entity cells).
 const HTML_TEXT_RE = /* @__PURE__ */ new RegExp(
-  String.raw`${HTML_TAG_SRC}|&(?:#(\d+)|#x([\da-f]+)|([a-z][\da-z]+));`,
+  `${HTML_TAG_SRC}|&(?:#(\\d+)|#x([\\da-f]+)|([a-z][\\da-z]+));`,
   `gi`,
 )
 export const html_to_text = (str: string): string => {

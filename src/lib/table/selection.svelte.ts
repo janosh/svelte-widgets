@@ -103,18 +103,25 @@ export class CellSelection {
 
   // Selected cells as TSV blocks, one per rectangle, newline-joined. Cells whose text is
   // undefined (out of range) are skipped, and so are rows left with none.
-  to_tsv = (cell_text: CellText): string =>
-    this.bounds
-      .flatMap(({ row_lo, row_hi, col_lo, col_hi }) =>
-        Array.from({ length: row_hi - row_lo + 1 }, (_row, row_off) =>
-          Array.from({ length: col_hi - col_lo + 1 }, (_col, col_off) =>
-            cell_text(row_lo + row_off, col_lo + col_off),
-          ).filter((text) => text !== undefined),
-        ),
-      )
-      .filter((cells) => cells.length > 0)
-      .map((cells) => cells.map(tsv_cell).join(`\t`))
-      .join(`\n`)
+  to_tsv = (cell_text: CellText): string => {
+    const lines: string[] = []
+    for (const { row_lo, row_hi, col_lo, col_hi } of this.bounds) {
+      // Count offsets: adding 1 to a large absolute coordinate can leave it unchanged.
+      const rows = row_hi - row_lo + 1
+      const cols = col_hi - col_lo + 1
+      if (rows > 0xffffffff || cols > 0xffffffff)
+        throw new RangeError(`Selection too large`)
+      for (let row = 0; row < rows; row++) {
+        const cells: string[] = []
+        for (let col = 0; col < cols; col++) {
+          const text = cell_text(row_lo + row, col_lo + col)
+          if (text !== undefined) cells.push(tsv_cell(text))
+        }
+        if (cells.length) lines.push(cells.join(`\t`))
+      }
+    }
+    return lines.join(`\n`)
+  }
 }
 
 export type CellRangeSelectOptions = {
@@ -135,7 +142,7 @@ const data_cell_at = (target: EventTarget | null, node: HTMLElement): CellPos | 
     target instanceof Element ? target.closest<HTMLElement>(`[data-row][data-col]`) : null
   if (!cell || !node.contains(cell)) return null
   const [row, col] = [Number(cell.dataset.row), Number(cell.dataset.col)]
-  return Number.isInteger(row) && Number.isInteger(col) ? { row, col } : null
+  return Number.isSafeInteger(row) && Number.isSafeInteger(col) ? { row, col } : null
 }
 
 // Wires drag selection onto a table (or any grid): pointer down on a cell starts a range,
@@ -150,7 +157,7 @@ const data_cell_at = (target: EventTarget | null, node: HTMLElement): CellPos | 
 export const cell_range_select =
   (selection: CellSelection, options: CellRangeSelectOptions = {}) =>
   (node: HTMLElement): (() => void) => {
-    const { cell_at = data_cell_at, cell_text, on_copy } = options
+    const { cell_at = data_cell_at, on_copy } = options
     let suppress_click = false
     const capture = { capture: true }
     const cleanups = [
@@ -205,7 +212,9 @@ export const cell_range_select =
       // The copy event's clipboardData works on insecure origins too, unlike
       // navigator.clipboard, and needs no permission
       on(document, `copy`, (event) => {
-        if (!cell_text || selection.size === 0 || !event.clipboardData) return
+        if (!selection.size || !event.clipboardData) return
+        const { cell_text } = options
+        if (!cell_text) return
         const target = event_origin(event)
         if (is_editable_event_target(target) || getSelection()?.toString()) return
         // Every grid hears every copy, and one keeps its selection while focus moves to

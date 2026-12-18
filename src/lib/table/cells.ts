@@ -102,8 +102,8 @@ export function compare_sort_vals(
   sort_val2: SortVal,
   dir: SortDir,
 ): number {
-  // both missing ranks them equally low, so let the next criterion break the tie
-  if (sort_val1 === null && sort_val2 === null) return 0
+  // Equal cells (including two missing ones) let the next criterion break the tie.
+  if (sort_val1 === sort_val2) return 0
   if (sort_val1 === null || sort_val2 === null) return sort_val1 === null ? 1 : -1
   const modifier = dir === `asc` ? 1 : -1
   const key1 = typeof sort_val1 === `object` ? sort_val1[0] : sort_val1

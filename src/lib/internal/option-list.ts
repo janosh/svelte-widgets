@@ -23,21 +23,21 @@ export const option_matches = (option: Option, search: string, fuzzy = true): bo
   return last_matcher.matches(String(get_label(option)))
 }
 
-// An option passes its filter, or with search_matches_groups a non-blank query naming its group.
-export const matches_query = <T extends Option>(
-  option: T,
-  query: string,
-  config: {
-    filter_func: (option: T, query: string) => boolean
-    search_matches_groups: boolean
-    fuzzy: boolean
-  },
-): boolean =>
-  config.filter_func(option, query) ||
-  (config.search_matches_groups &&
-    Boolean(query) &&
-    has_group(option) &&
-    option_matches(option.group, query, config.fuzzy))
+// MultiSelect can only restore active state by key if exactly one enabled row matches.
+export function unique_enabled_index<T extends Option>(
+  items: T[],
+  key: (item: T) => unknown,
+  active_key: unknown,
+) {
+  let found = -1
+  for (let idx = 0; idx < items.length; idx++) {
+    const item = items[idx]
+    if (!same_value_zero(key(item), active_key) || option_disabled(item)) continue
+    if (found !== -1) return -1
+    found = idx
+  }
+  return found
+}
 
 export function group_options<T extends Option>(
   options: T[],
@@ -75,17 +75,17 @@ export const group_names = (groups: GroupedOptions[], collapsed_only = false): s
     group !== null && (collapsed || !collapsed_only) ? [group] : [],
   )
 
+export type OptionLimits = Pick<OptionListProps, `collapsible_groups` | `max_options`>
+
 // Keyboard order, excluding collapsed groups and options beyond the render limit.
 export function navigable_options<T extends Option>(
   groups: GroupedOptions<T>[],
-  {
-    collapsible_groups,
-    max_options,
-  }: Pick<OptionListProps, `collapsible_groups` | `max_options`>,
+  { collapsible_groups, max_options }: OptionLimits,
 ): T[] {
   const visible: T[] = []
   for (const { options, collapsed } of groups) {
     if (collapsible_groups && collapsed) continue
+    if (groups.length === 1 && max_options == null) return options
     for (const option of options) {
       if (visible.length === max_options) return visible
       visible.push(option)
@@ -138,8 +138,7 @@ export function create_option_rows<T extends Option>() {
   return (
     groups: GroupedOptions<T>[],
     key: (option: T) => unknown,
-    collapsible: boolean,
-    max_options: number | undefined,
+    { collapsible_groups, max_options }: OptionLimits,
   ): OptionRow<T>[] => {
     const limit = max_options ?? Infinity
     const render_key_of = start_pass()
@@ -147,7 +146,7 @@ export function create_option_rows<T extends Option>() {
     const built: OptionItemRow<T>[] = []
     for (const { group, options, collapsed } of groups) {
       if (built.length >= limit) break
-      const hidden = collapsed && collapsible
+      const hidden = collapsed && collapsible_groups
       const selectable: T[] = []
       if (group !== null) {
         const render_key = header_keys.get(group) ?? Symbol(`sms-header-${group}`)

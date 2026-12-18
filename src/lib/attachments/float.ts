@@ -1,9 +1,20 @@
 import type { Attachment } from 'svelte/attachments'
-import type { PositionOptions } from '../position'
+import type { AnchorRect, PositionOptions, PositionResult } from '../position'
 import { compute_position } from '../position'
 import { css_px, observe_resize } from './shared'
 
-export type AnchorRect = { top: number; left: number; bottom: number; right: number }
+export type { AnchorRect } from '../position'
+
+// Only absolute surfaces need the owning window's scroll offsets.
+export function apply_position(
+  node: HTMLElement,
+  { top, left, placement }: PositionResult,
+  view: Window | null,
+) {
+  node.style.left = `${left + (view?.scrollX ?? 0)}px`
+  node.style.top = `${top + (view?.scrollY ?? 0)}px`
+  node.dataset.placement = placement
+}
 
 // Coalesces position updates from scroll, resize and observed size changes; the caller
 // does the initial update.
@@ -96,7 +107,7 @@ export const float =
       }
       const { width, height } = node.getBoundingClientRect()
       const { marginTop, marginRight, marginBottom, marginLeft } = getComputedStyle(node)
-      const { top, left, placement } = compute_position(
+      const position = compute_position(
         anchor_rect,
         {
           width: width + css_px(marginLeft) + css_px(marginRight),
@@ -104,11 +115,7 @@ export const float =
         },
         position_options,
       )
-      // compute_position is in viewport coordinates, which `absolute` offsets from the
-      // page origin; scroll comes from the node's own view, not the top window
-      node.style.left = `${left + (scroll_view?.scrollX ?? 0)}px`
-      node.style.top = `${top + (scroll_view?.scrollY ?? 0)}px`
-      node.dataset.placement = placement
+      apply_position(node, position, scroll_view)
     }
 
     update()

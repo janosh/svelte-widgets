@@ -126,12 +126,28 @@ describe(`Popover`, () => {
   // the trigger wrapper is `display: contents` and measures 0x0, so anchoring to it
   // would pin every popover to the viewport corner
   test(`positions against the trigger, not the wrapper around it`, async () => {
-    mount_popover({ offset: 8 })
+    const props = mount_popover({
+      offset: 8,
+      align: `start`,
+      cross_axis_offset: 4,
+      boundary: { top: 0, left: 0, right: 400, bottom: 200 },
+      flip: [`top`],
+    })
     mock_rect(trigger(), { left: 100, top: 20, height: 30 }) // bottom: 50
 
     await click_trigger()
 
-    expect(doc_query(`.popover`).style.top).toBe(`58px`) // 50 + 8
+    const panel = doc_query(`.popover`)
+    expect(panel.style.top).toBe(`58px`) // 50 + 8
+    expect(panel.style.left).toBe(`104px`)
+    props.boundary = { top: 0, left: 0, right: 400, bottom: 60 }
+    await tick()
+    expect(panel.dataset.placement).toBe(`top`)
+    props.flip = false
+    props.shift = [`left`]
+    await tick()
+    expect(panel.dataset.placement).toBe(`bottom`)
+    expect(panel.style.top).toBe(`58px`)
   })
 
   test(`trigger opens and native dismissals report their reason`, async () => {

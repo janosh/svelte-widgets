@@ -22,14 +22,13 @@
   import { escape_layer, focus_within } from '../attachments/shared'
   import type { HTMLAttributes } from 'svelte/elements'
   import type { CmdAction } from '../types'
-  import { SvelteSet } from 'svelte/reactivity'
+  import { SvelteMap, SvelteSet } from 'svelte/reactivity'
   import JsonNode from './JsonNode.svelte'
   import type { JsonTreeContext, JsonTreeProps } from './types'
   import { set_json_tree_context } from './types'
   import {
-    build_ghost_map,
     collect_all_paths,
-    compute_diff,
+    index_diff,
     find_matching_paths,
     format_preview,
     get_ancestor_paths,
@@ -105,6 +104,8 @@
   } | null>(null)
   const pinned_paths = new SvelteSet<string>()
   const selected_paths = new SvelteSet<string>()
+  // Paths survive page switches that unmount a manually expanded subtree.
+  const shown_counts = new SvelteMap<string, number>()
   let last_selected_path: string | null = null
   // Previous leaf values for change-flash detection (written by JsonValue)
   const prev_values = new Map<string, unknown>()
@@ -130,6 +131,7 @@
       if (gone(last_selected_path)) last_selected_path = null
       for (const paths of [force_expanded, pinned_paths, selected_paths])
         for (const path of paths) if (gone(path)) paths.delete(path)
+      for (const path of shown_counts.keys()) if (gone(path)) shown_counts.delete(path)
       if ([...collapsed_paths].some(gone))
         collapsed_paths = new SvelteSet(
           [...collapsed_paths].filter((path) => !gone(path)),
@@ -172,9 +174,7 @@
     if (!match_path || !content_element) return
     set_collapsed(get_containers(match_path), () => false)
     await tick()
-    content_element
-      .querySelector(`[data-path="${CSS.escape(match_path)}"]`)
-      ?.scrollIntoView({ behavior: `smooth`, block: `center` })
+    mounted_node(match_path)?.scrollIntoView({ behavior: `smooth`, block: `center` })
   }
 
   // Expand ancestors of every match when the query changes and select the first one
@@ -273,6 +273,27 @@
     set_focused(hidden_by)
   }
 
+  const mounted_node = (path: string) =>
+    content_element?.querySelector<HTMLElement>(
+      `.json-node[data-path="${CSS.escape(path)}"]`,
+    )
+
+  // Switching pages can unmount the tree's only tab stop. Keep the nearest visible
+  // ancestor tabbable without stealing focus from the search input.
+  $effect.pre(() => {
+    void current_match_path
+    void sort_keys
+    void value
+    const path = untrack(() => focused_path)
+    if (path === null || path === root_path) return
+    const in_tree = focus_within(content_element)
+    tick().then(() => {
+      if (!content_element || focused_path !== path || mounted_node(path)) return
+      skip_dom_focus = !in_tree
+      set_focused(get_containers(path).findLast(mounted_node) ?? root_path)
+    })
+  })
+
   // Move DOM focus to the focused node (one effect for the tree instead of one per node)
   $effect(() => {
     if (focused_path === null || !content_element) return
@@ -280,9 +301,7 @@
       skip_dom_focus = false
       return
     }
-    content_element
-      .querySelector<HTMLElement>(`.json-node[data-path="${CSS.escape(focused_path)}"]`)
-      ?.focus()
+    mounted_node(focused_path)?.focus()
   })
 
   // Rendered node paths in document order, for keyboard navigation and range selection
@@ -309,10 +328,11 @@
   const copy_path: JsonTreeContext[`copy_path`] = (path, anchor) =>
     copy_to_clipboard(path, path, anchor)
 
-  const diff_map = $derived(
-    compare_value === undefined ? null : compute_diff(compare_value, value, root_path),
+  const diff = $derived(
+    compare_value === undefined
+      ? { diff_map: null, ghost_map: new Map() }
+      : index_diff(compare_value, value, root_path),
   )
-  const ghost_map = $derived(diff_map ? build_ghost_map(diff_map, root_label) : new Map())
 
   function toggle_pin(path: string): void {
     if (!pinned_paths.delete(path)) pinned_paths.add(path)
@@ -395,16 +415,17 @@
       return focused_path
     },
     selected_paths,
+    shown_counts,
     has_collapsed: create_key_selector(() => collapsed_paths),
     has_force_expanded: create_key_selector(() => force_expanded),
     is_current_match: create_key_selector(() => current_match_path),
     is_focused: create_key_selector(() => focused_path),
     has_selected: create_key_selector(() => selected_paths),
     get diff_map() {
-      return diff_map
+      return diff.diff_map
     },
     get ghost_map() {
-      return ghost_map
+      return diff.ghost_map
     },
     prev_values,
     toggle_collapse: (path, is_currently_collapsed) =>

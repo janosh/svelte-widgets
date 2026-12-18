@@ -60,11 +60,16 @@ export const diagnostic_result = <Value>(
     ? { ok: false, diagnostics }
     : { ok: true, value, diagnostics }
 
-// Zero-based line and column of an offset in source
-export const line_index = (source: string) => {
+export const line_starts = (source: string) => {
   const starts = [0]
   for (let end = source.indexOf(`\n`); end !== -1; end = source.indexOf(`\n`, end + 1))
     starts.push(end + 1)
+  return starts
+}
+
+// Zero-based line and column of an offset in source
+export const line_index = (source: string) => {
+  const starts = line_starts(source)
   return (offset: number): { line: number; column: number } => {
     // inlined binary search: utils' lower_bound is 3x slower here, on the path of every position
     let line = 0

@@ -15,7 +15,8 @@
   // Which way an input type edits away from a collapsed caret. `diff`: drops and transposes
   // edit away from the selection too (the drop point, the swapped pair), so their range
   // comes from diffing the textarea against the model
-  const INPUT_SHAPES = Object.entries({
+  const INPUT_SHAPES = new Map<string, string>()
+  for (const [shape, types] of Object.entries({
     replace: `insertText insertCompositionText insertFromComposition insertReplacementText
       insertFromPaste insertFromPasteAsQuotation insertFromYank insertLineBreak
       insertParagraph deleteByComposition deleteByCut deleteContent`,
@@ -25,9 +26,8 @@
       deleteHardLineForward`,
     around: `deleteEntireSoftLine`,
     diff: `insertFromDrop deleteByDrag insertTranspose`,
-  })
-  const input_shape = (input_type: string): string | undefined =>
-    INPUT_SHAPES.find(([, types]) => types.split(/\s+/).includes(input_type))?.[0]
+  }))
+    for (const type of types.split(/\s+/)) INPUT_SHAPES.set(type, shape)
   const HISTORY_GROUPS = new Map([
     [`insertText`, `insert`],
     [`deleteContentBackward`, `backspace`],
@@ -48,8 +48,8 @@
     matches: LineMatch[],
   ): RenderedToken[] => {
     let match_idx = 0
-    return tokens.flatMap(({ start, text, css }) => {
-      const pieces: RenderedToken[] = []
+    const pieces: RenderedToken[] = []
+    for (const { start, text, css } of tokens) {
       const end = start + text.length
       let position = start
       const append = (to: number, piece_css: string): void => {
@@ -68,8 +68,8 @@
         if (to > end) break // its rest is in the next token
       }
       append(end, css)
-      return pieces
-    })
+    }
+    return pieces
   }
 </script>
 
@@ -205,7 +205,7 @@
   // rebuild `visible_rows` and reconcile the DOM twice. `token_revision` sequences reads.
   // Stale entries (at or after an edit) keep painting until fresh spans replace them.
   type TokenEntry = { spans: SpanList; fresh: boolean }
-  const token_cache = new Map<number, TokenEntry>()
+  let token_cache = new Map<number, TokenEntry>()
   // Line count the cached indices refer to, so an edit can shift entries below it.
   let cached_line_count = 0
   const font_size = $derived(editor_font_size(Number(options.font_size)))
@@ -248,9 +248,17 @@
           )
   }
   const search_matches = $derived(search_result.matches)
+  const first_after = (offset: number) =>
+    lower_bound(search_matches.length, (idx) => search_matches[idx].to > offset)
+  const next_match = (offset: number) =>
+    search_matches[
+      lower_bound(search_matches.length, (idx) => search_matches[idx].from >= offset)
+    ]
   const current_match = $derived.by(() => {
     const [from, to] = ordered(current_selection)
-    return search_matches.findIndex((match) => match.from === from && match.to === to)
+    const idx = first_after(from)
+    const match = search_matches[idx]
+    return match?.from === from && match.to === to ? idx : -1
   })
   // Next can step past a capped list, where the status can't give a position
   const selection_past_cap = $derived(
@@ -281,17 +289,17 @@
     // `validate_edits` rejects `from < previous_end`, so edits ascend; text before the first
     // is identical in both documents, so this line index means the same either side of it.
     const first_line = active_model.line_at(transaction.edits[0].from).line_idx
-    const entries = [...token_cache]
-    token_cache.clear()
-    // Re-insert in LRU order. Lines swallowed by a deletion map at or above the edit and
-    // are dropped rather than overwrite the edited line's own spans.
-    for (const [line_idx, entry] of entries) {
-      const next_idx = line_idx > first_line ? line_idx + line_delta : line_idx
-      // Even one character can open a multiline comment/string and change later tokens.
+    // Only line-count changes shift the cache. Drop swallowed lines so they
+    // cannot overwrite the edited line, and keep the rest in LRU order.
+    const entries = token_cache
+    if (line_delta) token_cache = new Map()
+    entries.forEach((entry, line_idx) => {
       if (line_idx >= first_line) entry.fresh = false
+      if (!line_delta) return
+      const next_idx = line_idx > first_line ? line_idx + line_delta : line_idx
       if (line_idx <= first_line || next_idx > first_line)
         token_cache.set(next_idx, entry)
-    }
+    })
   }
   const receive_spans = ({ start_line, revision, spans }: HighlightSpansEvent): void => {
     if (revision !== model.revision) return
@@ -319,10 +327,7 @@
     if (!search_matches.length) return ``
     const matches: LineMatch[] = []
     for (
-      let idx = lower_bound(
-        search_matches.length,
-        (match_idx) => search_matches[match_idx].to > line_from,
-      );
+      let idx = first_after(line_from);
       idx < search_matches.length && search_matches[idx].from < line_from + line_length;
       idx++
     ) {
@@ -341,14 +346,15 @@
   }
   // A row whose line text, highlight spans and own search matches are unchanged is reused,
   // so a keystroke (searching or not) re-tokenizes and re-renders only its own line
-  let previous_rows = new Map<number, VisibleRow>()
+  let previous_rows: VisibleRow[] = []
   const visible_rows = $derived.by(() => {
     void model_revision
     void token_revision
+    const previous_start = previous_rows[0]?.line_idx ?? 0
     const rows = Array.from({ length: window_end - window_start }, (_unused, offset) => {
       const line_idx = window_start + offset
       const { from, text } = model.line(line_idx)
-      return keep_unchanged(previous_rows.get(line_idx), {
+      return keep_unchanged(previous_rows[line_idx - previous_start], {
         line_idx,
         top: line_idx * line_height,
         text,
@@ -356,7 +362,7 @@
         matches: line_matches(from, text.length),
       })
     })
-    previous_rows = new Map(rows.map((row) => [row.line_idx, row]))
+    previous_rows = rows
     return rows
   })
   const row_tokens = ({ text, spans, matches }: VisibleRow): RenderedToken[] => {
@@ -621,7 +627,7 @@
     next_value: string,
     next_selection: EditorSelection,
   ): TextEdit => {
-    const shape = input_shape(before.input_type)
+    const shape = INPUT_SHAPES.get(before.input_type)
     if (!shape) throw new Error(`Unsupported editor input type ${before.input_type}`)
     if (before.value_length !== input_to - input_from)
       throw new Error(
@@ -963,7 +969,7 @@
   }
   const select_nearest_match = (): void => {
     const [from] = ordered(model.selection)
-    select_match(search_matches.find((match) => match.from >= from) ?? search_matches[0])
+    select_match(next_match(from) ?? search_matches[0])
   }
   const close_search = (): void => {
     search_panel = null
@@ -998,7 +1004,7 @@
     const last_to = search_matches.at(-1)?.to ?? 0
     if (direction === 1)
       return select_match(
-        search_matches.find(({ from }) => from >= end) ??
+        next_match(end) ??
           (truncated ? scan({ from: end }).next().value : undefined) ??
           search_matches[0],
       )
@@ -1006,11 +1012,7 @@
     if (truncated && start > last_to)
       for (const match of scan({ from: last_to, to: start }))
         if (match.to <= start) previous = match // not one the caret sits inside
-    return select_match(
-      previous ??
-        search_matches.findLast(({ to }) => to <= start) ??
-        search_matches.at(-1),
-    )
+    return select_match(previous ?? search_matches.at(first_after(start) - 1))
   }
   export const replace_current = (): boolean => {
     if (editing_disabled || composing) return false

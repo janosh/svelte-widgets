@@ -1,4 +1,5 @@
 import type {
+  IndexedRows,
   CellColor,
   CellSnippetArgs,
   ColorStats,
@@ -132,7 +133,7 @@ type TableProps<Row extends object = RowData> = Omit<
   ComponentProps<typeof DataTable>,
   `data` | `columns` | `cell` | `row_key` | `on_row_click` | `on_row_double_click`
 > & {
-  data: Row[]
+  data: Row[] | IndexedRows<Row>
   columns?: Column<Row>[]
   cell?: Column<Row>[`cell`]
   row_key?: Extract<keyof Row, string> | ((row: Row) => RowId)
@@ -2179,6 +2180,15 @@ describe(`DataTable`, () => {
       const [[, kept], [, changed]] = on_row_click.mock.calls
       expect(kept).toBe(first)
       expect(changed).toBe(state.data[1])
+      // A reordered refresh must read the updated entry from the reused map.
+      await update(state, {
+        data: [
+          { A: 2, B: 0 },
+          { A: 1, B: 1 },
+        ],
+      })
+      row_at(0).click()
+      expect(on_row_click.mock.lastCall?.[1]).toBe(changed)
       // a class row's getter is no own value, so equal own fields don't vouch for its cell
       const scored = (score: number) => Object.assign(new GetterRow(score), { A: 1 })
       await update(state, { data: [scored(1)] })
@@ -2333,19 +2343,111 @@ describe(`DataTable`, () => {
     ]
     const rendered_models = () => col_values(`Model`)
 
-    it(`binds visible_rows to the filtered rows in sort order across all pages`, () => {
-      const state = $state({ visible_rows: [] as RowData[] })
-      const filter = { kind: `category` as const, values: [`alpha`] }
-      const props = {
-        data: metric_rows,
-        columns: metrics,
-        column_prefs: { Tier: { filter } },
-      }
-      const sort = [{ column: `Score`, dir: `desc` as const }]
-      mount_table({ ...props, sort, pagination: { page_size: 1 } }, state)
-      expect(state.visible_rows.map((row) => row.Model)).toEqual([`C`, `A`])
-      expect(rendered_models()).toEqual([`C`]) // one page rendered, all rows reported
+    it(`reads just the window until an operation needs every indexed row`, async () => {
+      const ids = Array.from({ length: 10_000 }, (_, idx) => idx + 1)
+      const read_row = vi.fn((idx: number) => ({ Model: ids[idx], Score: idx * 2 }))
+      const state = $state({ sort: [] as TableSort[], selected_ids: [] as RowId[] })
+      mount_table(
+        {
+          data: { ids, row_at: read_row },
+          row_key: `Model`,
+          columns: plain_columns(`Model`, `Score`).map((col) => ({
+            ...col,
+            highlight_best: true,
+          })),
+          virtual: true,
+          show_filters: true,
+          show_row_select: true,
+        },
+        state,
+      )
+      expect(rendered_models()[0]).toBe(`1`)
+      expect(read_row).toHaveBeenCalledTimes(60) // the viewport includes the 50-row sample
+      await update(state, { sort: [{ column: `Score`, dir: `desc` }] })
+      expect(rendered_models()[0]?.replaceAll(`,`, ``)).toBe(`10000`)
+      expect(read_row.mock.calls.length).toBeGreaterThanOrEqual(ids.length)
     })
+
+    it.each([NaN, Infinity, 1])(`rejects invalid or repeated offscreen id %s`, (id) => {
+      const ids = Array.from({ length: 1000 }, (_, idx) => idx)
+      ids[999] = id
+      expect(() =>
+        mount_table({
+          data: { ids, row_at: (idx) => ({ id: ids[idx] }) },
+          row_key: `id`,
+          virtual: true,
+        }),
+      ).toThrow(/Duplicate row id|finite number/)
+    })
+
+    it.each([true, false])(
+      `keeps numeric bounds editable for infinities (indexed=%s)`,
+      async (indexed) => {
+        const rows = value_rows([Infinity, -Infinity, null])
+        mount_table({
+          data: indexed ? { ids: [`A`, `B`, `C`], row_at: (idx) => rows[idx] } : rows,
+          row_key: `Name`,
+          columns: plain_columns(`Value`),
+          column_prefs: { Value: { filter: { kind: `numeric`, min: 0 } } },
+          show_filters: true,
+        })
+        expect(col_values(`Value`)).toHaveLength(1)
+        await click(doc_query(`.column-filter-trigger`))
+        const inputs = document.querySelectorAll<HTMLInputElement>(
+          `.column-filter-panel input[type=number]`,
+        )
+        expect(Array.from(inputs, (input) => input.value)).toEqual([`0`, ``])
+      },
+    )
+
+    it(`uses the full indexed column for summaries and filters`, async () => {
+      const ids = Array.from({ length: 60 }, (_, idx) => idx)
+      const row_at_index = vi.fn((idx: number) => ({
+        id: idx,
+        late: idx < 50 ? null : idx,
+        mixed: idx < 50 ? 1 : `timeout`,
+      }))
+      mount_table({
+        data: { ids, row_at: row_at_index },
+        row_key: `id`,
+        columns: plain_columns(`late`, `mixed`),
+        show_filters: true,
+        show_row_numbers: true,
+        summary: [`mean`],
+      })
+      expect(summary_cells()).toEqual([`mean`, `54.5`, ``])
+      expect(row_at_index).toHaveBeenCalledTimes(ids.length)
+      const buttons = document.querySelectorAll<HTMLElement>(`.column-filter-trigger`)
+      await click(buttons[0])
+      expect(doc_query(`.column-filter-panel input`).getAttribute(`placeholder`)).toBe(
+        `50`,
+      )
+      await click(buttons[1])
+      expect(doc_query(`.column-filter-panel`).textContent).toContain(`timeout`)
+    })
+
+    it.each([false, true])(
+      `binds visible_rows to the filtered rows in sort order across all pages (indexed=%s)`,
+      (indexed) => {
+        const state = $state({ visible_rows: [] as RowData[] })
+        const filter = { kind: `category` as const, values: [`alpha`] }
+        const props = {
+          data: indexed
+            ? {
+                ids: metric_rows.map((row) => row.Model),
+                row_at: (idx: number) => metric_rows[idx],
+              }
+            : metric_rows,
+          row_key: `Model`,
+          columns: metrics,
+          column_prefs: { Tier: { filter } },
+        }
+        const sort = [{ column: `Score`, dir: `desc` as const }]
+        mount_table({ ...props, sort, pagination: { page_size: 1 } }, state)
+        expect(state.visible_rows.map((row) => row.Model)).toEqual([`C`, `A`])
+        expect(rendered_models()).toEqual([`C`]) // one page rendered, all rows reported
+      },
+    )
 
     // Summary rows read the same stats the color scales use, so they must shrink with the
     // filter rather than describing the untouched data.
@@ -2897,6 +2999,25 @@ describe(`DataTable`, () => {
   })
 
   describe(`Controls`, () => {
+    it(`passes resolved columns and unfiltered numeric detection to host controls`, () => {
+      const controls = createRawSnippet<
+        [Column<object>[], (col: Column<object>) => boolean]
+      >((columns, has_numeric) => ({
+        render: () =>
+          `<span id="host-cols">${columns()
+            .map((col) => `${col.id}=${has_numeric()(col)}`)
+            .join(`,`)}</span>`,
+      }))
+      mount_table({
+        data: value_rows([1, null]),
+        columns: [...plain_columns(`Name`), grouped(`Score`, `Metrics`, `Value`)],
+        search_query: `B`,
+        show_controls: `always`,
+        controls,
+      })
+      expect(doc_query(`#host-cols`).textContent).toBe(`Name=false,Score (Metrics)=true`)
+    })
+
     it(`show_controls picks the toolbar mode, controls and controls_props reach the toolbar`, async () => {
       const state = $state<{ show_controls: `hover` | `always` | `never` }>({
         show_controls: `always`,
@@ -3040,6 +3161,28 @@ describe(`DataTable`, () => {
       target.dispatchEvent(event)
       return event.clipboardData?.getData(`text/plain`)
     }
+    it(`reads each offscreen row once per copy, across selected columns`, async () => {
+      const ids = Array.from({ length: 200 }, (_, idx) => idx)
+      const read_row = vi.fn((idx: number) => ({ id: idx, score: idx * 2 }))
+      mount_table({
+        data: { ids, row_at: read_row },
+        row_key: `id`,
+        virtual: true,
+        columns: plain_columns(`id`, `score`),
+      })
+      drag_cells([0, 0], [59, 1])
+      const scroller = doc_query<HTMLDivElement>(`.table-scroll`)
+      scroller.scrollTop = 3300
+      await fire(scroller, new Event(`scroll`))
+      read_row.mockClear()
+      expect(copy_cells()).toBe(
+        ids
+          .slice(0, 60)
+          .map((idx) => `${idx}\t${idx * 2}`)
+          .join(`\n`),
+      )
+      expect(read_row.mock.calls.flat()).toEqual(ids.slice(50, 60))
+    })
     const written_text = (): string => write_clipboard.mock.lastCall?.[0]
     it(`selects, extends, replaces, and copies cell ranges`, async () => {
       mount_sample()

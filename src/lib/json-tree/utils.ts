@@ -7,13 +7,25 @@ type NodeKey = JsonChild[`key`] | null
 // the words in collapsed previews, from JsonTree's merged labels
 type PreviewLabels = Pick<JsonTreeLabels, `n_keys` | `anonymous_function`>
 
+type TypedArray = ArrayBufferView &
+  ArrayLike<number | bigint> & {
+    with: (idx: number, value: number | bigint) => TypedArray
+  }
+// ArrayBuffer.isView is cross-realm and also accepts DataView, which has no indices.
+const is_typed_array = (value: unknown): value is TypedArray =>
+  ArrayBuffer.isView(value) && `BYTES_PER_ELEMENT` in value
+const dtype = (value: unknown) =>
+  is_typed_array(value) ? value.constructor.name : undefined
+const is_array = (value: unknown): value is unknown[] | TypedArray =>
+  Array.isArray(value) || is_typed_array(value)
+
 export function get_value_type(value: unknown): JsonValueType {
   if (value === null) return `null`
   const type = typeof value
   // string/number/boolean/symbol/bigint/function map directly to JsonValueType
   if (type !== `object`) return type
 
-  if (Array.isArray(value)) return `array`
+  if (is_array(value)) return `array`
   if (value instanceof Date) return `date`
   if (value instanceof RegExp) return `regexp`
   if (value instanceof Map) return `map`
@@ -31,7 +43,7 @@ export const is_expandable = (value: unknown): boolean =>
   is_expandable_type(get_value_type(value))
 
 export function get_child_count(value: unknown): number {
-  if (Array.isArray(value)) return value.length
+  if (is_array(value)) return value.length
   if (value instanceof Map || value instanceof Set) return value.size
   return child_keys(value, false)?.length ?? 0
 }
@@ -48,46 +60,52 @@ function for_each_child(
   value: unknown,
   keys: string[] | undefined,
   visit: (key: string | number, item: unknown) => void,
-  limit = Infinity,
+  start = 0,
+  end = Infinity,
 ): void {
   if (keys) {
     const record = value as Record<string, unknown>
-    for (let idx = 0; idx < keys.length && idx < limit; idx++)
+    for (let idx = start; idx < keys.length && idx < end; idx++)
       visit(keys[idx], record[keys[idx]])
-  } else if (Array.isArray(value) || value instanceof Set || value instanceof Map) {
-    // Sparse holes render as undefined. Map keys stay expandable through { key, value }.
+  } else if (is_array(value)) {
+    // Jump straight to a page. Sparse holes render as undefined.
+    for (let idx = start; idx < value.length && idx < end; idx++) visit(idx, value[idx])
+  } else if (value instanceof Set || value instanceof Map) {
+    // Map keys stay expandable through { key, value }.
     let idx = 0
     const map = value instanceof Map
     for (const item of value) {
-      visit(idx++, map ? { key: item[0], value: item[1] } : item)
-      if (idx >= limit) break
+      if (idx >= start) visit(idx, map ? { key: item[0], value: item[1] } : item)
+      if (++idx >= end) break
     }
   }
-}
-
-function indexed_values(value: unknown, limit = Infinity): unknown[] {
-  if (Array.isArray(value)) return value
-  const items: unknown[] = []
-  for_each_child(value, undefined, (_, item) => items.push(item), limit)
-  return items
 }
 
 export function get_children(
   value: unknown,
   sort_keys = false,
   limit = Infinity,
+  offset = 0,
 ): JsonChild[] {
   const children: JsonChild[] = []
   const add = (key: string | number, item: unknown) => children.push({ key, value: item })
-  if (limit >= 1)
-    for_each_child(value, child_keys(value, sort_keys), add, Math.floor(limit))
+  const start = Math.max(0, Math.floor(offset))
+  const end = start + Math.floor(limit)
+  if (end > start) for_each_child(value, child_keys(value, sort_keys), add, start, end)
   return children
+}
+
+function indexed_values(value: unknown): unknown[] | TypedArray {
+  if (is_array(value)) return value
+  const items: unknown[] = []
+  for_each_child(value, undefined, (_, item) => items.push(item))
+  return items
 }
 
 // Indexed collections include sparse holes, but never arbitrary properties like length.
 const valid_index = (value: unknown, key: string | number): key is number => {
   if (typeof key !== `number` || !Number.isInteger(key) || key < 0) return false
-  if (Array.isArray(value)) return key < value.length
+  if (is_array(value)) return key < value.length
   return (value instanceof Map || value instanceof Set) && key < value.size
 }
 
@@ -119,7 +137,9 @@ function resolve_path(
   let current = root
   for (const segment of relative_path_segments(path, root_label)) {
     if (valid_index(current, segment))
-      current = indexed_values(current, segment + 1)[segment]
+      current = is_array(current)
+        ? current[segment]
+        : get_children(current, false, 1, segment)[0].value
     else if (own_field(current, segment)) current = current[segment]
     else return null
   }
@@ -175,7 +195,7 @@ export function serialize_for_copy(value: unknown): string {
   return format_special_value(value, type) ?? to_json(value)
 }
 
-// Valid JSON text for any value (a file export): cycles become "[Circular]", Maps and Sets
+// Valid JSON text for any value (a file export): cycles become "[Circular]", typed arrays, Maps and Sets
 // arrays, other non-JSON leaves their display strings at any depth, and a bare undefined `null`
 export function to_json(value: unknown): string {
   // Objects JSON.stringify is currently inside, each paired with the value it replaced
@@ -188,7 +208,7 @@ export function to_json(value: unknown): string {
     while (ancestors.length && ancestors.at(-1)?.holder !== this) ancestors.pop()
     if (ancestors.some(({ source }) => source === inner)) return `[Circular]`
     const replaced =
-      type === `map` || type === `set`
+      type === `map` || type === `set` || is_typed_array(inner)
         ? Array.from(inner as Iterable<unknown>)
         : (format_special_value(inner, type) ?? inner)
     if (typeof replaced === `object`) ancestors.push({ holder: replaced, source: inner })
@@ -204,7 +224,8 @@ export function format_preview(
   max_length = 50,
 ): string {
   const type = get_value_type(value)
-  if (type === `array`) return `Array(${(value as unknown[]).length})`
+  if (is_typed_array(value)) return `${value.constructor.name}(${value.length})`
+  if (Array.isArray(value)) return `Array(${value.length})`
   if (type === `object`) return `{${labels.n_keys(Object.keys(value as object).length)}}`
   if (type === `map`) return `Map(${(value as Map<unknown, unknown>).size})`
   if (type === `set`) return `Set(${(value as Set<unknown>).size})`
@@ -270,7 +291,8 @@ export function collect_all_paths(
   walk_tree(value, current_path, false, (val, path, _key, depth) => {
     if (depth >= max_depth || !is_expandable(val)) return false
     if (path) paths.push(path)
-    return true
+    // Typed arrays have no expandable descendants.
+    return !is_typed_array(val)
   })
   return paths
 }
@@ -347,10 +369,19 @@ export function set_at_path(
       return { ...current, [key]: replace(current[key], depth + 1) }
     if (!valid_index(current, key))
       throw new Error(`Cannot edit missing path ${path_str} at segment ${key}`)
-    const copy: unknown[] = Array.isArray(current)
-      ? current.slice()
-      : indexed_values(current)
-    copy[key] = replace(copy[key], depth + 1)
+    const items = indexed_values(current)
+    const next = replace(items[key], depth + 1)
+    if (is_typed_array(items)) {
+      if (
+        (typeof next !== `number` && typeof next !== `bigint`) ||
+        typeof next !== typeof items[key]
+      )
+        throw new TypeError(`Expected ${typeof items[key]} at ${path_str}`)
+      return items.with(key, next)
+    }
+    // indexed_values already copies Maps and Sets.
+    const copy = Array.isArray(current) ? items.slice() : items
+    copy[key] = next
     if (current instanceof Map)
       return new Map(
         copy.map((entry) => {
@@ -383,6 +414,7 @@ export function estimate_byte_size(
   max_depth = 4,
   current_depth = 0,
 ): number {
+  if (is_typed_array(value)) return value.byteLength
   if (current_depth >= max_depth) return 10
   const type = get_value_type(value)
   if (type === `string`) return (value as string).length + 2
@@ -413,6 +445,14 @@ export interface GhostEntry {
   path: string
 }
 
+type GhostMap = Map<string, GhostEntry[]>
+
+function add_ghost(groups: GhostMap, parent: string, entry: GhostEntry) {
+  const siblings = groups.get(parent)
+  if (siblings) siblings.push(entry)
+  else groups.set(parent, [entry])
+}
+
 // parent path -> removed children, so an expanded node reads its ghosts in O(1)
 export function build_ghost_map(
   diff_map: Map<string, DiffEntry>,
@@ -425,16 +465,24 @@ export function build_ghost_map(
     const key = segments.pop()
     if (key === undefined) continue
     const parent_path = segments.reduce<string>(build_path, root_label)
-    const ghosts = ghost_map.get(parent_path) ?? []
-    ghosts.push({ key, value: entry.old_value, path: diff_path })
-    ghost_map.set(parent_path, ghosts)
+    add_ghost(ghost_map, parent_path, { key, value: entry.old_value, path: diff_path })
   }
   return ghost_map
 }
 
+// Collect removed children while their parent and key are known, avoiding a second
+// pass through the changes and a path parse per removal.
+export function index_diff(old_val: unknown, new_val: unknown, root = ``) {
+  const ghost_map: GhostMap = new Map()
+  const diff_map = new Map<string, DiffEntry>()
+  compute_diff(old_val, new_val, root, diff_map, undefined, ghost_map)
+  return { diff_map, ghost_map }
+}
+
 // A sparse array slot holds undefined. A key absent on one side of the diff is distinct.
 const absent = Symbol(`absent`)
-const slot = (items: unknown[], idx: number) => (idx < items.length ? items[idx] : absent)
+const slot = (items: ArrayLike<unknown>, idx: number) =>
+  idx < items.length ? items[idx] : absent
 
 // path -> DiffEntry for every path that differs between old_val and new_val
 export function compute_diff(
@@ -443,11 +491,16 @@ export function compute_diff(
   current_path = ``,
   result = new Map<string, DiffEntry>(),
   seen = new WeakMap<object, WeakSet<object>>(),
+  ghosts?: GhostMap,
 ): Map<string, DiffEntry> {
   if (Object.is(old_val, new_val)) return result
   const old_type = get_value_type(old_val)
   const new_type = get_value_type(new_val)
-  if (old_type !== new_type || !is_expandable_type(old_type)) {
+  if (
+    old_type !== new_type ||
+    !is_expandable_type(old_type) ||
+    (old_type === `array` && dtype(old_val) !== dtype(new_val))
+  ) {
     if (!values_equal(old_val, new_val))
       result.set(current_path, {
         status: `changed`,
@@ -467,9 +520,10 @@ export function compute_diff(
     if (Object.is(before, after)) return
     const path = build_path(current_path, key)
     if (before === absent) result.set(path, { status: `added`, path, new_value: after })
-    else if (after === absent)
+    else if (after === absent) {
       result.set(path, { status: `removed`, path, old_value: before })
-    else compute_diff(before, after, path, result, seen)
+      if (ghosts) add_ghost(ghosts, current_path, { key, value: before, path })
+    } else compute_diff(before, after, path, result, seen, ghosts)
   }
   if (old_type === `object`) {
     const before = old_val as Record<string, unknown>

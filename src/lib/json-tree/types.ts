@@ -85,6 +85,7 @@ export interface JsonTreeContext {
   current_match_path: string | null
   focused_path: string | null
   selected_paths: Set<string>
+  shown_counts: Map<string, number>
   // per-path membership tests, re-running a node only when its own path's answer changes
   has_collapsed: (path: string) => boolean
   has_force_expanded: (path: string) => boolean

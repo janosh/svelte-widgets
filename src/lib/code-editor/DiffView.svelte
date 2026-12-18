@@ -1,7 +1,7 @@
 <script lang="ts">
   // Side-by-side/unified DiffBackend renderer. The backend already pairs replacements;
   // This component only flattens hunks, elisions, and no-newline markers for virtualization.
-  import { untrack } from 'svelte'
+  import { getAbortSignal, untrack } from 'svelte'
   import { SvelteSet } from 'svelte/reactivity'
   import type { HTMLAttributes } from 'svelte/elements'
   import { tooltip } from '../attachments/index'
@@ -20,7 +20,6 @@
     DiffLayout,
     DiffLine,
     DiffResult,
-    DiffTextArgs,
     DiffViewOptions,
     RowKind,
   } from './types'
@@ -96,41 +95,33 @@
   const font_size = $derived(editor_font_size(options.font_size))
   const row_height = $derived(editor_line_height(font_size))
 
-  let load_generation = 0
-
-  const load_diff = async (args: DiffTextArgs, diff_backend?: DiffBackend) => {
-    const generation = ++load_generation
-    is_loading = true
-    try {
-      const result = await resolve_diff_backend(diff_backend).diff_text(args)
-      // A slower earlier request must not overwrite a newer one that already finished.
-      if (generation !== load_generation) return
-      diff = result
-      diff_texts = [args.old_text, args.new_text]
-      error_message = null
-      expanded_gaps.clear()
-      // New diff rows invalidate the old scroll offset.
-      scroll_to_row(0)
-    } catch (error) {
-      if (generation !== load_generation) return
-      diff = null
-      error_message = to_error(error).message
-      on_error?.(error_message)
-    } finally {
-      if (generation === load_generation) is_loading = false
-    }
-  }
-
-  // Through a $derived so the effect tracks the *value*, not the `options` object: reading
-  // `options.context_lines` inside it re-ran the whole diff on any other field change.
+  // Track only the context count, not the options object. A font or layout
+  // change must not repeat a potentially large backend diff.
   const context_lines = $derived(options.context_lines)
   $effect(() => {
     const args = { old_text, new_text, filename, context_lines }
     const diff_backend = backend
-    // Untracked: a synchronous failure runs `on_error`, and host state it reads must not
-    // re-run the diff (a handler appending to a $state array looped forever).
-    untrack(() => void load_diff(args, diff_backend))
-    return () => void load_generation++
+    const signal = getAbortSignal()
+    is_loading = true
+    // Host callbacks may read reactive state even on synchronous failure.
+    void untrack(async () => {
+      try {
+        const result = await resolve_diff_backend(diff_backend).diff_text(args)
+        if (signal.aborted) return
+        diff = result
+        diff_texts = [args.old_text, args.new_text]
+        error_message = null
+        expanded_gaps.clear()
+        scroll_to_row(0)
+      } catch (error) {
+        if (signal.aborted) return
+        diff = null
+        error_message = to_error(error).message
+        on_error?.(error_message)
+      } finally {
+        if (!signal.aborted) is_loading = false
+      }
+    })
   })
 
   // Expanded gaps are rebuilt from the diffed texts since DiffResult keeps only hunk lines;
@@ -143,21 +134,33 @@
     return text === undefined ? null : { line_no, text, spans: [] }
   }
 
-  const display_rows = $derived.by((): DisplayRow[] => {
-    const result = diff
+  const { rows: display_rows, anchors: change_anchors } = $derived.by(() => {
     const rows: DisplayRow[] = []
-    if (!result) return rows
-    const push_row = (row: Exclude<DisplayRow, { kind: `gap` }>) => {
-      if (row_layout === `side-by-side`) return void rows.push(row)
-      const { kind, old, new: next } = row
-      // Context appears once; changes appear delete then insert with one gutter each.
-      if (kind !== `equal` && old && next)
-        rows.push({ kind, old, new: null }, { kind, old: null, new: next })
-      else if (old || next) rows.push(row)
+    const anchors: number[] = []
+    const result = diff
+    if (!result?.hunks.length) return { rows, anchors }
+    const paired = row_layout === `side-by-side`
+    const navigation = row_layout !== `solo`
+    let in_change = false
+    const push_row = (row: DisplayRow) => {
+      const { kind } = row
+      const row_idx = rows.length
+      if (paired || kind === `gap`) rows.push(row)
+      else {
+        const { old, new: next } = row
+        if (!old && !next) return
+        if (kind !== `equal` && old && next)
+          rows.push({ kind, old, new: null }, { kind, old: null, new: next })
+        else rows.push(row)
+      }
+      // Unified replacements occupy two rows but have one navigation target.
+      const change = kind === `delete` || kind === `insert` || kind === `replace`
+      if (navigation && change && !in_change) anchors.push(row_idx)
+      in_change = change
     }
     const push_gap = (gap_idx: number, skipped: number, starts: [number, number]) => {
       if (skipped <= 0) return
-      if (!expanded_gaps.has(gap_idx)) rows.push({ kind: `gap`, gap_idx, skipped })
+      if (!expanded_gaps.has(gap_idx)) push_row({ kind: `gap`, gap_idx, skipped })
       else {
         for (let offset = 0; offset < skipped; offset++) {
           const old = plain_line(old_lines, starts[0] + offset)
@@ -175,8 +178,6 @@
       for (const row of hunk.rows) push_row(row)
     })
 
-    if (result.hunks.length === 0) return rows
-
     // The trailing elided run is unchanged: the last `skipped_after` lines of a side.
     const { skipped_after: skipped } = result
     push_gap(result.hunks.length, skipped, [
@@ -193,7 +194,7 @@
         old: no_newline_old ? NO_NEWLINE : null,
         new: no_newline_new ? NO_NEWLINE : null,
       })
-    return rows
+    return { rows, anchors }
   })
 
   // Per-field, so a scroll within a row re-renders nothing
@@ -208,17 +209,6 @@
   )
   const visible_rows = $derived(display_rows.slice(window_start, window_end))
 
-  // First row of each run of changed rows, so prev/next steps between edits, not lines.
-  const change_anchors = $derived.by(() => {
-    const anchors: number[] = []
-    let in_change = false
-    for (const [row_idx, { kind }] of display_rows.entries()) {
-      const is_change = kind === `delete` || kind === `insert` || kind === `replace`
-      if (is_change && !in_change) anchors.push(row_idx)
-      in_change = is_change
-    }
-    return anchors
-  })
   let navigation_row = $derived(Math.round(scroll_top / row_height))
   const adjacent_change = (direction: 1 | -1): number | undefined => {
     const next_idx = lower_bound(change_anchors.length, (idx) =>

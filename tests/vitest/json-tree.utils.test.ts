@@ -1,6 +1,8 @@
 // Unit tests for JSON tree utility functions
 import {
+  build_ghost_map,
   collect_all_paths,
+  index_diff,
   compute_diff,
   estimate_byte_size,
   find_matching_paths,
@@ -37,6 +39,8 @@ it.each([
   [() => {}, `function`, 0, false],
   [[], `array`, 0, true],
   [[1, 2, 3], `array`, 3, true],
+  [new Uint8Array(12), `array`, 12, true],
+  [new DataView(new ArrayBuffer(8)), `object`, 0, true],
   [{}, `object`, 0, true],
   [{ a: 1, b: 2 }, `object`, 2, true],
   [new Date(), `date`, 0, false],
@@ -69,6 +73,8 @@ it.each([
   [new Error(`Something went wrong`), `Error: Something went wrong`],
   [[], [], `Array(0)`],
   [[1, 2, 3], [1, 2, 3], `Array(3)`],
+  [Float32Array.of(1, 2), [1, 2], `Float32Array(2)`],
+  [BigInt64Array.of(-1n), [`-1n`], `BigInt64Array(1)`],
   [{}, {}, `{0 keys}`],
   [{ a: 1 }, { a: 1 }, `{1 key}`],
   [{ a: 1, b: 2 }, { a: 1, b: 2 }, `{2 keys}`],
@@ -312,6 +318,14 @@ describe(`get_children / get_value_at_path`, () => {
     ],
     [map, false, [{ key: 0, value: { key: { id: 1 }, value: `v1` } }]],
     [root.set, false, [{ key: 0, value: `s0` }]],
+    [
+      Uint8Array.of(2, 0),
+      true,
+      [
+        { key: 0, value: 2 },
+        { key: 1, value: 0 },
+      ],
+    ],
     [`leaf`, false, []],
     // holes become undefined children (toStrictEqual tells holes from undefined)
     [
@@ -327,6 +341,18 @@ describe(`get_children / get_value_at_path`, () => {
   ])(`get_children(%j, sort=%s)`, (value, sort_keys, expected) => {
     expect(get_children(value, sort_keys)).toStrictEqual(expected)
     expect(get_children(value, sort_keys, 1)).toStrictEqual(expected.slice(0, 1))
+    expect(get_children(value, sort_keys, 2, 1)).toStrictEqual(expected.slice(1, 3))
+  })
+
+  it(`reads only the requested array page`, () => {
+    const data = Array<number>(50_000)
+    Object.defineProperty(data, 0, {
+      get: () => {
+        throw new Error(`read before offset`)
+      },
+    })
+    data[49_999] = 33
+    expect(get_children(data, true, 1, 49_999)).toEqual([{ key: 49_999, value: 33 }])
   })
 
   it.each([
@@ -374,6 +400,17 @@ describe(`get_children / get_value_at_path`, () => {
 })
 
 describe(`set_at_path`, () => {
+  it(`edits typed values without mutating or flattening their view`, () => {
+    const buf = Uint16Array.of(7, 8, 9).subarray(1)
+    expect(set_at_path({ buf }, `buf[1]`, 11)).toStrictEqual({
+      buf: Uint16Array.of(8, 11),
+    })
+    expect(buf[1]).toBe(9)
+    expect(() => set_at_path(buf, `[0]`, `NaN`)).toThrow(`Expected number`)
+    expect(get_value_at_path({ buf }, `buf[1]`)).toBe(9)
+    expect(get_value_at_path({ buf }, `buf.length`)).toBeUndefined()
+  })
+
   const root = { obj: { b: 1, a: 2 }, arr: [10, 20] }
 
   it.each([
@@ -547,6 +584,7 @@ describe(`estimate_byte_size`, () => {
     [{ ab: 1 }, undefined, 9], // 2 + 2(key) + 4(quotes+colon+comma) + 1(value)
     [new Map([[`key`, `val`]]), undefined, 17], // 2 + 5(value) + 10(key allowance)
     [new Set([1, 2, 3]), undefined, 8], // same as the array
+    [new Float32Array(100).subarray(9, 12), undefined, 12],
     [deep, 2, 24], // subtrees at max_depth count a flat 10: 2+5+(2+5+10)
     [deep, 5, 45],
   ])(`estimates %o (max_depth=%s) as %d bytes`, (value, max_depth, expected) => {
@@ -567,6 +605,7 @@ describe(`compute_diff`, () => {
     ],
     [new Map([[`a`, 1]]), new Map([[`a`, 1]])],
     [new Set([1, 2]), new Set([1, 2])],
+    [Float32Array.of(NaN, 1), Float32Array.of(NaN, 1)],
   ])(`returns an empty map for equal values %j vs %j`, (old_val, new_val) => {
     expect(compute_diff(old_val, new_val).size).toBe(0)
   })
@@ -612,6 +651,20 @@ describe(`compute_diff`, () => {
     [`added item`, [1, 2], [1, 2, 3], `arr`, added(`arr[2]`, 3)],
     [`removed item`, [1, 2, 3], [1, 2], `arr`, removed(`arr[2]`, 3)],
     [
+      `typed item`,
+      Uint8Array.of(0, 1),
+      Uint8Array.of(0, 2),
+      `arr`,
+      changed(`arr[1]`, 1, 2),
+    ],
+    [
+      `dtype`,
+      new Float32Array(1),
+      new Int32Array(1),
+      `arr`,
+      changed(`arr`, new Float32Array(1), new Int32Array(1)),
+    ],
+    [
       `changed Map value`,
       map({ a: 1, b: 2 }),
       map({ a: 1, b: 99 }),
@@ -628,7 +681,12 @@ describe(`compute_diff`, () => {
     ],
     [`removed Set member`, new Set([1, 2]), new Set([1]), `s`, removed(`s[1]`, 2)],
   ])(`detects %s`, (_desc, old_val, new_val, root, entry) => {
-    expect([...compute_diff(old_val, new_val, root)]).toStrictEqual([[entry.path, entry]])
+    const diff = compute_diff(old_val, new_val, root)
+    expect([...diff]).toStrictEqual([[entry.path, entry]])
+    expect(index_diff(old_val, new_val, root)).toStrictEqual({
+      diff_map: diff,
+      ghost_map: build_ghost_map(diff, root),
+    })
   })
 
   it(`handles multiple changes at different depths`, () => {

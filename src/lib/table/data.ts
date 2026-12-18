@@ -198,13 +198,13 @@ const rank_sort_vals = (vals: SortVal[], dir: SortDir): Int32Array | null => {
     const tie = idx > 0 && compare_sort_vals(prev, val, dir) === 0
     rank_of.set(val, tie ? (rank_of.get(prev) ?? idx) : idx)
   }
-  return Int32Array.from(vals, (val) => rank_of.get(val) ?? 0)
+  const ranks = new Int32Array(vals.length)
+  for (let idx = 0; idx < vals.length; idx++) ranks[idx] = rank_of.get(vals[idx]) ?? 0
+  return ranks
 }
 
-// Parse each distinct cell once per sort, not on every O(n log n) comparison, and read each
-// row's keys up front so comparisons index arrays rather than re-reading cells (a 50k-row sort
-// went 67 -> 15 ms). The cache is local to this operation, so edits to rows, objects and
-// Dates are read on the next sort. Each sort key's `column` names a row property here.
+// Read later columns only on a tie, caching distinct cells for this sort alone so
+// comparisons only index arrays and the next sort sees edits to objects and Dates.
 export function sort_table_rows<Row extends RowData>(
   rows: Row[],
   sort: TableSort[],
@@ -216,25 +216,29 @@ export function sort_table_rows<Row extends RowData>(
     if (parsed === undefined) values.set(val, (parsed = get_sort_val(val)))
     return parsed
   }
-  const keyed = sort.map(({ column, dir }) => ({
-    dir,
-    vals: rows.map((row) => sort_value(row[column])),
-    ranks: undefined as Int32Array | null | undefined, // ranked on first use
-  }))
-  return rows
-    .map((_, idx) => idx)
-    .toSorted((idx_a, idx_b) => {
-      for (const key of keyed) {
-        if (key.ranks === undefined) key.ranks = rank_sort_vals(key.vals, key.dir)
-        const { dir, vals, ranks } = key
-        const cmp = ranks
-          ? ranks[idx_a] - ranks[idx_b]
-          : compare_sort_vals(vals[idx_a], vals[idx_b], dir)
-        if (cmp !== 0) return cmp
+  const criteria = sort.map(({ column, dir }) => {
+    let vals: SortVal[] | undefined
+    let ranks: Int32Array | null
+    return (left: number, right: number) => {
+      if (!vals) {
+        vals = rows.map((row) => sort_value(row[column]))
+        ranks = rank_sort_vals(vals, dir)
       }
-      return 0
-    })
-    .map((idx) => rows[idx])
+      return ranks
+        ? ranks[left] - ranks[right]
+        : compare_sort_vals(vals[left], vals[right], dir)
+    }
+  })
+  const compare_all = (left: number, right: number) => {
+    for (const compare of criteria) {
+      const cmp = compare(left, right)
+      if (cmp !== 0) return cmp
+    }
+    return 0
+  }
+  const order = rows.map((_, idx) => idx)
+  order.sort(criteria.length === 1 ? criteria[0] : compare_all)
+  return order.map((idx) => rows[idx])
 }
 
 // === Search and per-column filters ===
