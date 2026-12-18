@@ -6,6 +6,10 @@ Inspect objects with collapsible paths, search, copying and comparison highlight
 
 Search keys or values in the toolbar, expand a branch, or right-click a row to copy its value/path or pin it. The toolbar also copies or downloads the complete value.
 
+Large containers open 100 entries at a time. Search jumps directly to the page containing a match. Load earlier or later entries around it, or clear the search to return to the original rows.
+
+Typed arrays such as `Float32Array` show their type, length and byte size when folded. Indices stay in numeric order even with `sort_keys`. Copy and download turn typed arrays into JSON arrays, preserving BigInts as strings such as `"42n"`.
+
 ```svelte example id="json-tree-basic"
 <script lang="ts">
   import { JsonTree } from 'svelte-widgets'
@@ -13,7 +17,7 @@ Search keys or values in the toolbar, expand a branch, or right-click a row to c
   const result = {
     name: `Example run`,
     complete: true,
-    samples: [12, 18, 21],
+    samples: Float32Array.of(12, 18, 21),
     metadata: { author: `Ada`, tags: [] },
   }
 </script>

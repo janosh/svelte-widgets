@@ -291,6 +291,7 @@ export const JSON_TREE_LABELS = {
   n_keys: (count: number) => `${count} ${plural(count, `key`)}`,
   anonymous_function: `anonymous`,
   // paging buttons of a container with more children than fit in one page
+  show_previous: (count: number) => `Show previous ${count}`,
   show_more: (count: number) => `Show ${count} more`,
   show_all: (count: number) => `Show all ${count}`,
   // leaf values
