@@ -122,7 +122,7 @@
     row_animation_ms = 0,
     striped = false,
     selected_ids = $bindable([]),
-    visible_rows = $bindable([]),
+    visible_rows = $bindable(),
     hidden_columns = $bindable(),
     scroll_props = {},
     show_row_numbers = false,
@@ -181,11 +181,32 @@
       keys.every((key) => Object.is(old[key], row[key]))
     )
   }
+  // ids usually survive many data updates. Validate once per new id list.
+  const indexed = $derived(Array.isArray(input_data) ? undefined : input_data)
+  const ids = $derived(indexed?.ids)
+  $effect.pre(() => {
+    if (!ids) return
+    if (row_key === undefined) throw new Error(`Indexed rows require row_key`)
+    const seen = new Set<RowId>()
+    for (const id of ids) {
+      validate_id(id)
+      if (seen.has(id)) throw new Error(`Duplicate row id: ${id}`)
+      seen.add(id)
+    }
+  })
+  const indexed_row = (idx: number): Row & RowData => {
+    if (!indexed) throw new Error(`No indexed source`)
+    const row = indexed.row_at(idx) as Row & RowData
+    if (get_row_id(row) !== indexed.ids[idx])
+      throw new Error(`Indexed row key mismatch at index ${idx}`)
+    return row
+  }
   let prev_rows = new Map<RowId, Row & RowData>()
   const data = $derived.by(() => {
-    const rows = input_data as (Row & RowData)[]
     const prev = prev_rows
     prev_rows = new Map()
+    if (ids) return ids.map((_, idx) => indexed_row(idx))
+    const rows = input_data as (Row & RowData)[]
     if (row_key === undefined) return rows
     return rows.map((row) => {
       const id = get_row_id(row)
@@ -197,6 +218,10 @@
     })
   })
 
+  const preview = $derived(
+    ids ? ids.slice(0, 50).map((_, idx) => indexed_row(idx)) : data.slice(0, 50),
+  )
+
   const join_styles = (...parts: (string | null | undefined)[]): string | undefined =>
     parts.filter(Boolean).join(`; `) || undefined
   const same_parts = (parts: readonly unknown[], prev: readonly unknown[]): boolean =>
@@ -204,8 +229,9 @@
   // Hands back the previous list while the next one holds the same items in the same order, so
   // a derived list notifies its readers only on a real change
   const keep_list = <Item>() => {
-    let last: Item[] = []
-    return (next: Item[]): Item[] => (same_parts(next, last) ? last : (last = next))
+    let last: readonly Item[] = []
+    return (next: readonly Item[]): readonly Item[] =>
+      same_parts(next, last) ? last : (last = next)
   }
 
   // Discovered columns keep their identity while the same keys are found, so a data update
@@ -214,12 +240,12 @@
   let columns = $derived.by(() => {
     const resolved = given_columns.length
       ? given_columns
-      : keep_discovered(discover_columns<Row>(data))
-    const ids = new Set<string>()
+      : keep_discovered(discover_columns<Row>(preview))
+    const column_ids = new Set<string>()
     for (const col of resolved) {
-      if (!col.id || ids.has(col.id))
+      if (!col.id || column_ids.has(col.id))
         throw new Error(`Column id must be nonempty and unique: ${col.id}`)
-      ids.add(col.id)
+      column_ids.add(col.id)
       const { label_angle } = col
       if (label_angle !== undefined && !(label_angle > 0 && label_angle <= 90)) {
         throw new RangeError(
@@ -231,7 +257,7 @@
   })
   // A column keyed to no row field (id `Energy` for rows with `energy`) renders all n/a
   $effect(() => {
-    if (cell || !data.length) return
+    if (indexed || cell || !data.length) return
     for (const col of given_columns) {
       if (!col.cell && !data.some((row) => cell_key(col) in row))
         console.warn(`DataTable column ${col.id}: key ${cell_key(col)} is in no row`)
@@ -247,7 +273,9 @@
   )
   let search_expanded = $derived(search_config?.expanded ?? false)
   // Its own derived, so data updates on one side of the threshold keep virtual_config
-  let virtual_on = $derived(virtual ?? data.length > VIRTUAL_ROW_THRESHOLD)
+  let virtual_on = $derived(
+    virtual ?? (ids?.length ?? data.length) > VIRTUAL_ROW_THRESHOLD,
+  )
   let virtual_config = $derived(
     pagination_config
       ? null
@@ -410,6 +438,9 @@
     return (prev_parsed = new Map(cols.map(({ key, parsed }) => [key, parsed])))
   })
 
+  const has_numeric = (col: Column<Row>) =>
+    parsed_columns.get(cell_key(col))?.any_numeric ?? false
+
   // === Filtering ===
   // Over all columns (hiding one mustn't change which rows show). Cached by content, as
   // column_prefs also holds widths: else each resize pointermove would re-filter every row and
@@ -515,8 +546,16 @@
       ? filtered_data
       : sort_table_rows(filtered_data, sort_criteria),
   )
+  // Whole-table operations use the existing materialized path. Otherwise slice only
+  // ids and read the viewport. Keep sorted_data lazy even when a host forwards a binding.
+  const direct = $derived(
+    ids && !sort_criteria.length && !active_filters.length && !debounced_query.trim()
+      ? ids
+      : undefined,
+  )
+  const report_rows = $derived(visible_rows !== undefined)
   $effect(() => {
-    visible_rows = sorted_data
+    if (report_rows) visible_rows = sorted_data
   })
 
   function sort_rows(col: Column<Row>, event: MouseEvent | KeyboardEvent) {
@@ -553,18 +592,18 @@
   // === Pagination and row virtualisation ===
   // Writable; resets to 1 when row count, query or sort change (clamped below). Not keyed on
   // sorted_data: a same-length live-data refresh must not bounce the user to page 1.
-  let row_count = $derived(sorted_data.length)
+  let row_count = $derived(direct?.length ?? sorted_data.length)
   let current_page = $derived.by(() => {
     void [row_count, debounced_query, sort]
     return 1
   })
-  let total_pages = $derived(Math.max(1, Math.ceil(sorted_data.length / page_size)))
+  let total_pages = $derived(Math.max(1, Math.ceil(row_count / page_size)))
   let page = $derived(Math.min(current_page, total_pages))
   // Shown while some size (or the current one) splits the rows, so picking a size that fits them
   // all can be undone. The current size is always an option: else the select shows another.
   let page_sizes = $derived.by(() => {
     const sizes = pagination_config?.page_sizes
-    if (!sizes || sorted_data.length <= Math.min(page_size, ...sizes)) return null
+    if (!sizes || row_count <= Math.min(page_size, ...sizes)) return null
     return sizes.includes(page_size)
       ? sizes
       : [...sizes, page_size].toSorted((size_a, size_b) => size_a - size_b)
@@ -615,7 +654,7 @@
   // Measures once rows exist, and again under a new density preset
   let measured_density: string | null = null
   $effect(() => {
-    if (!virtual_config || !scroll_el || sorted_data.length === 0) return
+    if (!virtual_config || !scroll_el || row_count === 0) return
     if (row_height_measured && density === measured_density) return
     measured_density = density
     row_height_measured = measure_row_height()
@@ -661,12 +700,20 @@
   let display_range = $derived.by(() => {
     if (!pagination_config) return virtual_range
     const start = (page - 1) * page_size
-    return { start, end: Math.min(sorted_data.length, start + page_size) }
+    return { start, end: Math.min(row_count, start + page_size) }
   })
-  let display_rows = $derived(sorted_data.slice(display_range.start, display_range.end))
+  let display_rows = $derived.by(() => {
+    const { start, end } = display_range
+    if (!direct) return sorted_data.slice(start, end)
+    return Array.from({ length: end - start }, (_, offset) => indexed_row(start + offset))
+  })
+  const row_at = (idx: number) => {
+    if (!direct) return sorted_data[idx]
+    return display_rows[idx - display_range.start] ?? indexed_row(idx)
+  }
   // Both zero without virtualization, where virtual_range spans every row
   let spacer_top = $derived(virtual_range.start * avg_row_height)
-  let spacer_bottom = $derived((sorted_data.length - virtual_range.end) * avg_row_height)
+  let spacer_bottom = $derived((row_count - virtual_range.end) * avg_row_height)
 
   // === Column statistics and colors ===
   // One numeric pass per visible column, shared by colors, summary rows, best-cell rings and
@@ -784,12 +831,18 @@
     get bar() {
       return this.col.render_as === `bar` || this.col.render_as === `both`
     }
-    // Right-aligned: every cell is numeric or missing, and no dates or custom cells
+    // Summaries and exports require a decision over the entire column.
     numeric = $derived.by(() => {
+      if (this.dt_kind || this.col.cell) return false
       const parsed = parsed_columns.get(this.key)
-      return Boolean(
-        !this.dt_kind && !this.col.cell && parsed?.any_numeric && parsed.all_numeric,
-      )
+      return Boolean(parsed?.any_numeric && parsed.all_numeric)
+    })
+    // Only visual alignment can use the preview while the full column is lazy.
+    right_aligned = $derived.by(() => {
+      if (!indexed || summary_stats.length || column_color) return this.numeric
+      if (this.dt_kind || this.col.cell) return false
+      const values = preview.map((row) => row[this.key]).filter((val) => !is_missing(val))
+      return values.length > 0 && values.every((val) => parse_numeric_val(val) !== null)
     })
     width = $derived.by(() => prefs_of(this.id).width)
     pin = $derived.by(() => pin_offsets[this.id])
@@ -818,7 +871,7 @@
     dt_kind = $derived.by(() =>
       infer_datetime_kind(
         this.col,
-        data.slice(0, 25).map((row) => row[this.key]),
+        preview.slice(0, 25).map((row) => row[this.key]),
       ),
     )
     dt_options = $derived.by(() =>
@@ -849,7 +902,9 @@
     })
     // Undefined when the host paints nothing here (or the column holds no number)
     color = $derived.by((): ColorFn | undefined =>
-      this.color_stats ? column_color?.(this.col, this.color_stats) : undefined,
+      column_color && this.color_stats
+        ? column_color(this.col, this.color_stats)
+        : undefined,
     )
   }
   // One view per visible column, reused while its definition object is unchanged
@@ -945,7 +1000,7 @@
   const keep_identities = keep_list<unknown>()
   let row_identities = $derived(
     keep_identities(
-      row_key === undefined ? sorted_data : sorted_data.map((row) => get_row_id(row)),
+      direct ?? (row_key === undefined ? sorted_data : sorted_data.map(get_row_id)),
     ),
   )
 
@@ -1007,7 +1062,7 @@
     (event: MouseEvent & BodyEvent) => {
       const row = row_under(event)
       if (row !== null && !is_interactive_cell_target(event.target))
-        action(event, sorted_data[row])
+        action(event, row_at(row))
     }
 
   // The row under the pointer, re-reported when the rows under a still pointer change (an
@@ -1016,23 +1071,28 @@
   let hovered_row_data: Row | null = null
   const report_hover = (row: number | null) => {
     hovered_row = row
-    const row_data = row === null ? null : (sorted_data[row] ?? null)
+    const row_data = row === null || row >= row_count ? null : row_at(row)
     if (row_data === hovered_row_data) return
     hovered_row_data = row_data
     on_row_hover?.(row_data)
   }
   $effect(() => {
-    void sorted_data
-    untrack(() => report_hover(hovered_row))
+    void (direct ? indexed : sorted_data)
+    const { start, end } = display_range
+    untrack(() =>
+      report_hover(
+        hovered_row !== null && hovered_row >= start && hovered_row < end
+          ? hovered_row
+          : null,
+      ),
+    )
   })
   $effect(() => () => {
     if (hovered_row_data !== null) on_row_hover?.(null)
   })
   // Tracked so a re-sort or new data that moves the named row scrolls to its new place
   const highlighted_row_idx = $derived(
-    highlighted_row_id === null
-      ? -1
-      : sorted_data.findIndex((row) => get_row_id(row) === highlighted_row_id),
+    highlighted_row_id === null ? -1 : row_identities.indexOf(highlighted_row_id),
   )
   // Scrolls only the table's own scroller (never the page) to a row named from outside; a row
   // under the pointer named itself and stays put
@@ -1083,7 +1143,8 @@
   // Attached to the whole container, so presses on the controls and context menu keep the
   // selection. Cells out of range read as undefined, which to_tsv skips.
   const selected_cell_text = (row: number, col: number) => {
-    const [row_data, view] = [sorted_data[row], cols[col]]
+    if (row < 0 || row >= row_count) return undefined
+    const [row_data, view] = [row_at(row), cols[col]]
     return row_data && view ? cell_text(row_data[view.key]) : undefined
   }
   const cell_selection = cell_range_select(selection, {
@@ -1122,7 +1183,7 @@
       return true
     }
     const target = {
-      row: clamp(row + row_step, 0, sorted_data.length - 1),
+      row: clamp(row + row_step, 0, row_count - 1),
       col: clamp(col + col_step, 0, visible_columns.length - 1),
     }
     selection.step({ row, col }, target, event.shiftKey)
@@ -1157,14 +1218,14 @@
     if (abs_idx === null) return
     if (!event.defaultPrevented && (event.key === `Enter` || event.key === ` `)) {
       event.preventDefault()
-      on_row_click?.(event, sorted_data[abs_idx])
+      on_row_click?.(event, row_at(abs_idx))
       return
     }
     const step = ARROW_DELTAS[event.key]?.[0]
     if (!step) return
     event.preventDefault()
     const target_idx = abs_idx + step
-    if (target_idx < 0 || target_idx >= sorted_data.length) return
+    if (target_idx < 0 || target_idx >= row_count) return
     reveal_row(target_idx, step > 0)
     await tick()
     own_row_el(target_idx)?.focus()
@@ -1186,7 +1247,7 @@
       actions: [
         {
           id: `copy_column`,
-          label: msg.copy_column(sorted_data.length),
+          label: msg.copy_column(row_count),
           action: () => context_menu_column && copy_column_values(context_menu_column),
         },
         ...(selection.size > 0
@@ -1223,7 +1284,7 @@
     const sections: CmdSection[] = []
     // Better direction only means something for columns holding numbers. Checked over
     // unfiltered data so the toggle doesn't vanish mid-search, and mixed-in "N/A" counts.
-    if (allow_better_toggle && parsed_columns.get(cell_key(col))?.any_numeric) {
+    if (allow_better_toggle && has_numeric(col)) {
       const { better } = prefs_of(col.id)
       sections.push(
         pref_section(msg.better_direction, `better`, better, undefined, [
@@ -1251,6 +1312,9 @@
         : row_key !== undefined
           ? row[row_key]
           : undefined
+    return validate_id(identifier)
+  }
+  function validate_id(identifier: unknown): RowId {
     if (typeof identifier === `string`) return identifier
     if (typeof identifier === `number` && Number.isFinite(identifier)) return identifier
     throw new TypeError(
@@ -1302,11 +1366,13 @@
       select_all_ids.every((identifier) => selected_id_set.has(identifier)),
   )
   function toggle_select_all() {
-    const scope_ids = new Set(select_all_ids)
-    const scope_rows = pagination_config ? display_rows : sorted_data
-    selected_ids = all_page_selected
-      ? selected_ids.filter((identifier) => !scope_ids.has(identifier))
-      : [...new Set([...selected_ids, ...scope_rows.map(get_row_id)])]
+    if (all_page_selected) {
+      const scope_ids = new Set(select_all_ids)
+      selected_ids = selected_ids.filter((identifier) => !scope_ids.has(identifier))
+    } else
+      selected_ids = [
+        ...new Set([...selected_ids, ...(select_all_ids as readonly RowId[])]),
+      ]
   }
 
   // === Export ===
@@ -1640,7 +1706,7 @@ to the delegated tooltip (otherwise plain text, no extra node) -->
         </button>
       {/if}
 
-      {@render controls?.()}
+      {@render controls?.(columns, has_numeric)}
     </section>
   {/if}
 
@@ -1714,7 +1780,7 @@ to the delegated tooltip (otherwise plain text, no extra node) -->
               style={view.head_style}
               class={view.pin_class}
               class:angled={col.label_angle !== undefined}
-              class:numeric-col={view.numeric}
+              class:numeric-col={view.right_aligned}
               class:not-sortable={!sortable}
               class:resizing={resize?.col_id === col_id}
               class:dragging={drag_col_id === col_id}
@@ -1755,7 +1821,8 @@ to the delegated tooltip (otherwise plain text, no extra node) -->
                   values={() => data.map((row) => row[view.key])}
                   options={{
                     kind: col.filter || `auto`,
-                    numeric: view.numeric,
+                    numeric:
+                      indexed && !view.dt_kind && !col.cell ? undefined : view.numeric,
                     ...cell_readers,
                   }}
                   bind:filter={
@@ -1849,7 +1916,7 @@ to the delegated tooltip (otherwise plain text, no extra node) -->
               data-row-idx={abs_idx}
               data-col-idx={col_idx}
               class={view.pin_class}
-              class:numeric-col={view.numeric}
+              class:numeric-col={view.right_aligned}
               class:cell-selected={in_selection && selection.has(abs_idx, col_idx)}
               class:best-cell={view.best !== null && parse_numeric_val(val) === view.best}
               tabindex={keyboard_cells ? (tab_stop_cell ? 0 : -1) : undefined}
@@ -1957,9 +2024,9 @@ to the delegated tooltip (otherwise plain text, no extra node) -->
 
   {@render sort_hint_element(`bottom`)}
 
-  {#if virtual_config && sorted_data.length > display_rows.length}
+  {#if virtual_config && row_count > display_rows.length}
     <div class="row-count-info" data-export-exclude>
-      {msg.rendered_rows(display_rows.length, sorted_data.length)}
+      {msg.rendered_rows(display_rows.length, row_count)}
     </div>
   {/if}
 
@@ -1998,7 +2065,7 @@ to the delegated tooltip (otherwise plain text, no extra node) -->
             }}
           />
           {msg.of_pages(total_pages)}
-          <span class="row-count">{msg.total_rows(sorted_data.length)}</span>
+          <span class="row-count">{msg.total_rows(row_count)}</span>
         </span>
         {@render page_btn(`›`, msg.next_page, page + 1, page === total_pages)}
         {@render page_btn(`»`, msg.last_page, total_pages, page === total_pages)}

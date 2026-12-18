@@ -1,4 +1,5 @@
 import type {
+  IndexedRows,
   CellColor,
   CellSnippetArgs,
   ColorStats,
@@ -132,7 +133,7 @@ type TableProps<Row extends object = RowData> = Omit<
   ComponentProps<typeof DataTable>,
   `data` | `columns` | `cell` | `row_key` | `on_row_click` | `on_row_double_click`
 > & {
-  data: Row[]
+  data: Row[] | IndexedRows<Row>
   columns?: Column<Row>[]
   cell?: Column<Row>[`cell`]
   row_key?: Extract<keyof Row, string> | ((row: Row) => RowId)
@@ -2333,19 +2334,86 @@ describe(`DataTable`, () => {
     ]
     const rendered_models = () => col_values(`Model`)
 
-    it(`binds visible_rows to the filtered rows in sort order across all pages`, () => {
-      const state = $state({ visible_rows: [] as RowData[] })
-      const filter = { kind: `category` as const, values: [`alpha`] }
-      const props = {
-        data: metric_rows,
-        columns: metrics,
-        column_prefs: { Tier: { filter } },
-      }
-      const sort = [{ column: `Score`, dir: `desc` as const }]
-      mount_table({ ...props, sort, pagination: { page_size: 1 } }, state)
-      expect(state.visible_rows.map((row) => row.Model)).toEqual([`C`, `A`])
-      expect(rendered_models()).toEqual([`C`]) // one page rendered, all rows reported
+    it(`reads just the window until an operation needs every indexed row`, async () => {
+      const ids = Array.from({ length: 10_000 }, (_, idx) => idx + 1)
+      const read_row = vi.fn((idx: number) => ({ Model: ids[idx], Score: idx * 2 }))
+      const state = $state({ sort: [] as TableSort[], selected_ids: [] as RowId[] })
+      mount_table(
+        {
+          data: { ids, row_at: read_row },
+          row_key: `Model`,
+          columns: plain_columns(`Model`, `Score`),
+          virtual: true,
+          show_row_select: true,
+        },
+        state,
+      )
+      expect(rendered_models()[0]).toBe(`1`)
+      expect(read_row.mock.calls.length).toBeLessThan(200)
+      await update(state, { sort: [{ column: `Score`, dir: `desc` }] })
+      expect(rendered_models()[0]?.replaceAll(`,`, ``)).toBe(`10000`)
+      expect(read_row.mock.calls.length).toBeGreaterThanOrEqual(ids.length)
     })
+
+    it.each([NaN, Infinity, 1])(`rejects invalid or repeated offscreen id %s`, (id) => {
+      const ids = Array.from({ length: 1000 }, (_, idx) => idx)
+      ids[999] = id
+      expect(() =>
+        mount_table({
+          data: { ids, row_at: (idx) => ({ id: ids[idx] }) },
+          row_key: `id`,
+          virtual: true,
+        }),
+      ).toThrow(/Duplicate row id|finite number/)
+    })
+
+    it(`uses the full indexed column for summaries and filters`, async () => {
+      const ids = Array.from({ length: 60 }, (_, idx) => idx)
+      const row_at_index = (idx: number) => ({
+        id: idx,
+        late: idx < 50 ? null : idx,
+        mixed: idx < 50 ? 1 : `timeout`,
+      })
+      mount_table({
+        data: { ids, row_at: row_at_index },
+        row_key: `id`,
+        columns: plain_columns(`late`, `mixed`),
+        show_filters: true,
+        show_row_numbers: true,
+        summary: [`mean`],
+      })
+      expect(summary_cells()).toEqual([`mean`, `54.5`, ``])
+      const buttons = document.querySelectorAll<HTMLElement>(`.column-filter-trigger`)
+      await click(buttons[0])
+      expect(doc_query(`.column-filter-panel input`).getAttribute(`placeholder`)).toBe(
+        `50`,
+      )
+      await click(buttons[1])
+      expect(doc_query(`.column-filter-panel`).textContent).toContain(`timeout`)
+    })
+
+    it.each([false, true])(
+      `binds visible_rows to the filtered rows in sort order across all pages (indexed=%s)`,
+      (indexed) => {
+        const state = $state({ visible_rows: [] as RowData[] })
+        const filter = { kind: `category` as const, values: [`alpha`] }
+        const props = {
+          data: indexed
+            ? {
+                ids: metric_rows.map((row) => row.Model),
+                row_at: (idx: number) => metric_rows[idx],
+              }
+            : metric_rows,
+          row_key: `Model`,
+          columns: metrics,
+          column_prefs: { Tier: { filter } },
+        }
+        const sort = [{ column: `Score`, dir: `desc` as const }]
+        mount_table({ ...props, sort, pagination: { page_size: 1 } }, state)
+        expect(state.visible_rows.map((row) => row.Model)).toEqual([`C`, `A`])
+        expect(rendered_models()).toEqual([`C`]) // one page rendered, all rows reported
+      },
+    )
 
     // Summary rows read the same stats the color scales use, so they must shrink with the
     // filter rather than describing the untouched data.
