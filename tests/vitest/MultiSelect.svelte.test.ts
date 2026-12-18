@@ -88,23 +88,27 @@ test(`2-way binding preserves a valid initial auto-active index`, async () => {
 })
 
 test.each([
-  [`relocates active state to the unique key match`, undefined, 0],
-  [`clears active state when the key is ambiguous`, () => `same`, null],
-] as const)(`replacing options with fresh objects %s`, async (_, key, expected_idx) => {
-  const props = mount_bound({
-    options: [{ label: `Alpha` }, { label: `Beta` }],
-    active_index: 1,
-    active_option: null,
-    key,
-  })
-  await tick()
+  [`relocates active state to the unique key match`, undefined, 0, false],
+  [`clears active state when the key is ambiguous`, `same`, null, false],
+  [`ignores disabled duplicates of a NaN key`, NaN, 0, true],
+] as const)(
+  `replacing options with fresh objects %s`,
+  async (_, shared_key, expected_idx, disabled) => {
+    const props = mount_bound({
+      options: [{ label: `Alpha` }, { label: `Beta` }],
+      active_index: 1,
+      active_option: null,
+      key: shared_key === undefined ? undefined : () => shared_key,
+    })
+    await tick()
 
-  props.options = [{ label: `Beta` }, { label: `Alpha` }]
-  await tick()
+    props.options = [{ label: `Beta` }, { label: `Alpha`, disabled }]
+    await tick()
 
-  expect(props.active_index).toBe(expected_idx)
-  expect(props.active_option).toEqual(expected_idx === null ? null : { label: `Beta` })
-})
+    expect(props.active_index).toBe(expected_idx)
+    expect(props.active_option).toEqual(expected_idx === null ? null : { label: `Beta` })
+  },
+)
 
 test(`disabled options get the default disabled title unless they set their own`, () => {
   const custom_title = `Special disabled title`

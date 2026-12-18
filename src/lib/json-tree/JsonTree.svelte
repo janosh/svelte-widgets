@@ -27,9 +27,8 @@
   import type { JsonTreeContext, JsonTreeProps } from './types'
   import { set_json_tree_context } from './types'
   import {
-    build_ghost_map,
     collect_all_paths,
-    compute_diff,
+    index_diff,
     find_matching_paths,
     format_preview,
     get_ancestor_paths,
@@ -329,10 +328,11 @@
   const copy_path: JsonTreeContext[`copy_path`] = (path, anchor) =>
     copy_to_clipboard(path, path, anchor)
 
-  const diff_map = $derived(
-    compare_value === undefined ? null : compute_diff(compare_value, value, root_path),
+  const diff = $derived(
+    compare_value === undefined
+      ? { diff_map: null, ghost_map: new Map() }
+      : index_diff(compare_value, value, root_path),
   )
-  const ghost_map = $derived(diff_map ? build_ghost_map(diff_map, root_label) : new Map())
 
   function toggle_pin(path: string): void {
     if (!pinned_paths.delete(path)) pinned_paths.add(path)
@@ -422,10 +422,10 @@
     is_focused: create_key_selector(() => focused_path),
     has_selected: create_key_selector(() => selected_paths),
     get diff_map() {
-      return diff_map
+      return diff.diff_map
     },
     get ghost_map() {
-      return ghost_map
+      return diff.ghost_map
     },
     prev_values,
     toggle_collapse: (path, is_currently_collapsed) =>

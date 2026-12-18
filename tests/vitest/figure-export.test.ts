@@ -199,6 +199,23 @@ describe(`set_png_dpi`, () => {
     },
   )
 
+  test(`skips large metadata and replaces a later pHYs without reading all pixels`, async () => {
+    const original = await set_png_dpi(png_blob(), 72)
+    const metadata = new Uint8Array(8204)
+    const view = new DataView(metadata.buffer)
+    view.setUint32(0, 8192)
+    metadata.set(new TextEncoder().encode(`tEXtComment\0`), 4)
+    view.setUint32(8200, crc32(metadata.subarray(4, 8200)))
+    const source = new Blob([original.slice(0, 33), metadata, original.slice(33)])
+    const read_all = vi.spyOn(source, `arrayBuffer`)
+    const result = await set_png_dpi(source, 300)
+    expect(read_all).not.toHaveBeenCalled()
+    expect(await read_png(result)).toEqual({
+      chunks: [`IHDR`, `pHYs`, `tEXt`, `IDAT`, `IEND`],
+      dpi: expect.closeTo(300, 1),
+    })
+  })
+
   test(`refuses bytes that are no PNG`, async () => {
     await expect(set_png_dpi(new Blob([`test`]), 300)).rejects.toThrow(
       `Canvas encoder returned no PNG (4 bytes)`,

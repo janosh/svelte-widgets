@@ -19,6 +19,7 @@ import {
 } from '../internal/svelte-expressions.ts'
 
 import {
+  line_starts,
   position_locator,
   source_locator,
   DiagnosticError,
@@ -405,12 +406,9 @@ export function content_manifest(
         // an empty last line has no character: it sits where the located code ends, at the
         // closing fence or, for an unclosed fence, the end of the token
         const code_end = raw_offsets[code_map.end] ?? (raw_offsets.at(-1) ?? -1) + 1
-        let offset = 0
-        const line_positions = code.text.split(`\n`).map((line) => {
-          const line_offset = code_map.offsets[offset] ?? code_end
-          offset += line.length + 1
-          return position(line_offset)
-        })
+        const line_positions = line_starts(code.text).map((offset) =>
+          position(code_map.offsets[offset] ?? code_end),
+        )
         const { language, info } = fence_info(code)
         let settings: Readonly<FenceSettings>
         try {

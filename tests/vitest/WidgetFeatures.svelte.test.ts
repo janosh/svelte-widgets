@@ -319,12 +319,9 @@ test(`option rows re-slice only when the window's rows change, reusing unchanged
   // an option renders its row alone rather than re-rendering every row
   const build = create_option_rows<string>()
   const build_from = (options: string[]) =>
-    build(
-      [{ group: null, options, collapsed: false }],
-      (option) => option,
-      false,
-      undefined,
-    )
+    build([{ group: null, options, collapsed: false }], (option) => option, {
+      collapsible_groups: false,
+    })
   const [first, second] = build_from([`a`, `b`])
   const appended = build_from([`a`, `b`, `c`])
   expect(appended[0]).toBe(first)

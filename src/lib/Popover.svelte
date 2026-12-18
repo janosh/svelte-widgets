@@ -2,16 +2,14 @@
   import type { PopoverCloseVia, PopoverOpenVia, PopoverTriggerProps } from './types'
   import type { Snippet } from 'svelte'
   import type { HTMLAttributes } from 'svelte/elements'
-  import type { DismissConfig } from './attachments/index'
+  import type { DismissConfig, FloatOptions } from './attachments/index'
   import { click_outside, float, focus_trap } from './attachments/index'
   import { show_popover } from './attachments/anchored-popover'
   import { focusable, shrink_to_text } from './attachments/shared'
   import { track_open } from './internal/open-state.svelte.ts'
   import { chain_handlers } from './utils'
-  import type { Placement, PositionOptions } from './position'
 
   type PopupRole = `alertdialog` | `dialog` | `menu` | `listbox` | `tree` | `grid`
-  type TriggerProps = PopoverTriggerProps
   type TriggerMode = `click` | `hover` | `focus`
   const unique_id = $props.id()
 
@@ -19,6 +17,10 @@
     open = $bindable(false),
     placement = `bottom`,
     align = `center`,
+    flip,
+    shift,
+    boundary,
+    cross_axis_offset,
     offset = 8,
     padding = 8,
     match_width = false,
@@ -38,32 +40,26 @@
     id,
     role = `dialog`,
     ...rest
-  }: Omit<HTMLAttributes<HTMLDivElement>, `children` | `role`> & {
-    open?: boolean
-    placement?: Placement | `auto`
-    align?: PositionOptions[`align`]
-    offset?: number
-    padding?: number // closest the surface may come to a viewport edge
-    match_width?: boolean // size the surface to the trigger, for dropdown-like menus
-    // narrow the surface to its longest line of wrapped text, tooltip-like (match_width wins)
-    fit_text?: boolean
-    // `fixed` escapes overflow: hidden ancestors but is clipped by a transformed one
-    strategy?: `fixed` | `absolute`
-    escape?: boolean
-    dismiss_on?: DismissConfig[`dismiss_on`] // see dismiss_on_outside_press
-    trap_focus?: boolean
-    open_delay_ms?: number
-    close_delay_ms?: number
-    surface?: HTMLDivElement | null
-    role?: PopupRole
-    // Snippets stay owned by their declaring component; Popover invokes them in that scope
-    // and retains neither past teardown.
-    trigger?: Snippet<[TriggerProps]>
-    trigger_mode?: TriggerMode
-    children: Snippet
-    on_open?: (detail: { via: PopoverOpenVia }) => void
-    on_close?: (detail: { via: PopoverCloseVia }) => void
-  } = $props()
+  }: Omit<HTMLAttributes<HTMLDivElement>, `children` | `role`> &
+    Omit<FloatOptions, `anchor` | `disabled`> & {
+      open?: boolean
+      // narrow the surface to its longest line of wrapped text, tooltip-like (match_width wins)
+      fit_text?: boolean
+      escape?: boolean
+      dismiss_on?: DismissConfig[`dismiss_on`] // see dismiss_on_outside_press
+      trap_focus?: boolean
+      open_delay_ms?: number
+      close_delay_ms?: number
+      surface?: HTMLDivElement | null
+      role?: PopupRole
+      // Snippets stay owned by their declaring component; Popover invokes them in that scope
+      // and retains neither past teardown.
+      trigger?: Snippet<[PopoverTriggerProps]>
+      trigger_mode?: TriggerMode
+      children: Snippet
+      on_open?: (detail: { via: PopoverOpenVia }) => void
+      on_close?: (detail: { via: PopoverCloseVia }) => void
+    } = $props()
 
   const surface_id = $derived(id ?? unique_id)
   const native_dismiss = $derived(escape && dismiss_on === `release`)
@@ -170,7 +166,7 @@
     change_open(true, `trigger`)
   }
 
-  const trigger_props: TriggerProps = $derived.by(() => {
+  const trigger_props: PopoverTriggerProps = $derived.by(() => {
     const aria = {
       'aria-expanded': open,
       'aria-haspopup': role === `alertdialog` ? `dialog` : role,
@@ -203,7 +199,19 @@
     class={[`popover`, rest.class]}
     {@attach (node) => show_popover(node, { source: anchor, on_close: close })}
     {@attach fit_text && shrink_to_text}
-    {@attach float({ anchor, placement, align, offset, padding, match_width, strategy })}
+    {@attach float({
+      anchor,
+      placement,
+      align,
+      offset,
+      padding,
+      match_width,
+      strategy,
+      flip,
+      shift,
+      boundary,
+      cross_axis_offset,
+    })}
     {@attach native_dismiss
       ? null
       : click_outside({

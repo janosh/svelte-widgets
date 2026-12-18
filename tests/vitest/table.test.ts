@@ -115,6 +115,19 @@ describe(`CellSelection`, () => {
     const rows = [[`a`, `b`]]
     selection.rects = [rect(0, 0, 3, 2)]
     expect(selection.to_tsv((row, col) => rows[row]?.[col])).toBe(`a\tb`)
+    rows.push([``, `c`, ``])
+    expect(selection.to_tsv((row, col) => rows[row]?.[col])).toBe(`a\tb\n\tc\t`)
+    const huge = 2 ** 53
+    selection.rects = [rect(huge, huge, huge, huge)]
+    let reads = 0
+    expect(
+      selection.to_tsv((row, col) => {
+        if (++reads > 1) throw new Error(`Repeated cell`)
+        return `${row},${col}`
+      }),
+    ).toBe(`${huge},${huge}`)
+    selection.rects = [rect(0, 0, huge, 0)]
+    expect(() => selection.to_tsv(() => ``)).toThrow(RangeError)
   })
 })
 

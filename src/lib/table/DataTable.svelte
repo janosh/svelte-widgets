@@ -194,13 +194,17 @@
       seen.add(id)
     }
   })
-  const indexed_row = (idx: number): Row & RowData => {
-    if (!indexed) throw new Error(`No indexed source`)
-    const row = indexed.row_at(idx) as Row & RowData
-    if (get_row_id(row) !== indexed.ids[idx])
+  const read_indexed_row = (idx: number): Row & RowData => {
+    const source = indexed
+    if (!source) throw new Error(`No indexed source`)
+    const row = source.row_at(idx) as Row & RowData
+    if (get_row_id(row) !== source.ids[idx])
       throw new Error(`Indexed row key mismatch at index ${idx}`)
     return row
   }
+  // Column discovery, the first viewport and a later full pass share the sampled rows.
+  const sample = $derived(ids?.slice(0, 50).map((_, idx) => read_indexed_row(idx)))
+  const indexed_row = (idx: number) => sample?.[idx] ?? read_indexed_row(idx)
   let prev_rows = new Map<RowId, Row & RowData>()
   const data = $derived.by(() => {
     const prev = prev_rows
@@ -208,19 +212,25 @@
     if (ids) return ids.map((_, idx) => indexed_row(idx))
     const rows = input_data as (Row & RowData)[]
     if (row_key === undefined) return rows
-    return rows.map((row) => {
-      const id = get_row_id(row)
-      if (prev_rows.has(id)) throw new Error(`Duplicate row id: ${id}`)
+    // Live updates usually keep every id in order. Those keys are already unique,
+    // so only changed rows need a map write.
+    const row_ids = rows.map(get_row_id)
+    const previous_ids = prev.keys()
+    const reuse =
+      prev.size === row_ids.length &&
+      row_ids.every((id) => id === previous_ids.next().value)
+    if (reuse) prev_rows = prev
+    return rows.map((row, idx) => {
+      const id = row_ids[idx]
+      if (!reuse && prev_rows.has(id)) throw new Error(`Duplicate row id: ${id}`)
       const old = prev.get(id)
       const kept = old && same_row(old, row) ? old : row
-      prev_rows.set(id, kept)
+      if (!reuse || kept !== old) prev_rows.set(id, kept)
       return kept
     })
   })
 
-  const preview = $derived(
-    ids ? ids.slice(0, 50).map((_, idx) => indexed_row(idx)) : data.slice(0, 50),
-  )
+  const preview = $derived(sample ?? data.slice(0, 50))
 
   const join_styles = (...parts: (string | null | undefined)[]): string | undefined =>
     parts.filter(Boolean).join(`; `) || undefined
@@ -334,18 +344,12 @@
   // column_order first (stale IDs skipped), then any column it doesn't mention. Groups are made
   // contiguous, as the header emits one colspan per group.
   let ordered_columns = $derived.by(() => {
-    const ordered = [...new Set(column_order)]
-      .map((identifier) => columns_by_id.get(identifier))
-      .filter((col) => col != null)
-    const ordered_ids = new Set(ordered.map((col) => col.id))
-    const merged = [...ordered, ...columns.filter((col) => !ordered_ids.has(col.id))]
-    const groups = Map.groupBy(merged, (col) => col.group)
-    return merged.flatMap((col) => {
-      if (!col.group) return [col]
-      const members = groups.get(col.group) ?? []
-      groups.delete(col.group) // emitted whole at its first member, skipped at the rest
-      return members
-    })
+    const ordered = [...new Set([...column_order, ...columns_by_id.keys()])]
+      .map((id) => columns_by_id.get(id))
+      .filter((col) => col !== undefined)
+    // A column without a group is its own group.
+    const groups = Map.groupBy(ordered, (col) => col.group || col)
+    return [...groups.values()].flat()
   })
   // Write the resolved order back so hosts persist a complete, valid list. Only on a real change:
   // a fresh array would re-trigger this effect forever. Left alone while columns are empty, so a
@@ -412,10 +416,9 @@
   let prev_parsed = new Map<string, ParsedColumn>()
   let parsed_columns = $derived.by(() => {
     const cols = [...new Set(columns.map(cell_key))].map((key) => {
-      const nums = new Float64Array(data.length)
       const parsed: ParsedColumn = {
         cells: [],
-        nums,
+        nums: new Float64Array(data.length),
         any_numeric: false,
         all_numeric: true,
       }
@@ -475,12 +478,13 @@
     const keys = search_config?.keys ?? columns.map(cell_key)
     return data.map((row) => {
       const cached = search_cache.get(row)
-      const entry =
+      if (
         cached?.values.length === keys.length &&
-        keys.every((key, key_idx) => Object.is(cached.values[key_idx], row[key]))
-          ? cached
-          : { values: keys.map((key) => row[key]), text: [] }
-      if (entry !== cached) search_cache.set(row, entry)
+        keys.every((key, idx) => Object.is(cached.values[idx], row[key]))
+      )
+        return cached
+      const entry = { values: keys.map((key) => row[key]), text: [] }
+      search_cache.set(row, entry)
       return entry
     })
   })
@@ -614,20 +618,22 @@
   let viewport_height = $state(0)
   let avg_row_height = $state(33) // refined from rendered rows after mount
   let row_height_measured = $state(false)
-  // Destructured into primitives, so scroll events inside one row keep virtual_range, and with
-  // it the rendered rows, as they are
-  let { start: virtual_start, end: virtual_end } = $derived(
-    virtual_config
-      ? virtual_window({
-          scroll: scroll_top,
-          viewport: viewport_height,
-          item_size: avg_row_height,
-          count: row_count,
-          ...virtual_config,
-        })
-      : { start: 0, end: row_count },
-  )
-  let virtual_range = $derived({ start: virtual_start, end: virtual_end })
+  // Page and virtual windows share the same absolute indices. A sub-row scroll leaves
+  // both primitives unchanged, so the rendered rows stay put.
+  const { start: first_row, end: row_end } = $derived.by(() => {
+    if (pagination_config) {
+      const start = (page - 1) * page_size
+      return { start, end: Math.min(row_count, start + page_size) }
+    }
+    if (!virtual_config) return { start: 0, end: row_count }
+    return virtual_window({
+      scroll: scroll_top,
+      viewport: viewport_height,
+      item_size: avg_row_height,
+      count: row_count,
+      ...virtual_config,
+    })
+  })
 
   // Scroll events only read offsets, as clientHeight can force layout
   const sync_viewport = (measure_size = false) => {
@@ -696,24 +702,27 @@
     sync_viewport()
   })
 
-  // Window of sorted_data rendered in the DOM: one page, or the virtual window
-  let display_range = $derived.by(() => {
-    if (!pagination_config) return virtual_range
-    const start = (page - 1) * page_size
-    return { start, end: Math.min(row_count, start + page_size) }
-  })
-  let display_rows = $derived.by(() => {
-    const { start, end } = display_range
-    if (!direct) return sorted_data.slice(start, end)
-    return Array.from({ length: end - start }, (_, offset) => indexed_row(start + offset))
-  })
-  const row_at = (idx: number) => {
-    if (!direct) return sorted_data[idx]
-    return display_rows[idx - display_range.start] ?? indexed_row(idx)
-  }
-  // Both zero without virtualization, where virtual_range spans every row
-  let spacer_top = $derived(virtual_range.start * avg_row_height)
-  let spacer_bottom = $derived((row_count - virtual_range.end) * avg_row_height)
+  const window_only = $derived(
+    direct &&
+      (virtual_config || pagination_config) &&
+      !summary_stats.length &&
+      !column_color &&
+      !report_rows &&
+      !visible_columns.some((col) => col.highlight_best && better_of(col)),
+  )
+  const display_rows = $derived(
+    window_only
+      ? Array.from({ length: row_end - first_row }, (_, offset) =>
+          indexed_row(first_row + offset),
+        )
+      : sorted_data.slice(first_row, row_end),
+  )
+  const row_at = (idx: number) =>
+    window_only ? (display_rows[idx - first_row] ?? indexed_row(idx)) : sorted_data[idx]
+  const spacer_top = $derived(virtual_config ? first_row * avg_row_height : 0)
+  const spacer_bottom = $derived(
+    virtual_config ? (row_count - row_end) * avg_row_height : 0,
+  )
 
   // === Column statistics and colors ===
   // One numeric pass per visible column, shared by colors, summary rows, best-cell rings and
@@ -886,7 +895,7 @@
     // A new object on every data update: cells read the narrower fields below instead
     stats = $derived.by(() => column_stats.get(this.id))
     best = $derived.by(() =>
-      this.col.highlight_best && this.stats && this.better
+      this.col.highlight_best && this.better && this.stats
         ? this.stats[this.better === `lower` ? `min` : `max`]
         : null,
     )
@@ -1007,9 +1016,7 @@
   // active_cell clamped to rendered cells, else an off-page anchor would leave every cell at
   // tabindex=-1 and drop the table out of the tab order. Its row is also the clickable rows'
   // tab stop, so the table is one Tab stop, not one per row.
-  const tab_row = $derived(
-    clamp(active_cell.row, display_range.start, display_range.end - 1),
-  )
+  const tab_row = $derived(clamp(active_cell.row, first_row, row_end - 1))
   const tab_col = $derived(Math.min(active_cell.col, visible_columns.length - 1))
   // Key selectors, so a drag, arrow key or linked hover re-runs only the rows it enters or
   // leaves: comparing in every row checked each cell of an unvirtualized table per move
@@ -1018,9 +1025,8 @@
   const cell_selected_rows = $derived.by(() => {
     const rows = new Set<number>()
     for (const { row_lo, row_hi } of selection.bounds) {
-      const last = Math.min(row_hi, display_range.end - 1)
-      for (let row = Math.max(row_lo, display_range.start); row <= last; row++)
-        rows.add(row)
+      const last = Math.min(row_hi, row_end - 1)
+      for (let row = Math.max(row_lo, first_row); row <= last; row++) rows.add(row)
     }
     return rows
   })
@@ -1070,22 +1076,16 @@
   let hovered_row: number | null = null
   let hovered_row_data: Row | null = null
   const report_hover = (row: number | null) => {
+    if (row !== null && (row < first_row || row >= row_end)) row = null
     hovered_row = row
-    const row_data = row === null || row >= row_count ? null : row_at(row)
+    const row_data = row === null ? null : display_rows[row - first_row]
     if (row_data === hovered_row_data) return
     hovered_row_data = row_data
     on_row_hover?.(row_data)
   }
   $effect(() => {
-    void (direct ? indexed : sorted_data)
-    const { start, end } = display_range
-    untrack(() =>
-      report_hover(
-        hovered_row !== null && hovered_row >= start && hovered_row < end
-          ? hovered_row
-          : null,
-      ),
-    )
+    void display_rows
+    untrack(() => report_hover(hovered_row))
   })
   $effect(() => () => {
     if (hovered_row_data !== null) on_row_hover?.(null)
@@ -1142,21 +1142,31 @@
   }
   // Attached to the whole container, so presses on the controls and context menu keep the
   // selection. Cells out of range read as undefined, which to_tsv skips.
-  const selected_cell_text = (row: number, col: number) => {
-    if (row < 0 || row >= row_count) return undefined
-    const [row_data, view] = [row_at(row), cols[col]]
-    return row_data && view ? cell_text(row_data[view.key]) : undefined
+  // A copy can extend beyond the rendered window. Read each offscreen row once.
+  const selected_cell_text = () => {
+    let last: number
+    let values: RowData
+    return (row: number, col: number) => {
+      if (row < 0 || row >= row_count || !cols[col]) return undefined
+      if (last !== row) {
+        values = row_at(row)
+        last = row
+      }
+      return cell_text(values[cols[col].key])
+    }
   }
   const cell_selection = cell_range_select(selection, {
     cell_at: (target) => (tbody_el ? cell_in(target, tbody_el) : null),
-    cell_text: selected_cell_text,
+    get cell_text() {
+      return selected_cell_text()
+    },
     // the copy event already filled the clipboard, so only confirm it
     on_copy: (text) =>
       void copy_text(text, { write: async () => {}, labels: copy_labels }),
   })
   const copy_labels = $derived({ success: msg.copied, error: msg.copy_failed })
   const copy_selected_cells = () =>
-    void copy_text(selection.to_tsv(selected_cell_text), { labels: copy_labels })
+    void copy_text(selection.to_tsv(selected_cell_text()), { labels: copy_labels })
   const copy_column_values = (col: Column<Row>) =>
     void copy_text(
       sorted_data.map((row) => tsv_cell(cell_text(row[cell_key(col)]))).join(`\n`),
@@ -1196,7 +1206,7 @@
   function reveal_row(row: number, align_bottom = false) {
     if (pagination_config) current_page = Math.floor(row / page_size) + 1
     if (!virtual_config || !scroll_el) return
-    if (row >= virtual_range.start && row < virtual_range.end) return
+    if (row >= first_row && row < row_end) return
     const leading_edge = align_bottom ? Math.max(0, viewport_height - avg_row_height) : 0
     scroll_el.scrollTop = Math.max(0, row * avg_row_height - leading_edge)
     sync_viewport()
@@ -1306,13 +1316,9 @@
 
   // === Row selection ===
   function get_row_id(row: Row): RowId {
-    const identifier =
-      typeof row_key === `function`
-        ? row_key(row)
-        : row_key !== undefined
-          ? row[row_key]
-          : undefined
-    return validate_id(identifier)
+    const key = row_key
+    if (typeof key === `function`) return validate_id(key(row))
+    return validate_id(key === undefined ? undefined : row[key])
   }
   function validate_id(identifier: unknown): RowId {
     if (typeof identifier === `string`) return identifier
@@ -1356,9 +1362,7 @@
   }
   // Ids the header checkbox covers: the current page, else every sorted+filtered row
   let select_all_ids = $derived(
-    pagination_config
-      ? row_identities.slice(display_range.start, display_range.end)
-      : row_identities,
+    pagination_config ? row_identities.slice(first_row, row_end) : row_identities,
   )
   let all_page_selected = $derived(
     show_row_select &&
@@ -1821,8 +1825,9 @@ to the delegated tooltip (otherwise plain text, no extra node) -->
                   values={() => data.map((row) => row[view.key])}
                   options={{
                     kind: col.filter || `auto`,
-                    numeric:
-                      indexed && !view.dt_kind && !col.cell ? undefined : view.numeric,
+                    get numeric() {
+                      return view.numeric
+                    },
                     ...cell_readers,
                   }}
                   bind:filter={
@@ -1968,8 +1973,8 @@ to the delegated tooltip (otherwise plain text, no extra node) -->
         {#if display_rows.length === 0}
           <tr class="empty-row"><td colspan={body_colspan}>{msg.no_data}</td></tr>
         {:else if !prefersReducedMotion.current && row_animation_ms > 0 && !virtual_config}
-          {#each display_rows as row, row_idx (row_each_key(row, display_range.start + row_idx))}
-            {@const abs_idx = display_range.start + row_idx}
+          {#each display_rows as row, row_idx (row_each_key(row, first_row + row_idx))}
+            {@const abs_idx = first_row + row_idx}
             <tr
               animate:flip={{ duration: row_animation_ms }}
               {...row_attrs(row, abs_idx)}
@@ -1980,8 +1985,8 @@ to the delegated tooltip (otherwise plain text, no extra node) -->
             </tr>
           {/each}
         {:else}
-          {#each display_rows as row, row_idx (row_each_key(row, display_range.start + row_idx))}
-            {@const abs_idx = display_range.start + row_idx}
+          {#each display_rows as row, row_idx (row_each_key(row, first_row + row_idx))}
+            {@const abs_idx = first_row + row_idx}
             <tr
               {...row_attrs(row, abs_idx)}
               class:hovered={highlighted_row_id !== null &&

@@ -11,7 +11,7 @@ import { to_error } from '../utils'
 
 // File destinations stream bytes directly to disk. Browser downloads and host sinks
 // require a complete file, so only those buffer streams into a Blob.
-type FileData = DownloadData | ReadableStream<Uint8Array<ArrayBuffer>>
+export type FileData = DownloadData | ReadableStream<Uint8Array<ArrayBuffer>>
 export type FileWriter = (data: FileData) => Promise<void>
 
 const is_stream = (data: FileData): data is ReadableStream<Uint8Array<ArrayBuffer>> =>
@@ -37,15 +37,38 @@ const buffered_writer =
     await save(data)
   }
 
-async function write_file(
-  handle: FileSystemFileHandle,
-  data: FileData,
-  signal?: AbortSignal,
-) {
-  const stream = is_stream(data) ? data : new Blob([data]).stream()
-  if (stream.locked) throw new TypeError(`Export stream is locked`)
-  await stream.pipeTo(await handle.createWritable(), { signal })
-}
+// A stream can already be producing bytes while the browser checks a filename or
+// opens the destination. Until pipeTo takes over, cancel it ourselves on failure.
+const native_writer =
+  (
+    signal: AbortSignal | undefined,
+    save: (write: (handle: FileSystemFileHandle) => Promise<void>) => Promise<void>,
+  ): FileWriter =>
+  async (data) => {
+    const stream = is_stream(data) ? data : new Blob([data]).stream()
+    let piping = false
+    try {
+      signal?.throwIfAborted()
+      if (stream.locked) throw new TypeError(`Export stream is locked`)
+      await save(async (handle) => {
+        signal?.throwIfAborted()
+        const target = await handle.createWritable()
+        if (stream.locked) {
+          const error = new TypeError(`Export stream is locked`)
+          await target.abort(error)
+          throw error
+        }
+        piping = true
+        await stream.pipeTo(target, { signal })
+      })
+    } catch (error) {
+      if (!piping && !stream.locked)
+        await stream.cancel(error).catch((reason: unknown) => {
+          if (reason !== error) console.error(`Cannot cancel export stream:`, reason)
+        })
+      throw error
+    }
+  }
 
 export interface FileExportContext {
   filename: string
@@ -142,12 +165,11 @@ export class FileExportState {
           const handle = await save_file_dialog(filename, mime)
           unwritten.add(handle)
           signal?.throwIfAborted()
-          return async (data: FileData) => {
-            signal?.throwIfAborted()
+          return native_writer(signal, async (write) => {
             // writes go to a swap file until close, so a failed one leaves any old file intact
-            await write_file(handle, data, signal)
+            await write(handle)
             unwritten.delete(handle)
-          }
+          })
         }
         return open_in_folder(destination, filename, signal)
       }
@@ -229,8 +251,7 @@ async function open_in_folder(
 ): Promise<FileWriter> {
   await assert_free(directory, filename)
   signal?.throwIfAborted()
-  return async (data) => {
-    signal?.throwIfAborted()
+  return native_writer(signal, async (write) => {
     // keyed by folder name, not identity: two pickers on one folder give distinct handles
     const key = `${directory.name}/${filename}`
     if (writing.has(key)) throw new Error(`${key} is already being exported.`)
@@ -239,8 +260,7 @@ async function open_in_folder(
       await assert_free(directory, filename)
       const handle = await directory.getFileHandle(filename, { create: true })
       try {
-        signal?.throwIfAborted()
-        await write_file(handle, data, signal)
+        await write(handle)
       } catch (error) {
         // writes land on disk only on close, so a failed one leaves the empty file the
         // create made, which would block a retry. Remove it only while still empty: if
@@ -256,5 +276,5 @@ async function open_in_folder(
     } finally {
       writing.delete(key)
     }
-  }
+  })
 }

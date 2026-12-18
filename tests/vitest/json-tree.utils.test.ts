@@ -1,6 +1,8 @@
 // Unit tests for JSON tree utility functions
 import {
+  build_ghost_map,
   collect_all_paths,
+  index_diff,
   compute_diff,
   estimate_byte_size,
   find_matching_paths,
@@ -679,7 +681,12 @@ describe(`compute_diff`, () => {
     ],
     [`removed Set member`, new Set([1, 2]), new Set([1]), `s`, removed(`s[1]`, 2)],
   ])(`detects %s`, (_desc, old_val, new_val, root, entry) => {
-    expect([...compute_diff(old_val, new_val, root)]).toStrictEqual([[entry.path, entry]])
+    const diff = compute_diff(old_val, new_val, root)
+    expect([...diff]).toStrictEqual([[entry.path, entry]])
+    expect(index_diff(old_val, new_val, root)).toStrictEqual({
+      diff_map: diff,
+      ghost_map: build_ghost_map(diff, root),
+    })
   })
 
   it(`handles multiple changes at different depths`, () => {

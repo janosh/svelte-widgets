@@ -2180,6 +2180,15 @@ describe(`DataTable`, () => {
       const [[, kept], [, changed]] = on_row_click.mock.calls
       expect(kept).toBe(first)
       expect(changed).toBe(state.data[1])
+      // A reordered refresh must read the updated entry from the reused map.
+      await update(state, {
+        data: [
+          { A: 2, B: 0 },
+          { A: 1, B: 1 },
+        ],
+      })
+      row_at(0).click()
+      expect(on_row_click.mock.lastCall?.[1]).toBe(changed)
       // a class row's getter is no own value, so equal own fields don't vouch for its cell
       const scored = (score: number) => Object.assign(new GetterRow(score), { A: 1 })
       await update(state, { data: [scored(1)] })
@@ -2342,14 +2351,18 @@ describe(`DataTable`, () => {
         {
           data: { ids, row_at: read_row },
           row_key: `Model`,
-          columns: plain_columns(`Model`, `Score`),
+          columns: plain_columns(`Model`, `Score`).map((col) => ({
+            ...col,
+            highlight_best: true,
+          })),
           virtual: true,
+          show_filters: true,
           show_row_select: true,
         },
         state,
       )
       expect(rendered_models()[0]).toBe(`1`)
-      expect(read_row.mock.calls.length).toBeLessThan(200)
+      expect(read_row).toHaveBeenCalledTimes(60) // the viewport includes the 50-row sample
       await update(state, { sort: [{ column: `Score`, dir: `desc` }] })
       expect(rendered_models()[0]?.replaceAll(`,`, ``)).toBe(`10000`)
       expect(read_row.mock.calls.length).toBeGreaterThanOrEqual(ids.length)
@@ -2367,13 +2380,33 @@ describe(`DataTable`, () => {
       ).toThrow(/Duplicate row id|finite number/)
     })
 
+    it.each([true, false])(
+      `keeps numeric bounds editable for infinities (indexed=%s)`,
+      async (indexed) => {
+        const rows = value_rows([Infinity, -Infinity, null])
+        mount_table({
+          data: indexed ? { ids: [`A`, `B`, `C`], row_at: (idx) => rows[idx] } : rows,
+          row_key: `Name`,
+          columns: plain_columns(`Value`),
+          column_prefs: { Value: { filter: { kind: `numeric`, min: 0 } } },
+          show_filters: true,
+        })
+        expect(col_values(`Value`)).toHaveLength(1)
+        await click(doc_query(`.column-filter-trigger`))
+        const inputs = document.querySelectorAll<HTMLInputElement>(
+          `.column-filter-panel input[type=number]`,
+        )
+        expect(Array.from(inputs, (input) => input.value)).toEqual([`0`, ``])
+      },
+    )
+
     it(`uses the full indexed column for summaries and filters`, async () => {
       const ids = Array.from({ length: 60 }, (_, idx) => idx)
-      const row_at_index = (idx: number) => ({
+      const row_at_index = vi.fn((idx: number) => ({
         id: idx,
         late: idx < 50 ? null : idx,
         mixed: idx < 50 ? 1 : `timeout`,
-      })
+      }))
       mount_table({
         data: { ids, row_at: row_at_index },
         row_key: `id`,
@@ -2383,6 +2416,7 @@ describe(`DataTable`, () => {
         summary: [`mean`],
       })
       expect(summary_cells()).toEqual([`mean`, `54.5`, ``])
+      expect(row_at_index).toHaveBeenCalledTimes(ids.length)
       const buttons = document.querySelectorAll<HTMLElement>(`.column-filter-trigger`)
       await click(buttons[0])
       expect(doc_query(`.column-filter-panel input`).getAttribute(`placeholder`)).toBe(
@@ -2965,6 +2999,25 @@ describe(`DataTable`, () => {
   })
 
   describe(`Controls`, () => {
+    it(`passes resolved columns and unfiltered numeric detection to host controls`, () => {
+      const controls = createRawSnippet<
+        [Column<object>[], (col: Column<object>) => boolean]
+      >((columns, has_numeric) => ({
+        render: () =>
+          `<span id="host-cols">${columns()
+            .map((col) => `${col.id}=${has_numeric()(col)}`)
+            .join(`,`)}</span>`,
+      }))
+      mount_table({
+        data: value_rows([1, null]),
+        columns: [...plain_columns(`Name`), grouped(`Score`, `Metrics`, `Value`)],
+        search_query: `B`,
+        show_controls: `always`,
+        controls,
+      })
+      expect(doc_query(`#host-cols`).textContent).toBe(`Name=false,Score (Metrics)=true`)
+    })
+
     it(`show_controls picks the toolbar mode, controls and controls_props reach the toolbar`, async () => {
       const state = $state<{ show_controls: `hover` | `always` | `never` }>({
         show_controls: `always`,
@@ -3108,6 +3161,28 @@ describe(`DataTable`, () => {
       target.dispatchEvent(event)
       return event.clipboardData?.getData(`text/plain`)
     }
+    it(`reads each offscreen row once per copy, across selected columns`, async () => {
+      const ids = Array.from({ length: 200 }, (_, idx) => idx)
+      const read_row = vi.fn((idx: number) => ({ id: idx, score: idx * 2 }))
+      mount_table({
+        data: { ids, row_at: read_row },
+        row_key: `id`,
+        virtual: true,
+        columns: plain_columns(`id`, `score`),
+      })
+      drag_cells([0, 0], [59, 1])
+      const scroller = doc_query<HTMLDivElement>(`.table-scroll`)
+      scroller.scrollTop = 3300
+      await fire(scroller, new Event(`scroll`))
+      read_row.mockClear()
+      expect(copy_cells()).toBe(
+        ids
+          .slice(0, 60)
+          .map((idx) => `${idx}\t${idx * 2}`)
+          .join(`\n`),
+      )
+      expect(read_row.mock.calls.flat()).toEqual(ids.slice(50, 60))
+    })
     const written_text = (): string => write_clipboard.mock.lastCall?.[0]
     it(`selects, extends, replaces, and copies cell ranges`, async () => {
       mount_sample()

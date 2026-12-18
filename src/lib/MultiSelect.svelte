@@ -6,16 +6,15 @@
     type OptionGroupRow,
     group_id,
     is_integer_at_least,
-    matches_query,
     next_option_index,
     option_disabled as is_disabled,
     option_matches,
     reject_config,
     same_value_zero,
+    unique_enabled_index,
   } from './internal/option-list'
   import { OptionView } from './internal/option-view.svelte.ts'
   import { create_key_selector } from './internal/key-selector.svelte.ts'
-  import { create_option_loader } from './internal/option-loader.svelte.ts'
   import { track_open } from './internal/open-state.svelte.ts'
   import { tick, untrack } from 'svelte'
   import { flip } from 'svelte/animate'
@@ -258,15 +257,26 @@
 
   const effective_shortcuts = $derived({ clear_all: `mod+backspace`, ...shortcuts })
 
-  const loader = create_option_loader<Option>({
-    config: () => load_options,
+  const view = new OptionView<Option>(`MultiSelect`, {
+    filter: () => ({ options, filter_func, search_matches_groups, fuzzy }),
+    matching: () => matching,
+    load_options: () => load_options,
     query: () => effective_filter_text,
     open: () => open,
-    element: () => view.list,
     search_text: () => search_text,
-    matching_options: () => matching,
     on_search: () => on_search,
+    grouping: () => ({ collapsed_groups, group_sort_order, ungrouped_position }),
+    limits: () => ({ collapsible_groups, max_options }),
+    key: () => key,
+    base_id: () => base_id,
+    virtual_list: () => virtual_list,
+    events: () => ({ on_group_toggle, on_collapse_all, on_expand_all }),
+    sticky: () => sticky_group_headers,
+    active_index: () => active_index,
+    user_message_active: () => is_user_message_active,
+    write_collapsed: (groups) => (collapsed_groups = groups),
   })
+  const { loader } = view
   $effect(() => {
     load_error = loader.error
   })
@@ -324,23 +334,21 @@
       : search_text,
   )
 
-  const local_matches = $derived.by(() => {
-    const query = effective_filter_text // read once, not per option
-    const config = { filter_func, search_matches_groups, fuzzy }
-    return options.filter((opt) => matches_query(opt, query, config))
-  })
   // `options` and `load_options` compose: local options filter client-side and lead the list,
   // remote batches (filtered by the server) follow, minus any option the server echoes back,
   // e.g. one that an on_create handler persisted
   const effective_options = $derived.by(() => {
     if (!loader.config) return options
+    const { local_matches } = view
     const local_keys = new Set(local_matches.map(key))
     return [
       ...local_matches,
       ...loader.options.filter((opt) => !local_keys.has(key(opt))),
     ]
   })
-  const searched_options = $derived(loader.config ? effective_options : local_matches)
+  const searched_options = $derived(
+    loader.config ? effective_options : view.local_matches,
+  )
 
   // Reads the selection only when it filters rows, so a toggle in keep-selected mode doesn't
   // rebuild every group and row. Internal readers use this derived: the bindable copy goes
@@ -446,25 +454,6 @@
     same_value_zero(key(opt_a), key(opt_b)) &&
     same_value_zero(get_label(opt_a), get_label(opt_b))
 
-  const view = new OptionView<Option>(`MultiSelect`, {
-    matching: () => matching,
-    grouping: () => ({ collapsed_groups, group_sort_order, ungrouped_position }),
-    limits: () => ({ collapsible_groups, max_options }),
-    key: () => key,
-    base_id: () => base_id,
-    virtual_list: () => virtual_list,
-    config: () => ({
-      options,
-      load_options,
-      sticky_group_headers,
-      on_group_toggle,
-      on_collapse_all,
-      on_expand_all,
-    }),
-    active_index: () => active_index,
-    user_message_active: () => is_user_message_active,
-    write_collapsed: (groups) => (collapsed_groups = groups),
-  })
   collapse_all_groups = view.collapse_all
   expand_all_groups = view.expand_all
   const rendered_options = $derived(view.navigable)
@@ -570,16 +559,8 @@
         preserved_idx = Object.is(rendered_options[active_index ?? -1], previous_option)
           ? active_index
           : rendered_options.indexOf(previous_option)
-      if (preserved_idx === -1) {
-        // fall back to the key, but only when it identifies exactly one row
-        const active_key = key(previous_option)
-        const key_matches = rendered_options.flatMap((candidate, idx) =>
-          same_value_zero(key(candidate), active_key) && !is_disabled(candidate)
-            ? [idx]
-            : [],
-        )
-        if (key_matches.length === 1) preserved_idx = key_matches[0]
-      }
+      if (preserved_idx === -1)
+        preserved_idx = unique_enabled_index(rendered_options, key, key(previous_option))
       active_index = preserved_idx === -1 ? null : preserved_idx
     }
     if (filter_changed) {
@@ -663,8 +644,10 @@
 
   // Typed or pasted text naming an option by its label stands for that option, e.g.
   // { label: 2 } for "2". Keys can't match text: they may be values or non-strings.
-  const option_named = (text: string) =>
-    effective_options.find((opt) => norm_label(get_label(opt)) === norm_label(text))
+  const option_named = (text: string) => {
+    const label = norm_label(text)
+    return effective_options.find((opt) => norm_label(get_label(opt)) === label)
+  }
   // text naming a disabled option adds nothing; text naming no option becomes a user option
   const add_typed_text = (event: Event) => {
     const match = option_named(search_text)
@@ -1705,10 +1688,7 @@
       aria-disabled={disabled ? `true` : null}
       bind:this={view.list}
       bind:clientHeight={view.client_height}
-      onscroll={(event) => {
-        view.scroll_top = event.currentTarget.scrollTop
-        loader.on_scroll(event)
-      }}
+      onscroll={view.on_scroll}
       onmousedown={(event) => {
         // pressing a row must not blur the input
         if (close_dropdown_on_select === `retain-focus`) event.preventDefault()

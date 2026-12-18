@@ -73,31 +73,32 @@ export const export_timeout_ms = (estimated_megabytes: number): number =>
   Math.min(300_000, 30_000 + estimated_megabytes * 1000)
 
 // CRC-32 of PNG chunk types and data (ISO 3309, as zlib computes it)
-const CRC_TABLE = Uint32Array.from({ length: 256 }, (_, byte) => {
-  let crc = byte
-  for (let bit = 0; bit < 8; bit++) crc = crc & 1 ? 0xedb88320 ^ (crc >>> 1) : crc >>> 1
-  return crc
-})
 const crc32 = (bytes: Uint8Array): number => {
+  // Only 13 bytes per image. A lookup table costs more to initialize than this loop.
   let crc = 0xffffffff
-  for (const byte of bytes) crc = CRC_TABLE[(crc ^ byte) & 0xff] ^ (crc >>> 8)
+  for (const byte of bytes) {
+    crc ^= byte
+    for (let bit = 0; bit < 8; bit++) crc = crc & 1 ? 0xedb88320 ^ (crc >>> 1) : crc >>> 1
+  }
   return (crc ^ 0xffffffff) >>> 0
 }
-const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]
 
 // The PNG declaring `png_dpi` as its physical resolution (a pHYs chunk right after IHDR,
 // replacing one the encoder wrote): without it documents assume 72 or 96 DPI and place a
 // 300 DPI export at 3-4x its on-screen size
 export async function set_png_dpi(png: Blob, png_dpi: number): Promise<Blob> {
-  const bytes = new Uint8Array(await png.arrayBuffer())
-  const view = new DataView(bytes.buffer)
-  const chunk_type = (pos: number) =>
-    String.fromCodePoint(...bytes.subarray(pos + 4, pos + 8))
+  // Read chunk headers in small blocks. The pixel data can stay in the original Blob.
+  const read = async (pos: number) =>
+    new DataView(await png.slice(pos, pos + 4096).arrayBuffer())
+  let view = await read(0)
   if (
-    !PNG_SIGNATURE.every((byte, idx) => bytes[idx] === byte) ||
-    chunk_type(8) !== `IHDR`
+    view.byteLength < 16 ||
+    view.getUint32(0) !== 0x89504e47 ||
+    view.getUint32(4) !== 0x0d0a1a0a ||
+    view.getUint32(12) !== 0x49484452
   )
-    throw new Error(`Canvas encoder returned no PNG (${bytes.length} bytes)`)
+    // PNG signature + IHDR
+    throw new Error(`Canvas encoder returned no PNG (${png.size} bytes)`)
   const phys = new Uint8Array(21)
   const phys_view = new DataView(phys.buffer)
   phys_view.setUint32(0, 9)
@@ -108,24 +109,33 @@ export async function set_png_dpi(png: Blob, png_dpi: number): Promise<Blob> {
   phys[16] = 1 // unit: meter
   phys_view.setUint32(17, crc32(phys.subarray(4, 17)))
   const ihdr_end = 8 + 12 + view.getUint32(8)
-  const parts: Uint8Array[] = [bytes.subarray(0, ihdr_end), phys]
-  // pHYs must precede the image data, so only the chunks before IDAT can hold one
-  let pos = ihdr_end
-  while (pos < bytes.length && chunk_type(pos) !== `IDAT`) {
-    const end = pos + 12 + view.getUint32(pos)
-    if (chunk_type(pos) !== `pHYs`) parts.push(bytes.subarray(pos, end))
+  const parts: BlobPart[] = [png.slice(0, ihdr_end), phys]
+  // pHYs must precede IDAT, and other metadata can be larger than one header block.
+  let base = 0
+  for (let pos = ihdr_end; pos < png.size;) {
+    if (pos + 8 > base + view.byteLength) {
+      base = pos
+      view = await read(pos)
+    }
+    const kind = view.getUint32(pos - base + 4)
+    if (kind === 0x49444154) {
+      // IDAT
+      parts.push(png.slice(pos))
+      break
+    }
+    const end = pos + 12 + view.getUint32(pos - base)
+    if (kind !== 0x70485973) parts.push(png.slice(pos, end)) // pHYs
     pos = end
   }
-  parts.push(bytes.subarray(pos))
-  return new Blob(parts as Uint8Array<ArrayBuffer>[], { type: `image/png` })
+  return new Blob(parts, { type: `image/png` })
 }
 
 // The JPEG declaring `dpi` as its resolution: a JFIF header (right after the start-of-image
 // marker, replacing the encoder's) with its density in dots per inch
 async function set_jpeg_dpi(jpeg: Blob, dpi: number): Promise<Blob> {
-  const bytes = new Uint8Array(await jpeg.arrayBuffer())
+  const bytes = new Uint8Array(await jpeg.slice(0, 11).arrayBuffer())
   if (bytes[0] !== 0xff || bytes[1] !== 0xd8)
-    throw new Error(`Canvas encoder returned no JPEG (${bytes.length} bytes)`)
+    throw new Error(`Canvas encoder returned no JPEG (${jpeg.size} bytes)`)
   const has_jfif =
     bytes[2] === 0xff &&
     bytes[3] === 0xe0 &&
@@ -135,8 +145,8 @@ async function set_jpeg_dpi(jpeg: Blob, dpi: number): Promise<Blob> {
   // marker, segment length 16, "JFIF\0", version 1.1, unit 1 (inch), x and y density, no thumbnail
   // oxfmt-ignore
   const header = Uint8Array.of(0xff, 0xe0, 0, 16, 0x4a, 0x46, 0x49, 0x46, 0, 1, 1, 1, high, low, high, low, 0, 0)
-  const rest = bytes.subarray(has_jfif ? 4 + ((bytes[4] << 8) | bytes[5]) : 2)
-  return new Blob([bytes.subarray(0, 2), header, rest] as Uint8Array<ArrayBuffer>[], {
+  const rest = jpeg.slice(has_jfif ? 4 + ((bytes[4] << 8) | bytes[5]) : 2)
+  return new Blob([bytes.subarray(0, 2), header, rest], {
     type: `image/jpeg`,
   })
 }
@@ -542,7 +552,7 @@ const DROP_ATTR = /^(?:data-|aria-|role$|tabindex$|pointer-events$|cursor$)/
 const NOT_ROUNDED = new Set([`href`, `xlink:href`, `id`, `class`, `font-family`, `transform`, `gradientTransform`, `patternTransform`])
 const INTERACTION_STYLES = [`cursor`, `pointer-events`, `user-select`, `touch-action`]
 
-function minify_clone(root: Element, digits: number): void {
+function minify_clone(root: Element, digits: number): [Attr, string][] {
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_COMMENT)
   const comments: Node[] = []
   while (walker.nextNode()) comments.push(walker.currentNode)
@@ -555,34 +565,53 @@ function minify_clone(root: Element, digits: number): void {
   const reads_vars = elements.some((element) =>
     element.getAttribute(`style`)?.includes(`var(`),
   )
-  const round_decimals = decimal_rounder(digits)
-  for (const element of elements) {
-    // a foreign-namespace element (Inkscape metadata) has the attribute but no `.style`
-    const style = element.hasAttribute(`style`) && (element as SVGElement).style
-    if (style) {
-      const custom = Array.from(style).filter((prop) => prop.startsWith(`--`))
-      for (const prop of [...INTERACTION_STYLES, ...(reads_vars ? [] : custom)])
-        style.removeProperty(prop)
-      if (!style.length) element.removeAttribute(`style`)
-    }
-    const classes = (element.getAttribute(`class`) ?? ``)
-      .split(/\s+/)
-      .filter((name) => name && !/^svelte-[a-z0-9]+$/.test(name))
-    if (classes.length) element.setAttribute(`class`, classes.join(` `))
-    else element.removeAttribute(`class`)
-    // a snapshot: the live NamedNodeMap shifts as attributes are removed
-    for (const { name, value } of Array.from(element.attributes)) {
-      if (DROP_ATTR.test(name)) element.removeAttribute(name)
-      else if (!NOT_ROUNDED.has(name)) {
-        const rounded = round_decimals(value)
-        if (rounded !== value) element.setAttribute(name, rounded)
-      }
-    }
-  }
   // Groups emptied by the stripping above render nothing (definition containers may be
   // referenced by id, so they stay)
   for (const group of [...root.querySelectorAll(`g`)].toReversed())
     if (!group.firstElementChild && !group.closest(`defs`)) group.remove()
+  const refs: [Attr, string][] = []
+  const round_decimals = decimal_rounder(digits)
+  for (const element of elements) {
+    if (element !== root && !element.parentNode) continue
+    // a foreign-namespace element (Inkscape metadata) has the attribute but no `.style`
+    const style = element.hasAttribute(`style`) && (element as SVGElement).style
+    if (style) {
+      for (const prop of INTERACTION_STYLES) style.removeProperty(prop)
+      if (!reads_vars)
+        for (const prop of Array.from(style))
+          if (prop.startsWith(`--`)) style.removeProperty(prop)
+      if (!style.length) element.removeAttribute(`style`)
+    }
+    const class_attr = element.getAttribute(`class`)
+    if (class_attr !== null) {
+      const classes = class_attr
+        .split(/\s+/)
+        .filter((name) => name && !/^svelte-[a-z0-9]+$/.test(name))
+      if (classes.length) element.setAttribute(`class`, classes.join(` `))
+      else element.removeAttribute(`class`)
+    }
+    // Retain references in document order. Removing a live attribute slides the next one in.
+    const attrs = element.attributes
+    for (let idx = 0; idx < attrs.length;) {
+      const attr = attrs[idx]
+      const { name, value } = attr
+      if (DROP_ATTR.test(name)) {
+        element.removeAttributeNode(attr)
+        continue
+      }
+      if (!NOT_ROUNDED.has(name)) {
+        const rounded = round_decimals(value)
+        if (rounded !== value) attr.value = rounded
+      }
+      if (
+        name === `id` ||
+        (value.includes(`#`) && (name.endsWith(`href`) || value.includes(`url(`)))
+      )
+        refs.push([attr, attr.value])
+      idx++
+    }
+  }
+  return refs
 }
 
 // Ids from overlay-def counters and mount-order $props.id() made every export of an unchanged
@@ -593,19 +622,14 @@ function minify_clone(root: Element, digits: number): void {
 // one page don't resolve each other's clip paths. Returns the prefix, itself an id no
 // renumbered one takes.
 const URL_REF = /url\(\s*(?<quote>['"]?)#(?<ref>[^'")\s]+)\k<quote>\s*\)/g
-function renumber_ids(root: Element): string {
-  const elements = [root, ...root.querySelectorAll(`*`)]
+function renumber_ids(root: Element, ref_attrs: [Attr, string][]): string {
   const numbers = new Map<string, number>()
   const number_of = (id: string): number => {
     const number = numbers.get(id) ?? numbers.size
     numbers.set(id, number)
     return number
   }
-  for (const element of elements) if (element.hasAttribute(`id`)) number_of(element.id)
-  const ref_attrs = elements
-    .flatMap((element) => Array.from(element.attributes))
-    .filter(({ name, value }) => name === `id` || value.includes(`#`))
-    .map((attr) => [attr, attr.value] as const)
+  for (const [attr, value] of ref_attrs) if (attr.name === `id`) number_of(value)
   const rename_ids = (prefix: string) => {
     const new_id = (id: string) => `${prefix}${number_of(id)}`
     for (const [attr, value] of ref_attrs) {
@@ -683,8 +707,7 @@ function serialize_svg(
   const digits = fraction_digits(box)
   // the figure's accessible name, as a <title> since minify_clone drops aria attributes
   const name = svg.getAttribute(`aria-label`)
-  minify_clone(svg, digits)
-  const id_prefix = renumber_ids(svg)
+  const id_prefix = renumber_ids(svg, minify_clone(svg, digits))
   const viewbox = box && [box[0] - pad, box[1] - pad, box[2] + 2 * pad, box[3] + 2 * pad]
   const round_decimals = decimal_rounder(digits)
   if (background !== undefined) {

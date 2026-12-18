@@ -1,7 +1,8 @@
 import type { CmdBase } from './types'
 import {
   DIACRITIC,
-  DIACRITICS,
+  collapse_spaces,
+  fold_decomposed,
   fold_case,
   is_plain,
   scan_fuzzy,
@@ -23,7 +24,7 @@ const FOLD_CLUSTER =
 const fold = (text: string, keep_marks: boolean): string =>
   keep_marks
     ? fold_case(text).normalize(`NFC`)
-    : fold_case(text).normalize(`NFD`).replace(DIACRITICS, ``).normalize(`NFC`)
+    : fold_decomposed(text, false).normalize(`NFC`)
 
 type Term = { term: string; chars: string[]; keep_marks: boolean }
 // Like search_text, a term without diacritics ignores them (`cafe` matches `café`) while an
@@ -33,20 +34,22 @@ function prepare_term(term: string): Term {
     const lower = term.toLowerCase()
     return { term: lower, chars: lower.split(``), keep_marks: false }
   }
-  const keep_marks = DIACRITIC.test(fold_case(term).normalize(`NFD`))
-  const folded = fold(term, keep_marks)
-  return { term: folded, chars: Array.from(folded), keep_marks }
+  const decomposed = fold_case(term).normalize(`NFD`)
+  const folded = decomposed.normalize(`NFC`)
+  return {
+    term: folded,
+    chars: Array.from(folded),
+    keep_marks: DIACRITIC.test(decomposed),
+  }
 }
 // Table and highlighting call the fuzzy helpers per cell or text node with one query, so the
 // last query's preparation is reused
-const prepare_search = (search: string) => ({
-  search,
-  term: prepare_term(search.replaceAll(/\s+/g, ` `)),
-  matches: create_term_matcher(search, { fuzzy: true, split: false }),
-})
-let last_search: ReturnType<typeof prepare_search> | undefined
-const prepared = (search: string) =>
-  last_search?.search === search ? last_search : (last_search = prepare_search(search))
+let last_search: { search: string; term: Term } | undefined
+function prepared(search: string): Term {
+  if (last_search?.search !== search)
+    last_search = { search, term: prepare_term(collapse_spaces(search)) }
+  return last_search.term
+}
 
 // Folds a target like split: false matching does: whitespace runs collapse to one space,
 // then case and (unless keep_marks) accents fold. offsets[k] is the source index of folded
@@ -57,7 +60,7 @@ function fold_target(
 ): { folded: string; offsets?: number[]; ends?: number[] } {
   // a space run matches like its first space, so lowercasing alone keeps offsets aligned
   if (!NON_PRINTABLE_ASCII.test(target)) return { folded: target.toLowerCase() }
-  const text = target.replaceAll(/\s+/g, ` `)
+  const text = collapse_spaces(target)
   // collapsed index -> target index, where collapsing moved any
   const source =
     text.length === target.length
@@ -90,7 +93,7 @@ export function fuzzy_match_indices(
   search_text: string,
   target_text: string,
 ): number[] | null {
-  const { chars, keep_marks } = prepared(search_text).term
+  const { chars, keep_marks } = prepared(search_text)
   const { folded, offsets, ends } = fold_target(target_text, keep_marks)
   const starts: number[] = []
   if (!scan_fuzzy(chars, folded, 0, starts)) return null
@@ -112,8 +115,14 @@ export function fuzzy_match_indices(
 // True if search is a fuzzy subsequence of target, e.g. "tageoo" matches "tasks/geo-opt",
 // ignoring case and, for an unaccented search, accents (`cafe` matches `Café`), with
 // whitespace runs collapsed: the boolean twin of fuzzy_match_indices, without offsets.
-export const fuzzy_match = (search_text: string, target_text: string): boolean =>
-  prepared(search_text).matches(target_text)
+export const fuzzy_match = (search_text: string, target_text: string): boolean => {
+  const { chars, keep_marks } = prepared(search_text)
+  if (!chars.length) return true
+  const text = is_plain(target_text)
+    ? target_text.toLowerCase()
+    : fold(collapse_spaces(target_text), keep_marks)
+  return scan_fuzzy(chars, text)
+}
 
 export const format_cmd_metadata = (metadata: CmdBase[`metadata`]): string =>
   Array.isArray(metadata) ? metadata.join(` · `) : (metadata ?? ``)
@@ -127,7 +136,7 @@ export function create_term_matcher(
   query: string,
   { fuzzy = false, split = true }: { fuzzy?: boolean; split?: boolean } = {},
 ): (text: string) => boolean {
-  const terms = (split ? query.trim().split(/\s+/) : [query.replaceAll(/\s+/g, ` `)])
+  const terms = (split ? query.trim().split(/\s+/) : [collapse_spaces(query)])
     .filter(Boolean)
     .map(prepare_term)
   if (!terms.length) return () => true
@@ -143,7 +152,7 @@ export function create_term_matcher(
       const lower = text.toLowerCase()
       return terms.every((term) => occurs(term, lower))
     }
-    if (!split) text = text.replaceAll(/\s+/g, ` `)
+    if (!split) text = collapse_spaces(text)
     let marked: string | undefined
     let plain: string | undefined
     return terms.every((term) =>

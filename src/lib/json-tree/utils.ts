@@ -445,6 +445,14 @@ export interface GhostEntry {
   path: string
 }
 
+type GhostMap = Map<string, GhostEntry[]>
+
+function add_ghost(groups: GhostMap, parent: string, entry: GhostEntry) {
+  const siblings = groups.get(parent)
+  if (siblings) siblings.push(entry)
+  else groups.set(parent, [entry])
+}
+
 // parent path -> removed children, so an expanded node reads its ghosts in O(1)
 export function build_ghost_map(
   diff_map: Map<string, DiffEntry>,
@@ -457,11 +465,18 @@ export function build_ghost_map(
     const key = segments.pop()
     if (key === undefined) continue
     const parent_path = segments.reduce<string>(build_path, root_label)
-    const ghosts = ghost_map.get(parent_path) ?? []
-    ghosts.push({ key, value: entry.old_value, path: diff_path })
-    ghost_map.set(parent_path, ghosts)
+    add_ghost(ghost_map, parent_path, { key, value: entry.old_value, path: diff_path })
   }
   return ghost_map
+}
+
+// Collect removed children while their parent and key are known, avoiding a second
+// pass through the changes and a path parse per removal.
+export function index_diff(old_val: unknown, new_val: unknown, root = ``) {
+  const ghost_map: GhostMap = new Map()
+  const diff_map = new Map<string, DiffEntry>()
+  compute_diff(old_val, new_val, root, diff_map, undefined, ghost_map)
+  return { diff_map, ghost_map }
 }
 
 // A sparse array slot holds undefined. A key absent on one side of the diff is distinct.
@@ -476,6 +491,7 @@ export function compute_diff(
   current_path = ``,
   result = new Map<string, DiffEntry>(),
   seen = new WeakMap<object, WeakSet<object>>(),
+  ghosts?: GhostMap,
 ): Map<string, DiffEntry> {
   if (Object.is(old_val, new_val)) return result
   const old_type = get_value_type(old_val)
@@ -504,9 +520,10 @@ export function compute_diff(
     if (Object.is(before, after)) return
     const path = build_path(current_path, key)
     if (before === absent) result.set(path, { status: `added`, path, new_value: after })
-    else if (after === absent)
+    else if (after === absent) {
       result.set(path, { status: `removed`, path, old_value: before })
-    else compute_diff(before, after, path, result, seen)
+      if (ghosts) add_ghost(ghosts, current_path, { key, value: before, path })
+    } else compute_diff(before, after, path, result, seen, ghosts)
   }
   if (old_type === `object`) {
     const before = old_val as Record<string, unknown>

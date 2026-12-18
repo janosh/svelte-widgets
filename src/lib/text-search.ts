@@ -1,8 +1,8 @@
 // Find across DOM node boundaries by matching concatenated text within block elements.
 import {
   DIACRITIC,
-  DIACRITICS,
-  fold_case,
+  collapse_spaces,
+  fold_decomposed,
   is_plain,
   scan_fuzzy,
   splits_letter,
@@ -99,11 +99,8 @@ const text_segments = (
 
 type MatchBounds = { start: number; end: number }
 
-const normalize = (text: string, keep_marks: boolean): string => {
-  if (is_plain(text)) return text.toLowerCase()
-  const folded = fold_case(text.replaceAll(/\s+/gu, ` `)).normalize(`NFD`)
-  return keep_marks ? folded : folded.replaceAll(DIACRITICS, ``)
-}
+const normalize = (text: string, keep_marks: boolean) =>
+  is_plain(text) ? text.toLowerCase() : fold_decomposed(collapse_spaces(text), keep_marks)
 
 // Text units that normalize independently: an ASCII run (captured: it maps char by char), a
 // whitespace run, or a char with its marks

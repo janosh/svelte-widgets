@@ -1,5 +1,11 @@
-import { decode_spans, EMPHASIS_BIT, TOKEN_CLASS_NAMES } from '#lib/code-editor/index.ts'
-import type { DecodedSpan, SpanList } from '#lib/code-editor/index.ts'
+import {
+  decode_spans,
+  type DecodedSpan,
+  render_tokens,
+  type SpanList,
+  EMPHASIS_BIT,
+  TOKEN_CLASS_NAMES,
+} from '#lib/code-editor/index.ts'
 import { readFileSync } from 'node:fs'
 import { describe, expect, test } from 'vite-plus/test'
 
@@ -51,6 +57,14 @@ describe(`decode_spans`, () => {
     [`trailing element without a class`, [0, KEYWORD, 9], 8, [span(0, 8, `keyword`)]],
   ])(`%s`, (_label, spans, line_length, expected) => {
     expect(decode_spans(spans, line_length)).toEqual(expected)
+    const line = `abcdefghij`.slice(0, Math.max(0, line_length))
+    expect(render_tokens(line, spans)).toStrictEqual(
+      expected.map(({ start, end, class_name, emphasized }) => ({
+        start,
+        text: line.slice(start, end),
+        css: `tok-${class_name}${emphasized ? ` tok-emph` : ``}`,
+      })),
+    )
   })
 
   test(`decoded offsets index the JS string directly (UTF-16 code units)`, () => {
