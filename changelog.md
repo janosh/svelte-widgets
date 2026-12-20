@@ -1,5 +1,16 @@
 # Changelog
 
+## [v1.14.0](https://github.com/janosh/svelte-widgets/compare/v1.13.0...v1.14.0)
+
+> 20 December 2026
+
+- **Breaking** — Table `is_missing` replaces `is_invalid` and also counts blank strings, textless markup and `MISSING_PLACEHOLDERS` (`n/a`, `NaN`, dashes) as missing. Custom `FileWriter`s must accept `FileData`, including byte streams. See the [1.14 migration guide](https://github.com/janosh/svelte-widgets#migrating-to-114) for renamed labels and callbacks [`#487`](https://github.com/janosh/svelte-widgets/pull/487) [`#489`](https://github.com/janosh/svelte-widgets/pull/489)
+- **Breaking** — Require Svelte 5.62. `markdown/check` and `prop-docs` type-check with tsrs (TypeScript 7) in place of `typescript`, so `check_document` drops its `typescript` option
+- Add `url_state` to mirror `$state` records or `{ get, set }` accessors to URL query params, plus `param_text` and `value_from_text`. Add `sanitize_label`, `label_to_text` and `escape_stray_tags`, which keep non-markup brackets such as `<uvw>` and `a < b` while `<sub>` still typesets [`9914734`](https://github.com/janosh/svelte-widgets/commit/9914734)
+- DataTable loads indexed rows on demand, MultiSelect toggles select-all into deselect-all, CommandMenu entries can open nested pages and `Popover` accepts `flip`, `shift`, `boundary` and `cross_axis_offset` [`#487`](https://github.com/janosh/svelte-widgets/pull/487) [`#489`](https://github.com/janosh/svelte-widgets/pull/489)
+- Speed up table sorting, selection and highlights, editor replacements and heading IDs, and extract prop docs 2.5x faster. Hotkeys handle stacked modals, IME composition and Option/AltGr layers [`#487`](https://github.com/janosh/svelte-widgets/pull/487) [`#488`](https://github.com/janosh/svelte-widgets/pull/488) [`#489`](https://github.com/janosh/svelte-widgets/pull/489)
+- A DataTable row's own `class` wins over the table's `selected`, `stripe` and `hovered` classes, and Nav, NumberRangeInput and Toc join a `class` passed through their props with their own state classes
+
 ## [v1.13.0](https://github.com/janosh/svelte-widgets/compare/v1.12.0...v1.13.0)
 
 > 12 December 2026

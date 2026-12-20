@@ -182,6 +182,15 @@ Command IDs are compared exactly, without coercion or trimming. Empty and whites
 - Heading anchors that appear on hover now come from an opt-in stylesheet: `import 'svelte-widgets/heading-anchors.css'`.
 - DraggablePane styles the labels, buttons, inputs and selects inside its pane, so pane controls look different unless you override them.
 
+## Migrating to 1.14
+
+- Svelte 5.62 or newer is required.
+- Table `is_invalid` is `is_missing`, which also counts blank strings, markup without text and `MISSING_PLACEHOLDERS` (`n/a`, `NaN`, dashes). `CellReaders.is_missing` and `default_is_missing` are removed: make `to_text` return `''` for missing cells, which then match the `''` category choice. Column filter `labels.blank` is `labels.no_value`, and `get_html_sort_value` returns a trimmed `string | null`. Text `INF` is no longer read as Infinity, only `Infinity`, `inf`, `Inf` and `∞`.
+- `TextMatch.range` and the ranges `highlight_matches` passes to `on_highlight` are `StaticRangeInit` bounds instead of live `Range`s, and `sync_owned_highlight` is no longer exported.
+- `ToastCloseHandler` takes one `{ toast, via }` argument instead of `(toast, { via })`. `shift+<digit>` hotkeys keep Shift instead of matching the bare digit. CommandMenu snippet and callback types widen to `CmdEntry<Action>`.
+- Custom `FileWriter`s must accept `FileData`, including byte streams, since native file destinations stream to disk.
+- `markdown/check` and `prop-docs/vite-plugin` need `tsrs` (TypeScript 7) instead of `typescript` in the docs project: replace `typescript` with `tsrs` in its dev dependencies and drop the `typescript` option of `check_document` and `check_examples`. `compiler_options` take tsconfig `compilerOptions` values, and `prop-docs` ignores `baseUrl` (removed in TypeScript 7; `paths` still work).
+
 ## 🚚 &thinsp; Migrating from `svelte-multiselect`
 
 This package was called `svelte-multiselect` up to v11 ([#432](https://github.com/janosh/svelte-widgets/pull/432)). Swap it out:
