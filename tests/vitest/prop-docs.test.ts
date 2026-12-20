@@ -240,6 +240,7 @@ describe(`extract_prop_docs`, () => {
   })
 
   // framework and plugin modules are typed by ambient declarations the extraction doesn't load
+  // `mode` is in only one member of the union props type, so the union itself lacks it
   test(`extracts a component importing $app, $env and virtual modules`, () => {
     const file = write_component(
       `Framework.svelte`,
@@ -247,11 +248,15 @@ describe(`extract_prop_docs`, () => {
   import { page } from '$app/state'
   import { PUBLIC_URL } from '$env/static/public'
   import docs from 'virtual:prop-docs'
-  let { size = 1 }: { size?: number } = $props()
+  type Props = { size?: number; mode?: 'a' | 'b' } | { size?: number; flag?: boolean }
+  let { size = 1, mode }: Props = $props()
 </script>`,
     )
     const { Framework } = extract_prop_docs([file])
-    expect(Framework.props.map(({ name }) => name)).toEqual([`size`])
+    expect(Framework.props.map(({ name, type }) => [name, type])).toEqual([
+      [`size`, `number`],
+      [`mode`, `'a' | 'b'`],
+    ])
   })
 
   // an unresolved import would silently type its names `any`, wiping even the component's own
@@ -365,29 +370,31 @@ ${markup}`,
 })
 
 // tsconfig shapes the `paths` lookup must handle: a Svelte-only `include` (TS reports no inputs,
-// since it doesn't enumerate .svelte files) and `paths` relative to `baseUrl`
+// since it doesn't enumerate .svelte files) and `paths` relative to the extended config
+// declaring them, as in SvelteKit's generated tsconfig
 test.each([
   [
     `a Svelte-only include`,
     {
-      include: [`src/**/*.svelte`],
-      compilerOptions: { paths: { '#fx/*': [`./src/lib/*`] } },
-    },
-  ],
-  [
-    `paths under baseUrl`,
-    {
-      compilerOptions: {
-        baseUrl: `./src`,
-        paths: { '#fx/*': [`lib/*`] },
-        ignoreDeprecations: `6.0`,
+      'tsconfig.json': {
+        include: [`src/**/*.svelte`],
+        compilerOptions: { paths: { '#fx/*': [`./src/lib/*`] } },
       },
     },
   ],
-])(`resolves component imports through %s`, (_case, tsconfig) => {
+  [
+    `paths of an extended config`,
+    {
+      'tsconfig.json': { extends: `./config/base.json` },
+      'config/base.json': { compilerOptions: { paths: { '#fx/*': [`../src/lib/*`] } } },
+    },
+  ],
+])(`resolves component imports through %s`, (_case, configs) => {
   const dir = `${root}/variants/${_case.replaceAll(` `, `-`)}`
   mkdirSync(`${dir}/src/lib`, { recursive: true })
-  writeFileSync(`${dir}/tsconfig.json`, JSON.stringify(tsconfig))
+  mkdirSync(`${dir}/config`)
+  for (const [path, config] of Object.entries(configs))
+    writeFileSync(`${dir}/${path}`, JSON.stringify(config))
   writeFileSync(`${dir}/src/lib/types.ts`, `export type Base = { size?: number }`)
   writeFileSync(
     `${dir}/src/lib/Sized.svelte`,
@@ -399,6 +406,20 @@ test.each([
   symlinkSync(`${process.cwd()}/node_modules`, `${dir}/node_modules`)
   const { Sized } = extract_prop_docs([`${dir}/src/lib/Sized.svelte`])
   expect(Sized.props.map(({ name, type }) => [name, type])).toEqual([[`size`, `number`]])
+})
+
+// a syntax error in the project's own tsconfig fails, rather than dropping its `paths`
+test(`an unparsable tsconfig throws`, () => {
+  const dir = `${root}/variants/unparsable`
+  mkdirSync(dir, { recursive: true })
+  writeFileSync(`${dir}/tsconfig.json`, `{ "compilerOptions": { "strict": true, }`)
+  writeFileSync(
+    `${dir}/Plain.svelte`,
+    `<script lang="ts">let { size = 1 } = $props()</script>`,
+  )
+  expect(() => extract_prop_docs([`${dir}/Plain.svelte`])).toThrow(
+    `prop-docs: invalid ${dir}/tsconfig.json`,
+  )
 })
 
 const plugin_hooks = () => {
