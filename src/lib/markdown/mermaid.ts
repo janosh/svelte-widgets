@@ -44,6 +44,14 @@ export function render_mermaid(
           source,
         )
         block.innerHTML = svg
+        // Mermaid 13 renders an image that only an accTitle names, so name the rest by kind
+        const image = block.querySelector(
+          `svg[role="img"]:not([aria-labelledby], [aria-label])`,
+        )
+        image?.setAttribute(
+          `aria-label`,
+          `${image.getAttribute(`aria-roledescription`)} diagram`,
+        )
         bindFunctions?.(block)
         delete block.dataset.mermaidError
       } catch (error) {

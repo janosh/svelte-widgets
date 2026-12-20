@@ -115,6 +115,18 @@ describe(`render_mermaid`, () => {
     })
   })
 
+  // Mermaid names its image only from an accTitle, which a label must not override
+  test.each([
+    [`role="img" aria-roledescription="flowchart"`, `flowchart diagram`],
+    [`role="img" aria-roledescription="flowchart" aria-labelledby="t"`, null],
+    [`role="img" aria-label="Pipeline"`, `Pipeline`],
+  ])(`<svg %s> gets aria-label %s`, async (attrs, label) => {
+    mermaid.render.mockResolvedValueOnce({ svg: `<svg ${attrs}></svg>` })
+    const block = diagram(`graph LR`)
+    await render_mermaid(block)
+    expect(block.querySelector(`svg`)?.getAttribute(`aria-label`)).toBe(label)
+  })
+
   test(`skips blocks already rendered with the current theme and detached blocks`, async () => {
     diagram(`graph TD`)
     await render_mermaid(document.body)

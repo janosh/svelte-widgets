@@ -10,6 +10,7 @@
 - DataTable loads indexed rows on demand, MultiSelect toggles select-all into deselect-all, CommandMenu entries can open nested pages and `Popover` accepts `flip`, `shift`, `boundary` and `cross_axis_offset` [`#487`](https://github.com/janosh/svelte-widgets/pull/487) [`#489`](https://github.com/janosh/svelte-widgets/pull/489)
 - Speed up table sorting, selection and highlights, editor replacements and heading IDs, and extract prop docs 2.5x faster. Hotkeys handle stacked modals, IME composition and Option/AltGr layers [`#487`](https://github.com/janosh/svelte-widgets/pull/487) [`#488`](https://github.com/janosh/svelte-widgets/pull/488) [`#489`](https://github.com/janosh/svelte-widgets/pull/489)
 - A DataTable row's own `class` wins over the table's `selected`, `stripe` and `hovered` classes, and Nav, NumberRangeInput and Toc join a `class` passed through their props with their own state classes
+- Support Mermaid 13, which renders diagrams as images: one without an `accTitle` gets an `aria-label` naming its kind, such as "flowchart diagram"
 
 ## [v1.13.0](https://github.com/janosh/svelte-widgets/compare/v1.12.0...v1.13.0)
 
