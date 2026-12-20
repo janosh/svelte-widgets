@@ -158,7 +158,7 @@ for (const name of [
   `svelte`,
   `vite`,
   `@sveltejs/vite-plugin-svelte`,
-  `typescript`,
+  `tsrs`,
   `@types/node`,
   `@wooorm/starry-night`,
   `temml`,
@@ -194,7 +194,7 @@ run(process.execPath, [
   `for (const name of ${JSON.stringify(node_specifiers)})
     if (!Object.keys(await import(name)).length) throw new Error(\`\${name} has no exports\`)`,
 ])
-run(process.execPath, [`node_modules/typescript/bin/tsc`, `-p`, `tsconfig.json`])
+run(process.execPath, [`node_modules/tsrs/bin/tsrs`, `-p`, `tsconfig.json`])
 run(process.execPath, [`node_modules/vite/bin/vite.js`, `build`])
 
 // Root component imports must also bundle when the highlighting peer is absent (unlike

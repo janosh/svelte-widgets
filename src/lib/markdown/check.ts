@@ -1,11 +1,15 @@
+import { readFileSync, statSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { dirname, resolve } from 'node:path'
 import { compile } from 'svelte/compiler'
-import type * as TypeScript from 'typescript'
+import type * as TsrsAst from 'tsrs/ast'
+import type * as TsrsFs from 'tsrs/fs'
+import type * as Tsrs from 'tsrs/sync'
 import type { MarkdownDocument } from './index.ts'
 import {
   diagnostic_result,
   error_message,
+  line_starts,
   make_diagnostic,
   position_locator,
   source_locator,
@@ -34,9 +38,9 @@ export type CheckOptions = {
   tsconfig?: string
   // Static checks never execute examples. Only explicitly named assertions can run code.
   assertions?: Record<string, (example: ContentFence) => void | Promise<void>>
-  typescript?: typeof TypeScript
   svelte_typechecker?: SvelteTypeChecker
-  compiler_options?: TypeScript.CompilerOptions
+  // tsrs compiler options, as in a tsconfig's compilerOptions
+  compiler_options?: Record<string, unknown>
   typecheck?: boolean
 }
 export type CheckSummary = { checked: number; asserted: number }
@@ -56,29 +60,41 @@ const error_locations = (error: unknown) => {
   return { start: location(`start`), end: location(`end`) }
 }
 
-function project_config(compiler: typeof TypeScript, path: string) {
-  const errors: TypeScript.Diagnostic[] = []
-  const parsed = compiler.getParsedCommandLineOfConfigFile(
-    path,
-    {},
-    {
-      useCaseSensitiveFileNames: compiler.sys.useCaseSensitiveFileNames,
-      getCurrentDirectory: () => dirname(path),
-      readFile: (file) => compiler.sys.readFile(file),
-      fileExists: (file) => compiler.sys.fileExists(file),
-      // Fences are the roots. Loading a project's include/files would check unrelated code.
-      readDirectory: () => [],
-      onUnRecoverableConfigFileDiagnostic: (diagnostic) => errors.push(diagnostic),
-    },
+const is_file = (path: string): boolean =>
+  statSync(path, { throwIfNoEntry: false })?.isFile() ?? false
+
+type SourceSpan = Pick<
+  Tsrs.Diagnostic,
+  'fileName' | 'pos' | 'end' | 'startPosition' | 'endPosition'
+>
+// A span in a file other than an example (a config, an imported module), else in `filename`
+const file_diagnostic = (
+  { fileName: file_name, pos, end }: SourceSpan,
+  code: string,
+  message: string,
+  filename: string,
+): Diagnostic => {
+  const text = file_name && is_file(file_name) ? readFileSync(file_name, `utf8`) : ``
+  return make_diagnostic(
+    code,
+    message,
+    source_locator(text, file_name ?? filename)(pos, end),
   )
-  errors.push(...(parsed?.errors ?? []))
-  const diagnostics = errors
+}
+
+// Fences are the roots: the program ignores the config's own include/files, which would
+// check unrelated code. An unreadable config is the one error parsing it can't report.
+function project_config(tsrs: typeof Tsrs, api: Tsrs.API, path: string) {
+  const { error } = api.readConfigFile(path)
+  const parsed = error ? undefined : api.parseConfigFile(path)
+  const diagnostics = (error ? [error] : (parsed?.errors ?? []))
     .filter(({ code }) => code !== 18002 && code !== 18003)
-    .map(({ code, messageText, file, start = 0, length = 0 }) =>
-      make_diagnostic(
-        `TS${code}`,
-        compiler.flattenDiagnosticMessageText(messageText, `\n`),
-        source_locator(file?.text ?? ``, file?.fileName ?? path)(start, start + length),
+    .map((diagnostic) =>
+      file_diagnostic(
+        diagnostic,
+        `TS${diagnostic.code}`,
+        tsrs.flattenDiagnosticMessage(diagnostic, `\n`),
+        path,
       ),
     )
   return { options: parsed?.options ?? {}, diagnostics }
@@ -100,9 +116,6 @@ const source_position = (fence: CheckedSource, location?: Location): SourcePosit
     offset: start.offset + location.column,
   }
 }
-
-// Parsed TypeScript lib files per compiler, shared by every check in this process
-const lib_sources = new WeakMap<typeof TypeScript, Map<string, TypeScript.SourceFile>>()
 
 // Check explicitly opted-in fences. The caller supplies execution and assertion semantics.
 export async function check_examples(
@@ -135,19 +148,18 @@ export async function check_examples(
   const root = dirname(filename)
   const require_tool = createRequire(`${root}/package.json`)
   // Optional peers resolve from the documentation project, so checks use its versions
-  const require_peer = (name: string, option: string): unknown => {
+  const require_peer = (name: string, option?: string): unknown => {
     try {
       return require_tool(name)
     } catch (error) {
       throw new Error(
-        `Checking ${filename} requires ${name}; install it in the documentation project or pass options.${option}`,
+        `Checking ${filename} requires ${name.split(`/`)[0]}; install it in the documentation project${option ? ` or pass options.${option}` : ``}`,
         { cause: error },
       )
     }
   }
   const files = new Map<string, CheckedFile>()
-  const shims = new Set<string>()
-  let compiler = options.typescript
+  let tsrs: typeof Tsrs | undefined
   let svelte_checker = options.svelte_typechecker
   const transform_component = (
     fence: CheckedSource,
@@ -164,15 +176,19 @@ export async function check_examples(
         require_tool.resolve(`svelte2tsx/svelte-jsx-v4.d.ts`),
       ],
     }
-    for (const shim of svelte_checker.shims) shims.add(shim)
     const { code, map } = svelte_checker.transform(fence.code, {
       filename: component_filename,
       isTsFile: true,
     })
+    // Leading references attach the ambient Svelte declarations, one line each above the
+    // mapped code, also to components only an import brings into the program
+    const references = svelte_checker.shims.map(
+      (shim) => `/// <reference path="${shim}" />\n`,
+    )
     files.set(`${component_filename}.ts`, {
       fence,
-      code,
-      mappings: decode_source_map(map.mappings),
+      code: references.join(``) + code,
+      mappings: [...references.map(() => []), ...decode_source_map(map.mappings)],
     })
   }
   const example_counts = new Map<string, number>()
@@ -206,207 +222,173 @@ export async function check_examples(
           )
       }
       if (component && options.typecheck === false) continue
-      compiler ??= require_peer(`typescript`, `typescript`) as typeof TypeScript
-      if (typeof compiler.createProgram !== `function`)
-        throw new TypeError(
-          `Type checking requires the TypeScript 5/6 compiler API; found TypeScript ${compiler.version} in ${filename}. Install TypeScript 6 or pass options.typescript with a compatible compiler`,
-        )
+      tsrs ??= require_peer(`tsrs/sync`) as typeof Tsrs
       if (component) transform_component(fence, example_filename)
       else files.set(example_filename, { fence, code: fence.code })
     } catch (error) {
       report(fence, `compile`, error, error_locations(error))
     }
   }
-  if (compiler && files.size) {
-    const compiler_api = compiler
-    const config =
-      options.tsconfig === undefined
-        ? undefined
-        : project_config(compiler, resolve(root, options.tsconfig))
-    if (config?.diagnostics.length) {
-      diagnostics.push(...config.diagnostics)
-      return { ok: false, diagnostics, value: { checked: selected.length, asserted: 0 } }
+  if (tsrs && files.size) {
+    const { serverFS } = require_tool(`tsrs/fs`) as typeof TsrsFs
+    const { isStringLiteralLikeNode } = require_tool(`tsrs/ast`) as typeof TsrsAst
+    // `X.svelte.ts` is the checked TS of a component X.svelte, which TypeScript tries first for
+    // `./X.svelte` or an alias to it, rather than an ambient *.svelte declaration that loses
+    // all prop types. Callbacks must not throw: that leaves the tsrs process unusable.
+    const component_file = (path: string): boolean => {
+      const component_filename = path.slice(0, -`.ts`.length)
+      if (files.has(path)) return true
+      if (!path.endsWith(`.svelte.ts`) || !is_file(component_filename)) return false
+      let imported_fence: CheckedSource | undefined
+      try {
+        const source = readFileSync(component_filename, `utf8`)
+        const position = position_locator(source, component_filename)
+        imported_fence = {
+          code: source,
+          range: { start: position(0), end: position(source.length) },
+          line_positions: line_starts(source).map((offset) => position(offset)),
+        }
+        compile(source, { filename: component_filename, generate: false })
+        transform_component(imported_fence, component_filename)
+        return true
+      } catch (error) {
+        if (imported_fence)
+          report(imported_fence, `compile`, error, error_locations(error))
+        else {
+          const message = `Cannot read imported Svelte component: ${error_message(error)}`
+          diagnostics.push(
+            make_diagnostic(`import`, message, source_locator(``, component_filename)(0)),
+          )
+        }
+        return false
+      }
     }
-    const settings: TypeScript.CompilerOptions = {
-      moduleDetection: compiler.ModuleDetectionKind.Force,
-      skipLibCheck: true,
-      allowJs: true,
-      checkJs: true,
-      ...(config?.options ?? {
-        target: compiler.ScriptTarget.ESNext,
-        module: compiler.ModuleKind.ESNext,
-        moduleResolution: compiler.ModuleResolutionKind.Bundler,
-        strict: true,
-        types: [],
-      }),
-      ...options.compiler_options,
-      // Explicit aliases belong to the document directory, not an inherited config directory.
-      ...(options.compiler_options?.paths ? { pathsBasePath: root } : {}),
-      // Fences form a virtual checking program, not the project's output/build graph.
-      rootDir: undefined,
-      composite: false,
-      incremental: false,
-      tsBuildInfoFile: undefined,
-      noEmit: true,
-    }
-    const host = compiler.createCompilerHost(settings)
-    host.getCurrentDirectory = () => root
-    const file_exists = host.fileExists.bind(host)
-    // TypeScript probes this arbitrary-extension declaration name for .svelte imports.
-    host.fileExists = (path) =>
-      file_exists(path) ||
-      (path.endsWith(`.d.svelte.ts`) &&
-        file_exists(path.replace(/\.d\.svelte\.ts$/u, `.svelte`)))
-    // Both unresolved imports and TypeScript diagnostics use this same authored location.
-    const report_source = (
-      source: TypeScript.SourceFile | undefined,
-      offset: number,
-      code: string,
-      text: string,
-      length = 0,
-    ): void => {
-      const entry = source && files.get(source.fileName)
-      if (source && entry) {
-        const authored = (position: number) => {
-          const { line, character } = source.getLineAndCharacterOfPosition(position)
-          return entry.mappings === undefined
+    const api = new tsrs.API({
+      cwd: root,
+      fs: {
+        fileExists: (path) => component_file(path) || serverFS.useOS,
+        readFile: (path) =>
+          component_file(path) ? files.get(path)?.code : serverFS.useOS,
+        directoryExists: serverFS.useOS,
+        getAccessibleEntries: serverFS.useOS,
+        realpath: serverFS.useOS,
+        stat: serverFS.useOS,
+        writeFile: serverFS.error,
+        removeFile: serverFS.error,
+      },
+    })
+    try {
+      const config =
+        options.tsconfig === undefined
+          ? undefined
+          : project_config(tsrs, api, resolve(root, options.tsconfig))
+      if (config?.diagnostics.length) {
+        diagnostics.push(...config.diagnostics)
+        return {
+          ok: false,
+          diagnostics,
+          value: { checked: selected.length, asserted: 0 },
+        }
+      }
+      const settings = {
+        moduleDetection: tsrs.ModuleDetectionKind.Force,
+        skipLibCheck: true,
+        allowJs: true,
+        checkJs: true,
+        ...(config?.options ?? {
+          target: tsrs.ScriptTarget.ESNext,
+          module: tsrs.ModuleKind.ESNext,
+          moduleResolution: tsrs.ModuleResolutionKind.Bundler,
+          strict: true,
+          types: [],
+        }),
+        ...options.compiler_options,
+        // Explicit aliases belong to the document directory, not an inherited config directory.
+        ...(options.compiler_options?.paths ? { pathsBasePath: root } : {}),
+        // Fences form a virtual checking program, not the project's output/build graph.
+        rootDir: undefined,
+        composite: false,
+        incremental: false,
+        tsBuildInfoFile: undefined,
+        noEmit: true,
+      }
+      const program = api.createProgram([...files.keys()], settings)
+      // Both unresolved imports and diagnostics report at their authored location
+      const report_source = (span: SourceSpan, code: string, text: string): void => {
+        const { fileName: file_name, startPosition: start, endPosition: end } = span
+        const entry = file_name && files.get(file_name)
+        if (!entry || !start || !end) {
+          diagnostics.push(file_diagnostic(span, code, text, filename))
+          return
+        }
+        const authored = ({ line, character }: TsrsAst.LineAndCharacter) =>
+          entry.mappings === undefined
             ? { line, column: character }
             : original_position(entry.mappings, line, character)
-        }
-        report(entry.fence, code, text, {
-          start: authored(offset),
-          end: authored(offset + length),
-        })
-      } else {
-        const locate = source_locator(source?.text ?? ``, source?.fileName ?? filename)
-        diagnostics.push(make_diagnostic(code, text, locate(offset, offset + length)))
+        report(entry.fence, code, text, { start: authored(start), end: authored(end) })
       }
-    }
-    const lib_dir = dirname(compiler.getDefaultLibFilePath(settings))
-    const lib_cache =
-      lib_sources.get(compiler) ?? new Map<string, TypeScript.SourceFile>()
-    lib_sources.set(compiler, lib_cache)
-    host.getSourceFile = (path, language_version, on_error) => {
-      const entry = files.get(path)
-      // TypeScript's own lib declarations never change, so later checks reuse their parse
-      const lib_key =
-        dirname(path) === lib_dir && `${path}:${JSON.stringify(language_version)}`
-      const cached = lib_key && lib_cache.get(lib_key)
-      if (cached) return cached
-      let source_text: string | undefined
-      try {
-        source_text = entry?.code ?? host.readFile(path)
-      } catch (error) {
-        on_error?.(error_message(error))
-        return undefined
-      }
-      if (source_text === undefined) return undefined
-      const source = compiler_api.createSourceFile(
-        path,
-        source_text,
-        language_version,
-        true,
+      const program_diagnostics = [
+        ...program.getProgramDiagnostics(),
+        ...program.getSyntacticDiagnostics(),
+      ]
+      // TypeScript's pre-emit diagnostics
+      const type_diagnostics =
+        options.typecheck === false
+          ? program_diagnostics
+          : tsrs.sortAndDeduplicateDiagnostics([
+              ...program_diagnostics,
+              ...program.getGlobalDiagnostics(),
+              ...program.getSemanticDiagnostics(),
+              ...(settings.declaration ? program.getDeclarationDiagnostics() : []),
+            ])
+      // An ambient *.svelte declaration matches any missing .svelte import, relative ones too,
+      // so TypeScript reports none of them: check every authored module's .svelte imports
+      const missing = new Set(
+        type_diagnostics
+          .filter(({ code }) => code === 2307)
+          .map(({ fileName: file_name, pos }) => `${file_name}:${pos}`),
       )
-      // Imported components attach ambient declarations without shifting source maps.
-      if (entry?.mappings !== undefined)
-        source.referencedFiles = [
-          ...source.referencedFiles,
-          ...[...shims].map((file_name) => ({ fileName: file_name, pos: 0, end: 0 })),
-        ]
-      if (lib_key) lib_cache.set(lib_key, source)
-      return source
-    }
-    // Resolve local components to their checked virtual modules, rather than the
-    // permissive ambient *.svelte declaration that loses all prop types.
-    host.resolveModuleNameLiterals = (
-      names,
-      containing_file,
-      redirected_reference,
-      resolver_options,
-      containing_source,
-    ) =>
-      names.map((literal) => {
-        const name = literal.text
-        const resolution = compiler_api.resolveModuleName(
-          name,
-          containing_file,
-          resolver_options,
-          host,
-          undefined,
-          redirected_reference,
-          compiler_api.getModeForUsageLocation(
-            containing_source,
-            literal,
-            resolver_options,
-          ),
-        )
-        const resolved_filename = resolution.resolvedModule?.resolvedFileName
-        const component_filename =
-          resolved_filename?.endsWith(`.d.svelte.ts`) && !file_exists(resolved_filename)
-            ? resolved_filename.replace(/\.d\.svelte\.ts$/u, `.svelte`)
-            : name.startsWith(`.`) && name.endsWith(`.svelte`)
-              ? ts_path(resolve(dirname(containing_file), name))
-              : undefined
-        // Ambient *.svelte declarations must not make missing aliases/packages pass.
-        if (name.endsWith(`.svelte`) && !resolved_filename && !component_filename)
+      const authored = program
+        .getSourceFileNames()
+        .filter((name) => !name.endsWith(`.d.ts`) && !name.includes(`/node_modules/`))
+      for (const file_name of authored) {
+        const source = program.getSourceFile(file_name)
+        for (const literal of source?.imports ?? []) {
+          if (
+            !source ||
+            !isStringLiteralLikeNode(literal) ||
+            !literal.text.endsWith(`.svelte`) ||
+            program.getResolvedModuleFromModuleSpecifier(literal, file_name)
+          )
+            continue
+          const pos = literal.getStart(source)
+          if (missing.has(`${file_name}:${pos}`)) continue
+          const position = source.getLineAndCharacterOfPosition(pos)
           report_source(
-            containing_source,
-            literal.getStart(containing_source),
+            {
+              fileName: source.fileName,
+              pos,
+              end: pos,
+              startPosition: position,
+              endPosition: position,
+            },
             `import`,
-            `Cannot resolve imported Svelte component: ${name}`,
+            `Cannot resolve imported Svelte component: ${literal.text}`,
           )
-        if (!component_filename) return resolution
-        const virtual_filename = `${component_filename}.ts`
-        if (!files.has(virtual_filename)) {
-          const source = host.readFile(component_filename)
-          if (source === undefined) {
-            diagnostics.push(
-              make_diagnostic(
-                `import`,
-                `Cannot read imported Svelte component: ${component_filename}`,
-                source_locator(``, component_filename)(0),
-              ),
-            )
-            return { resolvedModule: undefined }
-          }
-          const position = position_locator(source, component_filename)
-          const line_starts = [...source.matchAll(/(?<=^|\n)/gu)].map(
-            ({ index }) => index,
-          )
-          const imported_fence: CheckedSource = {
-            code: source,
-            range: { start: position(0), end: position(source.length) },
-            line_positions: line_starts.map((offset) => position(offset)),
-          }
-          try {
-            compile(source, { filename: component_filename, generate: false })
-            transform_component(imported_fence, component_filename)
-          } catch (error) {
-            report(imported_fence, `compile`, error, error_locations(error))
-            return { resolvedModule: undefined }
-          }
         }
-        return {
-          resolvedModule: {
-            resolvedFileName: virtual_filename,
-            extension: compiler_api.Extension.Ts,
-          },
-        }
-      })
-    const program = compiler.createProgram([...files.keys(), ...shims], settings, host)
-    const type_diagnostics =
-      options.typecheck === false
-        ? [...program.getOptionsDiagnostics(), ...program.getSyntacticDiagnostics()]
-        : compiler.getPreEmitDiagnostics(program)
-    for (const diagnostic of type_diagnostics) {
-      if (diagnostic.category !== compiler.DiagnosticCategory.Error) continue
-      report_source(
-        diagnostic.file,
-        diagnostic.start ?? 0,
-        `TS${diagnostic.code}`,
-        compiler.flattenDiagnosticMessageText(diagnostic.messageText, `\n`),
-        diagnostic.length,
-      )
+      }
+      // tsrs types a diagnostic's category as a plain number
+      const error_category: number = tsrs.DiagnosticCategory.Error
+      for (const diagnostic of type_diagnostics) {
+        if (diagnostic.category !== error_category) continue
+        report_source(
+          diagnostic,
+          `TS${diagnostic.code}`,
+          tsrs.flattenDiagnosticMessage(diagnostic, `\n`),
+        )
+      }
+    } finally {
+      api.close()
     }
   }
   let asserted = 0

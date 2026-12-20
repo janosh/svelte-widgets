@@ -261,8 +261,8 @@
               </button>{/if}
           </li>
         {:else}
-          {@const disabled_option = disabled || option_disabled(row.option)}
-          {@const is_active = view.is_active(row.flat_idx)}
+          {const disabled_option = $derived(disabled || option_disabled(row.option))}
+          {const is_active = $derived(view.is_active(row.flat_idx))}
           <li
             {...li_option_props}
             id="{base_id}-opt-{row.flat_idx}"

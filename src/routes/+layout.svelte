@@ -171,8 +171,10 @@
 
   {#snippet reference_navigation()}
     {#each [[`figure`, `Figures`], [`equation`, `Equations`]] as [kind, title] (kind)}
-      {@const links = reference_links.filter(
-        ({ target }) => target.matches(`figure`) === (kind === `figure`),
+      {const links = $derived(
+        reference_links.filter(
+          ({ target }) => target.matches(`figure`) === (kind === `figure`),
+        ),
       )}
       {#if links.length}
         <div class="reference-navigation" role="group" aria-label={title}>

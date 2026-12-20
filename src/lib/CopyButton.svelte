@@ -132,7 +132,7 @@
 </script>
 
 {#snippet copy_content({ state: action_state, disabled }: ActionButtonContent)}
-  {@const shown_state = action_state === `pending` ? copy_state : action_state}
+  {const shown_state = $derived(action_state === `pending` ? copy_state : action_state)}
   {@render copy_children?.({
     state: shown_state,
     icon: icon_set[shown_state],

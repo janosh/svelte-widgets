@@ -1,7 +1,7 @@
 import { dirname, relative, resolve } from 'node:path'
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import type { createRequire as CreateRequire } from 'node:module'
 import { runInNewContext } from 'node:vm'
-import * as typescript from 'typescript'
 import {
   check_examples,
   check_document,
@@ -59,10 +59,7 @@ describe(`checked Markdown examples`, () => {
         },
       }).parse(source, { filename }),
     )
-    const result = await check_document(document, {
-      typescript,
-      typecheck: false,
-    })
+    const result = await check_document(document, { typecheck: false })
     expect(highlight_calls).toBe(0)
     expect(result).toEqual({
       ok: true,
@@ -84,14 +81,14 @@ describe(`checked Markdown examples`, () => {
       ),
       fence(`html`, `<p>Static example</p>`),
     ].join(`\n\n`)
-    expect(await check_source(source, { typescript })).toMatchObject({
+    expect(await check_source(source)).toMatchObject({
       ok: true,
       value: { checked: 5, asserted: 0 },
       diagnostics: [],
     })
   })
 
-  // TypeScript hands the host forward-slash paths, also for Windows backslash filenames
+  // tsrs hands the host forward-slash paths, also for Windows backslash filenames
   const backslash_filename = resolve(`tests\\checked-examples.md`)
   test.each([
     [`ts`, filename],
@@ -169,25 +166,69 @@ describe(`checked Markdown examples`, () => {
       code: `compile`,
       filename: counter_filename,
     })
-    expect_diagnostic(
-      await check(source.replace(`./Counter.svelte`, `./Missing.svelte`)),
-      {
-        code: `import`,
-        filename: `${directory}/Missing.svelte`,
-      },
-    )
-    for (const specifier of [`$docs/Missing.svelte`, `absent-package/Missing.svelte`]) {
+    // Svelte's own types declare any *.svelte module, so the check reports a missing component
+    // itself, unless svelte-check --tsgo (run by the pre-commit hook) blanked that declaration
+    // in the install and TypeScript reports it (TS2307)
+    const svelte_types = await readFile(`node_modules/svelte/types/index.d.ts`, `utf8`)
+    const missing_code = svelte_types.includes(`declare module '*.svelte'`)
+      ? `import`
+      : `TS2307`
+    for (const specifier of [
+      `./Missing.svelte`,
+      `$docs/Missing.svelte`,
+      `absent-package/Missing.svelte`,
+    ]) {
       const missing_source = source.replace(`./Counter.svelte`, specifier)
       const unresolved = await check(missing_source, alias_options)
-      expect(unresolved.ok).toBe(false)
-      expect_diagnostic(unresolved, {
-        filename: page_filename,
-        line: 2,
-        offset: missing_source.indexOf(`"${specifier}"`),
-        code: `import`,
-        message: `Cannot resolve imported Svelte component: ${specifier}`,
-      })
+      expect(diagnostics_at_start(unresolved)).toMatchObject([
+        {
+          filename: page_filename,
+          line: 2,
+          offset: missing_source.indexOf(`"${specifier}"`),
+          code: missing_code,
+        },
+      ])
     }
+    await writeFile(
+      `${directory}/ambient.d.ts`,
+      `declare module '*.svelte' { const component: unknown; export default component }`,
+    )
+    // ambient declarations match relative imports too, and a .ts module's imports count
+    const barrel = `export { default } from './Missing.svelte'\n`
+    await writeFile(`${directory}/barrel.ts`, barrel)
+    for (const [specifier, reported_in, missing] of [
+      [`$docs/Missing.svelte`, page_filename, `$docs/Missing.svelte`],
+      [`./Missing.svelte`, page_filename, `./Missing.svelte`],
+      [`./barrel`, `${directory}/barrel.ts`, `./Missing.svelte`],
+    ]) {
+      const ambient_source = fence(
+        `ts`,
+        `/// <reference path="./ambient.d.ts" />\nimport Missing from "${specifier}"\nconsole.log(Missing)`,
+      )
+      const in_barrel = reported_in !== page_filename
+      expect(
+        diagnostics_at_start(await check(ambient_source, alias_options)),
+      ).toMatchObject([
+        {
+          filename: reported_in,
+          offset: in_barrel
+            ? barrel.indexOf(`'${missing}'`)
+            : ambient_source.indexOf(`"${missing}"`),
+          code: `import`,
+          message: `Cannot resolve imported Svelte component: ${missing}`,
+        },
+      ])
+    }
+    // an unreadable component is a diagnostic, not a crash of the check
+    await writeFile(`${directory}/Locked.svelte`, `<p>locked</p>`)
+    await chmod(`${directory}/Locked.svelte`, 0o000)
+    const locked = await check(source.replace(`./Counter.svelte`, `./Locked.svelte`))
+    await chmod(`${directory}/Locked.svelte`, 0o644)
+    expect_diagnostic(locked, {
+      code: `import`,
+      filename: `${directory}/Locked.svelte`,
+      message: expect.stringContaining(`Cannot read imported Svelte component`),
+    })
     const invalid_component = `<script>let value = $state(0)</script>\r\n\r\n<button onclick={()=>{}} on:click={()=>{}}>Click</button>\r\n`
     await writeFile(counter_filename, invalid_component)
     const invalid_import = await check(source)
@@ -263,6 +304,12 @@ describe(`checked Markdown examples`, () => {
       { line: 1, column: 1, offset: 0, code: `TS5053` },
     ],
     [
+      fence(`ts`, `const value = 1`),
+      { typecheck: false, compiler_options: { emitDeclarationOnly: true } },
+      false,
+      { code: `TS5069` },
+    ],
+    [
       fence(`html`, `<img src="x.png">`),
       { typecheck: false },
       true,
@@ -326,25 +373,41 @@ describe(`checked Markdown examples`, () => {
     ])
   })
 
-  test.each([
-    [undefined, `pass options.typescript`],
-    [{ version: `7.0.2` }, `found TypeScript 7.0.2`],
-  ])(
-    `missing or incompatible compiler %j fails at the selected fence`,
-    async (compiler, message) => {
-      const result = await check_source(fence(`ts`, `const value = 1`), {
+  test(`a missing compiler fails at the selected fence`, async () => {
+    // vp's NODE_PATH reaches the tsrs vite-plus ships, so hide tsrs from the project's require
+    vi.resetModules()
+    vi.doMock(`node:module`, async (original) => {
+      const { createRequire: create_require } = await original<{
+        createRequire: typeof CreateRequire
+      }>()
+      const createRequire = (path: string) => {
+        const require_from = create_require(path)
+        return Object.assign((id: string): unknown => {
+          if (id.startsWith(`tsrs`)) throw new Error(`Cannot find module '${id}'`)
+          return require_from(id)
+        }, require_from)
+      }
+      return { createRequire } // all check.ts imports from node:module
+    })
+    onTestFinished(() => {
+      vi.doUnmock(`node:module`)
+      vi.resetModules()
+    })
+    const { check_document: check_without_tsrs } = await import(`#lib/markdown/check.ts`)
+    const parsed = await create_markdown().parse(fence(`ts`, `const value = 1`), {
+      filename: `/no-docs-project/page.md`,
+    })
+    const result = await check_without_tsrs(assert_ok(parsed), {
+      filename: `/no-docs-project/page.md`,
+    })
+    expect(diagnostics_at_start(result)).toMatchObject([
+      {
         filename: `/no-docs-project/page.md`,
-        typescript: compiler as typeof typescript | undefined,
-      })
-      expect(diagnostics_at_start(result)).toMatchObject([
-        {
-          filename: `/no-docs-project/page.md`,
-          line: 1,
-          message: expect.stringContaining(message),
-        },
-      ])
-    },
-  )
+        line: 1,
+        message: expect.stringContaining(`requires tsrs; install it`),
+      },
+    ])
+  })
 })
 
 test(`one-shot batches resolve each document's imports and rebuild after dependency changes`, async () => {
@@ -373,21 +436,12 @@ test(`one-shot batches resolve each document's imports and rebuild after depende
   )
   const fences = documents.flatMap(({ manifest }) => manifest.fences)
   const assertion = vi.fn()
-  const create_program = vi.fn(typescript.createProgram)
-  const options: CheckOptions = {
-    typescript: new Proxy(typescript, {
-      get: (target, key, receiver) =>
-        key === `createProgram` ? create_program : Reflect.get(target, key, receiver),
-    }),
-    assertions: { validate: assertion },
-  }
+  const options: CheckOptions = { assertions: { validate: assertion } }
   expect(await check_examples(fences, options)).toMatchObject({
     ok: true,
     value: { checked: 2, asserted: 2 },
   })
   expect((await check_document(documents[0], options)).ok).toBe(true)
-  expect(create_program).toHaveBeenCalledTimes(2)
-  expect(create_program.mock.calls.every((args) => args[3] === undefined)).toBe(true)
   assertion.mockClear()
   await writeFile(dependency, `export const value = 'wrong'`)
   expect_diagnostic(await check_examples(fences, options), { code: `TS2322` })

@@ -1450,8 +1450,10 @@
     onmouseup={(event) => event.stopPropagation()}
     type="button"
     {title}
-    class={[`remove`, { 'remove-all': icon_props.is_remove_all }]}
-    class:default-icon={!remove_icon}
+    class={[
+      [`remove`, { 'remove-all': icon_props.is_remove_all }],
+      { 'default-icon': !remove_icon },
+    ]}
   >
     {#if remove_icon}
       {@render remove_icon(icon_props)}
@@ -1464,12 +1466,16 @@
 <!-- svelte-ignore a11y_no_static_element_interactions -- the nested combobox input owns the interactive ARIA semantics -->
 <div
   bind:this={outer_div}
-  class:disabled
-  class:single={mode === `single`}
-  class:open
-  class:invalid
-  class:input-display={input_display}
-  class={[`multiselect`, rest.class]}
+  class={[
+    [`multiselect`, rest.class],
+    {
+      disabled,
+      single: mode === `single`,
+      open,
+      invalid,
+      'input-display': input_display,
+    },
+  ]}
   onmouseup={open_dropdown}
   {@attach click_outside({
     disabled: !open,
@@ -1514,8 +1520,10 @@
         <!-- svelte-ignore a11y_no_noninteractive_element_interactions -- selected chips stay plain list items; nested buttons handle removal -->
         <li
           {...li_selected_props}
-          class={li_selected_props.class}
-          class:highlighted={highlighted_idx === idx}
+          class={[
+            li_selected_props.class,
+            { highlighted: highlighted_idx === idx, active: drag_idx === idx },
+          ]}
           animate:flip={selected_flip_params}
           draggable={selected_options_draggable && !disabled && selected.length > 1}
           ondragstart={on_chip_drag_start(idx)}
@@ -1533,7 +1541,6 @@
             drag_idx = null
             drag_start_idx = null
           }}
-          class:active={drag_idx === idx}
           style={merge_styles(option, `selected`, li_selected_props.style)}
           onmouseup={can_remove && !disabled
             ? (event) => event.stopPropagation()
@@ -1695,9 +1702,10 @@
       }}
     >
       {#if select_all_option && effective_options.length > 0 && multi_select}
-        {@const row_disabled =
+        {const row_disabled = $derived(
           !select_all_deselects &&
-          (at_max_capacity() || matching_scope_unavailable || all_candidates_selected)}
+            (at_max_capacity() || matching_scope_unavailable || all_candidates_selected),
+        )}
         <li
           {...li_select_all_props}
           class={[`select-all`, li_select_all_props.class, { disabled: row_disabled }]}
@@ -1719,9 +1727,9 @@
       <!-- option <li> shared by the virtual and non-virtual render paths. flat_idx comes in
         positionally so duplicate option values still get unique ids/posinset/hover indices -->
       {#snippet option_li(option_item: Option, flat_idx: number, group: string | null)}
-        {@const row = option_row(option_item)}
-        {@const is_selected = is_row_selected(option_item)}
-        {@const is_active = view.is_active(flat_idx)}
+        {const row = $derived(option_row(option_item))}
+        {const is_selected = $derived(is_row_selected(option_item))}
+        {const is_active = $derived(view.is_active(flat_idx))}
         <li
           {...li_option_props}
           id="{base_id}-opt-{flat_idx}"
@@ -1729,10 +1737,10 @@
           title={row.disabled
             ? row.disabled_title
             : (is_selected && row.selected_title) || row.title || li_option_props.title}
-          class:selected={is_selected}
-          class:active={is_active}
-          class:disabled={row.disabled}
-          class={[li_option_props.class, is_active && li_active_option_class]}
+          class={[
+            [li_option_props.class, is_active && li_active_option_class],
+            { selected: is_selected, active: is_active, disabled: row.disabled },
+          ]}
           onmousemove={() => {
             if (row.disabled) return
             // release the user-message row so it cannot pin active_index
@@ -1780,24 +1788,31 @@
       {/snippet}
       <!-- group header <li> shared by the virtual and non-virtual render paths -->
       {#snippet group_header_li(row: OptionGroupRow<Option>)}
-        {@const { group: group_name, options: group_opts, collapsed, selectable } = row}
-        {@const all_selected =
-          selectable.length > 0 && selectable.every(has_selected_option)}
-        {@const selected_count = keep_selected_in_dropdown
-          ? group_opts.filter(has_selected_option).length
-          : 0}
-        {@const handle_toggle = (event: Event) => {
+        {const {
+          group: group_name,
+          options: group_opts,
+          collapsed,
+          selectable,
+        } = $derived(row)}
+        {const all_selected = $derived(
+          selectable.length > 0 && selectable.every(has_selected_option),
+        )}
+        {const selected_count = $derived(
+          keep_selected_in_dropdown ? group_opts.filter(has_selected_option).length : 0,
+        )}
+        {const handle_toggle = $derived((event: Event) => {
           // the collapse button sits inside the header, whose own click also toggles
           event.stopPropagation()
           if (collapsible_groups) view.toggle_group(group_name)
-        }}
+        })}
         <!-- Keep the header presentational. Focus and ARIA belong on the nested button,
              and options cite only the group name, without the count or controls. -->
         <li
           {...li_group_header_props}
-          class={[`group-header`, li_group_header_props.class]}
-          class:collapsible={collapsible_groups}
-          class:sticky={sticky_group_headers}
+          class={[
+            [`group-header`, li_group_header_props.class],
+            { collapsible: collapsible_groups, sticky: sticky_group_headers },
+          ]}
           role="presentation"
           style:height={view.row_height}
           style:box-sizing={view.row_height && `border-box`}
@@ -1816,8 +1831,9 @@
               {msg.group_count(selected_count, group_opts.length)}
             </span>
             {#if group_select_all && multi_select}
-              {@const group_blocked =
-                !all_selected && (at_max_capacity() || selectable.length === 0)}
+              {const group_blocked = $derived(
+                !all_selected && (at_max_capacity() || selectable.length === 0),
+              )}
               <button
                 type="button"
                 class={[`group-select-all`, { deselect: all_selected }]}
@@ -1852,26 +1868,29 @@
         {/snippet}
       </OptionRows>
       {#if user_message}
-        {@const { type: msg_type, msg: user_msg_text } = user_message}
-        {@const can_add_user_option = msg_type === `create`}
-        {@const handle_create = (event: Event) =>
-          can_add_user_option && add_typed_text(event)}
+        {const { type: msg_type, msg: user_msg_text } = $derived(user_message)}
+        {const can_add_user_option = $derived(msg_type === `create`)}
+        {const handle_create = $derived(
+          (event: Event) => can_add_user_option && add_typed_text(event),
+        )}
         <li
           {...li_user_msg_props}
           id={user_message_id}
           onclick={handle_create}
           onkeydown={can_add_user_option ? if_enter_or_space(handle_create) : undefined}
           title={msg_type !== `no-match` ? user_msg_text : ``}
-          class:active={is_user_message_active}
           onmousemove={() => (is_user_message_active = true)}
           onmouseout={() => (is_user_message_active = false)}
           onblur={() => (is_user_message_active = false)}
           role="option"
           aria-selected="false"
           class={[
-            `user-msg`,
-            li_user_msg_props.class,
-            is_user_message_active && li_active_user_msg_class,
+            [
+              `user-msg`,
+              li_user_msg_props.class,
+              is_user_message_active && li_active_user_msg_class,
+            ],
+            { active: is_user_message_active },
           ]}
           style:cursor={{
             dupe: `not-allowed`,

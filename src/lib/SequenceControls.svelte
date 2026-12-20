@@ -101,8 +101,8 @@
 {/if}
 
 {#if visible(`step`)}
-  {@const formatted_count = format_num(count, `.3~s`)}
-  {@const max_index = Math.max(count - 1, 0)}
+  {const formatted_count = $derived(format_num(count, `.3~s`))}
+  {const max_index = $derived(Math.max(count - 1, 0))}
   <div class="step-section">
     <input
       type="number"
@@ -144,8 +144,8 @@
       {#if step_label_positions.length}
         <div class="step-labels">
           {#each step_label_positions as step_idx (step_idx)}
-            {@const fraction = count > 1 ? step_idx / (count - 1) : 0}
-            {@const adjusted_position = 1.5 + fraction * 98}
+            {const fraction = $derived(count > 1 ? step_idx / (count - 1) : 0)}
+            {const adjusted_position = $derived(1.5 + fraction * 98)}
             <div class="step-tick" style:left="{adjusted_position}%"></div>
             <!-- centered on its tick, but the end labels anchor at their outer edge so they
               stay inside the clipping box -->

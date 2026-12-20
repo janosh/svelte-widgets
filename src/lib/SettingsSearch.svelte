@@ -198,7 +198,7 @@
 </script>
 
 <div {...rest} class={[`settings-search`, rest.class, trigger]}>
-  <div class="search-field" class:open={field_open}>
+  <div class={[`search-field`, { open: field_open }]}>
     {#if field_open}
       {#if !collapsible}<label for={input_id}>{msg.search}</label>{/if}
       <input

@@ -66,10 +66,10 @@
   onkeydown={chain_handlers(handle_keydown, rest.onkeydown)}
 >
   {#each items as item (item.value)}
-    {@const encoded_value = encodeURIComponent(item.value)}
-    {@const trigger_id = `${base_id}-trigger-${encoded_value}`}
-    {@const panel_id = `${base_id}-panel-${encoded_value}`}
-    {@const open = open_set.has(item.value)}
+    {const encoded_value = $derived(encodeURIComponent(item.value))}
+    {const trigger_id = $derived(`${base_id}-trigger-${encoded_value}`)}
+    {const panel_id = $derived(`${base_id}-panel-${encoded_value}`)}
+    {const open = $derived(open_set.has(item.value))}
     <div class="accordion-item" data-state={open ? `open` : `closed`}>
       <svelte:element this={`h${heading_level}`} class="accordion-heading">
         <button

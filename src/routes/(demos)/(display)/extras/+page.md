@@ -223,7 +223,7 @@ An inline pill for categories, statuses, filters and counts. It is a static `<sp
 <p>Toggle tags filter by topic:</p>
 <div role="group" aria-label="Topics" style="display: flex; flex-wrap: wrap; gap: 0.5em">
   {#each topics as topic (topic)}
-    {@const active = selected.includes(topic)}
+    {const active = $derived(selected.includes(topic))}
     <Tag
       label={topic}
       {active}

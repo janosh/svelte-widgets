@@ -55,7 +55,7 @@
   {@render children?.()}
 
   {#if current}
-    {@const style = `max-width: var(--main-max-width); margin: 2em auto`}
+    {const style = $derived(`max-width: var(--main-max-width); margin: 2em auto`)}
     {#if page_components[current]?.length}
       <section aria-labelledby="component-props" {style}>
         <h2 id="component-props">Component props</h2>

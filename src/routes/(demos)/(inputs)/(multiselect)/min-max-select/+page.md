@@ -23,7 +23,9 @@
   on_max_reached={() => (max_msg = `Maximum of 5 reached!`)}
 >
   {#snippet children({ option })}
-    {@const language = option.toLowerCase().replaceAll(`+`, `plus`).replace(`#`, `sharp`)}
+    {const language = $derived(
+      option.toLowerCase().replaceAll(`+`, `plus`).replace(`#`, `sharp`),
+    )}
     <span style="display: inline-flex; align-items: center; gap: 5pt">
       <img
         src={`https://cdn.jsdelivr.net/gh/devicons/devicon/icons/${language}/${language}-original.svg`}

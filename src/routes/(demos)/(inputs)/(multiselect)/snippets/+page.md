@@ -19,7 +19,9 @@
   value={['Python', 'TypeScript', 'Julia']}
 >
   {#snippet children({ option })}
-    {@const language = option.toLowerCase().replaceAll(`+`, `plus`).replace(`#`, `sharp`)}
+    {const language = $derived(
+      option.toLowerCase().replaceAll(`+`, `plus`).replace(`#`, `sharp`),
+    )}
     <span style="display: inline-flex; align-items: center; gap: 5pt">
       <img
         src={`https://cdn.jsdelivr.net/gh/devicons/devicon/icons/${language}/${language}-original.svg`}
@@ -63,7 +65,9 @@ This example also moves the expand icon to the right side of the input via `expa
 </script>
 
 {#snippet language_option(option: string, style = ``)}
-  {@const language = option.toLowerCase().replaceAll(`+`, `plus`).replace(`#`, `sharp`)}
+  {const language = $derived(
+    option.toLowerCase().replaceAll(`+`, `plus`).replace(`#`, `sharp`),
+  )}
   <span style={`display: inline-flex; align-items: center; gap: 5pt; ${style}`}>
     <img
       src={`https://cdn.jsdelivr.net/gh/devicons/devicon/icons/${language}/${language}-original.svg`}

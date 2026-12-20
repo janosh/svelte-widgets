@@ -136,7 +136,7 @@
       })}
     >
       {#if panel.kind === `numeric`}
-        {@const range = filter?.kind === `numeric` ? filter : undefined}
+        {const range = $derived(filter?.kind === `numeric` ? filter : undefined)}
         {#each [`min`, `max`] as const as bound (bound)}
           <label>
             {msg[bound]}
@@ -151,11 +151,13 @@
           </label>
         {/each}
       {:else if panel.kind === `category`}
-        {@const selected = filter?.kind === `category` ? new Set(filter.values) : null}
-        {@const { choices } = panel}
+        {const selected = $derived(
+          filter?.kind === `category` ? new Set(filter.values) : null,
+        )}
+        {const { choices } = $derived(panel)}
         <div class="column-filter-choices">
           {#each choices as value (value)}
-            {@const checked = selected === null || selected.has(value)}
+            {const checked = $derived(selected === null || selected.has(value))}
             <label>
               <input
                 type="checkbox"

@@ -1542,7 +1542,7 @@ itself since Safari does not focus a tapped button -->
 
 {#snippet plain_text(text: string)}
   {#if text.length > MIDDLE_ELLIPSIS_MIN_LENGTH}
-    {@const [start, end] = middle_ellipsis_parts(text)}
+    {const [start, end] = $derived(middle_ellipsis_parts(text))}
     <span class="middle-ellipsis">
       <!-- exports redraw laid-out text, which the pseudo-elements showing the two ends are not -->
       <span class="middle-ellipsis-raw" data-export-only>{text}</span>
@@ -1562,8 +1562,8 @@ itself since Safari does not focus a tapped button -->
 <!-- A number in its column format; when the format dropped digits, a span hands the full value
 to the delegated tooltip (otherwise plain text, no extra node) -->
 {#snippet num_text(val: number, format: string | undefined)}
-  {@const text = format_number(val, format)}
-  {@const title = full_value_title(val, text, format)}
+  {const text = $derived(format_number(val, format))}
+  {const title = $derived(full_value_title(val, text, format))}
   {#if title}<span data-title={title}>{text}</span>{:else}{text}{/if}
 {/snippet}
 
@@ -1600,8 +1600,10 @@ to the delegated tooltip (otherwise plain text, no extra node) -->
   {#if show_controls !== `never`}
     <section
       {...controls_props}
-      class={[`control-buttons`, `${show_controls}-visible`, controls_props?.class]}
-      class:force-visible={controls_active || columns_open || export_pane_open}
+      class={[
+        [`control-buttons`, `${show_controls}-visible`, controls_props?.class],
+        { 'force-visible': controls_active || columns_open || export_pane_open },
+      ]}
       data-export-exclude
     >
       {#if search_config}
@@ -1772,9 +1774,11 @@ to the delegated tooltip (otherwise plain text, no extra node) -->
           {/if}
           {#if show_row_numbers}<th class="row-num-col">{msg.row_number}</th>{/if}
           {#each cols as view (view.id)}
-            {@const { col, id: col_id, dt_mode } = view}
-            {@const sort_idx = sort.findIndex((entry) => entry.column === col_id)}
-            {@const sortable = col.sortable !== false}
+            {const { col, id: col_id, dt_mode } = $derived(view)}
+            {const sort_idx = $derived(
+              sort.findIndex((entry) => entry.column === col_id),
+            )}
+            {const sortable = $derived(col.sortable !== false)}
             <th
               data-col-id={col_id}
               tabindex={sortable ? 0 : undefined}
@@ -1783,13 +1787,17 @@ to the delegated tooltip (otherwise plain text, no extra node) -->
               onclick={(event) => activate_header(event, col)}
               onkeydown={(event) => activate_header(event, col)}
               style={view.head_style}
-              class={view.pin_class}
-              class:angled={col.label_angle !== undefined}
-              class:numeric-col={view.right_aligned}
-              class:not-sortable={!sortable}
-              class:resizing={resize?.col_id === col_id}
-              class:dragging={drag_col_id === col_id}
-              class:popover-open={header_popover?.col_id === col_id}
+              class={[
+                view.pin_class,
+                {
+                  angled: col.label_angle !== undefined,
+                  'numeric-col': view.right_aligned,
+                  'not-sortable': !sortable,
+                  resizing: resize?.col_id === col_id,
+                  dragging: drag_col_id === col_id,
+                  'popover-open': header_popover?.col_id === col_id,
+                },
+              ]}
               data-drag-side={drag_side(col_id)}
               draggable="true"
               aria-sort={sort[0]?.column === col_id ? `${sort[0].dir}ending` : `none`}
@@ -1896,8 +1904,8 @@ to the delegated tooltip (otherwise plain text, no extra node) -->
       >
         {@render virtual_spacer(spacer_top)}
         {#snippet row_cells(row: Row & RowData, abs_idx: number)}
-          {@const is_tab_stop = is_tab_row(abs_idx)}
-          {@const in_selection = has_selected_cell(abs_idx)}
+          {const is_tab_stop = $derived(is_tab_row(abs_idx))}
+          {const in_selection = $derived(has_selected_cell(abs_idx))}
           {#if show_row_select}
             <td class="select-col">
               <input
@@ -1911,27 +1919,33 @@ to the delegated tooltip (otherwise plain text, no extra node) -->
           {/if}
           {#if show_row_numbers}<td class="row-num-col">{abs_idx + 1}</td>{/if}
           {#each cols as view, col_idx (view.id)}
-            {@const val = row[view.key]}
-            {@const tab_stop_cell = is_tab_stop && tab_col === col_idx}
-            {@const color = view.color ? view.color(finite_num(val)) : NULL_CELL_COLOR}
-            {@const date_text = view.dt_mode
-              ? format_datetime_cell(val, view.col, view.dt_mode)
-              : null}
+            {const val = $derived(row[view.key])}
+            {const tab_stop_cell = $derived(is_tab_stop && tab_col === col_idx)}
+            {const color = $derived(
+              view.color ? view.color(finite_num(val)) : NULL_CELL_COLOR,
+            )}
+            {const date_text = $derived(
+              view.dt_mode ? format_datetime_cell(val, view.col, view.dt_mode) : null,
+            )}
             <td
               data-col={view.col.label}
               data-row-idx={abs_idx}
               data-col-idx={col_idx}
-              class={view.pin_class}
-              class:numeric-col={view.right_aligned}
-              class:cell-selected={in_selection && selection.has(abs_idx, col_idx)}
-              class:best-cell={view.best !== null && parse_numeric_val(val) === view.best}
+              class={[
+                view.pin_class,
+                {
+                  'numeric-col': view.right_aligned,
+                  'cell-selected': in_selection && selection.has(abs_idx, col_idx),
+                  'best-cell': view.best !== null && parse_numeric_val(val) === view.best,
+                },
+              ]}
               tabindex={keyboard_cells ? (tab_stop_cell ? 0 : -1) : undefined}
               style:--cell-bg={view.col.render_as === `bar` ? null : color.bg}
               style:color={view.col.render_as === `bar` ? null : color.text}
               style={view.cell_style}
             >
               {#if view.bar}
-                {@const fraction = bar_fraction(finite_num(val), view)}
+                {const fraction = $derived(bar_fraction(finite_num(val), view))}
                 {#if fraction !== null}
                   <!-- behind the cell text. With `both` the cell is already color.bg, so the
                      bar uses the text color to stay visible. -->
@@ -1961,8 +1975,8 @@ to the delegated tooltip (otherwise plain text, no extra node) -->
                 {@render plain_text(val)}
               {:else}
                 <!-- booleans and objects render their text, as cell_text gives it -->
-                {@const html = render_html(
-                  typeof val === `string` ? val : cell_text(val),
+                {const html = $derived(
+                  render_html(typeof val === `string` ? val : cell_text(val)),
                 )}
                 {#key html}
                   <span {@attach ellipsize_html}>{@html html}</span>
@@ -1975,7 +1989,8 @@ to the delegated tooltip (otherwise plain text, no extra node) -->
           <tr class="empty-row"><td colspan={body_colspan}>{msg.no_data}</td></tr>
         {:else if !prefersReducedMotion.current && row_animation_ms > 0 && !virtual_config}
           {#each display_rows as row, row_idx (row_each_key(row, first_row + row_idx))}
-            {@const abs_idx = first_row + row_idx}
+            {const abs_idx = $derived(first_row + row_idx)}
+            <!-- svelte-ignore class_directive_deprecated - a directive updates alone, while a class in the spread would re-run every row's attributes on each highlight change -->
             <tr
               animate:flip={{ duration: row_animation_ms }}
               {...row_attrs(row, abs_idx)}
@@ -1987,7 +2002,8 @@ to the delegated tooltip (otherwise plain text, no extra node) -->
           {/each}
         {:else}
           {#each display_rows as row, row_idx (row_each_key(row, first_row + row_idx))}
-            {@const abs_idx = first_row + row_idx}
+            {const abs_idx = $derived(first_row + row_idx)}
+            <!-- svelte-ignore class_directive_deprecated - a directive updates alone, while a class in the spread would re-run every row's attributes on each highlight change -->
             <tr
               {...row_attrs(row, abs_idx)}
               class:hovered={highlighted_row_id !== null &&
@@ -2004,14 +2020,14 @@ to the delegated tooltip (otherwise plain text, no extra node) -->
           <!-- One row per stat over searched/filtered rows. The stat name goes in a leading
                cell when there is one, so a numeric first column keeps its value. -->
           {#each summary_stats as stat (stat)}
-            {@const stat_name = msg.summary_stat(stat)}
+            {const stat_name = $derived(msg.summary_stat(stat))}
             <tr class="summary-row">
               {#if show_row_select}
                 <td class="select-col">{show_row_numbers ? `` : stat_name}</td>
               {/if}
               {#if show_row_numbers}<td class="row-num-col">{stat_name}</td>{/if}
               {#each cols as { col, id: identifier, numeric, stats, pin_class, pin_style }, col_idx (identifier)}
-                <td class={pin_class} class:numeric-col={numeric} style={pin_style}>
+                <td class={[pin_class, { 'numeric-col': numeric }]} style={pin_style}>
                   {#if col_idx === 0 && leading_cols === 0}
                     <span class="summary-label">{stat_name}</span>
                   {:else if stats && numeric && stats[stat] != null}

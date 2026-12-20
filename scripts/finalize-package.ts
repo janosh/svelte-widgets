@@ -6,25 +6,41 @@ import { existsSync } from 'node:fs'
 import { readFile, readdir, unlink, writeFile } from 'node:fs/promises'
 import { dirname, extname, resolve } from 'node:path'
 import { parse } from 'svelte/compiler'
-import ts from 'typescript'
+import {
+  isCallExpression,
+  isExportDeclaration,
+  isImportDeclaration,
+  isImportTypeNode,
+  isLiteralTypeNode,
+  isStringLiteralLikeNode,
+  SyntaxKind,
+  type Node,
+} from 'tsrs/ast'
+import { API } from 'tsrs/sync'
 import { edit_source, type SourceEdit } from '../src/lib/markdown/source-map.ts'
+
+// started on first use, so importing this module (as its tests do) spawns no tsrs process
+let api: API | undefined
 
 export const rewrite_imports = (source: string, filename: string): string => {
   const edits: SourceEdit[] = []
   const visit_script = (code: string, offset = 0) => {
-    const ast = ts.createSourceFile(filename, code, ts.ScriptTarget.Latest)
-    const visit = (node: ts.Node) => {
+    // the AST is local, so the server's copy can go right away
+    api ??= new API()
+    const retained = api.createSourceFile(filename, code)
+    retained.dispose()
+    const ast = retained.sourceFile
+    const visit = (node: Node) => {
       const specifier =
-        ts.isImportDeclaration(node) || ts.isExportDeclaration(node)
+        isImportDeclaration(node) || isExportDeclaration(node)
           ? node.moduleSpecifier
-          : ts.isImportTypeNode(node) && ts.isLiteralTypeNode(node.argument)
+          : isImportTypeNode(node) && isLiteralTypeNode(node.argument)
             ? node.argument.literal
-            : ts.isCallExpression(node) &&
-                node.expression.kind === ts.SyntaxKind.ImportKeyword
+            : isCallExpression(node) && node.expression.kind === SyntaxKind.ImportKeyword
               ? node.arguments[0]
               : undefined
-      ts.forEachChild(node, visit)
-      if (!specifier || !ts.isStringLiteralLike(specifier)) return
+      node.forEachChild(visit)
+      if (!specifier || !isStringLiteralLikeNode(specifier)) return
       const path = specifier.text
       // svelte-package skips default/namespace imports named with `_` or `$`, e.g.
       // `import icon_data from '#lib/...'`, which consumers can't resolve

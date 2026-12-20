@@ -37,7 +37,9 @@ Persists the bound `value` in `sessionStorage` across page reloads.
   bind:value={selected}
 >
   {#snippet children({ idx, option })}
-    {@const language = option.toLowerCase().replaceAll(`+`, `plus`).replace(`#`, `sharp`)}
+    {const language = $derived(
+      option.toLowerCase().replaceAll(`+`, `plus`).replace(`#`, `sharp`),
+    )}
     <span style="display: inline-flex; align-items: center; gap: 5pt">
       <strong>{idx + 1}</strong>
       <img

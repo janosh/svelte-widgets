@@ -328,10 +328,10 @@
   data-masonry-id={unique_id}
 >
   {#each items_to_cols as col, col_idx (col_idx)}
-    {@const col_window = col_windows?.[col_idx]}
-    {@const visible_items = col_window
-      ? col.slice(col_window.start, col_window.end)
-      : col}
+    {const col_window = $derived(col_windows?.[col_idx])}
+    {const visible_items = $derived(
+      col_window ? col.slice(col_window.start, col_window.end) : col,
+    )}
     <div
       {...column_props}
       class={[`col`, `col-${col_idx}`, column_props.class]}

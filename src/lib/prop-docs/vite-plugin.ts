@@ -5,9 +5,50 @@
 // Omit<...>, HTMLAttributes) to their declarations. Also the public CSS variables each
 // component reads (css-vars.ts). Served by prop_docs_plugin as the
 // `virtual:prop-docs` module, so nothing is written to disk.
-import { globSync, readFileSync } from 'node:fs'
+import { globSync, readFileSync, statSync } from 'node:fs'
 import { basename, dirname, resolve } from 'node:path'
-import ts from 'typescript'
+import {
+  getLeadingCommentRanges,
+  getTrailingCommentRanges,
+  isArrayLiteralExpression,
+  isAsExpression,
+  isCallExpression,
+  isIdentifier,
+  isImportDeclaration,
+  isNumericLiteral,
+  isObjectBindingPattern,
+  isObjectLiteralExpression,
+  isParenthesizedExpression,
+  isPrefixUnaryExpression,
+  isPropertyAccessExpression,
+  isPropertyAssignment,
+  isPropertySignatureDeclaration,
+  isSatisfiesExpression,
+  isStringLiteral,
+  isTypeAliasDeclaration,
+  isVariableDeclaration,
+  SyntaxKind,
+  type CallExpression,
+  type CommentRange,
+  type Expression,
+  type Node,
+  type SourceFile,
+  type TypeNode,
+  type VariableDeclaration,
+} from 'tsrs/ast'
+import { serverFS } from 'tsrs/fs'
+import {
+  API,
+  flattenDiagnosticMessage,
+  isUnionType,
+  ModuleKind,
+  ModuleResolutionKind,
+  ScriptTarget,
+  SymbolFlags,
+  type Checker,
+  type RawCompilerOptions,
+  type Type,
+} from 'tsrs/sync'
 import type { Plugin } from 'vite'
 import { component_css_vars, root_css_vars } from './css-vars.ts'
 import type { ComponentDoc, PropDoc } from './types'
@@ -52,17 +93,17 @@ export const sentence_case = (text: string): string => {
   return word && !KEEP_CASE.has(word) ? text[0].toUpperCase() + text.slice(1) : text
 }
 
-const comment_lines = (text: string, ranges: readonly ts.CommentRange[]): string[] =>
+const comment_lines = (text: string, ranges: readonly CommentRange[]): string[] =>
   ranges
-    .filter(({ kind }) => kind === ts.SyntaxKind.SingleLineCommentTrivia)
+    .filter(({ kind }) => kind === SyntaxKind.SingleLineCommentTrivia)
     .map(({ pos, end }) => text.slice(pos + 2, end).trim())
     .filter((line) => line && !LINT_PRAGMA_RE.test(line))
 
 // `//` lines directly above a node (the block touching it, no blank line in between) and a
 // `//` comment trailing it on the same line, after an optional separator
-const comment_parts = (node: ts.Node): { above: string[]; trailing: string[] } => {
+const comment_parts = (node: Node): { above: string[]; trailing: string[] } => {
   const { text } = node.getSourceFile()
-  const leading = ts.getLeadingCommentRanges(text, node.pos) ?? []
+  const leading = getLeadingCommentRanges(text, node.pos) ?? []
   let block_start = leading.length
   let next_start = node.getStart()
   while (
@@ -73,14 +114,14 @@ const comment_parts = (node: ts.Node): { above: string[]; trailing: string[] } =
   const after = `;,`.includes(text[node.end]) ? node.end + 1 : node.end
   return {
     above: comment_lines(text, leading.slice(block_start)),
-    trailing: comment_lines(text, ts.getTrailingCommentRanges(text, after) ?? []),
+    trailing: comment_lines(text, getTrailingCommentRanges(text, after) ?? []),
   }
 }
 
 // A node's description from comment_parts, minus a leading line of at most three unpunctuated
 // words, which heads a group of props rather than describing this one
 // (`// Controls`, `// Axis configuration`)
-const node_comment = (node: ts.Node): string | undefined => {
+const node_comment = (node: Node): string | undefined => {
   const { above, trailing } = comment_parts(node)
   // also when the prop's own description follows it (`// Component-specific props` then
   // `// Bars grow upward...`): the heading belongs to the group, not this prop
@@ -89,26 +130,39 @@ const node_comment = (node: ts.Node): string | undefined => {
   return lines.length ? lines.join(` `) : undefined
 }
 
-const parse = (text: string): ts.SourceFile =>
-  ts.createSourceFile(`script.ts`, text, ts.ScriptTarget.ESNext, true)
+const is_file = (path: string): boolean =>
+  statSync(path, { throwIfNoEntry: false })?.isFile() ?? false
+const is_virtual = (name: string): boolean => {
+  if (!name.endsWith(`.svelte${VIRTUAL_SUFFIX}`) || !is_file(svelte_file(name)))
+    return false
+  if (is_file(name)) throw new Error(`prop-docs: ${name} shadows its component's types`)
+  return true
+}
 
-const is_call_to = (node: ts.Node | undefined, name: string): node is ts.CallExpression =>
+// The AST is local, so the server's copy can go right away
+const parse = (api: API, text: string): SourceFile => {
+  const retained = api.createSourceFile(`script.ts`, text)
+  retained.dispose()
+  return retained.sourceFile
+}
+
+const is_call_to = (node: Node | undefined, name: string): node is CallExpression =>
   node !== undefined &&
-  ts.isCallExpression(node) &&
-  ts.isIdentifier(node.expression) &&
+  isCallExpression(node) &&
+  isIdentifier(node.expression) &&
   node.expression.text === name
 
 // The `$props()` declaration and its type (annotation or `$props<T>()` argument)
-const find_props = (source: ts.SourceFile) => {
-  let found: { declaration: ts.VariableDeclaration; type_node?: ts.TypeNode } | undefined
-  const visit = (node: ts.Node): void => {
+const find_props = (source: SourceFile) => {
+  let found: { declaration: VariableDeclaration; type_node?: TypeNode } | undefined
+  const visit = (node: Node): void => {
     if (found) return
-    if (ts.isVariableDeclaration(node) && is_call_to(node.initializer, `$props`))
+    if (isVariableDeclaration(node) && is_call_to(node.initializer, `$props`))
       found = {
         declaration: node,
         type_node: node.type ?? node.initializer.typeArguments?.[0],
       }
-    else ts.forEachChild(node, visit)
+    else node.forEachChild(visit)
   }
   visit(source)
   return found
@@ -118,7 +172,7 @@ const find_props = (source: ts.SourceFile) => {
 // types) plus a default export typed like the component, so `ComponentProps<typeof X>` in other
 // components resolves to X's documented props. Generic parameters (`generics="T extends U"`)
 // also become top-level aliases of their default or constraint for the annotation to use.
-const component_ts = (svelte_source: string): string => {
+const component_ts = (api: API, svelte_source: string): string => {
   // attribute values may contain `>` (generics="T extends Record<K, V>")
   const scripts = [
     ...svelte_source.matchAll(
@@ -136,15 +190,15 @@ const component_ts = (svelte_source: string): string => {
     .find(Boolean)
   const lines = [body]
   if (generics) {
-    const [alias] = parse(`type _<${generics}> = 0`).statements
-    for (const param of ts.isTypeAliasDeclaration(alias)
+    const [alias] = parse(api, `type _<${generics}> = 0`).statements
+    for (const param of isTypeAliasDeclaration(alias)
       ? (alias.typeParameters ?? [])
       : []) {
-      const target = param.default ?? param.constraint
+      const target = param.defaultType ?? param.constraint
       lines.push(`type ${param.name.text} = ${target?.getText() ?? `unknown`}`)
     }
   }
-  const props_type = find_props(parse(body))?.type_node?.getText() ?? `{}`
+  const props_type = find_props(parse(api, body))?.type_node?.getText() ?? `{}`
   const type_params = generics ? `<${generics}>` : ``
   lines.push(
     `declare function __component${type_params}(this: void, internals: unknown, props: ${props_type}): {}`,
@@ -153,62 +207,62 @@ const component_ts = (svelte_source: string): string => {
   return lines.join(`\n`)
 }
 
-const find_prop = (checker: ts.TypeChecker, type: ts.Type, name: string) =>
-  type.isUnion()
-    ? type.types.map((member) => checker.getPropertyOfType(member, name)).find(Boolean)
+const find_prop = (checker: Checker, type: Type, name: string) =>
+  isUnionType(type)
+    ? type
+        .getTypes()
+        .map((member) => checker.getPropertyOfType(member, name))
+        .find(Boolean)
     : checker.getPropertyOfType(type, name)
 
 // `x as T`, `x satisfies T` and `(x)` without the wrapper: the cast says nothing about the value
-const unwrap = (node: ts.Expression): ts.Expression =>
-  ts.isAsExpression(node) ||
-  ts.isSatisfiesExpression(node) ||
-  ts.isParenthesizedExpression(node)
+const unwrap = (node: Expression): Expression =>
+  isAsExpression(node) || isSatisfiesExpression(node) || isParenthesizedExpression(node)
     ? unwrap(node.expression)
     : node
 
 const LITERAL_KINDS = new Set([
-  ts.SyntaxKind.NumericLiteral,
-  ts.SyntaxKind.StringLiteral,
-  ts.SyntaxKind.NoSubstitutionTemplateLiteral,
-  ts.SyntaxKind.TrueKeyword,
-  ts.SyntaxKind.FalseKeyword,
-  ts.SyntaxKind.NullKeyword,
+  SyntaxKind.NumericLiteral,
+  SyntaxKind.StringLiteral,
+  SyntaxKind.NoSubstitutionTemplateLiteral,
+  SyntaxKind.TrueKeyword,
+  SyntaxKind.FalseKeyword,
+  SyntaxKind.NullKeyword,
 ])
-const is_literal = (node: ts.Expression): boolean =>
+const is_literal = (node: Expression): boolean =>
   LITERAL_KINDS.has(node.kind) ||
-  (ts.isPrefixUnaryExpression(node) &&
-    node.operator === ts.SyntaxKind.MinusToken &&
-    ts.isNumericLiteral(node.operand)) ||
-  (ts.isArrayLiteralExpression(node) &&
-    node.elements.every((el) => is_literal(unwrap(el))))
+  (isPrefixUnaryExpression(node) &&
+    node.operator === SyntaxKind.MinusToken &&
+    isNumericLiteral(node.operand)) ||
+  (isArrayLiteralExpression(node) && node.elements.every((el) => is_literal(unwrap(el))))
 
 // The literal a constant (`DEFAULT_FPS`) or setting (`DEFAULTS.player.fps`) default stands
 // for: its declaration's initializer, or the `value` of an object it names (a settings entry
 // `{ value, description }`), followed through further constants. Undefined for anything else
 // (calls, other objects, arithmetic), which the table shows as written.
 const resolve_literal = (
-  node: ts.Expression,
-  checker: ts.TypeChecker,
+  node: Expression,
+  checker: Checker,
   depth = 0,
 ): string | undefined => {
   const expr = unwrap(node)
   if (is_literal(expr)) return one_line(expr.getText())
-  if (depth > 4 || !(ts.isIdentifier(expr) || ts.isPropertyAccessExpression(expr)))
+  if (depth > 4 || !(isIdentifier(expr) || isPropertyAccessExpression(expr)))
     return undefined
   let symbol = checker.getSymbolAtLocation(
-    ts.isPropertyAccessExpression(expr) ? expr.name : expr,
+    isPropertyAccessExpression(expr) ? expr.name : expr,
   )
-  if (symbol && symbol.flags & ts.SymbolFlags.Alias)
+  if (symbol && symbol.flags & SymbolFlags.Alias)
     symbol = checker.getAliasedSymbol(symbol)
-  const decl = symbol?.valueDeclaration ?? symbol?.declarations?.[0]
+  const decl = (symbol?.valueDeclaration ?? symbol?.declarations[0])?.resolve()
   const init =
-    decl && (ts.isVariableDeclaration(decl) || ts.isPropertyAssignment(decl))
+    decl && (isVariableDeclaration(decl) || isPropertyAssignment(decl))
       ? decl.initializer && unwrap(decl.initializer)
       : undefined
-  if (!init || !ts.isObjectLiteralExpression(init))
+  if (!init || !isObjectLiteralExpression(init))
     return init && resolve_literal(init, checker, depth + 1)
   const entry = init.properties
-    .filter(ts.isPropertyAssignment)
+    .filter(isPropertyAssignment)
     .find(({ name }) => name.getText() === `value`)
   return entry && resolve_literal(entry.initializer, checker, depth + 1)
 }
@@ -266,39 +320,39 @@ export const attributes_element = (type_text: string): string | undefined => {
 // The element(s) a props type passes attributes to (see attributes_element), else `HTML` when
 // it takes svelte/elements' attributes through some other type
 const rest_attributes = (
-  type_node: ts.TypeNode | undefined,
-  props_type: ts.Type | undefined,
-  checker: ts.TypeChecker,
+  type_node: TypeNode | undefined,
+  props_type: Type | undefined,
+  checker: Checker,
 ): string | undefined => {
   const named = attributes_element(type_node?.getText() ?? ``)
   if (named) return named
   const onclick = props_type && find_prop(checker, props_type, `onclick`)
-  const from_svelte = onclick?.declarations?.some((decl) =>
-    decl.getSourceFile().fileName.includes(`/svelte/elements`),
+  const from_svelte = onclick?.declarations.some(({ path }) =>
+    path.includes(`/svelte/elements`),
   )
   return from_svelte ? `HTML` : undefined
 }
 
-const component_props = (
-  source: ts.SourceFile,
-  checker: ts.TypeChecker,
-): ComponentDoc => {
+const component_props = (source: SourceFile, checker: Checker): ComponentDoc => {
   const { declaration, type_node } = find_props(source) ?? {}
-  if (!declaration || !ts.isObjectBindingPattern(declaration.name)) return { props: [] }
+  if (!declaration || !isObjectBindingPattern(declaration.name)) return { props: [] }
   const props_type = type_node && checker.getTypeFromTypeNode(type_node)
   const has_rest = declaration.name.elements.some((element) => element.dotDotDotToken)
   const rest = has_rest ? rest_attributes(type_node, props_type, checker) : undefined
   const props = declaration.name.elements
     .filter((element) => !element.dotDotDotToken)
     .map((element) => {
-      const name = (element.propertyName ?? element.name)
-        .getText()
-        .replaceAll(/^['"`]|['"`]$/g, ``)
+      // tsrs types a binding's name as optional, but parsing always sets one
+      const key = element.propertyName ?? element.name
+      if (!key) throw new Error(`prop-docs: unnamed prop binding in ${source.fileName}`)
+      const name = key.getText().replaceAll(/^['"`]|['"`]$/g, ``)
       const symbol = props_type ? find_prop(checker, props_type, name) : undefined
       // Intersections list a prop's declaration in every member type: prefer the project's own
       // (e.g. BasePlotProps.children) over a library one (HTMLAttributes.children), and among
       // those the first with a comment
-      const declarations = symbol?.declarations ?? []
+      const declarations = (symbol?.declarations ?? []).flatMap(
+        (handle) => handle.resolve() ?? [],
+      )
       const own = declarations.filter(
         (decl) => !decl.getSourceFile().fileName.includes(`/node_modules/`),
       )
@@ -307,7 +361,9 @@ const component_props = (
         .find(({ comment }) => comment)
       const member = commented?.decl ?? own[0] ?? declarations[0]
       const written_type =
-        member && ts.isPropertySignature(member) ? member.type?.getText() : undefined
+        member && isPropertySignatureDeclaration(member)
+          ? member.type?.getText()
+          : undefined
       const type =
         written_type ?? (symbol && checker.typeToString(checker.getTypeOfSymbol(symbol)))
       const description = commented?.comment ?? node_comment(element)
@@ -325,37 +381,39 @@ const component_props = (
       }
       if (description) doc.description = sentence_case(description)
       if (bindable) doc.bindable = true
-      if (symbol && !(symbol.flags & ts.SymbolFlags.Optional)) doc.required = true
+      if (symbol && !(symbol.flags & SymbolFlags.Optional)) doc.required = true
       return doc
     })
   return rest ? { props, rest_attributes: rest } : { props }
 }
 
-// Parsed files by path, reused while their text is unchanged: re-extracting after an edit (dev
-// server) re-parses only what changed rather than every reachable file, TS's libs included
-const parsed_files = new Map<string, ts.SourceFile>()
-let last_program: ts.Program | undefined
+const find_config = (dir: string): string | undefined => {
+  const file = `${dir}/tsconfig.json`
+  if (is_file(file)) return file
+  const parent = dirname(dir)
+  return parent === dir ? undefined : find_config(parent)
+}
 
+// tsrs resolves `paths` from `pathsBasePath`, which its option types leave out
+type PathsOptions = Pick<RawCompilerOptions, 'paths'> & { pathsBasePath?: string }
 // The `paths` of the tsconfig nearest to `dir` (after `extends`, e.g. SvelteKit's `$lib`), with
-// the base they resolve from (baseUrl or the declaring config's directory). Extensionless
-// package.json `imports` (`#lib/...`) need them too: TS resolves those without trying extensions.
-const tsconfig_paths = (dir: string): ts.CompilerOptions => {
-  const file = ts.findConfigFile(dir, (name) => ts.sys.fileExists(name))
+// the declaring config's directory they resolve from. Extensionless package.json `imports`
+// (`#lib/...`) need them too: TS resolves those without trying extensions.
+const tsconfig_paths = (api: API, dir: string): PathsOptions => {
+  const file = find_config(dir)
   if (!file) return {}
-  const { config, error } = ts.readConfigFile(file, (name) => ts.sys.readFile(name))
-  const parsed = ts.parseJsonConfigFileContent(config, ts.sys, dirname(file))
+  const { options, errors } = api.parseConfigFile(file)
   // TS18003 "No inputs were found": a Svelte-only `include`, whose .svelte files TS doesn't
   // enumerate; the components are passed as roots anyway
-  const first_error = error ?? parsed.errors.find(({ code }) => code !== 18003)
+  // parsing skips syntax errors in the config itself, which only reading reports
+  const first_error =
+    api.readConfigFile(file).error ?? errors.find(({ code }) => code !== 18003)
   if (first_error)
     throw new Error(
-      `prop-docs: invalid ${file}: ${ts.flattenDiagnosticMessageText(first_error.messageText, ` `)}`,
+      `prop-docs: invalid ${file}: ${flattenDiagnosticMessage(first_error, ` `)}`,
     )
-  // baseUrl is deprecated, but configs still setting it resolve `paths` from there
-  // oxlint-disable-next-line typescript/no-deprecated
-  const { paths, pathsBasePath, baseUrl } = parsed.options
-  // oxlint-disable-next-line typescript/no-deprecated
-  return { paths, pathsBasePath, baseUrl }
+  const { paths, pathsBasePath }: PathsOptions = options
+  return { paths, pathsBasePath }
 }
 
 // Prop docs keyed by component name (file basename) for the given .svelte files. Components
@@ -372,73 +430,72 @@ export const extract_prop_docs = (
   const by_name = Map.groupBy(files, (file) => basename(file, `.svelte`))
   const clashes = [...by_name.values()].filter((paths) => paths.length > 1)
   if (clashes.length) throw new Error(`Components share a name: ${clashes.join(`; `)}`)
-  const options: ts.CompilerOptions = {
-    target: ts.ScriptTarget.ESNext,
-    module: ts.ModuleKind.ESNext,
-    moduleResolution: ts.ModuleResolutionKind.Bundler,
-    allowImportingTsExtensions: true,
-    ...(files.length ? tsconfig_paths(dirname(resolve(files[0]))) : {}),
-    noEmit: true,
-    skipLibCheck: true,
-    strict: true,
-    types: [],
+  // A tsrs process per extraction serves each component's virtual TS to the program it builds
+  // from the files on disk. A callback that throws leaves the process unusable.
+  const api: API = new API({
+    fs: {
+      fileExists: (name) => is_virtual(name) || serverFS.useOS,
+      readFile: (name): string | typeof serverFS.useOS =>
+        is_virtual(name)
+          ? component_ts(api, readFileSync(svelte_file(name), `utf8`))
+          : serverFS.useOS,
+      directoryExists: serverFS.useOS,
+      getAccessibleEntries: serverFS.useOS,
+      realpath: serverFS.useOS,
+      stat: serverFS.useOS,
+      writeFile: serverFS.error,
+      removeFile: serverFS.error,
+    },
+  })
+  try {
+    const options = {
+      target: ScriptTarget.ESNext,
+      module: ModuleKind.ESNext,
+      moduleResolution: ModuleResolutionKind.Bundler,
+      allowImportingTsExtensions: true,
+      ...(files.length ? tsconfig_paths(api, dirname(resolve(files[0]))) : {}),
+      noEmit: true,
+      skipLibCheck: true,
+      strict: true,
+      types: [],
+    }
+    const roots = files.map((file) => `${file}${VIRTUAL_SUFFIX}`)
+    const program = api.createProgram(roots, options)
+    const { checker } = program.getProject()
+    // imports binding names (not side-effect ones, e.g. of a stylesheet) TS can't resolve,
+    // which would silently type them `any`
+    const unresolved = roots.flatMap((root) =>
+      (program.getSourceFile(root)?.statements ?? []).flatMap((node) =>
+        isImportDeclaration(node) &&
+        node.importClause &&
+        isStringLiteral(node.moduleSpecifier) &&
+        !ASSET_SPEC_RE.test(node.moduleSpecifier.text) &&
+        !checker.getSymbolAtLocation(node.moduleSpecifier)
+          ? [`${svelte_file(root)}: ${node.moduleSpecifier.text}`]
+          : [],
+      ),
+    )
+    if (unresolved.length)
+      throw new Error(
+        `prop-docs: unresolved component imports:\n${unresolved.join(`\n`)}`,
+      )
+    const shared = shared_css
+      ? root_css_vars(readFileSync(shared_css, `utf8`))
+      : new Set<string>()
+    return Object.fromEntries(
+      roots.map((root) => {
+        const source = program.getSourceFile(root)
+        if (!source) throw new Error(`tsrs program is missing ${root}`)
+        const file = svelte_file(root)
+        const doc = component_props(source, checker)
+        const css_vars = component_css_vars(readFileSync(file, `utf8`), file, shared)
+        if (css_vars.length) doc.css_vars = css_vars
+        return [basename(file, `.svelte`), doc]
+      }),
+    )
+  } finally {
+    api.close()
   }
-  const host = ts.createCompilerHost(options, true)
-  // the default host's own, before the overrides below wrap them
-  const file_exists = host.fileExists.bind(host)
-  const read_file = host.readFile.bind(host)
-  const is_virtual = (name: string): boolean => {
-    if (!name.endsWith(`.svelte${VIRTUAL_SUFFIX}`) || !file_exists(svelte_file(name)))
-      return false
-    if (file_exists(name))
-      throw new Error(`prop-docs: ${name} shadows its component's types`)
-    return true
-  }
-  host.fileExists = (name) => is_virtual(name) || file_exists(name)
-  host.getSourceFile = (name, language) => {
-    const text = is_virtual(name)
-      ? component_ts(readFileSync(svelte_file(name), `utf8`))
-      : read_file(name)
-    if (text === undefined) return undefined
-    const cached = parsed_files.get(name)
-    if (cached?.text === text) return cached
-    const source = ts.createSourceFile(name, text, language, true)
-    parsed_files.set(name, source)
-    return source
-  }
-  const roots = files.map((file) => `${file}${VIRTUAL_SUFFIX}`)
-  const program = ts.createProgram(roots, options, host, last_program)
-  const checker = program.getTypeChecker()
-  // imports binding names (not side-effect ones, e.g. of a stylesheet) TS can't resolve,
-  // which would silently type them `any`
-  const unresolved = roots.flatMap((root) =>
-    (program.getSourceFile(root)?.statements ?? []).flatMap((node) =>
-      ts.isImportDeclaration(node) &&
-      node.importClause &&
-      ts.isStringLiteral(node.moduleSpecifier) &&
-      !ASSET_SPEC_RE.test(node.moduleSpecifier.text) &&
-      !checker.getSymbolAtLocation(node.moduleSpecifier)
-        ? [`${svelte_file(root)}: ${node.moduleSpecifier.text}`]
-        : [],
-    ),
-  )
-  if (unresolved.length)
-    throw new Error(`prop-docs: unresolved component imports:\n${unresolved.join(`\n`)}`)
-  last_program = program
-  const shared = shared_css
-    ? root_css_vars(readFileSync(shared_css, `utf8`))
-    : new Set<string>()
-  return Object.fromEntries(
-    roots.map((root) => {
-      const source = program.getSourceFile(root)
-      if (!source) throw new Error(`TypeScript program is missing ${root}`)
-      const file = svelte_file(root)
-      const doc = component_props(source, checker)
-      const css_vars = component_css_vars(readFileSync(file, `utf8`), file, shared)
-      if (css_vars.length) doc.css_vars = css_vars
-      return [basename(file, `.svelte`), doc]
-    }),
-  )
 }
 
 const MODULE_ID = `virtual:prop-docs`

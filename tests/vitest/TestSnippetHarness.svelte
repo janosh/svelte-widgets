@@ -15,7 +15,7 @@
 </script>
 
 {#if props.component === `action-button`}
-  {@const { component, ...rest } = props}
+  {const { component, ...rest } = $derived(props)}
   <ActionButton {...rest}>
     {#snippet children({ state, disabled, result })}
       <span
@@ -29,7 +29,7 @@
     {/snippet}
   </ActionButton>
 {:else if props.component === `copy-button`}
-  {@const { component, ...rest } = props}
+  {const { component, ...rest } = $derived(props)}
   <CopyButton {...rest}>
     {#snippet children({ state, disabled })}
       <span data-testid="copy-snippet" data-state={state} data-disabled={disabled}>
@@ -38,14 +38,14 @@
     {/snippet}
   </CopyButton>
 {:else if props.component === `file-details`}
-  {@const { component, ...rest } = props}
+  {const { component, ...rest } = $derived(props)}
   <FileDetails {...rest}>
     {#snippet title_snippet({ idx, title })}
       <span data-testid="file-title" data-idx={idx}>{title}</span>
     {/snippet}
   </FileDetails>
 {:else if props.component === `nav`}
-  {@const { component, ...rest } = props}
+  {const { component, ...rest } = $derived(props)}
   <button data-testid="nav-external-toggle" onclick={() => (nav_open = !nav_open)}>
     Toggle from parent
   </button>
@@ -62,7 +62,7 @@
     {/snippet}
   </Nav>
 {:else if props.component === `prev-next-children`}
-  {@const { component, ...rest } = props}
+  {const { component, ...rest } = $derived(props)}
   <PrevNext {...rest}>
     {#snippet children({ kind, item, index, total })}
       <span
@@ -79,7 +79,7 @@
     {/snippet}
   </PrevNext>
 {:else}
-  {@const { component, ...rest } = props}
+  {const { component, ...rest } = $derived(props)}
   <Toggle {...rest}>
     {#snippet children({ checked })}
       <span data-testid="toggle-snippet" data-checked={checked}>label</span>
