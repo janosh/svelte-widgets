@@ -1346,12 +1346,13 @@
   // hover moving between rows re-applies no row's attributes
   const row_attrs = (row: Row & RowData, abs_idx: number) => ({
     style: row.style,
+    // the row's own class goes last: a `false` entry clears an earlier class of its name
     class: [
-      row.class,
       {
         selected: show_row_select && is_row_selected(row),
         stripe: striped && abs_idx % 2 === 0,
       },
+      row.class,
     ],
     'data-row-idx': abs_idx,
     tabindex: on_row_click ? (is_tab_row(abs_idx) ? 0 : -1) : undefined,

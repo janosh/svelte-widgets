@@ -1053,7 +1053,13 @@ describe(`DataTable`, () => {
   it(`applies root, density, column, and row styles`, () => {
     mount_table({
       data: [
-        { Col1: `a`, Col2: `b`, style: `background-color: yellow;`, class: `custom-row` },
+        // `selected` names a row the host selected, with no row checkboxes
+        {
+          Col1: `a`,
+          Col2: `b`,
+          style: `background-color: yellow;`,
+          class: `custom-row selected`,
+        },
         { Col1: `c`, Col2: `d` },
       ],
       columns: [
@@ -1087,7 +1093,9 @@ describe(`DataTable`, () => {
     expect(col_cell(`Col1`).style.fontWeight).toBe(`lighter`)
     expect(row_at(0).style.backgroundColor).toBe(`yellow`)
     const rows = document.querySelectorAll(`tbody tr`)
-    expect(rows[0].classList.contains(`custom-row`)).toBe(true)
+    expect(
+      [`custom-row`, `selected`].map((cls) => rows[0].classList.contains(cls)),
+    ).toEqual([true, true])
     for (const row of rows) expect(row.getAttribute(`class`)).not.toContain(`undefined`)
   })
 

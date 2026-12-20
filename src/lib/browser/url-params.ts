@@ -3,7 +3,7 @@ export type UrlParamEntry = readonly [key: string, value: string, default_value?
 export type ValidQueryValues<Value extends string> =
   | ReadonlySet<Value>
   | Record<string, unknown>
-type UrlLocation = Pick<URL, `pathname` | `search` | `hash`>
+export type UrlLocation = Pick<URL, `pathname` | `search` | `hash`>
 // Only reads params, so read-only views like SvelteKit's page.url.searchParams work too.
 export type QueryParams = Pick<URLSearchParams, `get`>
 // Boolean flags encode as 0 or 1 and are omitted at their default.
@@ -56,6 +56,40 @@ export function string_from_param(
     (valid_values ? !is_valid_query_value(value, valid_values) : value === ``)
     ? fallback
     : value
+}
+
+// What url_state mirrors to a param, and what limits the text a link may set it to
+export type UrlValue = boolean | number | string
+export type UrlRange = readonly [min: number, max: number, step?: number]
+export type UrlValid = UrlRange | ValidQueryValues<string>
+const is_range = (valid: UrlValid): valid is UrlRange => Array.isArray(valid)
+
+// A value as param text, a boolean as 0 or 1
+export const param_text = (value: UrlValue): string =>
+  typeof value === `boolean` ? `${Number(value)}` : `${value}`
+
+// The value of `current`'s type that `text` encodes, undefined when it encodes none or one
+// that `valid` rules out. Throws for a range on a string or a value set on a number.
+export function value_from_text(
+  text: string,
+  current: UrlValue,
+  valid?: UrlValid,
+): UrlValue | undefined {
+  if (typeof current === `boolean`)
+    return text === `1` ? true : text === `0` ? false : undefined
+  if (typeof current === `string`) {
+    if (valid && is_range(valid)) throw new TypeError(`a string param takes no range`)
+    return !valid || is_valid_query_value(text, valid) ? text : undefined
+  }
+  if (valid && !is_range(valid)) throw new TypeError(`a number param takes a range`)
+  const num = Number(text)
+  if (!text.trim() || !Number.isFinite(num)) return undefined
+  const [min = -Infinity, max = Infinity, step = 0] = valid ?? []
+  // a value on a step is a whole number of them from min, up to the division's round-off
+  const steps = step ? (num - min) / step : 0
+  return num >= min && num <= max && Math.abs(steps - Math.round(steps)) <= 1e-9
+    ? num
+    : undefined
 }
 
 // Return a relative URL with entries merged into its existing query parameters.

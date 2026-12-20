@@ -82,7 +82,7 @@ export function asset_imports(): PreprocessorGroup {
     name: `svelte-widgets-assets`,
     markup({ content, filename = `component.svelte` }) {
       if (!asset_elements.test(content)) return { code: content }
-      const tree = parse(content, { modern: true, filename })
+      const tree = parse(content, { modern: true })
       const edits: SourceEdit[] = []
       const imports = new Map<string, string>()
       let prefix = `__widget_asset_`

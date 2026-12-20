@@ -6,6 +6,7 @@ import {
   sync_url_params,
   url_with_params,
   string_from_param,
+  value_from_text,
 } from '#lib/browser/index.ts'
 import { sort_from_param, sort_url_entry, type TableSort } from '#lib/table/index.ts'
 import { expect, expectTypeOf, test, vi } from 'vite-plus/test'
@@ -79,6 +80,47 @@ test(`string_from_param infers allowed set members and record keys`, () => {
       ).toBe(`all`)
     }
   }
+})
+
+const views = { volume: 1, slice: 2 }
+// text that is no value of the current one's type, or one its limit rules out, reads as none
+test.each([
+  [`1`, false, undefined, true],
+  [`0`, true, undefined, false],
+  [`true`, false, undefined, undefined],
+  [``, true, undefined, undefined],
+  [`slice`, `volume`, views, `slice`],
+  [`slice`, `volume`, new Set([`volume`, `slice`]), `slice`],
+  [`Slice`, `volume`, views, undefined],
+  [`toString`, `volume`, views, undefined],
+  [`any text`, `volume`, undefined, `any text`],
+  [``, `volume`, undefined, ``],
+  [`4`, 3, [0, 5, 1], 4],
+  [`0`, 3, [0, 5, 1], 0],
+  [`5`, 3, [0, 5, 1], 5],
+  [`-1`, 3, [0, 5, 1], undefined],
+  [`6`, 3, [0, 5, 1], undefined],
+  [`2.5`, 3, [0, 5, 1], undefined],
+  [`2.5`, 3, [0, 5], 2.5],
+  [`2.5`, 3, undefined, 2.5],
+  [`1e3`, 3, undefined, 1000],
+  // 0.3 / 0.1 is 2.9999999999999996
+  [`0.3`, 0, [0, 1, 0.1], 0.3],
+  [`0.35`, 0, [0, 1, 0.1], undefined],
+  [`7`, 1, [1, Infinity, 1], 7],
+  [``, 3, undefined, undefined],
+  [` `, 3, undefined, undefined],
+  [`four`, 3, undefined, undefined],
+  [`Infinity`, 3, undefined, undefined],
+] as const)(`value_from_text(%j, %j, %j) is %j`, (text, current, valid, expected) => {
+  expect(value_from_text(text, current, valid)).toBe(expected)
+})
+
+test.each([
+  [`volume`, [0, 1]],
+  [3, views],
+] as const)(`value_from_text rejects limiting %j to %j`, (current, valid) => {
+  expect(() => value_from_text(``, current, valid)).toThrow(TypeError)
 })
 
 test(`URL entries preserve unrelated params, commas, and hashes`, () => {

@@ -1,12 +1,17 @@
 // HTML sanitizer for untrusted markup reaching {@html}: text formatting tags and links only.
 // Needs the optional peer dependency `dompurify`, so it lives on its own subpath.
 import DOMPurify from 'dompurify'
-import { evict_oldest, html_to_text, escape_html } from './utils'
+import {
+  FORMAT_TAGS,
+  evict_oldest,
+  escape_stray_tags,
+  html_to_text,
+  escape_html,
+} from './utils'
 
-// oxfmt-ignore
-const SAFE_TAGS = [`a`, `b`, `i`, `em`, `strong`, `sub`, `sup`, `br`, `span`, `code`, `small`]
 const SAFE_ATTRS = [`style`, `class`, `title`, `href`, `target`, `rel`]
-const SAFE_TAG_SET = new Set(SAFE_TAGS)
+const SAFE_TAG_SET = new Set(FORMAT_TAGS)
+const ALLOWED_TAGS = [...FORMAT_TAGS] // DOMPurify's config takes a mutable array
 const SAFE_ATTR_SET = new Set(SAFE_ATTRS)
 // only allow safe CSS properties for text formatting
 const SAFE_STYLE_RE =
@@ -179,7 +184,7 @@ const stringify_html_input = (html: unknown): string => {
 // Firefox and WebKit.
 const INERT_MARKUP_RE =
   /<\/(?<close>[a-z]+)>|<(?<tag>[a-z]+)(?<attrs>(?: [a-z]+="[^"<>&\u00A0\r\0\f]*")*)>|[<>&\u00A0\r\0\f]/g
-const PAIRED_TAG_SET = new Set(SAFE_TAGS.filter((tag) => tag !== `br`))
+const PAIRED_TAG_SET = new Set(FORMAT_TAGS.filter((tag) => tag !== `br`))
 const INERT_ATTR_RE = / (?<name>[a-z]+)="(?<value>[^"]*)"/g
 const TRIMMED_RE = /^(?:\S(?:[^]*\S)?)?$/ // DOMPurify trims every attribute value
 // The link attributes DOMPurify keeps as written, and the values it keeps them for. It vets
@@ -259,13 +264,18 @@ export function sanitize_html(html: unknown): string {
   ] })
   return cache_sanitize(
     str,
-    purifier.sanitize(safe, { ALLOWED_TAGS: SAFE_TAGS, ALLOWED_ATTR: SAFE_ATTRS }),
+    purifier.sanitize(safe, { ALLOWED_TAGS, ALLOWED_ATTR: SAFE_ATTRS }),
   )
 }
 
 const SVG_TEXT_TAGS = new Set([`tspan`, `title`])
 // oxfmt-ignore
 const SVG_TEXT_ATTRS = [`dx`, `dy`, `x`, `y`, `fill`, `font-size`, `font-weight`, `baseline-shift`]
+
+// sanitize_html for labels: stray tags (see escape_stray_tags) show as text instead of being
+// dropped
+export const sanitize_label = (label: unknown): string =>
+  sanitize_html(typeof label === `string` ? escape_stray_tags(label) : label)
 
 // Wrap in <svg>, sanitize with allowlist, then unwrap. Required because DOMPurify
 // needs the <svg> parent to parse children in the SVG namespace.

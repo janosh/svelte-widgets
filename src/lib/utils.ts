@@ -144,6 +144,30 @@ export const html_to_text = (str: string): string => {
   )
 }
 
+// The formatting tags sanitize_html keeps, and the only tags label text means as markup
+// oxfmt-ignore
+export const FORMAT_TAGS: readonly string[] = Object.freeze([`a`, `b`, `i`, `em`, `strong`, `sub`, `sup`, `br`, `span`, `code`, `small`])
+// A whole formatting tag (quoted attribute values may hold `<` and `>`), else any other `<`
+// with the text up to its `>`
+const STRAY_TAG_RE = /* @__PURE__ */ new RegExp(
+  `(?<tag></?(?:${FORMAT_TAGS.join(`|`)})(?:[\\s/](?:[^"'<>]|"[^"]*"|'[^']*')*)?>)|<(?<inner>[^<>]*)(?<close>>?)`,
+  `gi`,
+)
+// Label text with every tag that is no FORMAT_TAGS markup escaped, so `<uvw> family` and
+// `a < b` read as written instead of parsing as unknown tags that a sanitizer drops, while
+// Li<sub>2</sub>O still typesets. Labels hold text plus formatting; HTML documents don't.
+export const escape_stray_tags = (label: string): string =>
+  label.includes(`<`)
+    ? label.replaceAll(
+        STRAY_TAG_RE,
+        (_match, tag?: string, inner?: string, close?: string) =>
+          tag ?? `&lt;${inner}${close && `&gt;`}`,
+      )
+    : label
+// html_to_text of a label: stray tags (see escape_stray_tags) read as text
+export const label_to_text = (label: string): string =>
+  html_to_text(escape_stray_tags(label))
+
 // Escape text for HTML element content and quoted attribute values (also valid XML)
 export const escape_html = (text: string): string =>
   text

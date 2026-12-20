@@ -1,4 +1,10 @@
-import { sanitize_html, sanitize_html_ssr, sanitize_svg } from '#lib/sanitize.ts'
+import {
+  sanitize_html,
+  sanitize_html_ssr,
+  sanitize_label,
+  sanitize_svg,
+} from '#lib/sanitize.ts'
+import { label_to_text } from '#lib/utils.ts'
 import DOMPurify from 'dompurify'
 import { afterAll, beforeAll, describe, expect, test, vi } from 'vite-plus/test'
 
@@ -233,6 +239,33 @@ describe(`sanitize_html`, () => {
       vi.resetModules()
     }
   })
+})
+
+// Labels keep formatting markup and read every other tag (or stray `<`) as written: a
+// sanitizer dropped `<uvw>` as an unknown tag, and a script stays inert text
+test.each([
+  [`<uvw> family`, `&lt;uvw&gt; family`, `<uvw> family`],
+  [`a < b and c > d`, `a &lt; b and c &gt; d`, `a < b and c > d`],
+  [`Li<sub>2</sub>O <hkl>`, `Li<sub>2</sub>O &lt;hkl&gt;`, `Li2O <hkl>`],
+  [
+    `Fe<sub>2</sub><script>x</script>`,
+    `Fe<sub>2</sub>&lt;script&gt;x&lt;/script&gt;`,
+    `Fe2<script>x</script>`,
+  ],
+  [`<b>bold</b> &amp; <i>it</i>`, `<b>bold</b> &amp; <i>it</i>`, `bold & it`],
+  // a formatting tag's name must end the tag name: <b-foo> is no <b>
+  [`<b-foo> x<br/>y`, `&lt;b-foo&gt; x<br>y`, `<b-foo> xy`],
+  // a `<` in a formatting tag's quoted attribute is no stray tag, nor is an unclosed `<b `
+  [`<span title="a<b">x</span> tail`, `<span title="a<b">x</span> tail`, `x tail`],
+  [`0 <b < 1 end`, `0 &lt;b &lt; 1 end`, `0 <b < 1 end`],
+  [
+    `<SUB>2</SUB> &lt;uvw&gt; <!-- c -->`,
+    `<sub>2</sub> &lt;uvw&gt; &lt;!-- c --&gt;`,
+    `2 <uvw> <!-- c -->`,
+  ],
+])(`sanitize_label(%j) is %j, label_to_text %j`, (label, html, text) => {
+  expect(sanitize_label(label)).toBe(html)
+  expect(label_to_text(label)).toBe(text)
 })
 
 describe(`sanitize_svg`, () => {
