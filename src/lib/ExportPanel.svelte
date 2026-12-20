@@ -117,7 +117,7 @@
 <div class="export-sections">
   {#each sections as section, sec_idx}
     <!-- the image options sit under the images they apply to -->
-    {@const image_kinds = section.items.map((item) => item.image)}
+    {const image_kinds = $derived(section.items.map((item) => item.image))}
     <section>
       {#if section.title}
         <h4>
@@ -126,18 +126,23 @@
       {/if}
       <div class="export-grid">
         {#each section.items as item, item_idx}
-          {@const save_as_blocked =
-            Boolean(item.save_as_reason) && state.destination === `save-as`}
-          {@const disabled = item.disabled || Boolean(item.disabled_reason)}
-          {@const why = disabled
-            ? item.disabled_reason
-            : save_as_blocked
-              ? item.save_as_reason
-              : undefined}
-          {@const hint_id = why ? `${panel_id}-${sec_idx}-${item_idx}-hint` : undefined}
-          {@const why_suffix = why ? ` — ${why}` : ``}
+          {const save_as_blocked = $derived(
+            Boolean(item.save_as_reason) && state.destination === `save-as`,
+          )}
+          {const disabled = $derived(item.disabled || Boolean(item.disabled_reason))}
+          {const why = $derived(
+            disabled
+              ? item.disabled_reason
+              : save_as_blocked
+                ? item.save_as_reason
+                : undefined,
+          )}
+          {const hint_id = $derived(
+            why ? `${panel_id}-${sec_idx}-${item_idx}-hint` : undefined,
+          )}
+          {const why_suffix = $derived(why ? ` — ${why}` : ``)}
           <!-- not a <label>: it would forward label-text clicks to the first (download) button -->
-          <span class="export-item" class:disabled title={why}>
+          <span class={[`export-item`, { disabled }]} title={why}>
             {@render export_label(item.label, item.hint, msg.format_details, why)}
             {#if item.on_download}
               <button

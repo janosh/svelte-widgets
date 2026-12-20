@@ -83,8 +83,8 @@
     }}
   >
     {#each items as item (item.value)}
-      {@const selected = item.value === selected_value}
-      {@const focused = item.value === tab_stop}
+      {const selected = $derived(item.value === selected_value)}
+      {const focused = $derived(item.value === tab_stop)}
       <button
         class="tabs-tab"
         type="button"
@@ -111,7 +111,7 @@
     {/each}
   </div>
   {#each items as item (item.value)}
-    {@const selected = item.value === selected_value}
+    {const selected = $derived(item.value === selected_value)}
     <div
       class="tabs-panel"
       role="tabpanel"

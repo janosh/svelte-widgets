@@ -126,9 +126,10 @@
   />
 {:else}
   <span
-    class="json-value {value_type}"
-    class:changed={changed_flash.current}
-    class:editable={is_editable}
+    class={[
+      `json-value ${value_type}`,
+      { changed: changed_flash.current, editable: is_editable },
+    ]}
     onclick={handle_click}
     ondblclick={start_edit}
     oncontextmenu={(event) => ctx.show_context_menu(event, path, value, false, false)}

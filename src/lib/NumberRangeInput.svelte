@@ -167,7 +167,7 @@
   <input
     {...number_props}
     type="number"
-    class:logarithmic={scale === `log`}
+    class={[number_props?.class, { logarithmic: scale === `log` }]}
     {min}
     {max}
     step={scale === `log` ? `any` : step}

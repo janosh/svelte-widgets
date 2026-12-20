@@ -308,7 +308,7 @@
   {...rest}
   bind:this={nav}
   data-nav={unique_id}
-  class:mobile={is_mobile}
+  class={[rest.class, { mobile: is_mobile }]}
   onclick={chain_handlers((event: MouseEvent) => {
     const target = event.target
     if (target instanceof Element && target.closest(`a[href]`) && !event.defaultPrevented)
@@ -345,19 +345,24 @@
         <div class="separator" role="separator"></div>
       {:else if route.children}
         <!-- grid items in flat order: a section heading (its name) before each run's first link -->
-        {@const items = route.children.flatMap((child, idx, children) =>
-          child.section && child.section !== children[idx - 1]?.section
-            ? [child.section, child]
-            : [child],
+        {const items = $derived(
+          route.children.flatMap((child, idx, children) =>
+            child.section && child.section !== children[idx - 1]?.section
+              ? [child.section, child]
+              : [child],
+          ),
         )}
         <!-- columns fill top to bottom, so a heading in slot half_rows - 1 would end column 1
         apart from its links. One more row moves it to column 2: a link follows every heading
         and 2 (half_rows + 1) >= items.length, so no third column. -->
-        {@const half_rows = Math.ceil(items.length / 2)}
-        {@const n_rows =
-          typeof items[half_rows - 1] === `string` ? half_rows + 1 : half_rows}
-        {@const two_columns = !is_mobile && items.length > dropdown_column_threshold}
-        {@const dropdown_open = is_open_dropdown(route)}
+        {const half_rows = $derived(Math.ceil(items.length / 2))}
+        {const n_rows = $derived(
+          typeof items[half_rows - 1] === `string` ? half_rows + 1 : half_rows,
+        )}
+        {const two_columns = $derived(
+          !is_mobile && items.length > dropdown_column_threshold,
+        )}
+        {const dropdown_open = $derived(is_open_dropdown(route))}
         <!-- svelte-ignore a11y_no_static_element_interactions -- links keep native semantics; the handler routes arrows and Tab -->
         <div
           class={[
@@ -388,8 +393,7 @@
             </button>
           </div>
           <div
-            class:visible={dropdown_open}
-            class:two-columns={two_columns}
+            class={{ visible: dropdown_open, 'two-columns': two_columns }}
             style:--submenu-rows={n_rows}
             data-submenu
             id={`${panel_id}-${route_idx}`}
@@ -424,20 +428,20 @@
             <div class="submenu-inner">
               <!-- headings key on their slot: one section name may head several runs -->
               {#each items as item, slot (typeof item === `string` ? slot : item)}
-                {@const column = two_columns
-                  ? slot < n_rows
-                    ? `first`
-                    : `last`
-                  : undefined}
+                {const column = $derived(
+                  two_columns ? (slot < n_rows ? `first` : `last`) : undefined,
+                )}
                 <!-- top/bottom of its column: the inner corner there meets the rule square -->
-                {@const edge = two_columns
-                  ? [
-                      (slot === 0 || slot === n_rows) && `top`,
-                      (slot === n_rows - 1 || slot === items.length - 1) && `bottom`,
-                    ]
-                      .filter(Boolean)
-                      .join(` `) || undefined
-                  : undefined}
+                {const edge = $derived(
+                  two_columns
+                    ? [
+                        (slot === 0 || slot === n_rows) && `top`,
+                        (slot === n_rows - 1 || slot === items.length - 1) && `bottom`,
+                      ]
+                        .filter(Boolean)
+                        .join(` `) || undefined
+                    : undefined,
+                )}
                 {#if typeof item === `string`}
                   <!-- a heading topping column 2 gets no top margin -->
                   <div
@@ -460,7 +464,7 @@
           </div>
         </div>
       {:else}
-        <span class:align-right={route.align === `right`}>
+        <span class={{ 'align-right': route.align === `right` }}>
           {@render default_link(route)}
         </span>
       {/if}

@@ -85,7 +85,7 @@
           </thead>
           <tbody>
             {#each sort_by_name(props) as { name: prop, type, default: fallback, default_value, description, bindable, required }, idx (prop)}
-              {@const key = `${name}.${prop}`}
+              {const key = $derived(`${name}.${prop}`)}
               <tr>
                 <td>{idx + 1}</td>
                 <td>
@@ -97,8 +97,7 @@
                   {#if type && type.length > LONG_TYPE}
                     <button
                       type="button"
-                      class="long-type"
-                      class:expanded={expanded[key]}
+                      class={[`long-type`, { expanded: expanded[key] }]}
                       aria-expanded={Boolean(expanded[key])}
                       title={expanded[key] ? `Collapse type` : `Show full type`}
                       onclick={() => (expanded[key] = !expanded[key])}

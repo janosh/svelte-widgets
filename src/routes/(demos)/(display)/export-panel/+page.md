@@ -27,7 +27,7 @@ Image exports redraw the element as self-contained SVG, or rasterize it at the p
 
 <svg bind:this={chart} width="200" height="100" role="img" aria-label="Visits per day">
   {#each Object.entries(visits) as [day, count], idx (day)}
-    {@const height = count / 2.5}
+    {const height = $derived(count / 2.5)}
     <rect x={12 + idx * 48} y={86 - height} width="32" {height} fill="teal" />
     <text x={28 + idx * 48} y="97" text-anchor="middle" font-size="9" fill="currentColor">
       {day}

@@ -97,8 +97,8 @@
 <svelte:element this={as} bind:this={list} {...rest}>
   <!-- object identity supports duplicate titles and preserves open state across inserts -->
   {#each files as file, idx (file)}
-    {@const { title, content } = file}
-    {@const language = file.language ?? lang_from_title(title) ?? default_lang}
+    {const { title, content } = $derived(file)}
+    {const language = $derived(file.language ?? lang_from_title(title) ?? default_lang)}
     <li>
       <details
         {...details_props}

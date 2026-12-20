@@ -50,7 +50,7 @@
     static site builds. Choose a case to inspect its actual result.
   </p>
   <pre aria-label="Scenario source"><code>{@html current.highlighted_source}</code></pre>
-  <p class:failed={!current.result.ok} role="status">
+  <p class={{ failed: !current.result.ok }} role="status">
     {current.result.ok ? `Passed` : `Failed`} · {current.result.value.checked} checked · {current
       .result.value.asserted} assertions passed
   </p>
@@ -100,7 +100,9 @@ assert_ok(await check_document(document))`}
       {working ? `Checking…` : `Check Svelte syntax`}
     </button>
   </form>
-  {#if feedback}<pre class:failed role={failed ? `alert` : `status`}>{feedback}</pre>{/if}
+  {#if feedback}<pre
+      class={{ failed }}
+      role={failed ? `alert` : `status`}>{feedback}</pre>{/if}
 </section>
 
 <style>

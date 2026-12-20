@@ -133,7 +133,7 @@
 </script>
 
 {#snippet toast_card(item: ToastItem<string>)}
-  {@const count = store.pending.length}
+  {const count = $derived(store.pending.length)}
   <div class="toast" data-priority={item.priority}>
     {#if children}
       {@render children(item)}

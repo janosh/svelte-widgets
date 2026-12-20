@@ -360,7 +360,7 @@
 <svelte:window onkeydown={handle_window_keydown} />
 
 {#snippet action_item({ option }: { option: CmdEntry<Action> })}
-  {@const metadata = format_cmd_metadata(option.metadata)}
+  {const metadata = $derived(format_cmd_metadata(option.metadata))}
   <span class="cmd-action">
     <span class="cmd-label">
       {option.label}

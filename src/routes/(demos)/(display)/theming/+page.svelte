@@ -98,7 +98,7 @@
 {/if}
 
 {#each groups as group (group.name)}
-  {@const heading_id = `vars-${group.name.toLowerCase()}`}
+  {const heading_id = $derived(`vars-${group.name.toLowerCase()}`)}
   <section>
     <Heading level={3} id={heading_id}>{group.name}</Heading>
     <p class="files">

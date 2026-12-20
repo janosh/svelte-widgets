@@ -66,7 +66,9 @@ With `allow_user_options`, users create custom options by typing text and pressi
     `Add '${search_text}' (${options.length} languages available)`}
 >
   {#snippet children({ option })}
-    {@const language = option.toLowerCase().replaceAll(`+`, `plus`).replace(`#`, `sharp`)}
+    {const language = $derived(
+      option.toLowerCase().replaceAll(`+`, `plus`).replace(`#`, `sharp`),
+    )}
     <span style="display: inline-flex; align-items: center; gap: 5pt">
       <img
         src={`https://cdn.jsdelivr.net/gh/devicons/devicon/icons/${language}/${language}-original.svg`}

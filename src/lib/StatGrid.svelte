@@ -44,10 +44,10 @@
         {format(value)}{#if unit}<small class="stat-unit">{unit}</small>{/if}
       </span>
       {#if delta !== undefined}
-        {@const [dir, glyph] = Number.isFinite(delta)
-          ? DELTA_DIRS[Math.sign(delta) + 1]
-          : []}
-        {@const shown = format_stat(Math.abs(delta))}
+        {const [dir, glyph] = $derived(
+          Number.isFinite(delta) ? DELTA_DIRS[Math.sign(delta) + 1] : [],
+        )}
+        {const shown = $derived(format_stat(Math.abs(delta)))}
         <span
           class={[`stat-delta`, dir, dir && delta_tone]}
           role="img"

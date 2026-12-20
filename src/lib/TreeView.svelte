@@ -260,8 +260,8 @@
         }}
         onkeydown={() => {}}
       >
-        {#if expandable}{@const toggle_name = (open ? msg.collapse : msg.expand)(
-            node.label,
+        {#if expandable}{const toggle_name = $derived(
+            (open ? msg.collapse : msg.expand)(node.label),
           )}<button
             type="button"
             tabindex="-1"

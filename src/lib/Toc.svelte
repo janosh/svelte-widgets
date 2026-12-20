@@ -723,12 +723,16 @@
 
 <aside
   {...aside_props}
-  class={[`toc`, aside_props.class]}
-  class:collapsible={collapse_enabled}
-  class:desktop
-  class:hidden={hide}
-  class:intersecting={is_overlapping_hide_target}
-  class:mobile={!desktop}
+  class={[
+    [`toc`, aside_props.class],
+    {
+      collapsible: collapse_enabled,
+      desktop,
+      hidden: hide,
+      intersecting: is_overlapping_hide_target,
+      mobile: !desktop,
+    },
+  ]}
   data-toc-pending={hydrated ? undefined : toc_id}
   bind:this={aside}
   hidden={hide}
@@ -773,7 +777,7 @@
             stroke-width={icon.stroke_width}
             stroke-linecap="round"
             stroke-linejoin="round"
-            class:shown={open === (state === `open`)}
+            class={[open_button_icon_props.class, { shown: open === (state === `open`) }]}
             aria-hidden="true"
           >
             <path d={icon.path} />
@@ -797,19 +801,21 @@
       {/if}
       <ol {...ol_props}>
         {#each heading_data as heading, idx (heading.id)}
-          {@const indent = heading.level - min_level}
-          {@const collapsed = is_collapsed_id(heading.id)}
-          {@const is_active = is_active_id(heading.id)}
-          {@const item_tabindex = collapsed ? -1 : 0}
-          {@const on_activate = li_click_key_handler(heading.id)}
-          {@const use_fallback_toc_item =
-            toc_item && toc_item_has_interactive[idx] === false}
+          {const indent = $derived(heading.level - min_level)}
+          {const collapsed = $derived(is_collapsed_id(heading.id))}
+          {const is_active = $derived(is_active_id(heading.id))}
+          {const item_tabindex = $derived(collapsed ? -1 : 0)}
+          {const on_activate = $derived(li_click_key_handler(heading.id))}
+          {const use_fallback_toc_item = $derived(
+            toc_item && toc_item_has_interactive[idx] === false,
+          )}
           <!-- svelte-ignore a11y_no_noninteractive_tabindex - fallback for custom toc_item snippets without their own focusable element -->
           <li
             {...li_props}
-            class:active={is_active}
-            class:guessed={!hydrated && idx === 0}
-            class:collapsed
+            class={[
+              li_props.class,
+              { active: is_active, guessed: !hydrated && idx === 0, collapsed },
+            ]}
             aria-hidden={collapsed || undefined}
             aria-current={toc_item && is_active ? `location` : undefined}
             bind:this={toc_items[idx]}

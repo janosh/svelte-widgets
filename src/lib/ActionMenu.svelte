@@ -222,7 +222,7 @@
     {@render trigger_snippet(trigger_props)}
   </span>
 {:else if children}
-  {@const region_click = context_trigger === `region` ? open_at : undefined}
+  {const region_click = $derived(context_trigger === `region` ? open_at : undefined)}
   <!-- svelte-ignore a11y_no_static_element_interactions -- the menu itself carries the semantics; this is only the region a right-click applies to -->
   <div oncontextmenu={region_click} style="display: contents">{@render children()}</div>
 {/if}
@@ -279,8 +279,9 @@
 
 {#snippet menu_item(action: Action, section?: CmdSection<Action>)}
   <!-- Undefined leaves the item a plain menuitem; a boolean makes it a radio. -->
-  {@const checked =
-    section?.selected === undefined ? undefined : section.selected === action.id}
+  {const checked = $derived(
+    section?.selected === undefined ? undefined : section.selected === action.id,
+  )}
   <button
     type="button"
     role={checked === undefined ? `menuitem` : `menuitemradio`}

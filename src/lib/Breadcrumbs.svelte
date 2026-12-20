@@ -71,15 +71,16 @@
   <ol>
     {#each items as item, index}
       {#if !hidden || index <= hidden.start || index >= hidden.end}
-        {@const current = index === items.length - 1}
-        {@const tag =
+        {const current = $derived(index === items.length - 1)}
+        {const tag = $derived(
           current && !link_current
             ? `span`
             : item.href !== undefined
               ? `a`
               : item.onclick || on_navigate
                 ? `button`
-                : `span`}
+                : `span`,
+        )}
         <li>
           {#if index > 0}
             <span class="separator" aria-hidden="true">

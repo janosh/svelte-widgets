@@ -95,7 +95,7 @@
 
 <ul class="grid" style="--icon-size: {size}px">
   {#each matches as [name, icon] (name)}
-    {@const aka = aliases[name]?.join(`, `)}
+    {const aka = $derived(aliases[name]?.join(`, `))}
     <li>
       <button
         type="button"

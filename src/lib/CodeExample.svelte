@@ -99,7 +99,7 @@
   {:else}
     {@render example?.()}
   {/if}
-  <pre class:open>{#if lang}{@html language_label_html(lang)}{/if}<code
+  <pre class={{ open }}>{#if lang}{@html language_label_html(lang)}{/if}<code
       >{#if code}{@render code()}{:else}{src}{/if}</code
     ></pre>
 </div>

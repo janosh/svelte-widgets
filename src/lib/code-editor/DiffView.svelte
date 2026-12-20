@@ -257,7 +257,7 @@
 {/snippet}
 
 {#snippet nav_button(label: string, direction: 1 | -1, glyph: string)}
-  {@const target = adjacent_change(direction)}
+  {const target = $derived(adjacent_change(direction))}
   <button
     aria-label={label}
     class="icon-btn"
@@ -293,7 +293,7 @@
 {/snippet}
 
 {#snippet pair_side(line: DiffLine | null, kind: RowKind | `no_newline`, side: Side)}
-  {@const tone = tone_of(kind, side)}
+  {const tone = $derived(tone_of(kind, side))}
   {@render gutter_cell(line, line || kind === `no_newline` ? tone.gutter : `spacer`)}
   {@render code_cell(line, tone.cell, side)}
 {/snippet}
@@ -379,8 +379,10 @@
               {@render pair_side(row.new, row.kind, `new`)}
             </div>
           {:else}
-            {@const side = row.kind === `equal` ? `equal` : row.old ? `old` : `new`}
-            {@const tone = tone_of(row.kind, side)}
+            {const side = $derived(
+              row.kind === `equal` ? `equal` : row.old ? `old` : `new`,
+            )}
+            {const tone = $derived(tone_of(row.kind, side))}
             <div class="diff-row {row_layout}">
               {#if row_layout === `solo`}
                 <!-- Every line is new, so tones would paint the whole file one color. -->

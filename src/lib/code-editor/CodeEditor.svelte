@@ -1183,8 +1183,7 @@
   </button>
   {#if search_panel}
     <div
-      class="editor-search"
-      class:line-search={search_panel === `line`}
+      class={[`editor-search`, { 'line-search': search_panel === `line` }]}
       role="search"
       aria-label={search_panel === `find` ? msg.find : msg.go_to_line}
       {@attach (node) => on(node, `keydown`, handle_search_shortcut)}

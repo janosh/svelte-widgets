@@ -233,7 +233,9 @@ overflow and stacking contexts, and the browser owns light dismiss and Escape --
         </div>
       {/if}
       {#each sections as section (section.name)}
-        {@const collapsed = !normalized_query && collapsed_groups.includes(section.name)}
+        {const collapsed = $derived(
+          !normalized_query && collapsed_groups.includes(section.name),
+        )}
         <div class="section">
           {#if section.name}
             <div class="section-header-row">

@@ -142,7 +142,7 @@
     onkeydown={handle_keydown}
   >
     {#each option_list as opt (opt.value)}
-      {@const is_selected = selected_set.has(opt.value)}
+      {const is_selected = $derived(selected_set.has(opt.value))}
       {#if option_suffix}
         <!-- opt-in: the extra level breaks consumers' `.options > button` selectors -->
         <span class="option" {@attach option_tooltip(opt, `hover`)}>

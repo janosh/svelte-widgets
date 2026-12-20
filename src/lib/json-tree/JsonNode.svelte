@@ -148,13 +148,17 @@
 </script>
 
 <div
-  class={[`json-node`, diff_status && `diff-${diff_status}`]}
-  class:collapsed={is_collapsed}
-  class:expandable
-  class:focused={is_focused}
-  class:selected={is_selected}
-  class:current-match={is_current_match}
-  class:sticky-header={is_sticky}
+  class={[
+    [`json-node`, diff_status && `diff-${diff_status}`],
+    {
+      collapsed: is_collapsed,
+      expandable,
+      focused: is_focused,
+      selected: is_selected,
+      'current-match': is_current_match,
+      'sticky-header': is_sticky,
+    },
+  ]}
   style:--jt-sticky-depth={is_sticky ? depth : undefined}
   data-path={path}
   role="treeitem"
@@ -188,7 +192,7 @@
         aria-label={is_collapsed ? ctx.msg.expand_node : ctx.msg.collapse_node}
         title={is_collapsed ? ctx.msg.expand_node : ctx.msg.collapse_node}
       >
-        <span class="arrow" class:collapsed={is_collapsed}>▼</span>
+        <span class={[`arrow`, { collapsed: is_collapsed }]}>▼</span>
       </button>
     {:else}
       <span class="no-toggle"></span>

@@ -238,8 +238,7 @@
     form?.addEventListener(`reset`, reset_drafts)
     return () => form?.removeEventListener(`reset`, reset_drafts)
   }}
-  class={[`range-slider`, class_name]}
-  class:dragging={Boolean(drag)}
+  class={[[`range-slider`, class_name], { dragging: Boolean(drag) }]}
   role="group"
   aria-labelledby={`${uid}-label`}
   aria-describedby={description ? `${uid}-description` : undefined}
@@ -291,7 +290,7 @@
     </div>
   </div>
   {#if description}<p id={`${uid}-description`}>{description}</p>{/if}
-  <div class="track-space" class:side-ticks={tick_position === `sides`}>
+  <div class={[`track-space`, { 'side-ticks': tick_position === `sides` }]}>
     <span class="limit" aria-hidden="true">{format_value(min)}</span>
     <!-- Pointer interactions on the rail are also available through its keyboard-operable thumbs. -->
     <!-- svelte-ignore a11y_no_static_element_interactions -->
@@ -314,8 +313,7 @@
         <button
           type="button"
           role="slider"
-          class="thumb"
-          class:active={active === thumb}
+          class={[`thumb`, { active: active === thumb }]}
           style:inset-inline-start={`${positions[thumb]}%`}
           {disabled}
           aria-label={msg.endpoint(label, names[thumb])}
