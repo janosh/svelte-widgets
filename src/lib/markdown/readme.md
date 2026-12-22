@@ -188,7 +188,7 @@ const document = assert_ok(
 assert_ok(await check_document(document))
 ```
 
-The Node-only checker lazily loads [tsrs](https://www.npmjs.com/package/tsrs) (TypeScript 7) and `svelte2tsx` from the document's directory. It checks scripts, Svelte templates, and imported component props, preserving source locations in diagnostics. Missing tools produce setup diagnostics; `typecheck: false` requests syntax checks only. A `svelte2tsx` adapter can be supplied explicitly as `svelte_typechecker`.
+The Node-only checker lazily loads [tsrs](https://www.npmjs.com/package/tsrs) (TypeScript 7) and [svelte2tsx](https://www.npmjs.com/package/svelte2tsx) from the document's directory. It checks scripts, Svelte templates, and imported component props, preserving source locations in diagnostics. Missing tools produce setup diagnostics; `typecheck: false` requests syntax checks only. A `svelte2tsx` adapter can be supplied explicitly as `svelte_typechecker`.
 
 Use [`check_document(document, options)`](https://github.com/janosh/svelte-widgets/blob/main/src/lib/markdown/check.ts#L452) for one document or [`check_examples(documents.flatMap(({ manifest }) => manifest.fences), options)`](https://github.com/janosh/svelte-widgets/blob/main/src/lib/markdown/check.ts#L122) for a batch. Checks consume existing analysis without highlighting or emitting examples. Every call starts a fresh tsrs process and program and reads its dependencies anew; there are no sessions, persistent caches, or disposal methods. Assertions run only after all selected fences pass static checks.
 

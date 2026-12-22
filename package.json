@@ -349,6 +349,7 @@
     "dompurify": "^3.5.0",
     "mermaid": "^12.0.0 || ^13.0.0",
     "svelte": "^5.62.0",
+    "svelte2tsx": "^0.7.64",
     "temml": "^0.14.0",
     "tsrs": "^7.1.0",
     "vite": "^8.0.0"
@@ -361,6 +362,9 @@
       "optional": true
     },
     "mermaid": {
+      "optional": true
+    },
+    "svelte2tsx": {
       "optional": true
     },
     "temml": {
