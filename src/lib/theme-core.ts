@@ -1,7 +1,7 @@
 // Theme helpers free of runes and Svelte imports, so workers and plain-JS bootstraps (embedded
 // notebook widgets) can import them. theme.svelte.ts layers the reactive mode on top.
-import { parse_color_literal, probe_color } from './attachments/contrast-color'
-import { composed_parent } from './attachments/shared'
+import { parse_color_literal, probe_color } from './attachments/contrast-color.ts'
+import { composed_parent } from './attachments/shared.ts'
 
 export const THEME_MODES = [`light`, `dark`, `system`] as const
 export type ThemeMode = (typeof THEME_MODES)[number]

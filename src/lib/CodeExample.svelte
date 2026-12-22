@@ -8,10 +8,14 @@
   } from 'svelte/elements'
   import Icon from './Icon.svelte'
   import LazyMount from './LazyMount.svelte'
-  import { ChevronCollapse, ChevronExpand, GitHub, Svelte } from './icons'
-  import { language_label_html } from './internal/language-label'
-  import { merge_defaults, CODE_EXAMPLE_LABELS, type CodeExampleLabels } from './labels'
-  import { chain_handlers } from './utils'
+  import { ChevronCollapse, ChevronExpand, GitHub, Svelte } from './icons.ts'
+  import { language_label_html } from './internal/language-label.ts'
+  import {
+    merge_defaults,
+    CODE_EXAMPLE_LABELS,
+    type CodeExampleLabels,
+  } from './labels.ts'
+  import { chain_handlers } from './utils.ts'
 
   let {
     src = ``,
@@ -75,8 +79,7 @@
         {...button_props}
         aria-expanded={open}
         type="button"
-        onclick={chain_handlers(() => (open = !open), button_props?.onclick)}
-      >
+        onclick={chain_handlers(() => (open = !open), button_props?.onclick)}>
         <Icon icon={open ? ChevronCollapse : ChevronExpand} />
         {open ? msg.hide_code : msg.show_code}
       </button>
@@ -87,21 +90,18 @@
 <div
   {...rest}
   id={meta_id ?? rest.id}
-  class={[`code-example`, rest.class, { 'code-above': code_above }]}
->
+  class={[`code-example`, rest.class, { 'code-above': code_above }]}>
   {#if meta.lazy && example}
     <LazyMount
       label={meta.title ?? msg.example}
-      height="var(--code-example-lazy-height, 350px)"
-    >
+      height="var(--code-example-lazy-height, 350px)">
       {@render example()}
     </LazyMount>
   {:else}
     {@render example?.()}
   {/if}
   <pre class={{ open }}>{#if lang}{@html language_label_html(lang)}{/if}<code
-      >{#if code}{@render code()}{:else}{src}{/if}</code
-    ></pre>
+      >{#if code}{@render code()}{:else}{src}{/if}</code></pre>
 </div>
 
 <style>

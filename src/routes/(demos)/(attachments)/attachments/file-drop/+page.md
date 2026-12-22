@@ -30,8 +30,7 @@
       if (!signal.aborted && names === reported) show_files(files)
     },
     on_error: (error) => (names = [`Error: ${String(error)}`]),
-  })}
->
+  })}>
   {drag_active
     ? `Release files`
     : `Drop images or PDFs (${accepted_file_types}; multiple: ${allow_multiple})`}
@@ -46,8 +45,7 @@
           accepted_file_types,
           allow_multiple,
         ),
-      )}
-  />
+      )} />
 </label>
 <p aria-live="polite">{names.join(`, `) || `No files selected`}</p>
 ```

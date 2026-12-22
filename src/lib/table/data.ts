@@ -6,8 +6,8 @@ import {
   HTML_ENTITY_SRC,
   html_to_text,
   HTML_TAG_SRC,
-} from '../utils'
-import { fuzzy_match } from '../match'
+} from '../utils.ts'
+import { fuzzy_match } from '../match.ts'
 import {
   compare_sort_vals,
   DATE_ONLY_RE,
@@ -17,8 +17,8 @@ import {
   present_key,
   read_number,
   type SortVal,
-} from './cells'
-import type { CellReaders } from './filter'
+} from './cells.ts'
+import type { CellReaders } from './filter.ts'
 import type {
   CellVal,
   Column,
@@ -27,8 +27,8 @@ import type {
   SortDir,
   TableSort,
   TimeUnit,
-} from './data-table'
-import { DATA_TABLE_LABELS, type DataTableLabels } from './labels'
+} from './data-table.ts'
+import { DATA_TABLE_LABELS, type DataTableLabels } from './labels.ts'
 
 const grapheme_segmenter = new Intl.Segmenter(`en`, { granularity: `grapheme` })
 

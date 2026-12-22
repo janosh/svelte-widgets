@@ -35,8 +35,7 @@ A checkbox styled as a switch. `checked` is bindable and passed to the children 
     bind:checked={telemetry}
     style="gap: 8pt"
     --toggle-bg="forestgreen"
-    --toggle-knob-width="4em"
-  >
+    --toggle-knob-width="4em">
     Telemetry (custom CSS vars)
   </Toggle>
 </div>
@@ -54,8 +53,7 @@ Cycles light → system → dark → light, writes the choice to `localStorage.t
 <ThemeToggle
   style="font-size: 2em"
   tooltip={{ placement: `right` }}
-  icon_props={{ style: `color: var(--accent-color)` }}
-/>
+  icon_props={{ style: `color: var(--accent-color)` }} />
 ```
 
 `svelte-widgets/theme` also reads the scheme an element renders in (`is_dark_mode`, `nearest_declared` across shadow roots), calls back when that may change (`watch_theme_changes`, `watch_dark_mode`: class, `data-theme` or inline `color-scheme` on any ancestor, or the OS preference), and resolves color tokens such as `light-dark()` against an element for canvas or WebGL (`resolve_color_token`). Bundles built without the Svelte compiler (workers, Node) import all but the reactive `theme`, `apply_theme_mode` and `init_theme` from `svelte-widgets/theme-core`:
@@ -91,8 +89,7 @@ Cycles light → system → dark → light, writes the choice to `localStorage.t
   {@attach read_scheme}
   data-testid="theme-core-panel"
   style:color-scheme={scheme}
-  style="--swatch: light-dark(#d33, #3d3); padding: 1ex; background: light-dark(#eee, #222)"
->
+  style="--swatch: light-dark(#d33, #3d3); padding: 1ex; background: light-dark(#eee, #222)">
   dark: {dark}, <code>--swatch</code> resolves to
   <code style:color={swatch}>{swatch}</code>, <code>Canvas</code> to <code>{canvas}</code>
 </p>
@@ -131,22 +128,19 @@ To draw your own glyph in the same 24x24 frame, build it with `markup_icon(svg_m
 <p aria-live="polite">{filtered_catalog.length} matching icons</p>
 
 <div
-  style="display: grid; grid-template-columns: repeat(auto-fill, minmax(12em, 1fr)); gap: 0.6em; --card-bg: var(--sms-options-bg, light-dark(white, #333))"
->
+  style="display: grid; grid-template-columns: repeat(auto-fill, minmax(12em, 1fr)); gap: 0.6em; --card-bg: var(--sms-options-bg, light-dark(white, #333))">
   {#each filtered_catalog as [name, icon] (name)}
     <CopyButton
       content={`import { ${name} } from 'svelte-widgets/icons'`}
       title={`Copy ${name} import`}
       aria-label={`Copy ${name} import`}
-      style="position: relative; display: grid; padding: 0.65em; width: 100%; white-space: normal; border: 1px solid var(--sms-border, light-dark(lightgray, #555)); border-radius: 5px; background: var(--card-bg); color: inherit; cursor: pointer"
-    >
+      style="position: relative; display: grid; padding: 0.65em; width: 100%; white-space: normal; border: 1px solid var(--sms-border, light-dark(lightgray, #555)); border-radius: 5px; background: var(--card-bg); color: inherit; cursor: pointer">
       {#snippet children({ state })}
         <Icon {icon} style="font-size: 1.5em; flex: none" />
         <code style="line-height: 1.3">{wrappable(name)}</code>
         <small
           style="position: absolute; inset: 0; display: grid; place-items: center; background: var(--card-bg)"
-          style:visibility={state === `ready` ? `hidden` : `visible`}
-        >
+          style:visibility={state === `ready` ? `hidden` : `visible`}>
           {state === `error` ? `Failed` : `Copied`}
         </small>
       {/snippet}
@@ -230,8 +224,7 @@ An inline pill for categories, statuses, filters and counts. It is a static `<sp
       onclick={() =>
         (selected = active
           ? selected.filter((other) => other !== topic)
-          : [...selected, topic])}
-    />
+          : [...selected, topic])} />
   {/each}
 </div>
 <p>Selected: {selected.join(`, `) || `none`}</p>
@@ -243,8 +236,7 @@ An inline pill for categories, statuses, filters and counts. It is a static `<sp
       <Tag
         label={filter}
         variant="outline"
-        on_remove={() => (filters = filters.filter((other) => other !== filter))}
-      />
+        on_remove={() => (filters = filters.filter((other) => other !== filter))} />
     </li>
   {:else}
     <li>
@@ -283,8 +275,7 @@ A [`Tag`](#tag) for a property: `label` reads as a caption and `value` is emphas
       label="ID:"
       value={id}
       copy_value="https://materialsproject.org/materials/{id}"
-      on_remove={() => (tags = tags.filter((other) => other !== id))}
-    />
+      on_remove={() => (tags = tags.filter((other) => other !== id))} />
   {:else}
     <button onclick={() => (tags = [`mp-149`, `mp-13`])}>Reset</button>
   {/each}
@@ -376,8 +367,7 @@ A card grid using `{ href, label, description, icon? }` objects. Like Footer and
       description: `Form integration and native validation behavior.`,
     },
     { label: `Events`, href: `/events`, description: `Event callbacks and payloads.` },
-  ]}
-/>
+  ]} />
 ```
 
 ### `GitHubCorner`
@@ -412,8 +402,7 @@ Mounts its content once it comes within 200px of the viewport, and keeps it moun
   label="Lazily imported demo"
   height="80px"
   load={() => import('svelte-widgets/Tag.svelte')}
-  props={{ label: `Imported once scrolled near` }}
-/>
+  props={{ label: `Imported once scrolled near` }} />
 ```
 
 The placeholder's colors come from `--lazy-mount-placeholder-color` and `--lazy-mount-placeholder-bg`.

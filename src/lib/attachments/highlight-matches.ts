@@ -1,7 +1,7 @@
-import type { TextMutationOptions, TextSearchNodeFilter } from '../text-search'
-import { create_burst_debounce, search_text } from '../text-search'
-import { sync_owned_highlight } from '../internal/owned-highlight'
-import { fuzzy_match_indices } from '../match'
+import type { TextMutationOptions, TextSearchNodeFilter } from '../text-search.ts'
+import { create_burst_debounce, search_text } from '../text-search.ts'
+import { sync_owned_highlight } from '../internal/owned-highlight.ts'
+import { fuzzy_match_indices } from '../match.ts'
 
 export type HighlightOptions = {
   query?: string
@@ -105,7 +105,7 @@ export const highlight_matches = (ops: HighlightOptions) => (node: HTMLElement) 
         first_match.scrollIntoView(scroll_to_match)
       }
       const next_cleanup = on_highlight?.({ node, ranges })
-      if (typeof next_cleanup === `function`) effect_cleanup = () => next_cleanup()
+      if (typeof next_cleanup === `function`) effect_cleanup = next_cleanup as () => void
     } finally {
       if (is_attached && observe_mutations !== false)
         observer.observe(node, { childList: true, subtree: true, characterData: true })

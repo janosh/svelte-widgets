@@ -1,16 +1,16 @@
 <script lang="ts">
   import { tick, type Snippet } from 'svelte'
   import type { HTMLAttributes } from 'svelte/elements'
-  import { escape_layer } from './attachments/shared'
+  import { escape_layer } from './attachments/shared.ts'
   import Icon from './Icon.svelte'
-  import { Search } from './icons'
+  import { Search } from './icons.ts'
   import {
     merge_defaults,
     SETTINGS_SEARCH_LABELS,
     type SettingsSearchLabels,
-  } from './labels'
-  import { create_term_matcher } from './match'
-  import { observe_subtree } from './utils'
+  } from './labels.ts'
+  import { create_term_matcher } from './match.ts'
+  import { observe_subtree } from './utils.ts'
 
   let {
     query = $bindable(``),
@@ -212,8 +212,7 @@
         onblur={() => {
           if (collapsible && !query) opened = false
         }}
-        aria-describedby={no_matches ? status_id : undefined}
-      />
+        aria-describedby={no_matches ? status_id : undefined} />
       {#if query}
         <button
           type="button"
@@ -227,8 +226,7 @@
             opened = true
             query = ``
             search_input?.focus()
-          }}
-        >
+          }}>
           ×
         </button>
       {/if}
@@ -239,8 +237,7 @@
         class="open-search"
         aria-label={msg.search}
         title={msg.search}
-        onclick={open_search}
-      >
+        onclick={open_search}>
         <Icon icon={Search} />
       </button>
     {/if}

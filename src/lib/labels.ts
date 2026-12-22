@@ -3,7 +3,7 @@
 // rules. Types derive from these records. Consumer content (e.g. Toc.title, a per-option
 // `disabled_title`, MultiSelect's per-state `create_option_msg`) and icons stay separate props.
 
-import { plural } from './internal/plural'
+import { plural } from './internal/plural.ts'
 
 // Top-level spreads retain the source labels in unrelated component bundles.
 /* #__NO_SIDE_EFFECTS__ */ function combine<Base extends object, Extra extends object>(
@@ -400,9 +400,7 @@ export const PREV_NEXT_LABELS = { previous: `← Previous`, next: `Next →` }
 export type PrevNextLabels = typeof PREV_NEXT_LABELS
 
 // last-resort slider name, only when the row has no title, schema description or `setting` key
-export const NUMBER_RANGE_INPUT_LABELS = {
-  value: `Value`,
-}
+export const NUMBER_RANGE_INPUT_LABELS = { value: `Value` }
 export type NumberRangeInputLabels = typeof NUMBER_RANGE_INPUT_LABELS
 
 // `range_label` is RangeSlider's `label` prop, the visible name of the whole control.

@@ -19,8 +19,7 @@
     max_height: 280,
     on_resize: (_event, next) => (dimensions = next),
     on_resize_reset: (_event, next) => (dimensions = next),
-  })}
->
+  })}>
   Resize from any edge or corner: {Math.round(dimensions.width)} × {Math.round(
     dimensions.height,
   )}

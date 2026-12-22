@@ -108,14 +108,12 @@
     onsubmit={(event) => {
       event.preventDefault()
       void run()
-    }}
-  >
+    }}>
     <label>
       {title} source<SourceInput
         bind:value={source}
         language="markdown"
-        label={`${title} source`}
-      />
+        label={`${title} source`} />
     </label>
     <div class="actions">
       <button type="submit" disabled={working}>
@@ -127,8 +125,7 @@
         onclick={() => {
           source = initial_source
           void run()
-        }}
-      >
+        }}>
         Reset source
       </button>
       <button
@@ -139,8 +136,7 @@
             source = source.replace(`./next.md#details`, `./missing.md#details`)
           else source += `\n\nSee [@missing].`
           void run()
-        }}
-      >
+        }}>
         {mode === `manifest` ? `Break a link` : `Try an unresolved reference`}
       </button>
     </div>
@@ -153,8 +149,8 @@
     {#if output.html}<iframe
         title="Scientific reference preview"
         sandbox=""
-        srcdoc={frame_source}
-      ></iframe>{/if}
+        srcdoc={frame_source}></iframe
+      >{/if}
     {#if output.diagnostics?.length}
       <ul class="error" aria-label="Validation issues">
         {#each output.diagnostics as diagnostic}<li>
@@ -165,8 +161,7 @@
     <JsonTree
       value={output.value}
       default_fold_level={2}
-      root_label={mode === `references` ? `Resolved references` : `Compiler output`}
-    />
+      root_label={mode === `references` ? `Resolved references` : `Compiler output`} />
   {/if}
 </section>
 

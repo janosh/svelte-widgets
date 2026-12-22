@@ -545,7 +545,7 @@ it(`T and # toggle type annotations and array indices from their initial props`,
   // counts reads of the array's elements, i.e. a node re-listing its children
   let array_reads = 0
   const value = new Proxy([`a`, `b`, `c`], {
-    get: (target, key) => {
+    get: (target, key): unknown => {
       if (typeof key === `string` && /^\d+$/.test(key)) array_reads++
       return Reflect.get(target, key)
     },

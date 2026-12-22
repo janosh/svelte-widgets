@@ -26,14 +26,14 @@ beforeAll(() => {
     configurable: true,
     get(this: Node): string {
       for (
-        let proto = Object.getPrototypeOf(this);
+        let proto = Object.getPrototypeOf(this) as object;
         proto && proto !== node_proto;
-        proto = Object.getPrototypeOf(proto)
+        proto = Object.getPrototypeOf(proto) as object
       ) {
         const getter = Object.getOwnPropertyDescriptor(proto, `nodeName`)?.get
-        if (getter) return getter.call(this)
+        if (getter) return getter.call(this) as string
       }
-      return base_getter.call(this)
+      return base_getter.call(this) as string
     },
   })
 })

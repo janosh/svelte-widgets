@@ -1,4 +1,4 @@
-import { composed_parent } from './shared'
+import { composed_parent } from './shared.ts'
 
 export interface ContrastOptions {
   // Fill behind the text (required by pick_contrast_color); the attachment defaults it to what
@@ -199,13 +199,23 @@ const rgb_string = ([red, green, blue]: Rgba): string =>
 // root's counts. DOMs without system colors (happy-dom, jsdom) paint white.
 const page_canvas = (): Rgba => parse_color(`Canvas`) ?? [255, 255, 255, 1]
 
+// The background-color a node is fading to, else has: right after a theme change, the computed
+// one of a node with a CSS transition is still the old theme's
+const settled_bg_color = (node: Element): string => {
+  const fade = node
+    .getAnimations?.()
+    .find((anim) => (anim as CSSTransition).transitionProperty === `background-color`)
+  const [, end] = (fade?.effect as KeyframeEffect | undefined)?.getKeyframes() ?? []
+  return String(end?.backgroundColor ?? getComputedStyle(node).backgroundColor)
+}
+
 // Effective background behind a node: a translucent ancestor only tints what it sits on,
 // so keep walking and blend, down to the page canvas when nothing opaque is painted.
 // Shadow roots paint nothing, so the walk continues at their host.
 export const get_bg_color = (element: Element | null): string => {
   let composite: Rgba | undefined
   for (let node = element; node; node = composed_parent(node)) {
-    const bg_color = getComputedStyle(node).backgroundColor
+    const bg_color = settled_bg_color(node)
     // computed, so already resolved against its context
     const layer = read_absolute(bg_color)
     if (!layer || layer[3] === 0) continue

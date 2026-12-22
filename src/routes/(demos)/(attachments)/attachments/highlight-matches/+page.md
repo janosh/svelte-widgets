@@ -20,8 +20,7 @@
     id="highlight-search"
     placeholder="type to highlight..."
     bind:value={search_text}
-    style="min-width: 16ch"
-  />
+    style="min-width: 16ch" />
   <input id="toggle-disabled" type="checkbox" bind:checked={disabled} />
   <label for="toggle-disabled">disabled</label>
 </div>
@@ -33,8 +32,7 @@
     disabled,
     node_filter,
     scroll_to_match: false,
-  })}
->
+  })}>
   <p>
     This paragraph highlights matches inside text and inline elements. Try words like
     <em>ancient</em> or <strong>giant</strong>.

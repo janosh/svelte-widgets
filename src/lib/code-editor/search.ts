@@ -1,5 +1,5 @@
-import { lower_bound } from '../utils'
-import type { EditorModel, TextEdit } from './types'
+import { lower_bound } from '../utils.ts'
+import type { EditorModel, TextEdit } from './types.ts'
 
 export type EditorSearchOptions = { case_sensitive?: boolean; whole_word?: boolean }
 export type EditorMatch = Pick<TextEdit, `from` | `to`>

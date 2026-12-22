@@ -17,8 +17,7 @@ A native color picker, an editable hex field and an optional opacity input share
 <ColorInput
   bind:value={color}
   label="Accent color"
-  presets={[`#6495ed`, `#e76f51`, `#2a9d8f`, `#e9c46a`]}
-/>
+  presets={[`#6495ed`, `#e76f51`, `#2a9d8f`, `#e9c46a`]} />
 <p style:color>Selected color: <code>{color}</code></p>
 ```
 
@@ -37,8 +36,7 @@ A native color picker, an editable hex field and an optional opacity input share
   bind:value={color}
   alpha
   label="Surface fill"
-  presets={[`#e76f5180`, `#2a9d8f80`, `#6495ed00`]}
-/>
+  presets={[`#e76f5180`, `#2a9d8f80`, `#6495ed00`]} />
 <div style="margin-top: 1em; padding: 1em; border-radius: 0.5em; background: {color}">
   Surface fill: <code>{color}</code>
 </div>
@@ -62,8 +60,7 @@ The hex field accepts three or six digits (four or eight with `alpha`), with an 
   bind:value={color}
   label="Commit on change"
   commit="change"
-  on_commit={() => (commits += 1)}
-/>
+  on_commit={() => (commits += 1)} />
 <p>Committed: <code>{color}</code> · updates: {commits}</p>
 ```
 

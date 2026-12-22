@@ -1,4 +1,4 @@
-import { clamp } from './utils'
+import { clamp } from './utils.ts'
 
 // "pick a side that fits, then stay on screen", shared by every floating surface
 

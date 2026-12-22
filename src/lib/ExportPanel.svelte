@@ -1,19 +1,23 @@
 <script lang="ts">
   import type { Snippet } from 'svelte'
-  import { copy_text, FileExportState } from './browser/index'
+  import { copy_text, FileExportState } from './browser/index.ts'
   import {
     export_sink,
     type ExportItem,
     type ExportProps,
     type ExportSection,
-  } from './export'
+  } from './export.ts'
   import ExportDestination from './ExportDestination.svelte'
-  import { DEFAULT_PNG_DPI } from './figure-export'
+  import { DEFAULT_PNG_DPI } from './figure-export.ts'
   import Icon from './Icon.svelte'
-  import { Copy, Download } from './icons'
-  import { EXPORT_PANEL_LABELS, merge_defaults, type ExportPanelLabels } from './labels'
+  import { Copy, Download } from './icons.ts'
+  import {
+    EXPORT_PANEL_LABELS,
+    merge_defaults,
+    type ExportPanelLabels,
+  } from './labels.ts'
   import Popover from './Popover.svelte'
-  import { clamp, escape_html, to_error } from './utils'
+  import { clamp, escape_html, to_error } from './utils.ts'
 
   // The content of an export pane or menu: where files go, a download and copy button per
   // format (see export_sections) and the image options of the sections holding images
@@ -99,8 +103,7 @@
       aria-label={aria_label}
       class="hint"
       fit_text
-      title=""
-    >
+      title="">
       {#snippet trigger(trigger_props)}<span {...trigger_props} title="">
           {label}
         </span>{/snippet}
@@ -157,8 +160,7 @@
                 aria-describedby={hint_id}
                 title={`${msg.download(item.label)}${
                   item.image === `raster` ? ` ${msg.at_dpi(png_dpi)}` : ``
-                }${why_suffix}`}
-              >
+                }${why_suffix}`}>
                 <Icon icon={Download} />
               </button>
             {/if}
@@ -169,8 +171,7 @@
                 disabled={busy || state.busy || disabled}
                 aria-label={msg.copy(item.label)}
                 aria-describedby={hint_id}
-                title={`${msg.copy(item.label)}${why_suffix}`}
-              >
+                title={`${msg.copy(item.label)}${why_suffix}`}>
                 <Icon icon={Copy} />
               </button>
             {/if}
@@ -185,8 +186,7 @@
               min={min_dpi}
               max={max_dpi}
               bind:value={png_dpi}
-              onchange={clamp_dpi}
-            />
+              onchange={clamp_dpi} />
           </label>
         {/if}
         {#if image_kinds.some(Boolean)}

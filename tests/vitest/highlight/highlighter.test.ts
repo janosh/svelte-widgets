@@ -40,10 +40,7 @@ test.each([
       ],
       build: {
         write: false,
-        rolldownOptions: {
-          input: consumer_id,
-          preserveEntrySignatures: `strict`,
-        },
+        rolldownOptions: { input: consumer_id, preserveEntrySignatures: `strict` },
       },
     })
     assert(!Array.isArray(result) && `output` in result)

@@ -32,8 +32,7 @@ Reading MultiSelect values in a JavaScript submit handler. With SvelteKit, [form
     options={colors}
     placeholder="Pick some colors..."
     {name}
-    required={2}
-  >
+    required={2}>
     {#snippet children({ idx, option })}
       <span style="display: inline-flex; align-items: center; gap: 5pt">
         {idx + 1}

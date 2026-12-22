@@ -31,6 +31,7 @@ import * as animations from 'svelte/animate'
 import { prefersReducedMotion } from 'svelte/motion'
 import {
   afterAll,
+  assert,
   beforeEach,
   describe,
   expect,
@@ -72,7 +73,9 @@ beforeEach(() => {
   )
 })
 
-const write_clipboard = vi.fn().mockResolvedValue(undefined)
+const write_clipboard = vi
+  .fn<(text: string) => Promise<void>>()
+  .mockResolvedValue(undefined)
 afterAll(stub_prop(navigator, `clipboard`, { writeText: write_clipboard }))
 
 // === Helpers ===
@@ -150,10 +153,10 @@ const mount_table = (
   props: Partial<TableProps>,
   state: Partial<TableProps> = {},
 ): (() => Promise<void>) => {
-  const live_props = Object.keys(state).map((key) => [
+  const live_props = Object.keys(state).map((key): [string, PropertyDescriptor] => [
     key,
     {
-      get: () => Reflect.get(state, key),
+      get: (): unknown => Reflect.get(state, key),
       set: (value: unknown) => Reflect.set(state, key, value),
       enumerable: true,
     },
@@ -2106,7 +2109,7 @@ describe(`DataTable`, () => {
 
   describe(`Keyboard Navigation`, () => {
     it(`focusable rows trigger on_row_click on Enter and Space`, async () => {
-      const on_row_click = vi.fn()
+      const on_row_click = vi.fn<NonNullable<TableProps[`on_row_click`]>>()
       mount_sample({ on_row_click })
 
       const rows = document.querySelectorAll<HTMLElement>(`tbody tr`)
@@ -2143,7 +2146,8 @@ describe(`DataTable`, () => {
       inner.click()
       inner.dispatchEvent(pointer_event(`dblclick`, 0, 0))
       press_key(inner, `Enter`)
-      const rows_of = ({ mock }: typeof on_row_click) => mock.calls.map((call) => call[1])
+      const rows_of = ({ mock }: { mock: { calls: unknown[][] } }) =>
+        mock.calls.map((call) => call[1])
       expect(rows_of(on_row_click)).toEqual([data[2], data[2]])
       expect(rows_of(on_row_double_click)).toEqual([data[2]])
 
@@ -2884,11 +2888,8 @@ describe(`DataTable`, () => {
     })
 
     // Mounts the sample table, downloads it in `format` and returns the exported text
-    const export_table_text = async (
-      format: string,
-      props: Partial<TableProps>,
-    ): Promise<string> => {
-      const on_export = vi.fn()
+    const export_table_text = async (format: string, props: Partial<TableProps>) => {
+      const on_export = vi.fn<NonNullable<TableProps[`on_export`]>>()
       mount_sample({ show_column_toggle: true, on_export, ...props })
       await toggle_export_pane()
       await click(`[aria-label="Download ${format}"]`)
@@ -2896,6 +2897,7 @@ describe(`DataTable`, () => {
       const [id, context] = on_export.mock.calls[0]
       const ext = { CSV: `csv`, Markdown: `md`, LaTeX: `tex`, JSON: `json` }[format]
       expect([id, context.filename]).toEqual([ext, `table-export.${ext}`])
+      assert(typeof context.data === `string`)
       return context.data
     }
 
@@ -3191,7 +3193,7 @@ describe(`DataTable`, () => {
       )
       expect(read_row.mock.calls.flat()).toEqual(ids.slice(50, 60))
     })
-    const written_text = (): string => write_clipboard.mock.lastCall?.[0]
+    const written_text = () => write_clipboard.mock.lastCall?.[0]
     it(`selects, extends, replaces, and copies cell ranges`, async () => {
       mount_sample()
 

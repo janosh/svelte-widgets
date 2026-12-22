@@ -267,7 +267,7 @@ export const audit_a11y = (
     if (role === `img` || unlabelled_img) {
       const name =
         accessible_name(element, role) ||
-        element.querySelector(`:scope > title`)?.textContent?.trim()
+        element.querySelector(`:scope > title`)?.textContent.trim()
       if (!name)
         report(`img-alt`, element, `${role ? `role="img"` : `img`} has no alt text`)
     }

@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { HTMLAttributes } from 'svelte/elements'
-  import { tooltip, type TooltipOptions } from './attachments/index'
-  import type { Contributor } from './types'
+  import { tooltip, type TooltipOptions } from './attachments/index.ts'
+  import type { Contributor } from './types.ts'
 
   let {
     contributors,
@@ -21,8 +21,7 @@
         target="_blank"
         rel="noopener noreferrer"
         aria-label={login}
-        {@attach tooltip({ ...tooltip_options, content: login })}
-      >
+        {@attach tooltip({ ...tooltip_options, content: login })}>
         <!-- Lazy avatar loading; intrinsic size prevents late layout shifts. -->
         <img src={avatar_url} alt="" width="60" height="60" loading="lazy" />
       </a>

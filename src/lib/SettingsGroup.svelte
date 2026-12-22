@@ -5,7 +5,7 @@
   import type { Snippet } from 'svelte'
   import type { HTMLAttributes } from 'svelte/elements'
   import Icon from './Icon.svelte'
-  import { ChevronRight } from './icons'
+  import { ChevronRight } from './icons.ts'
 
   let {
     title,
@@ -30,8 +30,7 @@
 
 {#snippet heading()}
   <span class="group-title" id={title_id}>{title}</span>{#if subtitle}<span
-      class="group-subtitle"
-    >
+      class="group-subtitle">
       {subtitle}
     </span>{/if}
 {/snippet}

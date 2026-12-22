@@ -1,17 +1,17 @@
-<script lang="ts" generics="Item extends import('../types').Option">
+<script lang="ts" generics="Item extends import('../types.ts').Option">
   import { flushSync, untrack } from 'svelte'
-  import { highlight_matches as highlight } from '../attachments/highlight-matches'
-  import { is_composing } from '../attachments/shared'
-  import { get_label, get_option_key } from '../utils'
-  import type { OptionListProps } from '../types'
-  import { merge_defaults, MULTI_SELECT_LABELS } from '../labels'
+  import { highlight_matches as highlight } from '../attachments/highlight-matches.ts'
+  import { is_composing } from '../attachments/shared.ts'
+  import { get_label, get_option_key } from '../utils.ts'
+  import type { OptionListProps } from '../types.ts'
+  import { merge_defaults, MULTI_SELECT_LABELS } from '../labels.ts'
   import {
     group_id,
     next_option_index,
     option_disabled,
     option_matches,
     same_value_zero,
-  } from './option-list'
+  } from './option-list.ts'
   import { OptionView } from './option-view.svelte.ts'
   import OptionRows from './OptionRows.svelte'
 
@@ -207,8 +207,7 @@
     {oninput}
     {onfocus}
     {onblur}
-    {onclick}
-  />
+    {onclick} />
   <!-- named like the combobox, which callers name through input_props -->
   <ul
     aria-labelledby={input_props[`aria-labelledby`]}
@@ -226,8 +225,7 @@
       fuzzy,
       css_class: `sms-search-matches`,
       scroll_to_match: false,
-    })}
-  >
+    })}>
     <OptionRows {base_id} describe={msg.group} rows={view.rows} window={view.window}>
       {#snippet children(row)}
         {#if row.kind === `header`}
@@ -240,8 +238,7 @@
             ]}
             role="presentation"
             style:height={view.row_height}
-            style:box-sizing={view.row_height && `border-box`}
-          >
+            style:box-sizing={view.row_height && `border-box`}>
             <span hidden id={group_id(base_id, row.group)}>{msg.group(row.group)}</span>
             <span>
               {#if group_header}{@render group_header({
@@ -255,8 +252,7 @@
                 aria-expanded={!row.collapsed}
                 onclick={() => view.toggle_group(row.group)}
                 aria-label={msg.group(row.group)}
-                title={row.collapsed ? msg.expand_group : msg.collapse_group}
-              >
+                title={row.collapsed ? msg.expand_group : msg.collapse_group}>
                 {row.collapsed ? `▸` : `▾`}
               </button>{/if}
           </li>
@@ -291,8 +287,7 @@
                 event.preventDefault()
                 on_execute(row.option)
               }
-            }}
-          >
+            }}>
             {#if option}{@render option({
                 option: row.option,
                 idx: row.flat_idx,
@@ -313,8 +308,7 @@
     {#if !matching.length && !loading && !loader.pending && !loader.error && msg.no_matches}<li
         class="user-msg"
         role="option"
-        aria-selected="false"
-      >
+        aria-selected="false">
         {msg.no_matches}
       </li>{/if}
     {#if loading || loader.loading}<li role="status">{msg.loading_more}</li>{/if}
@@ -325,8 +319,7 @@
         onclick={() => {
           input?.focus()
           void loader.load(!loader.options.length)
-        }}
-      >
+        }}>
         {msg.retry}
       </button>
     </div>{/if}

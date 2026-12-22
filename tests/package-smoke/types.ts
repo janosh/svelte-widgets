@@ -244,15 +244,15 @@ export const typed_content = async () => {
   // @ts-expect-error Analyzed settings cannot be mutated.
   if (result.manifest.fences[0]) result.manifest.fences[0].settings.check = true
   // @ts-expect-error Nested metadata is readonly.
-  result.metadata.nested.tags.push(`mutated`)
+  result.metadata.nested.tags[0] = `mutated`
   // @ts-expect-error Manifest heading records are readonly.
   if (document.manifest.headings[0]) document.manifest.headings[0].text = `mutated`
   // @ts-expect-error Manifest arrays are readonly.
-  document.manifest.headings.pop()
+  document.manifest.headings.length = 0
   // @ts-expect-error Source positions are readonly.
   if (document.manifest.headings[0]) document.manifest.headings[0].range.start.line = 0
   // @ts-expect-error Published source maps are readonly.
-  result.map.sources.push(`mutated`)
+  result.map.sources[0] = `mutated`
   void enabled
   return { title, html, toc: content_toc(result.manifest) }
 }

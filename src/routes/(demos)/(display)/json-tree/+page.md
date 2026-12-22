@@ -39,8 +39,7 @@ Typed arrays such as `Float32Array` show their type, length and byte size when f
 <JsonTree
   value={config}
   ui={{ header: false, path: false, node_actions: false, size_hints: false }}
-  default_fold_level={Infinity}
-/>
+  default_fold_level={Infinity} />
 ```
 
 ### Edit and compare
@@ -61,8 +60,7 @@ Editing is caller-owned: `on_change(path, new_value, old_value)` reports a propo
   {value}
   compare_value={original}
   editable
-  on_change={(path, new_value) => (value = set_at_path(value, path, new_value))}
-/>
+  on_change={(path, new_value) => (value = set_at_path(value, path, new_value))} />
 ```
 
 Double-click a leaf to edit; Enter commits and Escape cancels. Edits parse booleans, `null` and finite numbers, leaving other input as text. Validate against a schema in `on_change` before assigning. `compare_value` marks additions, removals and changes; `highlight_changes` (default `true`) separately flashes values that change between renders.

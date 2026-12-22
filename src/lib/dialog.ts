@@ -1,6 +1,6 @@
 import type { Snippet } from 'svelte'
 import type { HTMLDialogAttributes } from 'svelte/elements'
-import { escape_layer, focus_within } from './attachments/shared'
+import { escape_layer, focus_within } from './attachments/shared.ts'
 
 // What opened or closed a Dialog (or Sheet): `trigger` the trigger snippet's button,
 // `pointer` a backdrop press, `close` the controls' close() or a native close() on the

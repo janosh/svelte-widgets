@@ -1,10 +1,10 @@
 // Types and column statistics for DataTable. Everything here is DOM-free.
 import type { Snippet } from 'svelte'
 import type { ClassValue, HTMLAttributes } from 'svelte/elements'
-import type { ExportProps } from '../export'
-import type { CmdSection, ElementProps } from '../types'
-import type { DataTableLabels } from './labels'
-import type { ColumnFilterValue } from './types'
+import type { ExportProps } from '../export.ts'
+import type { CmdSection, ElementProps } from '../types.ts'
+import type { DataTableLabels } from './labels.ts'
+import type { ColumnFilterValue } from './types.ts'
 
 // Cell value types for table data
 export type CellVal =

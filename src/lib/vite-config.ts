@@ -11,8 +11,8 @@ type Rules = Record<string, Severity | [Severity, ...unknown[]]>
 
 export type SharedConfig = {
   lint: {
-    plugins: (`oxc` | `typescript` | `unicorn` | `import` | `vitest`)[]
-    options: Record<string, boolean>
+    plugins: (`oxc` | `typescript` | `unicorn` | `import` | `vitest` | `promise`)[]
+    options: Record<string, boolean | Severity>
     categories: Record<string, Severity>
     ignorePatterns: string[]
     rules: Rules
@@ -22,13 +22,16 @@ export type SharedConfig = {
     semi: boolean
     singleQuote: boolean
     printWidth: number
+    objectWrap: `preserve` | `collapse`
+    bracketSameLine: boolean
     svelte: boolean
     ignorePatterns?: string[]
   }
   build: { cssTarget: string }
   // lint-staged allows a function here, but vite-plus JSON.stringifies this to reach its
-  // Rust side, which drops functions, so this config always uses a glob map.
-  staged: Record<string, string>
+  // Rust side, which drops functions, so this config always uses a glob map. A list of
+  // commands runs in order, while separate globs run concurrently.
+  staged: Record<string, string | string[]>
 }
 
 // Rules at plain `error` severity beyond the categories enabled below, by plugin (`eslint` for
@@ -45,45 +48,42 @@ const error_rules = {
     prefer-numeric-literals prefer-object-has-own prefer-object-spread prefer-template
     radix symbol-description`,
   '@typescript-eslint': `
-    array-type await-thenable ban-ts-comment consistent-generic-constructors
-    consistent-indexed-object-style consistent-type-assertions consistent-type-exports
-    consistent-type-imports dot-notation no-array-delete no-base-to-string
-    no-deprecated no-dynamic-delete no-empty-object-type no-explicit-any
-    no-floating-promises no-for-in-array no-import-type-side-effects
-    no-inferrable-types no-invalid-void-type no-misused-promises no-misused-spread
-    no-mixed-enums no-non-null-assertion no-require-imports
-    no-unnecessary-type-arguments no-unnecessary-type-parameters
-    no-useless-default-assignment only-throw-error prefer-enum-initializers
-    prefer-find prefer-for-of prefer-function-type prefer-includes
-    prefer-literal-enum-member prefer-nullish-coalescing prefer-optional-chain
-    prefer-promise-reject-errors prefer-readonly prefer-reduce-type-parameter
-    prefer-regexp-exec prefer-string-starts-ends-with prefer-ts-expect-error
-    require-array-sort-compare restrict-plus-operands return-await
-    switch-exhaustiveness-check unified-signatures
+    array-type ban-ts-comment consistent-generic-constructors
+    consistent-indexed-object-style consistent-type-assertions
+    consistent-type-exports consistent-type-imports dot-notation no-deprecated
+    no-dynamic-delete no-empty-object-type no-explicit-any
+    no-import-type-side-effects no-inferrable-types no-invalid-void-type
+    no-misused-promises no-mixed-enums no-non-null-assertion no-require-imports
+    no-unsafe-argument no-unsafe-call no-unsafe-member-access no-unsafe-return
+    only-throw-error prefer-enum-initializers prefer-find prefer-for-of
+    prefer-function-type prefer-includes prefer-literal-enum-member
+    prefer-nullish-coalescing prefer-optional-chain prefer-promise-reject-errors
+    prefer-readonly prefer-reduce-type-parameter prefer-regexp-exec
+    prefer-string-starts-ends-with prefer-ts-expect-error restrict-plus-operands
+    return-await switch-exhaustiveness-check unified-signatures
     use-unknown-in-catch-callback-variable`,
   'eslint-plugin-unicorn': `
     consistent-date-clone consistent-empty-array-spread
     consistent-existence-index-check consistent-template-literal-escape
     custom-error-definition error-message escape-case explicit-timer-delay
-    no-array-fill-with-reference-type no-array-method-this-argument
-    no-confusing-array-with no-console-spaces no-hex-escape no-immediate-mutation
-    no-instanceof-array no-length-as-slice-end no-negation-in-equality-check
-    no-typeof-undefined no-unnecessary-array-flat-depth
+    no-array-method-this-argument no-console-spaces no-hex-escape
+    no-immediate-mutation no-instanceof-array no-length-as-slice-end
+    no-negation-in-equality-check no-typeof-undefined no-unnecessary-array-flat-depth
     no-unnecessary-array-splice-count no-unnecessary-slice-end no-unreadable-iife
     no-useless-collection-argument no-useless-promise-resolve-reject
-    no-useless-switch-case prefer-array-find prefer-array-flat prefer-array-index-of
-    prefer-array-some prefer-classlist-toggle prefer-code-point prefer-date-now
+    no-useless-switch-case prefer-array-flat prefer-array-index-of prefer-array-some
+    prefer-classlist-toggle prefer-code-point prefer-date-now
     prefer-default-parameters prefer-dom-node-append prefer-dom-node-dataset
     prefer-dom-node-remove prefer-dom-node-text-content prefer-event-target
     prefer-export-from prefer-import-meta-properties prefer-includes
-    prefer-keyboard-event-key prefer-logical-operator-over-ternary prefer-math-min-max
-    prefer-math-trunc prefer-modern-dom-apis prefer-modern-math-apis
-    prefer-native-coercion-functions prefer-negative-index prefer-node-protocol
-    prefer-number-coercion prefer-object-from-entries prefer-optional-catch-binding
-    prefer-prototype-methods prefer-query-selector prefer-regexp-test
-    prefer-single-call prefer-string-raw prefer-string-replace-all prefer-string-slice
-    prefer-string-trim-start-end prefer-structured-clone prefer-type-error
-    relative-url-style require-array-join-separator
+    prefer-keyboard-event-key prefer-logical-operator-over-ternary
+    prefer-math-min-max prefer-math-trunc prefer-modern-dom-apis
+    prefer-modern-math-apis prefer-native-coercion-functions prefer-negative-index
+    prefer-node-protocol prefer-number-coercion prefer-object-from-entries
+    prefer-optional-catch-binding prefer-prototype-methods prefer-query-selector
+    prefer-regexp-test prefer-single-call prefer-string-raw prefer-string-replace-all
+    prefer-string-slice prefer-string-trim-start-end prefer-structured-clone
+    prefer-type-error relative-url-style require-array-join-separator
     require-number-to-fixed-digits-argument text-encoding-identifier-case
     throw-new-error`,
   'eslint-plugin-vitest': `
@@ -91,10 +91,9 @@ const error_rules = {
     no-unneeded-async-expect-function prefer-called-exactly-once-with
     prefer-comparison-matcher prefer-each prefer-equality-matcher
     prefer-hooks-in-order prefer-hooks-on-top prefer-strict-boolean-matchers
-    prefer-to-be prefer-to-contain prefer-to-have-length require-awaited-expect-poll`,
-  'eslint-plugin-promise': `
-    no-multiple-resolved no-return-in-finally param-names valid-params`,
-  'eslint-plugin-import': `first newline-after-import`,
+    prefer-to-be prefer-to-contain prefer-to-have-length`,
+  'eslint-plugin-promise': `no-return-in-finally param-names`,
+  'eslint-plugin-import': `first newline-after-import no-cycle`,
   oxc: `bad-bitwise-operator branches-sharing-code`,
 }
 
@@ -104,8 +103,8 @@ for (const [plugin, names] of Object.entries(error_rules))
     plain_error_rules[plugin === `eslint` ? name : `${plugin}/${name}`] = `error`
 
 const lint: SharedConfig[`lint`] = {
-  plugins: [`oxc`, `typescript`, `unicorn`, `import`, `vitest`],
-  options: { typeAware: true, typeCheck: true },
+  plugins: [`oxc`, `typescript`, `unicorn`, `import`, `vitest`, `promise`],
+  options: { typeAware: true, typeCheck: true, reportUnusedDisableDirectives: `error` },
   categories: { correctness: `error`, suspicious: `error`, perf: `error` },
   // Generic build-output dirs; projects append their own (e.g. `extensions/**`, `static/**`)
   ignorePatterns: [`build/**`, `.svelte-kit/**`, `package/**`, `dist/**`],
@@ -131,7 +130,13 @@ const lint: SharedConfig[`lint`] = {
     // pervasive intentional patterns
     '@typescript-eslint/no-unsafe-type-assertion': `off`,
     '@typescript-eslint/restrict-template-expressions': `off`,
+    // vitest's `expect.any()` and other asymmetric matchers return `any`
+    '@typescript-eslint/no-unsafe-assignment': `off`,
+    // without tsconfig's noUncheckedIndexedAccess it flags needed guards like `match[1] ?? ''`
+    '@typescript-eslint/no-unnecessary-condition': `off`,
     'no-await-in-loop': `off`,
+    // `.then()` callbacks run for their side effects have nothing to return
+    'eslint-plugin-promise/always-return': `off`,
     // permit sorting fresh/local arrays as a standalone statement
     'eslint-plugin-unicorn/no-array-sort': [`error`, { allowExpressionStatement: true }],
     // `.map((item) => ({ ...item, key }))` is the idiomatic immutable update for small arrays
@@ -168,15 +173,22 @@ const fmt: SharedConfig[`fmt`] = {
   semi: false,
   singleQuote: true,
   printWidth: 90,
+  // put an object on one line whenever it fits, and a multi-line tag's `>` on its last line
+  objectWrap: `collapse`,
+  bracketSameLine: true,
   svelte: true,
 }
 
 // the default chrome111 lacks light-dark(), which LightningCSS polyfills into broken toggles
 const build: SharedConfig[`build`] = { cssTarget: `esnext` }
 
+// the files `vp check --fix` formats, exported so a caller can run a command after it
+export const check_glob = `*.{js,ts,svelte,html,css,scss,less,md,json,yaml,graphql,gql}`
+export const check_cmd = `vp check --fix --no-error-on-unmatched-pattern`
+
 const staged: SharedConfig[`staged`] = {
-  '*.{js,ts,svelte,html,css,scss,less,md,json,yaml,graphql,gql}': `vp check --fix --no-error-on-unmatched-pattern`,
-  '*.{ts,svelte}': `sh -c 'npx svelte-kit sync && npx svelte-check --threshold error'`,
+  [check_glob]: check_cmd,
+  '*.{ts,svelte}': `sh -c 'npx svelte-kit sync && npx svelte-check --fail-on-warnings'`,
 }
 
 // `staged` skips Partial: an index-signature record already accepts a subset of globs, and

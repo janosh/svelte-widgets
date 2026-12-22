@@ -1,12 +1,12 @@
 <script lang="ts">
   import type { ExportTarget, FileExportState } from './browser/file-export.svelte.ts'
-  import { file_pickers, PICKER_ID } from './internal/file-pickers'
+  import { file_pickers, PICKER_ID } from './internal/file-pickers.ts'
   import {
     EXPORT_DESTINATION_LABELS,
     merge_defaults,
     type ExportDestinationLabels,
-  } from './labels'
-  import { to_error } from './utils'
+  } from './labels.ts'
+  import { to_error } from './utils.ts'
 
   let {
     state: export_state,
@@ -58,8 +58,7 @@
       type="text"
       bind:value={export_state.filename}
       aria-invalid={Boolean(problem)}
-      title={msg.file_name_title}
-    />
+      title={msg.file_name_title} />
   </label>
   <!-- Only a browser with a file picker has a destination to choose; elsewhere exports go
     where the browser or the host app's download handler sends them, which this group cannot name -->
@@ -72,8 +71,7 @@
             type="radio"
             {name}
             checked={export_state.destination === value}
-            onchange={() => (export_state.destination = value)}
-          />{label}
+            onchange={() => (export_state.destination = value)} />{label}
         </label>
       {/each}
       {#if pickers.directory}

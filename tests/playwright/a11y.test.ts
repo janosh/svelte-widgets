@@ -66,7 +66,6 @@ test(`distinguishes unclassified code from missing syntax markup and colors`, as
 })
 
 // What every page owes, in one load each; soft checks report all that a page breaks
-// oxlint-disable-next-line vitest/prefer-each -- Playwright test has no each API
 for (const route of demo_routes()) {
   test(`${route} is accessible, has one main landmark and colors its code`, async ({
     page,
@@ -104,7 +103,6 @@ const open_states: [string, string, (page: Page) => Promise<unknown>][] = [
 ]
 const OPEN_SURFACE = `dialog[open], [role="dialog"], [role="listbox"], [role="menu"], [role="tooltip"]`
 
-// oxlint-disable-next-line vitest/prefer-each -- Playwright test has no each API
 for (const [route, label, open] of open_states) {
   test(`${route} passes the accessibility audit with its ${label} open`, async ({
     page,

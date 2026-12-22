@@ -26,8 +26,7 @@ The counterpart to [`Nav`](nav): a centered row of icon links followed by `child
   style="border-radius: 5pt"
   --footer-bg="rgba(128, 128, 128, 0.12)"
   --footer-padding="1em 2em"
-  --footer-nav-margin="0 0 1em"
->
+  --footer-nav-margin="0 0 1em">
   <small>© Janosh Riebesell (<a href="{repo}/blob/-/license">MIT</a>)</small>
 </Footer>
 ```
@@ -49,8 +48,7 @@ Renders YouTube's poster image (a `webp` source with a `jpg` fallback) behind th
   video_id="AdNJ3fydeao"
   play_label="Play: Rethinking Reactivity"
   player_params={{ autoplay: 1, start: 30 }}
-  style="max-width: 480px; margin: auto"
-/>
+  style="max-width: 480px; margin: auto" />
 ```
 
 ### `ContributorList`

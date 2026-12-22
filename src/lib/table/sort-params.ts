@@ -1,8 +1,8 @@
 // A multi-column TableSort[] <-> one query param such as `?sort=`: column ids in priority order, comma-separated, a leading `-` marking
 // descending (`?sort=-energy,force`). `?sort=` (empty) is an explicitly unsorted table; a
 // missing param means the default sort.
-import type { QueryParams, UrlParamEntry } from '../browser/url-params'
-import type { TableSort } from './data-table'
+import type { QueryParams, UrlParamEntry } from '../browser/url-params.ts'
+import type { TableSort } from './data-table.ts'
 
 const encodable_column = (column: string): boolean =>
   column !== `` && !column.startsWith(`-`) && !column.includes(`,`)

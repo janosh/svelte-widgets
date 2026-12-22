@@ -1,5 +1,5 @@
-import { compare_sort_vals, key_text_sort_val, present_key } from '../table/cells'
-import type { SortDir } from '../table/data-table'
+import { compare_sort_vals, key_text_sort_val, present_key } from '../table/cells.ts'
+import type { SortDir } from '../table/data-table.ts'
 
 // A cell's sort key, read as DataTable reads one: its trimmed data-sort-value (its own, else the
 // first descendant's), else its trimmed text. null marks a missing cell: a blank or placeholder
@@ -9,8 +9,7 @@ export const get_html_sort_value = (element: HTMLElement): string | null =>
     (
       element.getAttribute(`data-sort-value`) ??
       element.querySelector(`[data-sort-value]`)?.getAttribute(`data-sort-value`) ??
-      element.textContent ??
-      ``
+      element.textContent
     ).trim(),
   )
 

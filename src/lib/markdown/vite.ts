@@ -54,10 +54,7 @@ type VitestCacheHook = {
 export function markdown_vite(
   engine: MarkdownEngine,
   settings: MarkdownViteOptions = {},
-): {
-  preprocess: PreprocessorGroup
-  plugin: Plugin & VitestCacheHook
-} {
+): { preprocess: PreprocessorGroup; plugin: Plugin & VitestCacheHook } {
   const options = engine.options
   const { highlight } = options
   const { highlight_cache_size = 256 } = settings
@@ -196,7 +193,8 @@ export function markdown_vite(
         if (source === undefined) throw new Error(`Markdown module not registered: ${id}`)
         if (this.environment) {
           let loaded = loaded_sources.get(this.environment)
-          if (!loaded) loaded_sources.set(this.environment, (loaded = new Map()))
+          if (!loaded)
+            loaded_sources.set(this.environment, (loaded = new Map<string, string>()))
           loaded.set(id, source)
         }
         // The source has no physical file. Embed it so downstream Svelte maps can

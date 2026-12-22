@@ -4,7 +4,6 @@
 // diagnostics, with every link and heading mapped back to its source offset. No tabs: Marked
 // rewrites them past exact matching, and those positions are only best effort (line-accurate).
 import { create_markdown } from '#lib/markdown/index.ts'
-import { Lexer } from 'marked'
 import { expect, test } from 'vite-plus/test'
 
 // Numerical Recipes LCG, so runs are reproducible without a dependency. FUZZ_SEED and
@@ -55,17 +54,6 @@ const generate = (): string => {
   return lines.join(pick([`\n`, `\n`, `\n`, `\r\n`]))
 }
 
-// marked 18.3.0 itself throws on some inputs, e.g. `- )\n  >-\n)` raises
-// "Cannot read properties of undefined (reading 'raw')". Upstream bug, so skip those.
-const marked_throws = (source: string) => {
-  try {
-    Lexer.lex(source)
-    return false
-  } catch {
-    return true
-  }
-}
-
 const engine = create_markdown()
 const checked = { links: 0, headings: 0, alerts: 0, footnotes: 0 }
 
@@ -110,9 +98,7 @@ const problems = async (source: string): Promise<string[]> => {
 // text masked), so failures report a near-minimal reproducer
 const shrink = async (source: string): Promise<string> => {
   const signature = async (candidate: string) =>
-    marked_throws(candidate)
-      ? undefined
-      : (await problems(candidate))[0]?.replaceAll(/\d+|".*"/gu, `_`)
+    (await problems(candidate))[0]?.replaceAll(/\d+|".*"/gu, `_`)
   const target = await signature(source)
   let current = source
   for (let previous = ``; previous !== current;) {
@@ -130,7 +116,6 @@ test(`random Markdown documents map links and headings to their source offsets`,
   const count = Number(process.env.FUZZ_COUNT ?? 3000)
   for (let idx = 0; idx < count; idx++) {
     const source = generate()
-    if (marked_throws(source)) continue
     const found = await problems(source)
     if (found.length)
       expect.fail(

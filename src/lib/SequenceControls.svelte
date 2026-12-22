@@ -1,16 +1,16 @@
 <script lang="ts">
   import type { Snippet } from 'svelte'
-  import { tooltip } from './attachments/tooltip'
-  import { format_num } from './format'
+  import { tooltip } from './attachments/tooltip.ts'
+  import { format_num } from './format.ts'
   import Icon from './Icon.svelte'
-  import { SkipNext, Pause, Play, SkipPrevious } from './icons'
+  import { SkipNext, Pause, Play, SkipPrevious } from './icons.ts'
   import {
     merge_defaults,
     SEQUENCE_CONTROLS_LABELS,
     type SequenceControlsLabels,
-  } from './labels'
+  } from './labels.ts'
   import type { create_sequence_player } from './sequence-player.svelte.ts'
-  import { format_shortcut } from './shortcuts'
+  import { format_shortcut } from './shortcuts.ts'
 
   type Section = `nav` | `step` | `fps`
   let {
@@ -72,8 +72,7 @@
       style={playback.shortcut_flash.style(`previous`)}
       disabled={index === 0 || step_locked}
       {...shortcut_attrs(`ArrowLeft`, msg.previous(item_name))}
-      aria-label={msg.previous(item_name)}
-    >
+      aria-label={msg.previous(item_name)}>
       <Icon icon={SkipPrevious} />
     </button>
     <button
@@ -83,8 +82,7 @@
       disabled={count <= 1}
       {...shortcut_attrs(`Space`, play_label)}
       aria-label={play_label}
-      class={['play-button', { playing: playback.is_playing }]}
-    >
+      class={['play-button', { playing: playback.is_playing }]}>
       <Icon icon={playback.is_playing ? Pause : Play} />
     </button>
     <button
@@ -93,8 +91,7 @@
       style={playback.shortcut_flash.style(`next`)}
       disabled={index >= count - 1 || step_locked}
       {...shortcut_attrs(`ArrowRight`, msg.next(item_name))}
-      aria-label={msg.next(item_name)}
-    >
+      aria-label={msg.next(item_name)}>
       <Icon icon={SkipNext} />
     </button>
   </div>
@@ -117,8 +114,7 @@
       style={playback.shortcut_flash.style(`step`)}
       title={msg.step_input_title(item_name)}
       aria-label={msg.step_input(item_name)}
-      {@attach tooltip()}
-    />
+      {@attach tooltip()} />
     <span aria-label={msg.total(formatted_count, item_name)}>/ {formatted_count}</span>
     <div class="slider-container">
       {@render slider_overlay?.()}
@@ -139,8 +135,7 @@
         class="step-slider"
         title={msg.slider_title(item_name)}
         aria-label={aria_label ?? item_name}
-        aria-valuetext={aria_valuetext ?? msg.position(display_idx(index), count)}
-      />
+        aria-valuetext={aria_valuetext ?? msg.position(display_idx(index), count)} />
       {#if step_label_positions.length}
         <div class="step-labels">
           {#each step_label_positions as step_idx (step_idx)}
@@ -156,8 +151,7 @@
                 ? 0
                 : fraction === 1
                   ? -100
-                  : -50}%)"
-            >
+                  : -50}%)">
               {format_num(display_idx(step_idx), `.3~s`)}
             </div>
           {/each}
@@ -181,8 +175,7 @@
         const value = event.currentTarget.valueAsNumber
         if (Number.isFinite(value)) playback.fps = value
       }}
-      onchange={({ currentTarget }) => (currentTarget.value = String(playback.fps))}
-    />
+      onchange={({ currentTarget }) => (currentTarget.value = String(playback.fps))} />
   </label>
 {/if}
 

@@ -13,7 +13,6 @@ const open_mobile_nav = async (page: Page, path = `/nav`, width = 420) => {
   return burger
 }
 
-// oxlint-disable-next-line vitest/prefer-each -- Playwright test has no each API
 for (const route of [`/`, `/range-slider`, `/markdown`]) {
   test(`heading anchors reserve their space before hydration on ${route}`, async ({
     page,
@@ -156,7 +155,6 @@ test(`home overview fits narrow and wide screens, its links and live example wor
   await expect(page.locator(`.site-header`)).toBeVisible()
 })
 
-// oxlint-disable-next-line vitest/prefer-each -- Playwright test has no each API
 for (const [stored_theme, color_scheme] of [
   [`dark`, `light`],
   [`system`, `dark`],
@@ -183,7 +181,7 @@ for (const [stored_theme, color_scheme] of [
       Object.assign(globalThis, { __theme_prepaint_snapshot: snapshot_promise })
     }, stored_theme)
     await goto(page, `/`)
-    const snapshot = page.evaluate(() =>
+    const snapshot = page.evaluate((): unknown =>
       Reflect.get(globalThis, `__theme_prepaint_snapshot`),
     )
     expect(await snapshot).toEqual({
@@ -198,7 +196,6 @@ for (const [stored_theme, color_scheme] of [
 // the server render alone must already show the stored mode's icon (and only it), place the
 // nav where hydration leaves it, hide the Toc panel below its breakpoint, and otherwise
 // highlight the first Toc item
-// oxlint-disable-next-line vitest/prefer-each -- Playwright test has no each API
 for (const [stored_mode, width] of [
   [`light`, 1300],
   [`dark`, 390],
@@ -714,7 +711,6 @@ test(`demo section navigation, titles and the error page render before hydration
   expect(body.match(/<main[\s>]/gu)).toHaveLength(1)
 })
 
-// oxlint-disable-next-line vitest/prefer-each -- Playwright test has no each API
 for (const width of [390, 1440]) {
   test(`demo navigation keeps recipes local at width ${width}`, async ({ page }) => {
     const mobile = width < 768

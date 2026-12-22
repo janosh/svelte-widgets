@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { SVGAttributes } from 'svelte/elements'
-  import type { IconData } from './icons/types'
+  import type { IconData } from './icons/types.ts'
 
   // SVGAttributes, not HTMLAttributes, which rejects the `width`/`height` an <svg> takes.
   // Exactly one of a glyph or an ad-hoc `path` — a bare <Icon /> is a type error. Pass the
@@ -36,8 +36,7 @@
   viewBox={resolved_icon.viewBox}
   fill={resolved_icon.fill ?? (resolved_icon.stroke ? `none` : `currentColor`)}
   stroke={resolved_icon.stroke}
-  {...rest}
->
+  {...rest}>
   {#if `markup` in resolved_icon}
     <!-- several shapes rather than one `d`. Only set glyphs reach {@html}; a caller's
     `path` always becomes the `d` below, so markup in it cannot inject nodes -->

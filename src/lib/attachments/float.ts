@@ -1,9 +1,9 @@
 import type { Attachment } from 'svelte/attachments'
-import type { AnchorRect, PositionOptions, PositionResult } from '../position'
-import { compute_position } from '../position'
-import { css_px, observe_resize } from './shared'
+import type { AnchorRect, PositionOptions, PositionResult } from '../position.ts'
+import { compute_position } from '../position.ts'
+import { css_px, observe_resize } from './shared.ts'
 
-export type { AnchorRect } from '../position'
+export type { AnchorRect } from '../position.ts'
 
 // Only absolute surfaces need the owning window's scroll offsets.
 export function apply_position(

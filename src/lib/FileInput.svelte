@@ -1,11 +1,11 @@
 <script lang="ts">
-  import type { FileRejection } from './types'
+  import type { FileRejection } from './types.ts'
   import type { HTMLAttributes } from 'svelte/elements'
   import { untrack, type Snippet } from 'svelte'
-  import { file_drop } from './attachments/file-drop'
-  import { create_file_accept_filter } from './file-drop'
+  import { file_drop } from './attachments/file-drop.ts'
+  import { create_file_accept_filter } from './file-drop.ts'
   import TaskStatus from './TaskStatus.svelte'
-  import { FILE_INPUT_LABELS, merge_defaults, type FileInputLabels } from './labels'
+  import { FILE_INPUT_LABELS, merge_defaults, type FileInputLabels } from './labels.ts'
 
   let {
     files = $bindable([]),
@@ -104,8 +104,7 @@
     disabled,
     on_files: receive,
     on_error: (cause) => (error = String(cause)),
-  })}
->
+  })}>
   <label>
     {msg.choose}<input
       type="file"
@@ -116,8 +115,7 @@
         const incoming = Array.from(event.currentTarget.files ?? [])
         event.currentTarget.value = ``
         if (incoming.length) void receive(incoming)
-      }}
-    />
+      }} />
   </label>
   {#if children}{@render children(files)}
   {:else if files.length}
@@ -133,8 +131,7 @@
               files = files.filter((_file, file_idx) => file_idx !== idx)
               if (!files.length) cancel()
               on_remove?.(file)
-            }}
-          >
+            }}>
             {msg.remove}
           </button>
         </li>
@@ -151,8 +148,7 @@
       label={error || msg.processing}
       on_cancel={cancel}
       on_retry={() => receive(files)}
-      labels={msg}
-    />{/if}
+      labels={msg} />{/if}
 </div>
 
 <style>

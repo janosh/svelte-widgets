@@ -22,8 +22,7 @@
         data-testid="action-snippet"
         data-state={state}
         data-disabled={disabled}
-        data-result={typeof result === `string` ? result : ``}
-      >
+        data-result={typeof result === `string` ? result : ``}>
         {state}
       </span>
     {/snippet}
@@ -69,8 +68,7 @@
         data-testid="prevnext-child"
         data-kind={kind}
         data-index={index}
-        data-total={total}
-      >
+        data-total={total}>
         {item.href}
       </span>
     {/snippet}

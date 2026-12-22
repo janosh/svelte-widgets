@@ -21,16 +21,23 @@ const COMPONENT_SUBPATHS = new Set([
 // relative imports, re-exports and dynamic imports, with or without bindings
 const IMPORT_RE = /(?:from|import)\s*\(?\s*['"](?<spec>\.{1,2}\/[^'"]+)['"]/gu
 
-const resolve_source = (from_dir: string, spec: string): string => {
-  const base = resolve(from_dir, spec.replace(/\.js$/u, ``))
-  const candidates = [base, `${base}.ts`, `${base}.svelte.ts`, `${base}/index.ts`]
-  // a directory import names its index.ts, never the directory itself
-  const found = candidates.find((path) =>
-    statSync(path, { throwIfNoEntry: false })?.isFile(),
-  )
-  if (!found) throw new Error(`Unresolved import ${spec} from ${from_dir}`)
-  return found
-}
+const is_file = (path: string): boolean =>
+  statSync(path, { throwIfNoEntry: false })?.isFile() ?? false
+
+// svelte-package only swaps .ts for .js, and Node resolves no extensions or directories
+test(`relative imports in src/lib name their file`, () => {
+  const lib = resolve(root, `src/lib`)
+  const unresolved = readdirSync(lib, { recursive: true, encoding: `utf8` })
+    .filter((path) => /\.(?:ts|svelte)$/u.test(path))
+    .flatMap((path) => {
+      const file = resolve(lib, path)
+      return [...readFileSync(file, `utf8`).matchAll(IMPORT_RE)]
+        .map(({ groups }) => groups?.spec.replace(/\?.*$/u, ``) ?? ``)
+        .filter((spec) => !is_file(resolve(dirname(file), spec)))
+        .map((spec) => `${path}: ${spec}`)
+    })
+  expect(unresolved).toEqual([])
+})
 
 // every source file reachable from entry through relative imports
 const reachable = (entry: string): Set<string> => {
@@ -41,7 +48,7 @@ const reachable = (entry: string): Set<string> => {
     seen.add(path)
     if (path.endsWith(`.svelte`) || !/\.(?:ts|js)$/u.test(path)) continue
     for (const { groups } of readFileSync(path, `utf8`).matchAll(IMPORT_RE)) {
-      if (groups?.spec) queue.push(resolve_source(dirname(path), groups.spec))
+      if (groups?.spec) queue.push(resolve(dirname(path), groups.spec))
     }
   }
   return seen
@@ -51,7 +58,7 @@ const pure_subpaths = Object.entries(pkg_exports).flatMap(([subpath, target]) =>
   if (target === null) return [] // blocked internal subpath
   const dist = `default` in target ? target.default : target.types
   if (COMPONENT_SUBPATHS.has(subpath) || !dist.endsWith(`.js`)) return []
-  const source = dist.replace(`./dist/`, `src/lib/`).replace(/\.js$/u, `.ts`)
+  const source = dist.replace(`./dist/src/`, `src/lib/`).replace(/\.js$/u, `.ts`)
   return [[subpath, resolve(root, source)]]
 })
 
@@ -87,7 +94,10 @@ const resolve_export = (subpath: string): string | null => {
   if (target === null || !(`default` in target)) return null
   const [prefix, suffix] = key.split(`*`)
   const match = suffix === undefined ? `` : subpath.slice(prefix.length, -suffix.length)
-  return resolve(root, target.default.replace(`*`, match).replace(`./dist/`, `src/lib/`))
+  return resolve(
+    root,
+    target.default.replace(`*`, match).replace(`./dist/src/`, `src/lib/`),
+  )
 }
 
 // `export { default as X } from './dir/X.svelte'` in each barrel a component subpath exports

@@ -1,5 +1,5 @@
 <script lang="ts" module>
-  import { format_locale } from './format'
+  import { format_locale } from './format.ts'
 
   // Tiles and changes: 4 significant digits (integers in full), scientific `1e6` from 1e6
   // and below 1e-3, en-US grouping, `n/a` for NaN and ±Infinity
@@ -23,7 +23,7 @@
 
 <script lang="ts">
   import type { HTMLAttributes } from 'svelte/elements'
-  import type { StatItem } from './types'
+  import type { StatItem } from './types.ts'
 
   let {
     items,
@@ -51,8 +51,7 @@
         <span
           class={[`stat-delta`, dir, dir && delta_tone]}
           role="img"
-          aria-label={dir ? `change ${dir} ${shown}` : `change unavailable`}
-        >
+          aria-label={dir ? `change ${dir} ${shown}` : `change unavailable`}>
           {dir ? `${glyph} ${shown}` : `n/a`}
         </span>
       {/if}

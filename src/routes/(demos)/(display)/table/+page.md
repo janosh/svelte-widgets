@@ -89,8 +89,7 @@ Number formatting, HTML rendering and cell colors are hooks: `format_number`, `r
   show_controls="always"
   keyboard_cells
   summary={[`mean`, `max`]}
-  export_filename="elements"
-/>
+  export_filename="elements" />
 ```
 
 ### Angled header labels
@@ -309,8 +308,7 @@ The same interactions as above with your own markup: Shift/Cmd/Ctrl-drag adds ce
               ? sort.dir === 1
                 ? `ascending`
                 : `descending`
-              : `none`}
-          >
+              : `none`}>
             <button type="button" class="sort" onclick={() => toggle_sort(col.id)}>
               {col.label}{sort.key === col.id ? (sort.dir === 1 ? ` ↑` : ` ↓`) : ``}
             </button>
@@ -322,8 +320,7 @@ The same interactions as above with your own markup: Shift/Cmd/Ctrl-drag adds ce
               bind:open={
                 () => open_filter === col.id,
                 (open) => (open_filter = open ? col.id : null)
-              }
-            />
+              } />
           </th>
         {/each}
       </tr>
@@ -332,16 +329,14 @@ The same interactions as above with your own markup: Shift/Cmd/Ctrl-drag adds ce
       {@attach cell_range_select(selection, {
         cell_text: (row, col) =>
           shown[row] && visible[col] ? cell_text(shown[row], visible[col]) : undefined,
-      })}
-    >
+      })}>
       {#each shown as row, row_idx (row.symbol)}
         <tr>
           {#each visible as col, col_idx (col.id)}
             <td
               data-row={row_idx}
               data-col={col_idx}
-              class={{ numeric: col.numeric, selected: selection.has(row_idx, col_idx) }}
-            >
+              class={{ numeric: col.numeric, selected: selection.has(row_idx, col_idx) }}>
               {row[col.id] ?? `–`}
             </td>
           {/each}

@@ -1,8 +1,8 @@
 // Defaults for the table components' `labels` overrides, merged with `merge_defaults`
 
-import { plural } from '../internal/plural'
-import type { ExportPanelLabels } from '../labels'
-import type { DateTimeFormatMode, SummaryStat, TimeUnit } from './data-table'
+import { plural } from '../internal/plural.ts'
+import type { ExportPanelLabels } from '../labels.ts'
+import type { DateTimeFormatMode, SummaryStat, TimeUnit } from './data-table.ts'
 
 export const COLUMN_PICKER_LABELS = {
   // text of the default trigger, and its aria-label when a `trigger` snippet replaces it

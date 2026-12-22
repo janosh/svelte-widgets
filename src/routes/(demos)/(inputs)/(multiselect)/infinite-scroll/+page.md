@@ -172,8 +172,7 @@ Pass an object with `fetch` and config for finer control:
 
 <MultiSelect
   load_options={{ fetch: load_options, debounce_ms: 500, batch_size: 20 }}
-  placeholder="Custom config (500ms debounce, 20 items per batch)"
-/>
+  placeholder="Custom config (500ms debounce, 20 items per batch)" />
 ```
 
 ### Object Options with Custom Display
@@ -259,8 +258,7 @@ By default, options load when the dropdown opens. Set `on_open: false` to disabl
 <MultiSelect
   load_options={{ fetch: load_options, on_open: false }}
   bind:value={selected}
-  placeholder="Type to search (won't load on open)..."
-/>
+  placeholder="Type to search (won't load on open)..." />
 
 <p>Selected: {selected.join(`, `) || `none`}</p>
 ```

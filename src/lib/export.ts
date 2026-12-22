@@ -4,11 +4,11 @@
 // (see figure_sources), the data as given, then the component's own sections (structure
 // files, 3D models). Callers pick formats with `export_formats` and may take over saving
 // with `on_export`.
-import { get_bg_color } from './attachments/index'
-import type { DownloadData, ExportSink, FileExportContext } from './browser/index'
-import { can_encode, DEFAULT_PNG_DPI, export_figure } from './figure-export'
-import { EXPORT_PANEL_LABELS, merge_defaults, type ExportPanelLabels } from './labels'
-import { html_to_text } from './utils'
+import { get_bg_color } from './attachments/index.ts'
+import type { DownloadData, ExportSink, FileExportContext } from './browser/index.ts'
+import { can_encode, DEFAULT_PNG_DPI, export_figure } from './figure-export.ts'
+import { EXPORT_PANEL_LABELS, merge_defaults, type ExportPanelLabels } from './labels.ts'
+import { html_to_text } from './utils.ts'
 
 // An export pane's image settings
 export interface ImageOptions {

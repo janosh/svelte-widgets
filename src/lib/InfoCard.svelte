@@ -4,9 +4,9 @@
   Numbers (and number arrays) go through `format`, a row's own `format` winning. -->
 <script lang="ts">
   import type { HTMLAttributes } from 'svelte/elements'
-  import { format_num } from './format'
-  import type { InfoCardItem } from './types'
-  import { html_to_text } from './utils'
+  import { format_num } from './format.ts'
+  import type { InfoCardItem } from './types.ts'
+  import { html_to_text } from './utils.ts'
 
   let {
     items = [],

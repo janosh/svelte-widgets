@@ -51,7 +51,7 @@ import {
 } from 'tsrs/sync'
 import type { Plugin } from 'vite'
 import { component_css_vars, root_css_vars } from './css-vars.ts'
-import type { ComponentDoc, PropDoc } from './types'
+import type { ComponentDoc, PropDoc } from './types.ts'
 
 // Each component's merged <script> blocks become a virtual `X.svelte.ts` next to it, which TS
 // resolves `./X.svelte` and `#lib/.../X.svelte` imports to (it tries appending `.ts`)

@@ -42,7 +42,6 @@ test.beforeEach(async ({ page }) => {
   )
 })
 
-// eslint-disable-next-line vitest/prefer-each -- Playwright does not provide test.each.
 for (const width of [390, 1440]) {
   test(`figure navigation uses definition order and native history at width ${width}`, async ({
     page,
@@ -51,7 +50,10 @@ for (const width of [390, 1440]) {
     const second_equation = page.locator(`[id="eq:hooke"]`)
     // Kit 3 keeps its history index under history.state['sveltekit:metadata']
     const history_index = () =>
-      page.evaluate(() => history.state?.[`sveltekit:metadata`]?.historyIndex)
+      page.evaluate(() => {
+        const state = history.state as Record<string, { historyIndex: number }> | null
+        return state?.[`sveltekit:metadata`]?.historyIndex ?? NaN // keeps polls retrying
+      })
     await page.setViewportSize({ width, height: 900 })
     await page.emulateMedia({ colorScheme: `dark` })
     await goto(page, `/authoring#fig%3Aparticles`)
@@ -300,9 +302,10 @@ test(`checked-example scenarios and editable syntax checks expose actual failure
   const scenario = lab.locator(`pre[aria-label="Scenario source"]`)
   const copy_button = scenario.locator(`[data-sms-copy]`)
   await expect(copy_button).toBeVisible()
-  const { width, height } = await copy_button.evaluate((node) =>
-    node.getBoundingClientRect().toJSON(),
-  )
+  const { width, height } = await copy_button.evaluate((node) => {
+    const box = node.getBoundingClientRect()
+    return { width: box.width, height: box.height }
+  })
   expect(width).toBe(height)
   await expect(scenario.locator(`.pl-k`).first()).toHaveText(`const`)
   await expect(scenario).toContainText(`const count: number = 1`)

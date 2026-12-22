@@ -148,8 +148,7 @@
     queueMicrotask(() => (page_search_query = query))
   }}
   strip_html_suffix
-  {pagefind_path}
-/>
+  {pagefind_path} />
 
 <GitHubCorner href={repository} />
 
@@ -164,8 +163,7 @@
       duration_ms: 8000,
     })}
     {@attach link_source_mentions}
-    {@attach collect_references}
-  >
+    {@attach collect_references}>
     {@render children?.()}
   </div>
 
@@ -182,8 +180,7 @@
             type="button"
             aria-expanded={reference_open[kind]}
             aria-controls={`${reference_nav_id}-${kind}`}
-            onclick={() => (reference_open[kind] = !reference_open[kind])}
-          >
+            onclick={() => (reference_open[kind] = !reference_open[kind])}>
             <span aria-hidden="true">{reference_open[kind] ? `▾` : `▸`}</span>
             {title}
           </button>
@@ -194,8 +191,7 @@
                   <li>
                     <a
                       href={fragment_href(id)}
-                      onclick={(event) => jump_to_reference(event, target)}
-                    >
+                      onclick={(event) => jump_to_reference(event, target)}>
                       {label}
                     </a>
                   </li>
@@ -217,15 +213,13 @@
       breakpoint={1100}
       min_items={5}
       bind:open={toc_open}
-      footer={reference_links.length ? reference_navigation : undefined}
-    />
+      footer={reference_links.length ? reference_navigation : undefined} />
   {/key}
 </div>
 
 <Footer
   class="site-footer"
-  links={[{ href: edit_href, label: `Edit this page`, icon: Edit }]}
->
+  links={[{ href: edit_href, label: `Edit this page`, icon: Edit }]}>
   <small title="For keyboard-only site navigation">
     <kbd>cmd+k</kbd> to open site search.
   </small>

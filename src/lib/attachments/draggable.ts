@@ -1,12 +1,12 @@
 import type { Attachment } from 'svelte/attachments'
-import { clamp } from '../utils'
-import type { AnchorRect } from './float'
+import { clamp } from '../utils.ts'
+import type { AnchorRect } from './float.ts'
 import {
   claimed_pointer_events,
   css_px,
   follow_pointer,
   is_primary_press,
-} from './shared'
+} from './shared.ts'
 
 export interface DraggableOptions {
   handle_selector?: string

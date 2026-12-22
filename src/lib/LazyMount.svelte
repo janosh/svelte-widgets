@@ -4,7 +4,7 @@
   // loaded data survive, and renders only the placeholder during SSR.
   import type { Component, Snippet } from 'svelte'
   import type { HTMLAttributes } from 'svelte/elements'
-  import { in_view } from './attachments/index'
+  import { in_view } from './attachments/index.ts'
 
   let {
     load,
@@ -75,8 +75,7 @@
   class={[`lazy-mount`, rest.class]}
   style:min-height={laid_out ? undefined : height}
   {@attach observe}
-  {@attach hold_height}
->
+  {@attach hold_height}>
   {#if pending && props}
     {#await pending}
       <p role="status" data-lazy-placeholder>Loading {label}…</p>

@@ -3,24 +3,24 @@
   import { untrack } from 'svelte'
   import type { SVGAttributes, SvelteHTMLElements } from 'svelte/elements'
   import { blur, type BlurParams } from 'svelte/transition'
-  import type { CollapseMode, TocCloseVia, TocHeadingData, TocOpenVia } from './types'
+  import type { CollapseMode, TocCloseVia, TocHeadingData, TocOpenVia } from './types.ts'
   import { create_key_selector } from './internal/key-selector.svelte.ts'
-  import { flash_toc_target, get_heading_visibility } from './toc-utils'
+  import { flash_toc_target, get_heading_visibility } from './toc-utils.ts'
   import {
     is_editable_event_target,
     is_modified_click,
     is_modifier_chord,
-  } from './shortcuts'
+  } from './shortcuts.ts'
   import {
     deep_active_element,
     escape_layer,
     focus_within,
     is_composing,
     override_style,
-  } from './attachments/shared'
-  import { fragment_href } from './heading-anchors'
+  } from './attachments/shared.ts'
+  import { fragment_href } from './heading-anchors.ts'
   import { track_open } from './internal/open-state.svelte.ts'
-  import { merge_defaults, TOC_LABELS, type TocLabels } from './labels'
+  import { merge_defaults, TOC_LABELS, type TocLabels } from './labels.ts'
 
   let {
     active_heading = $bindable(null),
@@ -33,7 +33,7 @@
     get_heading_data = (node: HTMLHeadingElement): TocHeadingData => ({
       id: node.id,
       level: Number(node.nodeName[1]),
-      title: node.textContent ?? ``,
+      title: node.textContent,
     }),
     headings = $bindable([]),
     heading_selector = `:is(h2, h3, h4)`,
@@ -718,8 +718,7 @@
   }}
   onscrollend={on_scrollend}
   onresize={on_resize}
-  onkeydown={on_keydown}
-/>
+  onkeydown={on_keydown} />
 
 <aside
   {...aside_props}
@@ -741,8 +740,7 @@
     // while intersecting the aside is only opacity: 0, so without inert it stays tabbable
     // even though aria-hidden tells assistive tech it is gone
     node.toggleAttribute(`inert`, is_overlapping_hide_target)
-  }}
->
+  }}>
   {#if !hydrated}
     {@html `<${style_tag}>@media (max-width: ${Number(breakpoint)}px) { [data-toc-pending="${toc_id}"] > nav { display: none } }</${style_tag}>`}
   {/if}
@@ -762,8 +760,7 @@
       type="button"
       aria-expanded={open}
       aria-controls={nav_id}
-      aria-label={open ? msg.close : msg.open}
-    >
+      aria-label={open ? msg.close : msg.open}>
       {#if open_toc_icon}{@render open_toc_icon()}{:else}
         <!-- both glyphs stay mounted and cross-fade instead of swapping in one frame -->
         {#each Object.entries(TOGGLE_ICONS) as [state, icon] (state)}
@@ -778,8 +775,7 @@
             stroke-linecap="round"
             stroke-linejoin="round"
             class={[open_button_icon_props.class, { shown: open === (state === `open`) }]}
-            aria-hidden="true"
-          >
+            aria-hidden="true">
             <path d={icon.path} />
           </svg>
         {/each}
@@ -794,8 +790,7 @@
         <h2
           data-heading-anchor="false"
           {...title_props}
-          class={[`toc-title`, `toc-exclude`, title_props.class]}
-        >
+          class={[`toc-title`, `toc-exclude`, title_props.class]}>
           {title}
         </h2>
       {/if}
@@ -824,16 +819,14 @@
             style:margin-left={`calc(${indent} * var(--toc-indent-per-level, 1em))`}
             style:font-size={`max(var(--toc-li-font-size-min, 2ex), calc(var(--toc-li-font-size-base, 3ex) - ${indent} * var(--toc-li-font-size-step, 0.1ex)))`}
             onclick={on_activate}
-            onkeydown={on_activate}
-          >
+            onkeydown={on_activate}>
             {#if toc_item}
               {@render toc_item(heading)}
             {:else}
               <a
                 href={href_for_id(heading.id)}
                 tabindex={item_tabindex}
-                aria-current={is_active ? `location` : undefined}
-              >
+                aria-current={is_active ? `location` : undefined}>
                 {heading.title}
               </a>
             {/if}

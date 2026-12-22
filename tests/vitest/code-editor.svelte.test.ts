@@ -107,6 +107,9 @@ const emit_input = (
   area.dispatchEvent(new InputEvent(`input`, { inputType: input_type, bubbles: true }))
 }
 type EditorProps = ComponentProps<typeof CodeEditor>
+type EditorCallback<Name extends `on_update` | `on_ready` | `on_save`> = NonNullable<
+  EditorProps[Name]
+>
 // Plain text mounts a fresh `demo.ts` model, which enables `//` line comments.
 const mount_editor = async (
   source: string | EditorModel = DEMO_TEXT,
@@ -383,7 +386,7 @@ test(`go-to-line uses validated gutter numbers and reveals a bounded input windo
   expect(document.activeElement).toBe(reopened_input)
 })
 test(`native input, selection, history, commands, and backend deltas share the model`, async () => {
-  const on_update = vi.fn()
+  const on_update = vi.fn<EditorCallback<`on_update`>>()
   const { instance, model, recorder, textarea } = await mount_editor(undefined, {
     on_update,
   })
@@ -458,7 +461,7 @@ test(`save preserves disk format, external transactions sync, and model replacem
     text: `\uFEFFone\r\ntwo\r\n`,
   })
   const on_save = vi
-    .fn()
+    .fn<EditorCallback<`on_save`>>()
     .mockRejectedValueOnce(new Error(`disk full`))
     .mockResolvedValue(undefined)
   const { instance, props, recorder, textarea } = await mount_editor(first, { on_save })
@@ -1281,7 +1284,7 @@ test(`save runs once per request, only when a handler, an open document and edit
 })
 
 test(`only the current model's open result and updates reach the host`, async () => {
-  const on_ready = vi.fn()
+  const on_ready = vi.fn<EditorCallback<`on_ready`>>()
   const on_error = vi.fn()
   const on_update = vi.fn()
   const on_save = vi.fn()

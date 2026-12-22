@@ -1,6 +1,6 @@
 import { tick, untrack } from 'svelte'
-import type { LoadOptions, LoadOptionsConfig, Option, OptionListProps } from '../types'
-import { make_change_detector, to_error } from '../utils'
+import type { LoadOptions, LoadOptionsConfig, Option, OptionListProps } from '../types.ts'
+import { make_change_detector, to_error } from '../utils.ts'
 
 export type LoaderInputs<T extends Option> = {
   load_options: () => LoadOptions<T> | undefined

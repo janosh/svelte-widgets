@@ -449,7 +449,8 @@ describe(`set_at_path`, () => {
   })
 
   it(`edits literal prototype keys and proxy values without cloning unrelated data`, () => {
-    const original = JSON.parse(`{"__proto__":{"value":1},"constructor":2}`)
+    const original: Record<string, unknown> & { __proto__: { value: number } } =
+      JSON.parse(`{"__proto__":{"value":1},"constructor":2}`)
     original.callback = () => 1
     original.symbol = Symbol(`untouched`)
     const result = set_at_path(new Proxy(original, {}), `["__proto__"].value`, 9)

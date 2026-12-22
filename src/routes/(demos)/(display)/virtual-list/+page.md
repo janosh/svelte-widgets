@@ -18,8 +18,7 @@ Set a viewport height and render rows through `children(item, idx)`, where `idx`
   item_size={32}
   style="height: 192px"
   tabindex="0"
-  aria-label="Ten thousand items"
->
+  aria-label="Ten thousand items">
   {#snippet children(item, idx)}
     <div style="height: 32px; display: flex; align-items: center">{idx + 1}: {item}</div>
   {/snippet}
@@ -50,13 +49,11 @@ Use stable keys when filtering or reordering items. `scroll_to_index` reveals a 
     oninput={async () => {
       await tick()
       list?.scroll_to_index(0)
-    }}
-  />
+    }} />
 </label>
 <button
   disabled={!filtered.length}
-  onclick={() => list?.scroll_to_index(filtered.length - 1)}
->
+  onclick={() => list?.scroll_to_index(filtered.length - 1)}>
   Jump to last result
 </button>
 <p>{filtered.length} results</p>
@@ -68,8 +65,7 @@ Use stable keys when filtering or reordering items. `scroll_to_index` reveals a 
     item_size={32}
     style="height: 192px"
     tabindex="0"
-    aria-label="Filtered records"
-  >
+    aria-label="Filtered records">
     {#snippet children(item)}
       <div style="height: 32px; display: flex; align-items: center">{item.name}</div>
     {/snippet}

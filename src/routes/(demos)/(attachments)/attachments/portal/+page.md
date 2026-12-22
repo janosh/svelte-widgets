@@ -11,8 +11,7 @@
 
 <div
   bind:this={target}
-  style="min-height: 3rem; padding: 0.5rem; border: 1px dashed currentColor"
->
+  style="min-height: 3rem; padding: 0.5rem; border: 1px dashed currentColor">
   Portal target:
 </div>
 <strong {@attach portal(target)}>I render inside the target.</strong>

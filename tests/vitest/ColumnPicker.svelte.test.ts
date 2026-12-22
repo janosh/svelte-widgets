@@ -6,6 +6,7 @@ import { describe, expect, test, vi } from 'vite-plus/test'
 import { click, doc_query, fire_input, raw_snippet, render } from './index'
 
 type Props = ComponentProps<typeof ColumnPicker>
+type OnToggle = NonNullable<Props[`on_toggle`]>
 
 describe(`ColumnPicker`, () => {
   const make_columns = (): TableColumn[] => [
@@ -279,7 +280,7 @@ describe(`ColumnPicker`, () => {
         { id: `first`, label: `Match first`, group: `First` },
         ...make_many_columns(17),
       ]
-      const on_toggle = vi.fn()
+      const on_toggle = vi.fn<OnToggle>()
       mount_menu(columns, { on_toggle })
       await click(`.toggle-label`)
       await search(`match`)
@@ -432,7 +433,7 @@ describe(`ColumnPicker`, () => {
       `global reset restores only changed columns and reports them: %s`,
       async (_name, columns, toggle, changed) => {
         const initial = columns.map((column) => column.visible !== false)
-        const on_toggle = vi.fn()
+        const on_toggle = vi.fn<OnToggle>()
         const calls = () =>
           on_toggle.mock.calls.map(([column, visible]) => [column.id, visible])
         mount_menu(columns, { on_toggle })

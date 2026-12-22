@@ -57,8 +57,7 @@
   code={usage}
   language="svelte"
   label="Icon usage"
-  highlight={default_highlighter.highlight}
-/>
+  highlight={default_highlighter.highlight} />
 
 <p>
   Size comes from <code>--icon-size</code>, colour from <code>currentColor</code>, so an
@@ -71,8 +70,7 @@
     type="search"
     placeholder="Filter {catalog.length} icons by name or use, e.g. Brillouin zone…"
     bind:value={query}
-    aria-label="Filter icons by name or alias"
-  />
+    aria-label="Filter icons by name or alias" />
   <label>
     size {size}px
     <input type="range" min="16" max="64" step="4" bind:value={size} />
@@ -100,8 +98,7 @@
       <button
         type="button"
         onclick={() => void copy_icon(name)}
-        title={aka ? `Copy “${name}” (also: ${aka})` : `Copy “${name}”`}
-      >
+        title={aka ? `Copy “${name}” (also: ${aka})` : `Copy “${name}”`}>
         <Icon {icon} />
         <span class="name">{copied.has(name) ? `copied!` : name}</span>
         {#if aka}<small class="aka">{aka}</small>{/if}

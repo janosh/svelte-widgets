@@ -244,14 +244,16 @@ test(`a canvas re-rendered for export lands pixel for pixel in the PNG`, async (
   expect(max_diff).toEqual({ 72: 0, 144: 0, 300: 0 })
 })
 
-// HTML redraws from its layout: a wrapped label gets a line of text per laid-out line, and
-// borders their strokes (one box where uniform, else a line per side)
-test(`HTML figures keep wrapped text on its lines and draw borders`, async ({ page }) => {
+// HTML redraws from its layout: a wrapped label gets a line of text per laid-out line, an
+// outlined one its stroke, and borders theirs (one box where uniform, else a line per side)
+test(`HTML figures keep wrapped text on its lines, its outline and borders`, async ({
+  page,
+}) => {
   await load_figure_export(
     page,
     `<body style="margin: 0"><div class="figure" style="width: 120px; font: 16px/20px monospace">
-      <p style="margin: 0; width: 60px; border: 2px solid rgb(255, 0, 0); border-radius: 6px; box-sizing: border-box">one two three</p>
-      <p style="margin: 0; height: 20px; border-bottom: 4px solid rgb(0, 0, 255)">flat</p>
+      <p style="margin: 0; width: 60px; border: 2px solid rgb(255, 0, 0); border-radius: 6px; box-sizing: border-box; -webkit-text-stroke: 3px transparent">one two three</p>
+      <p style="margin: 0; height: 20px; border-bottom: 4px solid rgb(0, 0, 255); -webkit-text-stroke: 0.25em rgb(0, 255, 0); paint-order: stroke">flat</p>
     </div></body>`,
   )
   const exported = await export_svg(page, `.figure`)
@@ -261,6 +263,10 @@ test(`HTML figures keep wrapped text on its lines and draw borders`, async ({ pa
     return {
       text: [...svg_root.querySelectorAll(`text`)].map(
         (text) => `${text.textContent} @ ${text.getAttribute(`x`)}`,
+      ),
+      outlined: [...svg_root.querySelectorAll(`text[stroke]`)].map(
+        (text) =>
+          `${text.textContent} ${attrs(text, [`stroke`, `stroke-width`, `paint-order`])}`,
       ),
       text_y: [...svg_root.querySelectorAll(`text`)].map((text) =>
         Number(text.getAttribute(`y`)),
@@ -277,6 +283,7 @@ test(`HTML figures keep wrapped text on its lines and draw borders`, async ({ pa
   expect(marks).toEqual({
     // 60px holds one 5-6 character word per 20px line, inside the 2px border
     text: [`one @ 2`, `two @ 2`, `three @ 2`, `flat @ 0`],
+    outlined: [`flat rgb(0, 255, 0) 4 stroke`],
     box: [`1 1 58 62 5 rgb(255, 0, 0) 2`],
     line: [`0 86 120 86 rgb(0, 0, 255) 4`],
   })

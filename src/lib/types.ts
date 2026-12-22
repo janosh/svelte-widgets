@@ -6,9 +6,9 @@ import type {
   HTMLAttributes,
   HTMLInputAttributes,
 } from 'svelte/elements'
-import type { DismissConfig, TooltipOptions } from './attachments/index'
-import type { IconData } from './icons/types'
-import type { MultiSelectLabels } from './labels'
+import type { DismissConfig, TooltipOptions } from './attachments/index.ts'
+import type { IconData } from './icons/types.ts'
+import type { MultiSelectLabels } from './labels.ts'
 
 export type Option = string | number | ObjectOption
 
@@ -34,16 +34,8 @@ export type AccordionItem<Value extends string = string> = TabItem<Value>
 
 // Selection controls share one binding and callback; the mode determines their shape.
 export type SelectionProps<Value = string> =
-  | {
-      mode?: `single`
-      value?: Value | null
-      on_change?: (value: Value | null) => void
-    }
-  | {
-      mode: `multiple`
-      value?: Value[]
-      on_change?: (value: Value[]) => void
-    }
+  | { mode?: `single`; value?: Value | null; on_change?: (value: Value | null) => void }
+  | { mode: `multiple`; value?: Value[]; on_change?: (value: Value[]) => void }
 
 export type ButtonGroupOption<Value extends string = string> = TabItem<Value> & {
   tooltip?: string
@@ -490,9 +482,7 @@ export type TocCloseVia = TocOpenVia | `escape` | `pointer` | `tab` | `select`
 export type TocHeadingData = { id: string; level: number; title: string }
 
 // === Footer ===
-export type FooterLink = LinkItem & {
-  icon?: IconData
-}
+export type FooterLink = LinkItem & { icon?: IconData }
 
 export type Subpage = LinkItem & { description: string; icon?: IconData }
 

@@ -1,6 +1,6 @@
 import { createContext } from 'svelte'
-import type { JsonTreeLabels } from '../labels'
-import type { GhostEntry } from './utils'
+import type { JsonTreeLabels } from '../labels.ts'
+import type { GhostEntry } from './utils.ts'
 
 // Value type classification for rendering and styling
 export type JsonValueType =
@@ -35,12 +35,7 @@ export interface JsonTreeProps {
   // Bindable set of collapsed paths for external control
   collapsed_paths?: Set<string>
   // Optional UI elements; omitted flags default to true. Basic folding stays available.
-  ui?: {
-    header?: boolean
-    path?: boolean
-    node_actions?: boolean
-    size_hints?: boolean
-  }
+  ui?: { header?: boolean; path?: boolean; node_actions?: boolean; size_hints?: boolean }
   // Show type annotations next to values (default: false)
   show_data_types?: boolean
   // Show numeric indices for array items (default: true)

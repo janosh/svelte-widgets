@@ -65,8 +65,7 @@
         value={{ name: `x`, n: 1 }}
         editable
         default_fold_level={5}
-        on_change={() => {}}
-      />
+        on_change={() => {}} />
     {/if}
   {/snippet}
 </DraggablePane>

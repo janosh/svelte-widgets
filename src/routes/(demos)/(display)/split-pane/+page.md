@@ -93,8 +93,7 @@ A resizable sidebar beside a main pane, built on SplitPane. Until the divider mo
 
 <div
   class="docked-sidebar-row"
-  style="height: 12rem; border: 1px solid #8885; border-radius: 8px; --docked-sidebar-radius: 8px"
->
+  style="height: 12rem; border: 1px solid #8885; border-radius: 8px; --docked-sidebar-radius: 8px">
   <section style="min-width: 0; overflow: auto; padding: 1rem">
     Main pane. Sidebar width: {Math.round(width)} px
   </section>

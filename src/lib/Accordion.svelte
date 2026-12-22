@@ -1,10 +1,10 @@
 <script lang="ts" generics="Value extends string = string">
   import type { Snippet } from 'svelte'
   import type { HTMLAttributes } from 'svelte/elements'
-  import type { AccordionItem, SelectionProps } from './types'
-  import { selection_values, toggle_value } from './internal/selection'
-  import { chain_handlers } from './utils'
-  import { step_focus } from './shortcuts'
+  import type { AccordionItem, SelectionProps } from './types.ts'
+  import { selection_values, toggle_value } from './internal/selection.ts'
+  import { chain_handlers } from './utils.ts'
+  import { step_focus } from './shortcuts.ts'
 
   // Headless styling hooks: .accordion, .accordion-item, .accordion-heading,
   // .accordion-trigger and .accordion-panel. Items and panels expose data-state.
@@ -63,8 +63,7 @@
 <div
   {...rest}
   class={[`accordion`, rest.class]}
-  onkeydown={chain_handlers(handle_keydown, rest.onkeydown)}
->
+  onkeydown={chain_handlers(handle_keydown, rest.onkeydown)}>
   {#each items as item (item.value)}
     {const encoded_value = $derived(encodeURIComponent(item.value))}
     {const trigger_id = $derived(`${base_id}-trigger-${encoded_value}`)}
@@ -82,8 +81,7 @@
             (open && !multiple && !collapsible) ||
             undefined}
           disabled={item.disabled}
-          onclick={() => toggle(item)}
-        >
+          onclick={() => toggle(item)}>
           {#if trigger}
             {@render trigger({ item, open })}
           {:else}
@@ -97,8 +95,7 @@
         id={panel_id}
         aria-labelledby={trigger_id}
         hidden={!open}
-        data-state={open ? `open` : `closed`}
-      >
+        data-state={open ? `open` : `closed`}>
         {@render panel?.({ item, open })}
       </div>
     </div>

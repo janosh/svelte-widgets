@@ -1,7 +1,7 @@
 // Readme links to API symbols point at the line defining them on GitHub. Lines shift with
 // every edit, so the `#L` anchors are derived from each symbol's current definition rather
 // than maintained by hand: `node scripts/readme-links.ts` rewrites them, readme.test.ts fails
-// on stale ones, and the pre-commit hook runs it with `--stage` when src/lib changes.
+// on stale ones, and the pre-commit hook runs it with `--stage` after formatting.
 import { execFileSync } from 'node:child_process'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
@@ -50,16 +50,28 @@ export const sync_readme_links = (
 if (import.meta.main) {
   const root = resolve(import.meta.dirname, `..`)
   const stage = process.argv.includes(`--stage`)
+  // vp staged passes the staged files, already formatted and with unstaged hunks hidden
+  const staged = new Set(
+    process.argv
+      .slice(2)
+      .filter((arg) => !arg.startsWith(`--`))
+      .map((arg) => resolve(arg)),
+  )
   const git = (...args: string[]) =>
     execFileSync(`git`, args, { cwd: root, encoding: `utf8` })
-  // --stage syncs what gets committed, so it reads the index instead of the working tree
+  // --stage syncs what gets committed: staged files as the hook left them, the rest from
+  // the index, since their working tree may hold unstaged edits
   const read = (file: string) =>
-    stage ? git(`show`, `:${file}`) : readFileSync(resolve(root, file), `utf8`)
+    !stage || staged.has(resolve(root, file))
+      ? readFileSync(resolve(root, file), `utf8`)
+      : git(`show`, `:${file}`)
   for (const readme of [`readme.md`, `src/lib/markdown/readme.md`]) {
     const { text, stale } = sync_readme_links(read(readme), read)
     if (!stale.length) continue
-    // staging the rewrite would also commit unstaged edits to the readme
-    if (stage && git(`diff`, `--name-only`, `--`, readme)) {
+    // staging the rewrite would also commit unstaged edits to a readme the hook didn't get
+    const unstaged =
+      !staged.has(resolve(root, readme)) && git(`diff`, `--name-only`, `--`, readme)
+    if (stage && unstaged) {
       console.error(`readme-links: stage your ${readme} edits first`)
       process.exit(1)
     }

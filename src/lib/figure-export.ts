@@ -13,9 +13,9 @@
 //   or descendant of the SVG's parent, redrawn as SVG at its on-screen position
 // - set_export_painter, set_export_renderer: canvases redraw at export resolution instead of
 //   being upscaled
-import { paint_color } from './attachments/contrast-color'
-import { blob_to_data_url } from './browser/download'
-import { clamp, hash_string, with_timeout } from './utils'
+import { paint_color } from './attachments/contrast-color.ts'
+import { blob_to_data_url } from './browser/download.ts'
+import { clamp, hash_string, with_timeout } from './utils.ts'
 
 // Default PNG resolution: exactly 2x CSS pixels
 export const DEFAULT_PNG_DPI = 144
@@ -146,9 +146,7 @@ async function set_jpeg_dpi(jpeg: Blob, dpi: number): Promise<Blob> {
   // oxfmt-ignore
   const header = Uint8Array.of(0xff, 0xe0, 0, 16, 0x4a, 0x46, 0x49, 0x46, 0, 1, 1, 1, high, low, high, low, 0, 0)
   const rest = jpeg.slice(has_jfif ? 4 + ((bytes[4] << 8) | bytes[5]) : 2)
-  return new Blob([bytes.subarray(0, 2), header, rest], {
-    type: `image/jpeg`,
-  })
+  return new Blob([bytes.subarray(0, 2), header, rest], { type: `image/jpeg` })
 }
 
 export type RasterFormat = `png` | `webp` | `jpeg`
@@ -944,6 +942,9 @@ function overlay_to_svg(
   // One <text> per laid-out line. A text node its container wrapped spans several: its words
   // are measured one by one, each starting a new line where its box sits below the last.
   const add_text = (node: Text, style: CSSStyleDeclaration, opacity: number) => {
+    const thick = px(style.getPropertyValue(`-webkit-text-stroke-width`))
+    const stroke =
+      thick > 0 ? svg_color(style.getPropertyValue(`-webkit-text-stroke-color`)) : `none`
     const range = document.createRange()
     range.selectNodeContents(node)
     const lines: { start: number; end: number; top: number }[] = []
@@ -976,6 +977,11 @@ function overlay_to_svg(
           'font-weight': style.fontWeight,
         }),
         ...(style.fontStyle !== `normal` && { 'font-style': style.fontStyle }),
+        ...(!is_no_paint(stroke) && {
+          stroke,
+          'stroke-width': thick,
+          'paint-order': style.getPropertyValue(`paint-order`),
+        }),
         ...faded(opacity),
       })
       // the DOM keeps the authored case: CSS changes it only on screen

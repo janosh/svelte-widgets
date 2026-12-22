@@ -8,8 +8,8 @@
 // else `{ name, message, stack }`; any `result`, undefined included, is then the outcome. With
 // `retained_inputs` the request names the `held` inputs, and carries `input` only the first
 // time a worker sees it.
-import { identity_token, to_error, value_key } from './utils'
-import type { WorkerError } from './worker-serve'
+import { identity_token, to_error, value_key } from './utils.ts'
+import type { WorkerError } from './worker-serve.ts'
 
 interface WorkerClientConfig<Input, Options, Result, Progress> {
   // Names the module in error messages, e.g. `MSD`
@@ -157,6 +157,14 @@ export function create_worker_client<
       on_progress?: (progress: Progress) => void
       reject: (error: Error) => void
     }>
+  }
+
+  // a message of the wire protocol above: either `progress` or both `result` and `error`
+  type WorkerReply = {
+    id: number | null
+    result: Result
+    error: WorkerError | null
+    progress: Progress
   }
 
   let worker: Worker | null = null
@@ -317,7 +325,7 @@ export function create_worker_client<
     if (worker) return worker
     const active_worker = create_worker()
     worker = active_worker
-    worker.addEventListener(`message`, ({ data }) => {
+    worker.addEventListener(`message`, ({ data }: MessageEvent<WorkerReply>) => {
       if (worker !== active_worker) return
       const { id: identifier, result, error, progress } = data
       // serve_worker's own `messageerror` reply: the request that failed to deserialize

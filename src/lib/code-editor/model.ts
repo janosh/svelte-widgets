@@ -1,4 +1,4 @@
-import { lower_bound } from '../utils'
+import { lower_bound } from '../utils.ts'
 import type {
   EditorModel,
   EditorModelInit,
@@ -8,7 +8,7 @@ import type {
   EditorUpdateSource,
   TextEdit,
   TransactOptions,
-} from './types'
+} from './types.ts'
 
 const BOM = `\uFEFF`
 const CHUNK_SIZE = 16 * 1024
@@ -170,9 +170,9 @@ const replace_rope = (
 ): RopeNode | null => {
   if (!root) return rope_from(insert)
   const path: RopeNode[] = []
-  let node: RopeNode | null = root
+  let node = root
   let start = 0
-  while (node) {
+  while (true) {
     path.push(node)
     const { text } = node
     const text_from = start + rope_length(node.left)

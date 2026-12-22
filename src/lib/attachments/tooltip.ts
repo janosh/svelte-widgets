@@ -1,9 +1,9 @@
 import type { Attachment } from 'svelte/attachments'
-import type { Placement, PositionOptions, PositionResult } from '../position'
-import { clamp } from '../utils'
-import { compute_position } from '../position'
-import { apply_position, auto_update_position } from './float'
-import { css_px, escape_layer, fallback_name, shrink_to_text } from './shared'
+import type { Placement, PositionOptions, PositionResult } from '../position.ts'
+import { clamp } from '../utils.ts'
+import { compute_position } from '../position.ts'
+import { apply_position, auto_update_position } from './float.ts'
+import { css_px, escape_layer, fallback_name, shrink_to_text } from './shared.ts'
 
 export type TooltipTrigger = `hover-focus` | `hover` | `focus`
 export type TooltipWrap = `balance` | `normal` | `nowrap`
@@ -120,8 +120,7 @@ const repeats_visible_text = (trigger: HTMLElement, content: string): boolean =>
 // aria-label names a control for assistive tech. As tooltip text it only helps an icon-only
 // trigger: one showing its own text, or a checkbox/radio beside its label, already says it
 const aria_label_tooltip = (trigger: HTMLElement): string | null =>
-  trigger.textContent?.trim() ||
-  trigger.matches(`input:is([type=checkbox], [type=radio])`)
+  trigger.textContent.trim() || trigger.matches(`input:is([type=checkbox], [type=radio])`)
     ? null
     : trigger.getAttribute(`aria-label`)
 

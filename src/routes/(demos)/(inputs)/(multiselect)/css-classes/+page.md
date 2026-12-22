@@ -23,8 +23,7 @@
   allow_user_options
   max_select={2}
   --sms-bg="color-mix(in srgb, cornflowerblue 15%, light-dark(white, #1a1a2e))"
-  --sms-options-bg="color-mix(in srgb, cornflowerblue 10%, light-dark(white, #1a1a2e))"
-/>
+  --sms-options-bg="color-mix(in srgb, cornflowerblue 10%, light-dark(white, #1a1a2e))" />
 <!-- max_select={2} needed for max_select_msg to show up -->
 
 <p style="margin-top: 0.5em">

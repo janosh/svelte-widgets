@@ -13,7 +13,11 @@ declare module '*?metadata' {
   export default metadata
 }
 
-declare module '*.md'
+declare module '*.md' {
+  import type { Component } from 'svelte'
+  const component: Component
+  export default component
+}
 declare module '*package.json'
 
 declare module '*.yaml' {

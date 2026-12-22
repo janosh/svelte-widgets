@@ -2,11 +2,11 @@
   import { untrack } from 'svelte'
   import type { HTMLDialogAttributes } from 'svelte/elements'
   import { fade } from 'svelte/transition'
-  import { is_active_element } from './attachments/shared'
-  import { show_modal, track_backdrop_dismiss } from './dialog'
+  import { is_active_element } from './attachments/shared.ts'
+  import { show_modal, track_backdrop_dismiss } from './dialog.ts'
   import OptionList from './internal/OptionList.svelte'
-  import { create_recent_list } from './browser/index'
-  import { validate_cmd_actions } from './internal/command'
+  import { create_recent_list } from './browser/index.ts'
+  import { validate_cmd_actions } from './internal/command.ts'
   import { track_open } from './internal/open-state.svelte.ts'
   import type {
     CmdAction,
@@ -16,12 +16,16 @@
     CommandMenuOpenVia,
     LoadOptionsParams,
     OptionListProps,
-  } from './types'
-  import type { Hotkey } from './shortcuts'
-  import { create_cmd_action_filter, format_cmd_metadata } from './match'
-  import { COMMAND_MENU_LABELS, merge_defaults, type CommandMenuLabels } from './labels'
-  import { chain_handlers, clamp_integer, get_label } from './utils'
-  import { format_shortcut, run_hotkeys } from './shortcuts'
+  } from './types.ts'
+  import type { Hotkey } from './shortcuts.ts'
+  import { create_cmd_action_filter, format_cmd_metadata } from './match.ts'
+  import {
+    COMMAND_MENU_LABELS,
+    merge_defaults,
+    type CommandMenuLabels,
+  } from './labels.ts'
+  import { chain_handlers, clamp_integer, get_label } from './utils.ts'
+  import { format_shortcut, run_hotkeys } from './shortcuts.ts'
 
   type DialogEvent = Parameters<NonNullable<HTMLDialogAttributes[`oncancel`]>>[0]
   type EntryArgs = Parameters<NonNullable<OptionListProps<CmdEntry<Action>>[`option`]>>[0]
@@ -419,8 +423,7 @@ caller's option snippet too -->
       backdrop.onpointercancel,
       dialog_props?.onpointercancel,
     )}
-    onclick={chain_handlers(backdrop.onclick, dialog_props?.onclick)}
-  >
+    onclick={chain_handlers(backdrop.onclick, dialog_props?.onclick)}>
     {#if page_stack.length}
       <nav aria-label={msg.pages}>
         <ol class="cmd-pages">
@@ -462,8 +465,7 @@ caller's option snippet too -->
       onkeydown={chain_handlers((event) => run_hotkeys(event, input_bindings), onkeydown)}
       option={entry_item}
       --sms-bg="var(--sms-options-bg)"
-      --sms-width="var(--cmd-width, min(38rem, 90vw))"
-    />
+      --sms-width="var(--cmd-width, min(38rem, 90vw))" />
   </dialog>
 {/if}
 

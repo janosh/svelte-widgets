@@ -13,8 +13,7 @@
     close_delay_ms: 0,
     strategy: `absolute`,
     on_close,
-  })}
->
+  })}>
   trigger
 </button>
 <button onclick={() => (content = `Two`)}>change</button>

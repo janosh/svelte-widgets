@@ -1,6 +1,11 @@
 import type { TransitionConfig } from 'svelte/transition'
-import { float } from './float'
-import { escape_layer, focus_within, is_active_element, is_primary_press } from './shared'
+import { float } from './float.ts'
+import {
+  escape_layer,
+  focus_within,
+  is_active_element,
+  is_primary_press,
+} from './shared.ts'
 
 // Each open anchored popover's silent close (hide without reporting it through on_close)
 const silent_closers = new WeakMap<Element, () => void>()

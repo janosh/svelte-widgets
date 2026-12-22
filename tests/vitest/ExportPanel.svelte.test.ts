@@ -26,6 +26,7 @@ afterEach(() => {
 })
 
 type PanelProps = Partial<ComponentProps<typeof ExportPanel>> & ExportProps
+type OnExport = NonNullable<ExportProps[`on_export`]>
 const json = () => JSON.stringify({ components: [`Al`, `Cu`] }, null, 2)
 // `wrapper` stands in for a figure's root: its SVG is what the image sources serialize,
 // beside the figure's data as JSON
@@ -101,7 +102,7 @@ test(`a raster item takes the DPI, clamped to 50-600, and names it in its title`
 })
 
 test(`SVG export hands on_export the serialized figure under the given name`, async () => {
-  const on_export = vi.fn()
+  const on_export = vi.fn<OnExport>()
   mount_panel({ wrapper: wrapper_div, on_export })
   await click(download_button(`SVG`))
   await next_task()
@@ -122,17 +123,14 @@ test.each([
 ])(
   `an item of format %s hands on_export %j and saves %s files`,
   async (format, names, saved) => {
-    const on_export = vi.fn()
+    const on_export = vi.fn<OnExport>()
     const on_download: ExportItem[`on_download`] = async ({ filename, open }) => {
       for (const ext of [`obj`, `mtl`]) {
         const write = await open(`${filename}.${ext}`, `text/plain`)
         await write(ext)
       }
     }
-    mount_items([{ label: `OBJ`, format, on_download }], {
-      filename: `part`,
-      on_export,
-    })
+    mount_items([{ label: `OBJ`, format, on_download }], { filename: `part`, on_export })
     await click(download_button(`OBJ`))
     await next_task()
     expect(
@@ -263,8 +261,11 @@ test.each(Object.keys(EXPORT_PANEL_LABELS) as (keyof ExportPanelLabels)[])(
       { ...image, tooltip: `tip`, items: [{ ...png, hint: `hint` }, ...formats] },
       ...rest,
     ]
-    const names = { filename_empty: ` `, filename_separator: `a/b` }
-    const state = new FileExportState(() => Reflect.get(names, key) ?? `figure`)
+    const names: Partial<Record<keyof ExportPanelLabels, string>> = {
+      filename_empty: ` `,
+      filename_separator: `a/b`,
+    }
+    const state = new FileExportState(() => names[key] ?? `figure`)
     render(ExportPanel, { sections, labels, state })
     if (key === `section_details` || key === `format_details`)
       for (const trigger of document.querySelectorAll(`[aria-haspopup]`))

@@ -1,5 +1,5 @@
 <script lang="ts" module>
-  import type { ComponentDoc, ComponentDocLoaders, PropDoc } from './prop-docs/types'
+  import type { ComponentDoc, ComponentDocLoaders, PropDoc } from './prop-docs/types.ts'
 
   type Loader = ComponentDocLoaders[string]
 
@@ -100,8 +100,7 @@
                       class={[`long-type`, { expanded: expanded[key] }]}
                       aria-expanded={Boolean(expanded[key])}
                       title={expanded[key] ? `Collapse type` : `Show full type`}
-                      onclick={() => (expanded[key] = !expanded[key])}
-                    >
+                      onclick={() => (expanded[key] = !expanded[key])}>
                       <code>{type}</code>
                     </button>
                   {:else if type}<code>{type}</code>{/if}

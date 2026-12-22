@@ -328,8 +328,7 @@ export function scientific_references(
       if (resolved.kind === `citation`) {
         const citation = options.bibliography?.[resolved.key]
         const url = citation && citation_url(citation)
-        if (url)
-          manifest.links.push({ url, text: citation?.title ?? resolved.key, range })
+        if (url) manifest.links.push({ url, text: citation.title, range })
       }
     }
     const bibliography_source = bibliography_token ?? cited[0]?.token

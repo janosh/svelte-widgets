@@ -42,8 +42,7 @@
       <select
         aria-label="MultiSelect guide"
         value={current}
-        onchange={(event) => goto(resolve_path(event.currentTarget.value))}
-      >
+        onchange={(event) => goto(resolve_path(event.currentTarget.value))}>
         {#each multiselect_pages as route (route)}
           <option value={route}>
             {route === `/multiselect` ? `MultiSelect overview` : demo_title(route)}

@@ -37,8 +37,7 @@
   bind:value={selected}
   {keep_selected_in_dropdown}
   placeholder="Choose languages..."
-  close_dropdown_on_select={false}
-/>
+  close_dropdown_on_select={false} />
 
 <style>
   label {

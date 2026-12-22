@@ -12,7 +12,7 @@ type Signal = { subscribe: () => void; notify?: () => void }
 export const create_key_selector = <Key>(get_current: () => Key | ReadonlySet<Key>) => {
   const signals = new Map<Key, Signal>()
   const as_set = (current: Key | ReadonlySet<Key>) =>
-    new Set(current instanceof Set ? current : [current]) // copied: sets mutate in place
+    new Set<Key>(current instanceof Set ? current : [current as Key]) // copied: sets mutate in place
   let previous = new Set<Key>()
   let read_early = new Set<Key>() // answered ahead of the effect, maybe since reverted
   $effect.pre(() => {

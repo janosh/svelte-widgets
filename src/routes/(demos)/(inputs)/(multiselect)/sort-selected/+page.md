@@ -45,14 +45,12 @@ selected = {selected.map((itm, idx) => `${idx + 1}. ${itm.label}`).join(`, `) ||
   placeholder="Default sorting by label"
   sort_selected
   bind:value={selected}
-  style="margin-bottom: 1em"
-/>
+  style="margin-bottom: 1em" />
 
 <MultiSelect
   options={frontend_libs}
   placeholder="Custom sorting by language, then label"
-  sort_selected={sort_by_lang}
-/>
+  sort_selected={sort_by_lang} />
 ```
 
 ```ts

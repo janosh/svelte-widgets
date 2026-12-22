@@ -4,7 +4,7 @@
 import { untrack } from 'svelte'
 import type { Attachment } from 'svelte/attachments'
 import { prefersReducedMotion } from 'svelte/motion'
-import { in_view } from './attachments/in-view'
+import { in_view } from './attachments/in-view.ts'
 
 // Animation length honoring the OS "reduce motion" setting: 0 (snap) while it is on. Reactive
 // when read in an effect or template, so flipping the setting applies without a reload.

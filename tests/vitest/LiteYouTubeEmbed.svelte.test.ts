@@ -6,9 +6,7 @@ import { click, doc_query, render } from './index'
 // happy-dom navigates an iframe's src for real, so intercept every request locally
 // instead of hitting youtube.com, recording what was asked for
 const { settings } = (
-  globalThis as unknown as {
-    happyDOM: { settings: { fetch: Record<string, unknown> } }
-  }
+  globalThis as unknown as { happyDOM: { settings: { fetch: Record<string, unknown> } } }
 ).happyDOM
 const fetched: string[] = []
 const original_interceptor = settings.fetch.interceptor

@@ -22,8 +22,7 @@
         data-selected={selected}
         data-active={active}
         data-disabled={disabled}
-        data-idx={idx}
-      >
+        data-idx={idx}>
         {option}
       </span>
     {/snippet}
@@ -37,8 +36,7 @@
       <span
         class="remove-snippet"
         data-option={option}
-        data-is-remove-all={is_remove_all}
-      >
+        data-is-remove-all={is_remove_all}>
         ✕
       </span>
     {/snippet}
@@ -55,8 +53,7 @@
       <span
         class="user-msg-snippet"
         data-search-text={search_text}
-        data-msg-type={msg_type}
-      >
+        data-msg-type={msg_type}>
         {msg}
       </span>
     {/snippet}
@@ -71,8 +68,7 @@
         class="group-header-snippet"
         data-group={group}
         data-count={options.length}
-        data-collapsed={collapsed}
-      >
+        data-collapsed={collapsed}>
         {group}
       </span>
     {/snippet}

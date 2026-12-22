@@ -37,8 +37,7 @@ Use `flip={false}` to keep a popover on its requested side or `flip={['top', 'bo
     <Popover
       placement="right"
       aria-label="Nested popover"
-      on_close={({ via }) => (nested_close = via)}
-    >
+      on_close={({ via }) => (nested_close = via)}>
       {#snippet trigger(props)}
         <button {...props}>Open nested popover</button>
       {/snippet}
@@ -105,8 +104,7 @@ Render a `trigger` snippet for a button-anchored dropdown, or pass a region as c
 
 <ActionMenu {actions}>
   <div
-    style="box-sizing: border-box; width: 100%; margin-inline: auto; border: 1px solid gray; border-radius: 5pt; box-shadow: 0 3px 12px rgba(0, 0, 0, 0.3); display: grid; place-items: center; height: 8em"
-  >
+    style="box-sizing: border-box; width: 100%; margin-inline: auto; border: 1px solid gray; border-radius: 5pt; box-shadow: 0 3px 12px rgba(0, 0, 0, 0.3); display: grid; place-items: center; height: 8em">
     Right-click me
   </div>
 </ActionMenu>

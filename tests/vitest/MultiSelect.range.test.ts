@@ -26,7 +26,7 @@ const same_options = [
 ]
 
 const mount_range = (props: MultiSelectProps) => {
-  const on_range_select = vi.fn()
+  const on_range_select = vi.fn<NonNullable<MultiSelectProps[`on_range_select`]>>()
   mount_multiselect({ range_select: true, ...props, on_range_select })
   return on_range_select
 }
@@ -205,7 +205,7 @@ test(`Shift-click is an ordinary click while range_select is off`, async () => {
 })
 
 test(`range selection skips disabled rows and obeys max_select`, async () => {
-  const on_max_reached = vi.fn()
+  const on_max_reached = vi.fn<NonNullable<MultiSelectProps[`on_max_reached`]>>()
   const animate = vi.spyOn(HTMLElement.prototype, `animate`)
   const options = [
     { label: `Alpha` },

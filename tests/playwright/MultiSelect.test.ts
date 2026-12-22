@@ -272,7 +272,6 @@ test(`virtual_list keeps the active option in view and re-windows the 2000-optio
 
 // `auto` placement flips the dropdown above the input when it would overflow the viewport
 // bottom. In the /portal modal's short viewport, the lower (octicons) input has more space above.
-// oxlint-disable-next-line vitest/prefer-each -- Playwright test has no each API
 for (const [height, placeholder, placement] of [
   [500, `Choose octicons...`, `top`],
   [900, `Choose languages...`, `bottom`],

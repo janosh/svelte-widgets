@@ -3,7 +3,7 @@
   import type { HTMLAttributes } from 'svelte/elements'
   import Progress from './Progress.svelte'
   import Spinner from './Spinner.svelte'
-  import { TASK_STATUS_LABELS, merge_defaults, type TaskStatusLabels } from './labels'
+  import { TASK_STATUS_LABELS, merge_defaults, type TaskStatusLabels } from './labels.ts'
 
   let {
     state = `running`,
@@ -53,8 +53,7 @@
   {...rest}
   class={[`task-status`, rest.class, { overlay }]}
   data-state={state}
-  data-export-exclude
->
+  data-export-exclude>
   <!-- Both regions stay mounted while this does, as in StatusMessage: a live region inserted
   together with its content is announced by only some screen readers, so keep TaskStatus
   mounted across a task's states rather than inside {#if loading}. Errors interrupt. -->

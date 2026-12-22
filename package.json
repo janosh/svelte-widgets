@@ -23,17 +23,17 @@
   "author": "Janosh Riebesell <janosh.riebesell@gmail.com>",
   "repository": "https://github.com/janosh/svelte-widgets",
   "files": [
-    "dist"
+    "dist",
+    "!dist/**/readme.md"
   ],
   "type": "module",
   "sideEffects": [
-    "./dist/code-editor/editor.css",
-    "./dist/heading-anchors.css",
-    "./dist/markdown.css",
-    "./dist/highlight/theme.css"
+    "./dist/src/code-editor/editor.css",
+    "./dist/src/heading-anchors.css",
+    "./dist/src/markdown.css",
+    "./dist/src/highlight/theme.css"
   ],
-  "types": "./dist/index.d.ts",
-  "svelte": "./dist/index.js",
+  "types": "./dist/types/index.d.ts",
   "imports": {
     "#lib": "./src/lib/index.ts",
     "#lib/*": "./src/lib/*",
@@ -43,252 +43,252 @@
   },
   "exports": {
     "./CodeEditor.svelte": {
-      "types": "./dist/code-editor/CodeEditor.svelte.d.ts",
-      "svelte": "./dist/code-editor/CodeEditor.svelte",
-      "default": "./dist/code-editor/CodeEditor.svelte"
+      "types": "./dist/types/code-editor/CodeEditor.d.svelte.ts",
+      "svelte": "./dist/src/code-editor/CodeEditor.svelte",
+      "default": "./dist/src/code-editor/CodeEditor.svelte"
     },
     "./DiffView.svelte": {
-      "types": "./dist/code-editor/DiffView.svelte.d.ts",
-      "svelte": "./dist/code-editor/DiffView.svelte",
-      "default": "./dist/code-editor/DiffView.svelte"
+      "types": "./dist/types/code-editor/DiffView.d.svelte.ts",
+      "svelte": "./dist/src/code-editor/DiffView.svelte",
+      "default": "./dist/src/code-editor/DiffView.svelte"
     },
     "./ColumnFilter.svelte": {
-      "types": "./dist/table/ColumnFilter.svelte.d.ts",
-      "svelte": "./dist/table/ColumnFilter.svelte",
-      "default": "./dist/table/ColumnFilter.svelte"
+      "types": "./dist/types/table/ColumnFilter.d.svelte.ts",
+      "svelte": "./dist/src/table/ColumnFilter.svelte",
+      "default": "./dist/src/table/ColumnFilter.svelte"
     },
     "./ColumnPicker.svelte": {
-      "types": "./dist/table/ColumnPicker.svelte.d.ts",
-      "svelte": "./dist/table/ColumnPicker.svelte",
-      "default": "./dist/table/ColumnPicker.svelte"
+      "types": "./dist/types/table/ColumnPicker.d.svelte.ts",
+      "svelte": "./dist/src/table/ColumnPicker.svelte",
+      "default": "./dist/src/table/ColumnPicker.svelte"
     },
     "./DataTable.svelte": {
-      "types": "./dist/table/DataTable.svelte.d.ts",
-      "svelte": "./dist/table/DataTable.svelte",
-      "default": "./dist/table/DataTable.svelte"
+      "types": "./dist/types/table/DataTable.d.svelte.ts",
+      "svelte": "./dist/src/table/DataTable.svelte",
+      "default": "./dist/src/table/DataTable.svelte"
     },
     "./*.svelte": {
-      "types": "./dist/*.svelte.d.ts",
-      "svelte": "./dist/*.svelte",
-      "default": "./dist/*.svelte"
+      "types": "./dist/types/*.d.svelte.ts",
+      "svelte": "./dist/src/*.svelte",
+      "default": "./dist/src/*.svelte"
     },
     "./internal/*": null,
     "./code-editor/*": null,
     "./json-tree/*": null,
     "./table/*": null,
     ".": {
-      "types": "./dist/index.d.ts",
-      "svelte": "./dist/index.js",
-      "default": "./dist/index.js"
+      "types": "./dist/types/index.d.ts",
+      "svelte": "./dist/src/index.js",
+      "default": "./dist/src/index.js"
     },
     "./attachments": {
-      "types": "./dist/attachments/index.d.ts",
-      "default": "./dist/attachments/index.js"
+      "types": "./dist/types/attachments/index.d.ts",
+      "default": "./dist/src/attachments/index.js"
     },
     "./utils": {
-      "types": "./dist/utils.d.ts",
-      "default": "./dist/utils.js"
+      "types": "./dist/types/utils.d.ts",
+      "default": "./dist/src/utils.js"
     },
     "./position": {
-      "types": "./dist/position.d.ts",
-      "default": "./dist/position.js"
+      "types": "./dist/types/position.d.ts",
+      "default": "./dist/src/position.js"
     },
     "./shortcuts": {
-      "types": "./dist/shortcuts.d.ts",
-      "default": "./dist/shortcuts.js"
+      "types": "./dist/types/shortcuts.d.ts",
+      "default": "./dist/src/shortcuts.js"
     },
     "./match": {
-      "types": "./dist/match.d.ts",
-      "default": "./dist/match.js"
+      "types": "./dist/types/match.d.ts",
+      "default": "./dist/src/match.js"
     },
     "./assets": {
-      "types": "./dist/assets.d.ts",
-      "default": "./dist/assets.js"
+      "types": "./dist/types/assets.d.ts",
+      "default": "./dist/src/assets.js"
     },
     "./yaml": {
-      "types": "./dist/yaml.d.ts",
-      "default": "./dist/yaml.js"
+      "types": "./dist/types/yaml.d.ts",
+      "default": "./dist/src/yaml.js"
     },
     "./vite-config": {
-      "types": "./dist/vite-config.d.ts",
-      "default": "./dist/vite-config.js"
+      "types": "./dist/types/vite-config.d.ts",
+      "default": "./dist/src/vite-config.js"
     },
     "./icons": {
-      "types": "./dist/icons.d.ts",
-      "default": "./dist/icons.js"
+      "types": "./dist/types/icons.d.ts",
+      "default": "./dist/src/icons.js"
     },
     "./icons/builders": {
-      "types": "./dist/icons/builders.d.ts",
-      "default": "./dist/icons/builders.js"
+      "types": "./dist/types/icons/builders.d.ts",
+      "default": "./dist/src/icons/builders.js"
     },
     "./heading-anchors": {
-      "types": "./dist/heading-anchors.d.ts",
-      "default": "./dist/heading-anchors.js"
+      "types": "./dist/types/heading-anchors.d.ts",
+      "default": "./dist/src/heading-anchors.js"
     },
     "./heading-anchors.css": {
-      "default": "./dist/heading-anchors.css"
+      "default": "./dist/src/heading-anchors.css"
     },
     "./markdown.css": {
-      "default": "./dist/markdown.css"
+      "default": "./dist/src/markdown.css"
     },
     "./labels": {
-      "types": "./dist/labels.d.ts",
-      "default": "./dist/labels.js"
+      "types": "./dist/types/labels.d.ts",
+      "default": "./dist/src/labels.js"
     },
     "./highlight": {
-      "types": "./dist/highlight/index.d.ts",
-      "default": "./dist/highlight/index.js"
+      "types": "./dist/types/highlight/index.d.ts",
+      "default": "./dist/src/highlight/index.js"
     },
     "./highlight/theme.css": {
-      "default": "./dist/highlight/theme.css"
+      "default": "./dist/src/highlight/theme.css"
     },
     "./source-links": {
-      "types": "./dist/source-links/index.d.ts",
-      "default": "./dist/source-links/index.js"
+      "types": "./dist/types/source-links/index.d.ts",
+      "default": "./dist/src/source-links/index.js"
     },
     "./source-links/vite-plugin": {
-      "types": "./dist/source-links/vite-plugin.d.ts",
-      "default": "./dist/source-links/vite-plugin.js"
+      "types": "./dist/types/source-links/vite-plugin.d.ts",
+      "default": "./dist/src/source-links/vite-plugin.js"
     },
     "./source-links/virtual": {
-      "types": "./dist/source-links/virtual.d.ts"
+      "types": "./dist/types/source-links/virtual.d.ts"
     },
     "./prop-docs/vite-plugin": {
-      "types": "./dist/prop-docs/vite-plugin.d.ts",
-      "default": "./dist/prop-docs/vite-plugin.js"
+      "types": "./dist/types/prop-docs/vite-plugin.d.ts",
+      "default": "./dist/src/prop-docs/vite-plugin.js"
     },
     "./prop-docs/virtual": {
-      "types": "./dist/prop-docs/virtual.d.ts"
+      "types": "./dist/types/prop-docs/virtual.d.ts"
     },
     "./code-editor": {
-      "types": "./dist/code-editor/index.d.ts",
-      "svelte": "./dist/code-editor/index.js",
-      "default": "./dist/code-editor/index.js"
+      "types": "./dist/types/code-editor/index.d.ts",
+      "svelte": "./dist/src/code-editor/index.js",
+      "default": "./dist/src/code-editor/index.js"
     },
     "./code-editor/editor.css": {
-      "default": "./dist/code-editor/editor.css"
+      "default": "./dist/src/code-editor/editor.css"
     },
     "./dialogs": {
-      "types": "./dist/dialogs.svelte.d.ts",
-      "default": "./dist/dialogs.svelte.js"
+      "types": "./dist/types/dialogs.svelte.d.ts",
+      "default": "./dist/src/dialogs.svelte.js"
     },
     "./browser": {
-      "types": "./dist/browser/index.d.ts",
-      "default": "./dist/browser/index.js"
+      "types": "./dist/types/browser/index.d.ts",
+      "default": "./dist/src/browser/index.js"
     },
     "./export": {
-      "types": "./dist/export.d.ts",
-      "default": "./dist/export.js"
+      "types": "./dist/types/export.d.ts",
+      "default": "./dist/src/export.js"
     },
     "./sanitize": {
-      "types": "./dist/sanitize.d.ts",
-      "default": "./dist/sanitize.js"
+      "types": "./dist/types/sanitize.d.ts",
+      "default": "./dist/src/sanitize.js"
     },
     "./figure-export": {
-      "types": "./dist/figure-export.d.ts",
-      "default": "./dist/figure-export.js"
+      "types": "./dist/types/figure-export.d.ts",
+      "default": "./dist/src/figure-export.js"
     },
     "./file-drop": {
-      "types": "./dist/file-drop.d.ts",
-      "default": "./dist/file-drop.js"
+      "types": "./dist/types/file-drop.d.ts",
+      "default": "./dist/src/file-drop.js"
     },
     "./find-in-page": {
-      "types": "./dist/find-in-page.svelte.d.ts",
-      "default": "./dist/find-in-page.svelte.js"
+      "types": "./dist/types/find-in-page.svelte.d.ts",
+      "default": "./dist/src/find-in-page.svelte.js"
     },
     "./text-search": {
-      "types": "./dist/text-search.d.ts",
-      "default": "./dist/text-search.js"
+      "types": "./dist/types/text-search.d.ts",
+      "default": "./dist/src/text-search.js"
     },
     "./toast-queue": {
-      "types": "./dist/toast-queue.svelte.d.ts",
-      "default": "./dist/toast-queue.svelte.js"
+      "types": "./dist/types/toast-queue.svelte.d.ts",
+      "default": "./dist/src/toast-queue.svelte.js"
     },
     "./theme": {
-      "types": "./dist/theme.svelte.d.ts",
-      "default": "./dist/theme.svelte.js"
+      "types": "./dist/types/theme.svelte.d.ts",
+      "default": "./dist/src/theme.svelte.js"
     },
     "./theme-core": {
-      "types": "./dist/theme-core.d.ts",
-      "default": "./dist/theme-core.js"
+      "types": "./dist/types/theme-core.d.ts",
+      "default": "./dist/src/theme-core.js"
     },
     "./JsonTree.svelte": {
-      "types": "./dist/json-tree/JsonTree.svelte.d.ts",
-      "svelte": "./dist/json-tree/JsonTree.svelte",
-      "default": "./dist/json-tree/JsonTree.svelte"
+      "types": "./dist/types/json-tree/JsonTree.d.svelte.ts",
+      "svelte": "./dist/src/json-tree/JsonTree.svelte",
+      "default": "./dist/src/json-tree/JsonTree.svelte"
     },
     "./virtual": {
-      "types": "./dist/virtual.d.ts",
-      "default": "./dist/virtual.js"
+      "types": "./dist/types/virtual.d.ts",
+      "default": "./dist/src/virtual.js"
     },
     "./json-tree": {
-      "types": "./dist/json-tree/index.d.ts",
-      "default": "./dist/json-tree/index.js"
+      "types": "./dist/types/json-tree/index.d.ts",
+      "default": "./dist/src/json-tree/index.js"
     },
     "./json-tree/utils": {
-      "types": "./dist/json-tree/utils.d.ts",
-      "default": "./dist/json-tree/utils.js"
+      "types": "./dist/types/json-tree/utils.d.ts",
+      "default": "./dist/src/json-tree/utils.js"
     },
     "./json-tree/path": {
-      "types": "./dist/json-tree/path.d.ts",
-      "default": "./dist/json-tree/path.js"
+      "types": "./dist/types/json-tree/path.d.ts",
+      "default": "./dist/src/json-tree/path.js"
     },
     "./table": {
-      "types": "./dist/table/index.d.ts",
-      "svelte": "./dist/table/index.js",
-      "default": "./dist/table/index.js"
+      "types": "./dist/types/table/index.d.ts",
+      "svelte": "./dist/src/table/index.js",
+      "default": "./dist/src/table/index.js"
     },
     "./a11y": {
-      "types": "./dist/a11y.d.ts",
-      "default": "./dist/a11y.js"
+      "types": "./dist/types/a11y.d.ts",
+      "default": "./dist/src/a11y.js"
     },
     "./format": {
-      "types": "./dist/format.d.ts",
-      "default": "./dist/format.js"
+      "types": "./dist/types/format.d.ts",
+      "default": "./dist/src/format.js"
     },
     "./roving-focus": {
-      "types": "./dist/roving-focus.svelte.d.ts",
-      "default": "./dist/roving-focus.svelte.js"
+      "types": "./dist/types/roving-focus.svelte.d.ts",
+      "default": "./dist/src/roving-focus.svelte.js"
     },
     "./canvas": {
-      "types": "./dist/canvas.svelte.d.ts",
-      "default": "./dist/canvas.svelte.js"
+      "types": "./dist/types/canvas.svelte.d.ts",
+      "default": "./dist/src/canvas.svelte.js"
     },
     "./effects": {
-      "types": "./dist/effects.svelte.d.ts",
-      "default": "./dist/effects.svelte.js"
+      "types": "./dist/types/effects.svelte.d.ts",
+      "default": "./dist/src/effects.svelte.js"
     },
     "./sequence-player": {
-      "types": "./dist/sequence-player.svelte.d.ts",
-      "default": "./dist/sequence-player.svelte.js"
+      "types": "./dist/types/sequence-player.svelte.d.ts",
+      "default": "./dist/src/sequence-player.svelte.js"
     },
     "./worker-client": {
-      "types": "./dist/worker-client.svelte.d.ts",
-      "default": "./dist/worker-client.svelte.js"
+      "types": "./dist/types/worker-client.svelte.d.ts",
+      "default": "./dist/src/worker-client.svelte.js"
     },
     "./worker-serve": {
-      "types": "./dist/worker-serve.d.ts",
-      "default": "./dist/worker-serve.js"
+      "types": "./dist/types/worker-serve.d.ts",
+      "default": "./dist/src/worker-serve.js"
     },
     "./markdown": {
-      "types": "./dist/markdown/index.d.ts",
-      "default": "./dist/markdown/index.js"
+      "types": "./dist/types/markdown/index.d.ts",
+      "default": "./dist/src/markdown/index.js"
     },
     "./markdown/vite": {
-      "types": "./dist/markdown/vite.d.ts",
-      "default": "./dist/markdown/vite.js"
+      "types": "./dist/types/markdown/vite.d.ts",
+      "default": "./dist/src/markdown/vite.js"
     },
     "./markdown/content": {
-      "types": "./dist/markdown/content.d.ts",
-      "default": "./dist/markdown/content.js"
+      "types": "./dist/types/markdown/content.d.ts",
+      "default": "./dist/src/markdown/content.js"
     },
     "./markdown/check": {
-      "types": "./dist/markdown/check.d.ts",
-      "default": "./dist/markdown/check.js"
+      "types": "./dist/types/markdown/check.d.ts",
+      "default": "./dist/src/markdown/check.js"
     },
     "./markdown/mermaid": {
-      "types": "./dist/markdown/mermaid.d.ts",
-      "default": "./dist/markdown/mermaid.js"
+      "types": "./dist/types/markdown/mermaid.d.ts",
+      "default": "./dist/src/markdown/mermaid.js"
     }
   },
   "publishConfig": {
@@ -299,9 +299,8 @@
     "test": "vp test run && playwright test",
     "test:coverage": "vp test run --coverage",
     "test:package": "npm run package && node scripts/test-package.ts",
-    "package": "svelte-package && node scripts/finalize-package.ts",
+    "package": "svelte-kit sync && svelte-package",
     "prepare": "vp config --no-agent && npm run package",
-    "prepublishOnly": "npm run package",
     "gen:icons": "node scripts/generate-icons.ts"
   },
   "dependencies": {
@@ -323,13 +322,12 @@
     "@iconify-json/ri": "^1.2.10",
     "@iconify-json/simple-icons": "^1.2.107",
     "@iconify-json/zondicons": "^1.2.2",
-    "@iconify/types": "^2.0.0",
     "@iconify/utils": "^3.1.8",
     "@playwright/test": "^1.66.1",
     "@sveltejs/adapter-static": "^4.0.1",
     "@sveltejs/kit": "^3.5.3",
-    "@sveltejs/package": "^3.0.3",
-    "@sveltejs/ts-content-mapper": "^0.2.1",
+    "@sveltejs/package": "^4.0.1",
+    "@sveltejs/ts-content-mapper": "^0.2.2",
     "@sveltejs/vite-plugin-svelte": "^7.3.3",
     "@types/node": "^26.6.12",
     "@vitest/coverage-v8": "5.1.2",
@@ -339,10 +337,9 @@
     "mermaid": "^13.0.0",
     "pagefind": "^1.6.0",
     "svelte": "^5.63.0",
-    "svelte-check": "^4.8.1",
+    "svelte-check": "^4.8.2",
     "temml": "^0.14.1",
     "tsrs": "7.1.0",
-    "typescript": "^6.0.3",
     "vite": "npm:@voidzero-dev/vite-plus-core@8.4.4000",
     "vite-plus": "1.11.0",
     "vscode-oniguruma": "^2.0.1"
@@ -352,6 +349,7 @@
     "dompurify": "^3.5.0",
     "mermaid": "^12.0.0 || ^13.0.0",
     "svelte": "^5.62.0",
+    "svelte2tsx": "^0.7.64",
     "temml": "^0.14.0",
     "tsrs": "^7.1.0",
     "vite": "^8.0.0"
@@ -366,6 +364,9 @@
     "mermaid": {
       "optional": true
     },
+    "svelte2tsx": {
+      "optional": true
+    },
     "temml": {
       "optional": true
     },
@@ -376,15 +377,10 @@
       "optional": true
     }
   },
-  "overrides": {
-    "svelte": "$svelte",
-    "vite": "$vite",
-    "vitest": "5.1.2"
-  },
   "devEngines": {
     "runtime": {
       "name": "node",
-      "version": "^22.18 || >=23.6"
+      "version": "^24.22 || >=26.9"
     }
   }
 }

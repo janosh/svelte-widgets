@@ -1,6 +1,6 @@
-import { clamp, clamp_integer } from '../utils'
-import { WORD_CHAR } from './search'
-import type { EditorModel, EditorSelection, TextEdit } from './types'
+import { clamp, clamp_integer } from '../utils.ts'
+import { WORD_CHAR } from './search.ts'
+import type { EditorModel, EditorSelection, TextEdit } from './types.ts'
 
 export type EditorState = {
   model: EditorModel

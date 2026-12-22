@@ -1,15 +1,15 @@
 <script lang="ts">
   import { tick, type Snippet } from 'svelte'
   import type { HTMLAttributes } from 'svelte/elements'
-  import { deep_active_element, is_active_element } from './attachments/shared'
+  import { deep_active_element, is_active_element } from './attachments/shared.ts'
   import Icon from './Icon.svelte'
-  import { Reset } from './icons'
+  import { Reset } from './icons.ts'
   import {
     merge_defaults,
     SETTINGS_SECTION_LABELS,
     type SettingsSectionLabels,
-  } from './labels'
-  import { observe_subtree } from './utils'
+  } from './labels.ts'
+  import { observe_subtree } from './utils.ts'
 
   let {
     title,
@@ -114,7 +114,7 @@
 
     const cleanup_enhancement = (row: HTMLElement): void => {
       remove_reset_button(row)
-      row.classList.remove(`setting-resettable`)
+      delete row.dataset.resettable
       for (const control of owned_controls(row, `[${AUTO_LABEL_ATTR}]`)) {
         release_auto_label(control)
       }
@@ -176,7 +176,8 @@
       const lone_checkbox =
         controls.length === 1 && controls[0].matches(`input[type="checkbox"]`)
       const resettable = Boolean(on_reset_key) && !lone_checkbox
-      row.classList.toggle(`setting-resettable`, resettable)
+      // An attribute, since a row whose own `class` changes overwrites classes added here
+      row.toggleAttribute(`data-resettable`, resettable)
       if (!resettable || !changed_keys.includes(key)) remove_reset_button(row)
       else {
         let reset_button = row.querySelector<HTMLButtonElement>(RESET_SELECTOR)
@@ -240,8 +241,7 @@
       class="reset-button"
       onclick={handle_reset}
       title={msg.reset_section(title)}
-      aria-label={msg.reset_section(title)}
-    >
+      aria-label={msg.reset_section(title)}>
       <Icon icon={Reset} style="width: 0.9em; height: 0.9em" />
       {msg.reset}
     </button>
@@ -252,8 +252,7 @@
   {...rest}
   class={[`settings-section`, rest.class, layout]}
   aria-labelledby={title_id}
-  {@attach enhance_rows}
->
+  {@attach enhance_rows}>
   {@render children()}
 </section>
 
@@ -293,14 +292,14 @@
       box-shadow: 0 1px 2px rgba(0, 0, 0, 0.1);
     }
   }
-  section :global([data-key].setting-resettable) {
+  section :global([data-key][data-resettable]) {
     position: relative;
     box-sizing: border-box;
     padding-inline-end: 1.6em;
   }
   /* A compact toggle with a swatch can occupy a wide grid cell. Keep its reset
      next to the content and let the label shrink in a narrow cell. */
-  section :global(label.setting-resettable:has(> input[type='checkbox'])) {
+  section :global(label[data-resettable]:has(> input[type='checkbox'])) {
     inline-size: fit-content;
     max-inline-size: 100%;
   }

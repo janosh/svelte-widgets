@@ -60,6 +60,7 @@ const mock_actions = make_actions(`action 1`, `action 2`, `action 3`)
 const menu_input = () => doc_query<HTMLInputElement>(`dialog input[autocomplete]`)
 
 type Props = ComponentProps<typeof CommandMenu>
+type OnExecute = NonNullable<Props[`on_execute`]>
 // An open menu, returning its reactive props. Fades are off unless a test is about them, so
 // the dialog opens and closes synchronously. render unmounts at test end, else stale menus
 // keep answering global shortcuts
@@ -694,12 +695,7 @@ test(`filters by subsequence or, with fuzzy=false, by substring`, async () => {
 })
 
 test(`handles bindable props correctly`, async () => {
-  const props = mount_menu({
-    open: false,
-    dialog: null,
-    input: null,
-    outer_div: null,
-  })
+  const props = mount_menu({ open: false, dialog: null, input: null, outer_div: null })
 
   expect(props.dialog).toBeNull()
   expect(props.input).toBeNull()
@@ -828,10 +824,7 @@ test.each([`search`, `keyboard`])(
 )
 
 test(`active_option binding selects initial and externally changed commands`, async () => {
-  const props = mount_menu({
-    active_option: mock_actions[1],
-    active_index: null,
-  })
+  const props = mount_menu({ active_option: mock_actions[1], active_index: null })
   expect(props.active_index).toBe(1)
   expect(doc_query(`li.active`).textContent).toContain(`action 2`)
   props.active_option = { ...mock_actions[2] }
@@ -1331,7 +1324,8 @@ describe(`PageSearch`, () => {
   })
 
   test(`keeps the loader stable while using current callback props`, async () => {
-    const [first_navigate, second_navigate, on_execute] = [vi.fn(), vi.fn(), vi.fn()]
+    const [first_navigate, second_navigate] = [vi.fn(), vi.fn()]
+    const on_execute = vi.fn<OnExecute>()
     const search = vi.fn(async () => make_pagefind_response(`Fresh`))
     const props = mount_page_search({
       load_pagefind: async () => ({ search }),
@@ -1651,7 +1645,7 @@ test.each([
   `a page opens its children with breadcrumb and page cue (%s)`,
   async (_desc, option, labels) => {
     const { pages, root, opens_page } = { ...COMMAND_MENU_LABELS, ...labels }
-    const on_execute = vi.fn()
+    const on_execute = vi.fn<OnExecute>()
     const props = mount_menu({ actions: nested_actions(), option, labels, on_execute })
     const page_row = option_row(`Theme`)
     expect(page_row.querySelector(`.cmd-page .sr-only`)?.textContent).toBe(opens_page)
@@ -1770,7 +1764,7 @@ test.each([
 ])(`global shortcuts: %s`, async (_desc, disabled, key, ran, page) => {
   const actions = nested_actions()
   Object.assign(actions[1], { disabled })
-  const on_execute = vi.fn()
+  const on_execute = vi.fn<OnExecute>()
   const props = mount_menu({ open: false, actions, on_execute })
 
   press_ctrl_shift(key)

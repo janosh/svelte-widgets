@@ -28,9 +28,11 @@ export const box_of = async (locator: Locator) => {
 }
 
 // all matches measured in one frame, so scrolling cannot skew their relative positions
-export const boxes_of = (locator: Locator): Promise<Omit<DOMRect, `toJSON`>[]> =>
+export const boxes_of = (locator: Locator) =>
   locator.evaluateAll((elements) =>
-    elements.map((element) => element.getBoundingClientRect().toJSON()),
+    elements.map(
+      (element) => element.getBoundingClientRect().toJSON() as Omit<DOMRect, `toJSON`>,
+    ),
   )
 
 export const center_of = async (locator: Locator): Promise<Point> => {

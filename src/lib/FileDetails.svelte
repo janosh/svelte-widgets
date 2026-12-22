@@ -1,21 +1,21 @@
 <script lang="ts">
   import type { Snippet } from 'svelte'
   import CodeBlock from './CodeBlock.svelte'
-  import type { CodeHighlighter } from './code-block'
+  import type { CodeHighlighter } from './code-block.ts'
   import type {
     HTMLAttributes,
     HTMLButtonAttributes,
     HTMLDetailsAttributes,
   } from 'svelte/elements'
-  import { language_label_html } from './internal/language-label'
-  import { merge_defaults, FILE_DETAILS_LABELS, type FileDetailsLabels } from './labels'
-  import { chain_handlers } from './utils'
+  import { language_label_html } from './internal/language-label.ts'
+  import {
+    merge_defaults,
+    FILE_DETAILS_LABELS,
+    type FileDetailsLabels,
+  } from './labels.ts'
+  import { chain_handlers } from './utils.ts'
 
-  type File = {
-    title: string
-    content: string
-    language?: string
-  }
+  type File = { title: string; content: string; language?: string }
 
   let {
     files = [],
@@ -87,8 +87,7 @@
     title={msg.toggle_all}
     {...button_props}
     type="button"
-    onclick={chain_handlers(toggle_all, button_props?.onclick)}
-  >
+    onclick={chain_handlers(toggle_all, button_props?.onclick)}>
     <span aria-hidden={has_open_details}>{msg.open_all}</span>
     <span aria-hidden={!has_open_details}>{msg.close_all}</span>
   </button>
@@ -102,8 +101,7 @@
     <li>
       <details
         {...details_props}
-        ontoggle={chain_handlers(sync_has_open_details, details_props?.ontoggle)}
-      >
+        ontoggle={chain_handlers(sync_has_open_details, details_props?.ontoggle)}>
         {#if title || title_snippet}
           <summary>
             {#if title_snippet}
@@ -121,8 +119,7 @@
             label={`Source (${language})`}
             {highlight}
             class="language-{language}"
-            --code-block-bg="var(--pre-bg, light-dark(#f3f5f8, rgba(0, 0, 0, 0.3)))"
-          />
+            --code-block-bg="var(--pre-bg, light-dark(#f3f5f8, rgba(0, 0, 0, 0.3)))" />
           {@html language_label_html(language)}
         </div>
       </details>

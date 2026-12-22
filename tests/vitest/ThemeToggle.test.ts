@@ -36,7 +36,7 @@ const applied_theme = () => [
 const applied_mode = () => document.documentElement.dataset.themeMode
 // Runs the <head> script exactly as the browser does: from its source string
 // oxlint-disable-next-line typescript/no-implied-eval -- evaluating that string is the test
-const run_init_script = () => new Function(theme_init_script)()
+const run_init_script = new Function(theme_init_script) as () => void
 
 const rendered_icon_path = () => doc_query(`button svg path`).getAttribute(`d`)
 

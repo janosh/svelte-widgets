@@ -1,13 +1,13 @@
 <script lang="ts">
-  import type { PopoverCloseVia, PopoverOpenVia, PopoverTriggerProps } from './types'
+  import type { PopoverCloseVia, PopoverOpenVia, PopoverTriggerProps } from './types.ts'
   import type { Snippet } from 'svelte'
   import type { HTMLAttributes } from 'svelte/elements'
-  import type { DismissConfig, FloatOptions } from './attachments/index'
-  import { click_outside, float, focus_trap } from './attachments/index'
-  import { show_popover } from './attachments/anchored-popover'
-  import { focusable, shrink_to_text } from './attachments/shared'
+  import type { DismissConfig, FloatOptions } from './attachments/index.ts'
+  import { click_outside, float, focus_trap } from './attachments/index.ts'
+  import { show_popover } from './attachments/anchored-popover.ts'
+  import { focusable, shrink_to_text } from './attachments/shared.ts'
   import { track_open } from './internal/open-state.svelte.ts'
-  import { chain_handlers } from './utils'
+  import { chain_handlers } from './utils.ts'
 
   type PopupRole = `alertdialog` | `dialog` | `menu` | `listbox` | `tree` | `grid`
   type TriggerMode = `click` | `hover` | `focus`
@@ -231,8 +231,7 @@
     onmouseenter={chain_handlers(hover_mode ? enter_pointer : null, rest.onmouseenter)}
     onmouseleave={chain_handlers(hover_mode ? leave_pointer : null, rest.onmouseleave)}
     onfocusin={chain_handlers(click_mode ? null : enter_focus, rest.onfocusin)}
-    onfocusout={chain_handlers(click_mode ? null : leave_focus, rest.onfocusout)}
-  >
+    onfocusout={chain_handlers(click_mode ? null : leave_focus, rest.onfocusout)}>
     {@render children()}
   </div>
 {/if}

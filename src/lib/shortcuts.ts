@@ -1,6 +1,6 @@
-import { event_origin, is_active_element, is_composing } from './attachments/shared'
-import type { ShortcutEntry } from './types'
-import { is_object } from './utils'
+import { event_origin, is_active_element, is_composing } from './attachments/shared.ts'
+import type { ShortcutEntry } from './types.ts'
+import { is_object } from './utils.ts'
 
 // `mod` is Cmd on Apple keyboards and Ctrl everywhere else, so one binding covers both
 const primary_modifier = (): `meta` | `ctrl` =>

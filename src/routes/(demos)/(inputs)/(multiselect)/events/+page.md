@@ -73,8 +73,7 @@ Logs selection, dropdown, search, activation and native input events.
       onclick={(event) => log_event('onclick', target_info(event))}
       onfocus={(event) => log_event('onfocus', target_info(event))}
       onkeydown={({ type, key, code }) => log_event('onkeydown', { type, key, code })}
-      bind:value={selected_options}
-    >
+      bind:value={selected_options}>
       {#snippet children({ idx, option })}
         <span style="display: inline-flex; align-items: center; gap: 5pt">
           {idx + 1}
@@ -94,8 +93,7 @@ Logs selection, dropdown, search, activation and native input events.
         onclick={() => {
           events = []
           event_counter = 0
-        }}
-      >
+        }}>
         Clear
       </button>
     </header>

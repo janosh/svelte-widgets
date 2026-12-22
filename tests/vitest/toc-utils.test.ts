@@ -25,7 +25,7 @@ test.each([
 test.each([3, 6])(`long sibling runs stay linear at threshold %i`, (threshold) => {
   let reads = 0
   const levels = new Proxy([2, ...Array.from({ length: 1000 }, () => 4)], {
-    get(target, property, receiver) {
+    get(target, property, receiver): unknown {
       if (typeof property === `string` && /^\d+$/.test(property)) reads++
       return Reflect.get(target, property, receiver)
     },

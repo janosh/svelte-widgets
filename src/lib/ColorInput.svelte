@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { HTMLAttributes } from 'svelte/elements'
-  import { escape_layer, is_composing } from './attachments/shared'
-  import { COLOR_INPUT_LABELS, merge_defaults, type ColorInputLabels } from './labels'
+  import { escape_layer, is_composing } from './attachments/shared.ts'
+  import { COLOR_INPUT_LABELS, merge_defaults, type ColorInputLabels } from './labels.ts'
 
   let {
     value = $bindable(`#000000`),
@@ -135,8 +135,7 @@
         disabled={disabled || readonly}
         aria-label={msg.picker}
         oninput={(event) => pick(event.currentTarget)}
-        onchange={(event) => pick(event.currentTarget, true)}
-      />
+        onchange={(event) => pick(event.currentTarget, true)} />
     </span>
     <input
       type="text"
@@ -155,8 +154,7 @@
       onchange={(event) => update(event.currentTarget.value, true)}
       onblur={(event) => update(event.currentTarget.value, true)}
       onkeydown={handle_keydown}
-      {@attach hold_escape}
-    />
+      {@attach hold_escape} />
     {#if alpha}
       <label class="opacity">
         {msg.opacity}
@@ -175,8 +173,7 @@
           onchange={(event) => change_opacity(event.currentTarget, true)}
           onblur={(event) => change_opacity(event.currentTarget, true)}
           onkeydown={handle_keydown}
-          {@attach hold_escape}
-        />
+          {@attach hold_escape} />
         <span aria-hidden="true">%</span>
       </label>
     {/if}
@@ -196,8 +193,7 @@
           aria-label={msg.preset(preset)}
           title={preset}
           aria-pressed={preset === color}
-          onclick={() => update(preset, true)}
-        ></button>
+          onclick={() => update(preset, true)}></button>
       {/each}
     </div>
   {/if}

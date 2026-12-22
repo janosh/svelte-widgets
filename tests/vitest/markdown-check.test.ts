@@ -1,5 +1,5 @@
 import { dirname, relative, resolve } from 'node:path'
-import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import type { createRequire as CreateRequire } from 'node:module'
 import { runInNewContext } from 'node:vm'
 import {
@@ -30,9 +30,7 @@ const check_source = async (
   options: CheckOptions = {},
 ): Promise<CheckResult> => {
   options = { filename, ...options }
-  const parsed = await create_markdown().parse(source, {
-    filename: options.filename,
-  })
+  const parsed = await create_markdown().parse(source, { filename: options.filename })
   return parsed.ok
     ? check_document(parsed.value, options)
     : { ...parsed, value: { checked: 0, asserted: 0 } }
@@ -166,13 +164,7 @@ describe(`checked Markdown examples`, () => {
       code: `compile`,
       filename: counter_filename,
     })
-    // Svelte's own types declare any *.svelte module, so the check reports a missing component
-    // itself, unless svelte-check --tsgo (run by the pre-commit hook) blanked that declaration
-    // in the install and TypeScript reports it (TS2307)
-    const svelte_types = await readFile(`node_modules/svelte/types/index.d.ts`, `utf8`)
-    const missing_code = svelte_types.includes(`declare module '*.svelte'`)
-      ? `import`
-      : `TS2307`
+    // TS2307 whether or not the install still declares any *.svelte module
     for (const specifier of [
       `./Missing.svelte`,
       `$docs/Missing.svelte`,
@@ -185,7 +177,7 @@ describe(`checked Markdown examples`, () => {
           filename: page_filename,
           line: 2,
           offset: missing_source.indexOf(`"${specifier}"`),
-          code: missing_code,
+          code: `TS2307`,
         },
       ])
     }
@@ -254,6 +246,53 @@ describe(`checked Markdown examples`, () => {
     ])
   }, 60_000)
 
+  test(`resolves components through package maps and keeps modules named like one`, async () => {
+    const component = `<script lang="ts">let { count }: { count: number } = $props()</script><p>{count}</p>`
+    const directory = await temporary_directory({
+      'package.json': JSON.stringify({
+        type: `module`,
+        imports: { '#lib/*': `./lib/*` },
+      }),
+      'lib/Counter.svelte': component,
+      'lib/Counter.svelte.ts': `export const counter_state = { count: 1 }`,
+      // Case-insensitive filesystems find Theme.svelte as theme.svelte too
+      'lib/Theme.svelte': component,
+      'lib/theme.svelte.ts': `export const theme_state = { count: 2 }`,
+      'node_modules/fixture-widgets/package.json': JSON.stringify({
+        name: `fixture-widgets`,
+        exports: { './*': `./dist/*` },
+      }),
+      'node_modules/fixture-widgets/dist/Counter.svelte': component,
+    })
+    const check = (source: string, options: CheckOptions = {}) =>
+      check_source(source, { filename: `${directory}/page.md`, ...options })
+    for (const specifier of [
+      `./lib/Counter.svelte`,
+      `#lib/Counter.svelte`,
+      `fixture-widgets/Counter.svelte`,
+    ]) {
+      const usage = (count: string) =>
+        fence(
+          `svelte`,
+          `<script lang="ts">import Counter from "${specifier}"</script>\n<Counter count=${count} />`,
+        )
+      expect(await check(usage(`{1}`)), specifier).toMatchObject({ diagnostics: [] })
+      const wrong = await check(usage(`"wrong"`))
+      expect(diagnostics_at_start(wrong), specifier).toMatchObject([
+        { code: `TS2322`, line: 3, column: 10 },
+      ])
+    }
+    const modules = fence(
+      `ts`,
+      `import { counter_state } from './lib/Counter.svelte.js'\nimport { theme_state } from '$lib/theme'\nconst total: number = counter_state.count + theme_state.count\nconsole.log(total)`,
+    )
+    const paths = { '$lib/*': [`./lib/*`, `./lib/*.svelte`] }
+    expect(await check(modules, { compiler_options: { paths } })).toMatchObject({
+      ok: true,
+      diagnostics: [],
+    })
+  }, 60_000)
+
   test.each([
     [`blockquote`, '> ```ts check\n> const value: number = "bad"\n> ```', [[2, 9]]],
     [
@@ -299,9 +338,22 @@ describe(`checked Markdown examples`, () => {
     [fence(`js`, `const =`), { typecheck: false }, false, { line: 2, code: `TS1134` }],
     [
       fence(`ts`, `const value = 1`),
-      { compiler_options: { noLib: true, lib: [`lib.esnext.d.ts`] } },
+      { compiler_options: { noLib: true, lib: [`esnext`] } },
       false,
       { line: 1, column: 1, offset: 0, code: `TS5053` },
+    ],
+    [
+      fence(`ts`, `const value = 1`),
+      { compiler_options: { module: `nope` } },
+      false,
+      { line: 1, column: 1, offset: 0, code: `TS6046` },
+    ],
+    [
+      // no `dom` in `lib`
+      fence(`ts`, `const value = document.title.at(0)`),
+      { compiler_options: { target: `es2022`, module: `esnext`, lib: [`es2022`] } },
+      false,
+      { line: 2, code: `TS2584` },
     ],
     [
       fence(`ts`, `const value = 1`),

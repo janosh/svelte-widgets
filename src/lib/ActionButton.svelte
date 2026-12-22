@@ -2,9 +2,13 @@
   import { onDestroy, type Snippet } from 'svelte'
   import type { HTMLAttributes } from 'svelte/elements'
   import Icon from './Icon.svelte'
-  import type { IconData } from './icons'
-  import { merge_defaults, ACTION_BUTTON_LABELS, type ActionButtonLabels } from './labels'
-  import type { ActionButtonSnippetProps, ActionState } from './types'
+  import type { IconData } from './icons.ts'
+  import {
+    merge_defaults,
+    ACTION_BUTTON_LABELS,
+    type ActionButtonLabels,
+  } from './labels.ts'
+  import type { ActionButtonSnippetProps, ActionState } from './types.ts'
 
   // Drives the hidden width sizer so every state reserves its width up front; derived from
   // the labels record so a new state can't be added without the sizer growing to match.
@@ -124,8 +128,7 @@
   onkeydown={(event) => {
     if ((event.key === `Enter` || event.key === ` `) && !activate(event)) return
     rest.onkeydown?.(event)
-  }}
->
+  }}>
   <span data-sms-action-content="" style="justify-content: center">
     {#if children}
       {@render children({

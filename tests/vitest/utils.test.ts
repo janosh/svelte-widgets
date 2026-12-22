@@ -98,10 +98,7 @@ describe(`get_style`, () => {
     expect(get_style(option)).toBe(expected)
   })
 
-  const option_style: OptionStyle = {
-    selected: `color: blue`,
-    option: `color: green`,
-  }
+  const option_style: OptionStyle = { selected: `color: blue`, option: `color: green` }
   // object styles normalize trailing semicolons like string styles, and may be partial;
   // a null/undefined key selects no sub-style but still validates the style object
   test.each([
@@ -1107,7 +1104,10 @@ test(`memo_by_identity recomputes per object only when its key changes`, async (
   )
   expect(results).toEqual([1, 1, 2, 3, 4, 2])
   // a throwing compute caches nothing, and a rejected promise is dropped for a retry
-  expect(() => memo(one, `c`, () => JSON.parse(`{`))).toThrow(SyntaxError)
+  const failing = () => {
+    throw new SyntaxError(`bad`)
+  }
+  expect(() => memo(one, `c`, failing)).toThrow(SyntaxError)
   expect(memo(one, `c`, () => 7)).toBe(7)
   const async_memo = memo_by_identity<Promise<number>>()
   const failed = async_memo(one, `a`, () => Promise.reject(new Error(`lost`)))
@@ -1126,7 +1126,7 @@ test(`same_while_equal keeps the first of a run of equal values`, () => {
 })
 
 test(`plain_copy deep-copies plain data, keeps other objects and an own __proto__ key`, () => {
-  const own_proto = JSON.parse(`{"__proto__":{"flag":true}}`)
+  const own_proto: object = JSON.parse(`{"__proto__":{"flag":true}}`)
   const input = { list: [{ num: 1 }], typed: new Float64Array([1]), ...own_proto }
   const copy = plain_copy(input)
   expect(copy).toEqual(input)

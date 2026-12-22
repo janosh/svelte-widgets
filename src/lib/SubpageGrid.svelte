@@ -2,8 +2,8 @@
   import type { HTMLAttributes } from 'svelte/elements'
   import Icon from './Icon.svelte'
   import Heading from './Heading.svelte'
-  import { ChevronRight, type IconData } from './icons'
-  import type { Subpage } from './types'
+  import { ChevronRight, type IconData } from './icons.ts'
+  import type { Subpage } from './types.ts'
 
   const title_id = $props.id()
 

@@ -2,8 +2,8 @@
   format_shortcut. The caller decides which shortcuts apply (e.g. per viewer or platform). -->
 <script lang="ts">
   import type { HTMLDetailsAttributes } from 'svelte/elements'
-  import { format_shortcut } from './shortcuts'
-  import type { ShortcutEntry } from './types'
+  import { format_shortcut } from './shortcuts.ts'
+  import type { ShortcutEntry } from './types.ts'
 
   let {
     shortcuts,

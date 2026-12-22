@@ -1,8 +1,4 @@
 {
-  "compilerOptions": {
-    "module": "NodeNext",
-    "noEmit": true,
-    "strict": true
-  },
+  "compilerOptions": { "module": "NodeNext", "noEmit": true, "strict": true },
   "files": ["types.ts"]
 }

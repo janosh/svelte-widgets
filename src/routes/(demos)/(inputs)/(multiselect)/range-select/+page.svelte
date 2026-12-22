@@ -45,8 +45,7 @@
     max_options={4}
     range_select
     select_all_option="Select scope"
-    {select_all_scope}
-  />
+    {select_all_scope} />
 
   <p>Selected: {selected.join(`, `) || `none`}</p>
 </section>

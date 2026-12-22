@@ -2,8 +2,8 @@
   import type { Snippet } from 'svelte'
   import type { HTMLAttributes } from 'svelte/elements'
   import Icon from './Icon.svelte'
-  import type { IconData } from './icons/types'
-  import { heading_anchor_html } from './heading-anchors'
+  import type { IconData } from './icons/types.ts'
+  import { heading_anchor_html } from './heading-anchors.ts'
 
   let {
     id,
@@ -35,6 +35,8 @@
 <svelte:element this={tag} {id} {...attributes}>
   {#if icon}<Icon
       {icon}
-      class="heading-icon"
-    />{/if}{@render children?.()}{#if link}{@html heading_anchor_html(id, icon_svg)}{/if}
+      class="heading-icon" />{/if}{@render children?.()}{#if link}{@html heading_anchor_html(
+      id,
+      icon_svg,
+    )}{/if}
 </svelte:element>

@@ -6,13 +6,13 @@
   import type { ComponentProps, Snippet } from 'svelte'
   import { create_clipboard_feedback } from './browser/clipboard.svelte.ts'
   import Icon from './Icon.svelte'
-  import { Check } from './icons'
-  import { INFO_TAG_LABELS, merge_defaults } from './labels'
-  import type { InfoTagLabels, TagLabels } from './labels'
+  import { Check } from './icons.ts'
+  import { INFO_TAG_LABELS, merge_defaults } from './labels.ts'
+  import type { InfoTagLabels, TagLabels } from './labels.ts'
   import Popover from './Popover.svelte'
   import Tag from './Tag.svelte'
-  import type { PopoverTriggerProps } from './types'
-  import { html_to_text } from './utils'
+  import type { PopoverTriggerProps } from './types.ts'
+  import { html_to_text } from './utils.ts'
 
   let {
     label,
@@ -61,8 +61,7 @@
     {...rest}
     {labels}
     class={[`info-tag`, class_name]}
-    onclick={action}
-  >
+    onclick={action}>
     {@html label}
     <em style="font-style: normal; font-weight: 600">{@html value ?? ``}</em>
     {#if copied.has(`value`)}<Icon icon={Check} class="copy-checkmark" />{/if}
@@ -75,8 +74,7 @@
     trigger_mode="hover"
     trap_focus={false}
     open_delay_ms={200}
-    aria-label={msg.details}
-  >
+    aria-label={msg.details}>
     {#snippet trigger(trigger_props)}{@render tag(trigger_props)}{/snippet}
     {@html title}
   </Popover>

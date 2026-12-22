@@ -3,7 +3,7 @@
 // queue rather than overlap, else a click meant for one prompt answers the next.
 
 import type { Snippet } from 'svelte'
-import { DIALOG_LABELS } from './labels'
+import { DIALOG_LABELS } from './labels.ts'
 
 export interface DialogChoice<Id extends string = string> {
   id: Id

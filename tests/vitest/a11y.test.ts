@@ -195,10 +195,10 @@ describe(`audit_a11y`, () => {
   // reach for module-level helpers or imports
   it(`runs as a standalone function`, () => {
     // oxlint-disable-next-line no-implied-eval -- rebuilds the function from its source alone
-    const standalone = new Function(
+    const rebuild = new Function(
       `return (${audit_a11y.toString()})`,
-    )() as typeof audit_a11y
-    expect(standalone(mount(`<button></button>`)).map(({ rule }) => rule)).toEqual([
+    ) as () => typeof audit_a11y
+    expect(rebuild()(mount(`<button></button>`)).map(({ rule }) => rule)).toEqual([
       `name`,
     ])
   })

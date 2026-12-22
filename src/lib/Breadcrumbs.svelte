@@ -5,10 +5,10 @@
   import { tick, type Snippet } from 'svelte'
   import type { HTMLAttributes } from 'svelte/elements'
   import Icon from './Icon.svelte'
-  import { BREADCRUMBS_LABELS, merge_defaults, type BreadcrumbsLabels } from './labels'
-  import type { BreadcrumbItem } from './types'
-  import { clamp_integer } from './utils'
-  import { is_modified_click } from './shortcuts'
+  import { BREADCRUMBS_LABELS, merge_defaults, type BreadcrumbsLabels } from './labels.ts'
+  import type { BreadcrumbItem } from './types.ts'
+  import { clamp_integer } from './utils.ts'
+  import { is_modified_click } from './shortcuts.ts'
 
   let {
     items,
@@ -93,8 +93,8 @@
               class="ellipsis"
               aria-label={msg.expand(hidden.end - hidden.start)}
               title={msg.expand(hidden.end - hidden.start)}
-              onclick={(event) => expand(event.currentTarget.closest(`ol`), hidden.start)}
-            >
+              onclick={(event) =>
+                expand(event.currentTarget.closest(`ol`), hidden.start)}>
               …
             </button>
           {:else}
@@ -111,8 +111,7 @@
               aria-current={current ? aria_current : undefined}
               onclick={tag === `span`
                 ? undefined
-                : (event: MouseEvent) => activate(item, index, event)}
-            >
+                : (event: MouseEvent) => activate(item, index, event)}>
               {#if item_snippet}
                 {@render item_snippet({ item, index, current })}
               {:else}

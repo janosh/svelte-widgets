@@ -1,6 +1,6 @@
 import { untrack } from 'svelte'
-import { css_px } from './attachments/shared'
-import { set_export_painter } from './figure-export'
+import { css_px } from './attachments/shared.ts'
+import { set_export_painter } from './figure-export.ts'
 
 export interface CanvasFrame {
   ctx: CanvasRenderingContext2D
@@ -151,7 +151,7 @@ export function create_canvas_surface(inputs: {
       }
       globalThis
         .matchMedia?.(`(resolution: ${globalThis.devicePixelRatio}dppx)`)
-        ?.addEventListener(`change`, on_change, { once: true, signal })
+        .addEventListener(`change`, on_change, { once: true, signal })
     }
     track_dpr()
     return () => {

@@ -1,16 +1,16 @@
 <script lang="ts">
   import Icon from './Icon.svelte'
-  import { Info } from './icons'
+  import { Info } from './icons.ts'
   import type { HTMLAttributes } from 'svelte/elements'
 
   let {
     visible = false,
     message = `Drop file to load`,
     ...rest
-  }: {
-    visible?: boolean
-    message?: string
-  } & Omit<HTMLAttributes<HTMLDivElement>, `children`> = $props()
+  }: { visible?: boolean; message?: string } & Omit<
+    HTMLAttributes<HTMLDivElement>,
+    `children`
+  > = $props()
 </script>
 
 {#if visible}

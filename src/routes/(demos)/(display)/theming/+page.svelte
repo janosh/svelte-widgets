@@ -53,8 +53,7 @@
   code={`:root {\n  --text-color: light-dark(#222, #eee);\n  --tooltip-bg: light-dark(#fff, #2a2a2e);\n}`}
   language="css"
   label="Theme override example"
-  highlight={default_highlighter.highlight}
-/>
+  highlight={default_highlighter.highlight} />
 
 <p>
   The <em>default</em> column shows the value a component uses when a variable is unset:

@@ -309,7 +309,7 @@ test.each([
     expect(toc_texts()).toEqual(expected_text)
     // Read Svelte's writes: happy-dom drops calc() declarations containing var().
     expect(written_style_values(`margin-left`)).toEqual(
-      expected_text.map((_, idx) => expect.stringContaining(`calc(${idx} *`)),
+      expected_text.map((_, idx): unknown => expect.stringContaining(`calc(${idx} *`)),
     )
   },
 )

@@ -16,8 +16,7 @@ The lighter of the two `choices` wins whenever it reaches `min_ratio` (default 4
     <span
       style:background
       style="padding: 0.6rem; border-radius: 4pt"
-      {@attach contrast_color()}
-    >
+      {@attach contrast_color()}>
       {background}
     </span>
   {/each}

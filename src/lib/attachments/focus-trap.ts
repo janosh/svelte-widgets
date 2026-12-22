@@ -7,7 +7,7 @@ import {
   focusable,
   is_focus_available,
   register_trap_layer,
-} from './shared'
+} from './shared.ts'
 
 export interface FocusTrapOptions {
   disabled?: boolean
@@ -82,7 +82,7 @@ const get_tab_candidates = (roots: Element[]): Element[] => {
     if (!is_named_radio(element) || !element.checked) continue
     const group = group_of(element)
     let names = checked_radios.get(group)
-    if (!names) checked_radios.set(group, (names = new Map()))
+    if (!names) checked_radios.set(group, (names = new Map<string, HTMLInputElement>()))
     if (!names.has(element.name)) names.set(element.name, element)
   }
   return candidates

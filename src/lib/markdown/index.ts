@@ -137,15 +137,14 @@ export type MarkdownEngine<
   ) => Promise<DiagnosticResult<MarkdownDocument<Metadata>>>
   render: (source: string, input?: MarkdownFile) => Promise<DiagnosticResult<string>>
 }
-type PreparedDocument = {
-  code: string
-  examples: LiveExample[]
-  map: SourceMap
-}
+type PreparedDocument = { code: string; examples: LiveExample[]; map: SourceMap }
 const prepared_documents = new WeakMap<
   MarkdownDocument,
   () => Promise<PreparedDocument>
 >()
+
+// annotated because Renderer.prototype is typed Renderer<any, any>
+const default_renderer: Renderer = Renderer.prototype
 
 // Math options can contain callbacks and cyclic token/lexer graphs. Retain callbacks
 // and prototypes while copying data so later configuration edits cannot alter a document.
@@ -158,7 +157,7 @@ const copy_options = <Value>(
   if (existing) return existing as Value
   const copy: object = Array.isArray(value)
     ? []
-    : Object.create(Object.getPrototypeOf(value))
+    : Object.create(Object.getPrototypeOf(value) as object | null)
   copies.set(value, copy)
   for (const [key, entry] of Object.entries(value))
     Object.defineProperty(copy, key, {
@@ -625,15 +624,15 @@ async function prepare_document(
         return retain(mapped.code, mapped.spans)
       },
       link(token) {
-        if (!syntax) return Renderer.prototype.link.call(this, token)
+        if (!syntax) return default_renderer.link.call(this, token)
         const origin = link_origin(token)
         const link = token.title ? { ...token, title: svelte_title(origin) } : token
         if (!token.autolink)
-          return with_url(Renderer.prototype.link.call(this, link), origin, `href`)
+          return with_url(default_renderer.link.call(this, link), origin, `href`)
         // Marked prints autolink text verbatim, repeating the URL's braces after any
         // `mailto:` or `http://` prefix; literal ones become entities as in prose.
         const text = svelte_field(origin, { ...origin.url, value: token.text }, String)
-        const rendered = Renderer.prototype.link.call(this, { ...link, text })
+        const rendered = default_renderer.link.call(this, { ...link, text })
         return with_url(escape_braces(rendered), origin, `href`)
       },
       image(token) {
@@ -655,10 +654,10 @@ async function prepare_document(
           ...token,
           tokens: [{ type: `text`, raw: alt, text: alt }],
         }
-        if (!syntax) return Renderer.prototype.image.call(this, image)
+        if (!syntax) return default_renderer.image.call(this, image)
         const origin = link_origin(token)
         if (token.title) image.title = svelte_title(origin)
-        return with_url(Renderer.prototype.image.call(this, image), origin, `src`)
+        return with_url(default_renderer.image.call(this, image), origin, `src`)
       },
       code(token) {
         return code_html.get(token) ?? ``
@@ -673,7 +672,7 @@ async function prepare_document(
           options.typography && token.type !== `escape`
             ? smart_quotes(token.text, !after_inline.has(token))
             : token.text
-        return escape_braces(Renderer.prototype.text.call(this, { ...token, text }))
+        return escape_braces(default_renderer.text.call(this, { ...token, text }))
       },
     },
   })

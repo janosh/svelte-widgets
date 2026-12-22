@@ -279,7 +279,10 @@ export const override_style = (
   value: string,
 ): (() => void) => {
   let properties = style_overrides.get(style)
-  if (!properties) style_overrides.set(style, (properties = new Map()))
+  if (!properties) {
+    properties = new Map()
+    style_overrides.set(style, properties)
+  }
   let state = properties.get(property)
   if (!state) {
     state = {

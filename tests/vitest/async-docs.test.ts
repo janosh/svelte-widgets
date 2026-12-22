@@ -11,7 +11,7 @@ const overview = readFileSync(`${input_docs}/multiselect/+page.md`, `utf8`)
 
 const tsrs = new API()
 afterAll(() => tsrs.close())
-const evaluate_recipe = (code: string, globals: Record<string, unknown>) =>
+const evaluate_recipe = (code: string, globals: Record<string, unknown>): unknown =>
   runInNewContext(
     tsrs.transpileModule(code, { compilerOptions: { module: ModuleKind.CommonJS } })
       .outputText,

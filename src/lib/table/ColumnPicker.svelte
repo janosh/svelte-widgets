@@ -2,16 +2,24 @@
   import type { Snippet } from 'svelte'
   import type { HTMLAttributes } from 'svelte/elements'
   import { slide } from 'svelte/transition'
-  import { anchored_popover, close_before_removal, tooltip } from '../attachments/index'
+  import {
+    anchored_popover,
+    close_before_removal,
+    tooltip,
+  } from '../attachments/index.ts'
   import { motion_duration } from '../effects.svelte.ts'
   import Icon from '../Icon.svelte'
-  import { ChevronDown, ChevronRight, Columns, Reset } from '../icons'
-  import { merge_defaults } from '../labels'
+  import { ChevronDown, ChevronRight, Columns, Reset } from '../icons.ts'
+  import { merge_defaults } from '../labels.ts'
   import Popover from '../Popover.svelte'
-  import { COLUMN_PICKER_LABELS, type ColumnPickerLabels } from './labels'
-  import { toggle_value } from '../internal/selection'
+  import { COLUMN_PICKER_LABELS, type ColumnPickerLabels } from './labels.ts'
+  import { toggle_value } from '../internal/selection.ts'
   import { track_open } from '../internal/open-state.svelte.ts'
-  import type { ColumnPopoverCloseVia, ColumnPopoverOpenVia, TableColumn } from './types'
+  import type {
+    ColumnPopoverCloseVia,
+    ColumnPopoverOpenVia,
+    TableColumn,
+  } from './types.ts'
 
   // Show/hide menu for table columns (or any toggleable items): a trigger button opening an
   // anchored native popover of checkboxes, sectioned by `group`, searchable when long, with
@@ -148,8 +156,7 @@
     onclick={() => reset_columns(items)}
     type="button"
     aria-label={msg.reset(name)}
-    {@attach tooltip()}
-  >
+    {@attach tooltip()}>
     <Icon icon={Reset} width="12px" />
   </button>
 {/snippet}
@@ -162,8 +169,7 @@
         checked={is_visible(col)}
         disabled={col.disabled}
         onchange={(event) =>
-          publish_visibility([{ ...col, visible: event.currentTarget.checked }])}
-      />
+          publish_visibility([{ ...col, visible: event.currentTarget.checked }])} />
       {#if toggle_label}
         {@render toggle_label({ column: col, visible: is_visible(col) })}
       {:else}
@@ -195,8 +201,7 @@ overflow and stacking contexts, and the browser owns light dismiss and Escape --
     aria-expanded={open}
     aria-label={trigger ? msg.trigger : undefined}
     title={trigger ? msg.trigger : undefined}
-    onclick={() => change_open(!open, `trigger`)}
-  >
+    onclick={() => change_open(!open, `trigger`)}>
     {#if trigger}
       {@render trigger({ open, changed: has_any_changes })}
     {:else}
@@ -216,8 +221,7 @@ overflow and stacking contexts, and the browser owns light dismiss and Escape --
       {@attach anchored_popover({
         anchor: trigger_el,
         on_close: () => change_open(false, `dismiss`),
-      })}
-    >
+      })}>
       {#if header || show_search}
         <div class="menu-header">
           {#if show_search}
@@ -226,8 +230,7 @@ overflow and stacking contexts, and the browser owns light dismiss and Escape --
               bind:value={query}
               class="column-search"
               placeholder={msg.search}
-              type="search"
-            />
+              type="search" />
           {/if}
           {@render header?.()}
         </div>
@@ -243,12 +246,10 @@ overflow and stacking contexts, and the browser owns light dismiss and Escape --
                 class="section-header"
                 aria-expanded={!collapsed}
                 onclick={() => toggle_group(section.name)}
-                type="button"
-              >
+                type="button">
                 <Icon
                   icon={collapsed ? ChevronRight : ChevronDown}
-                  class="collapse-icon"
-                />
+                  class="collapse-icon" />
                 {section.name}
               </button>
               {#if section.items.some(is_changed)}
@@ -260,8 +261,7 @@ overflow and stacking contexts, and the browser owns light dismiss and Escape --
             <div
               class="column-items"
               style:grid-template-columns={grid_template(section.items.length)}
-              transition:slide={{ duration: motion_duration(slide_ms) }}
-            >
+              transition:slide={{ duration: motion_duration(slide_ms) }}>
               {#each section.items as col (col.id)}
                 {@render column_toggle(col)}
               {/each}

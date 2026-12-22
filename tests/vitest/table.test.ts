@@ -26,10 +26,7 @@ const rect = (
   start_col: number,
   end_row: number,
   end_col: number,
-) => ({
-  start: { row: start_row, col: start_col },
-  end: { row: end_row, col: end_col },
-})
+) => ({ start: { row: start_row, col: start_col }, end: { row: end_row, col: end_col } })
 
 describe(`CellSelection`, () => {
   // Selected cells of a 10x10 grid as "row:col", probed through has()
@@ -592,15 +589,16 @@ describe(`table exporters`, () => {
       { id: `Name`, label: `Value` }, // key defaults to the id
       { id: `When`, label: `Value`, key: `When` },
     ]
-    expect(JSON.parse(table_to_json(rows, columns))).toEqual([
+    const parse_rows = (json: string) => JSON.parse(json) as Record<string, unknown>[]
+    expect(parse_rows(table_to_json(rows, columns))).toEqual([
       { valence: 1, Name: `<b>Fe</b>`, When: when.toISOString() },
     ])
     columns[0].label = `Renamed`
-    expect(JSON.parse(table_to_json(rows, columns))[0].valence).toBe(1)
+    expect(parse_rows(table_to_json(rows, columns))[0].valence).toBe(1)
     // to_value maps each cell first, here stripping markup from strings
     const strip = (val: unknown) =>
       typeof val === `string` ? val.replaceAll(/<[^>]+>/g, ``) : val
-    expect(JSON.parse(table_to_json(rows, columns, strip))[0].Name).toBe(`Fe`)
+    expect(parse_rows(table_to_json(rows, columns, strip))[0].Name).toBe(`Fe`)
   })
 
   test(`escapes markdown backslashes, pipes and newlines and right-aligns numeric columns`, () => {

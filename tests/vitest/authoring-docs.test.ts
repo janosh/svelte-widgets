@@ -13,12 +13,7 @@ test(`published checker scenarios contain real type and assertion diagnostics`, 
           ok,
           value: { checked, asserted },
         },
-      }) => ({
-        id,
-        ok,
-        checked,
-        asserted,
-      }),
+      }) => ({ id, ok, checked, asserted }),
     ),
   ).toEqual([
     { id: `valid`, ok: true, checked: 1, asserted: 0 },
@@ -36,10 +31,7 @@ test(`published checker scenarios contain real type and assertion diagnostics`, 
     expect(code.querySelector(`script, button`)).toBeNull()
   }
   expect(checks[1].result.diagnostics).toMatchObject([
-    {
-      code: `TS2322`,
-      range: { start: { line: 2 } },
-    },
+    { code: `TS2322`, range: { start: { line: 2 } } },
   ])
   expect(checks[4].result.diagnostics).toContainEqual(
     expect.objectContaining({

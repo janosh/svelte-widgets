@@ -15,5 +15,4 @@
   title={category.label}
   title_icon={category.icon}
   subtitle={category.description}
-  subpages={category.children.map(demo_card)}
-/>
+  subpages={category.children.map(demo_card)} />

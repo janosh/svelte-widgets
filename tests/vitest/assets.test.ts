@@ -214,7 +214,7 @@ describe(`asset imports`, () => {
     const chunk = bundle[0].output.find((output) => output.type === `chunk`)
     assert(chunk, `Missing bundled asset module`)
     expect((await import_code(chunk.code)).default).toEqual(
-      [...filenames, `image-%FF.svg`].map(() =>
+      [...filenames, `image-%FF.svg`].map((): unknown =>
         expect.stringMatching(/^data:image\/svg\+xml[;,]/u),
       ),
     )

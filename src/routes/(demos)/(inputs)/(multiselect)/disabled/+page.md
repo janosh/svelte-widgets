@@ -21,8 +21,7 @@ While disabled, the component shows a custom `disabled_icon` and, on hover, `lab
   bind:value={selected}
   {disabled}
   labels={{ input_disabled: `Super special disabled message (shows on hover)` }}
-  --sms-disabled-bg="darkred"
->
+  --sms-disabled-bg="darkred">
   {#snippet disabled_icon()}
     <span>This component is disabled. It won't even open.</span>
   {/snippet}

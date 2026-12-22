@@ -153,11 +153,7 @@ test(`a parent's open toggle reports via programmatic and drops the active row`,
 })
 
 test(`an active_index set while closed is neither announced nor selected by Enter`, async () => {
-  const props = mount_bound({
-    options: [`a`, `b`],
-    value: [],
-    active_index: null,
-  })
+  const props = mount_bound({ options: [`a`, `b`], value: [], active_index: null })
   const input = get_input()
   props.active_index = 0
   await tick()
@@ -240,10 +236,7 @@ test(`a loader response arriving after typing activates its first match`, async 
     })
     return { options: [`${search}1`, `${search}2`], has_more: false }
   }
-  const props = mount_bound({
-    load_options: { fetch, debounce_ms: 0 },
-    value: [],
-  })
+  const props = mount_bound({ load_options: { fetch, debounce_ms: 0 }, value: [] })
   const input = await focus_input()
   await vi.runAllTimersAsync()
   await type_search_text(`a`, input)
@@ -319,7 +312,7 @@ describe(`arrow key navigation between selected items`, () => {
 
   test(`arrow keys move highlight across bounds and clear past the right edge`, async () => {
     const input = setup()
-    await press_sequence(input, ...Array(4).fill(`ArrowLeft`))
+    await press_sequence(input, ...Array<string>(4).fill(`ArrowLeft`))
     expect(is_highlighted(0)).toBe(true)
     expect(is_highlighted(1)).toBe(false)
     // a highlighted pill is not a listbox option, so it gets no aria-activedescendant
@@ -375,7 +368,10 @@ describe(`arrow key navigation between selected items`, () => {
     // min_select=1 keeps Red, the highlighted idx 0, through remove-all
     [`button.remove-all`, { min_select: 1 }, 3, `Red`],
   ])(`clicking %s clears highlight`, async (selector, extra_props, n_left, kept) => {
-    await press_sequence(setup(options, extra_props), ...Array(n_left).fill(`ArrowLeft`))
+    await press_sequence(
+      setup(options, extra_props),
+      ...Array<string>(n_left).fill(`ArrowLeft`),
+    )
     expect(highlighted()).toHaveLength(1)
     await click(selector)
     expect(highlighted()).toHaveLength(0)

@@ -72,8 +72,7 @@ import { check_document } from 'svelte-widgets/markdown/check'
 
 const engine = create_markdown()
 const document = assert_ok(await engine.parse(await readFile('guide.md', 'utf8'), { filename: 'guide.md' }))
-assert_ok(await check_document(document))`}
-    />
+assert_ok(await check_document(document))`} />
   </details>
   <Heading level={3} id="try-the-svelte-syntax-checker">
     Try the Svelte syntax checker
@@ -86,15 +85,13 @@ assert_ok(await check_document(document))`}
     onsubmit={(event) => {
       event.preventDefault()
       void check_syntax()
-    }}
-  >
+    }}>
     <label>
       Svelte source<SourceInput
         bind:value={source}
         language="svelte"
         label="Svelte source"
-        rows={6}
-      />
+        rows={6} />
     </label>
     <button type="submit" disabled={!ready || working}>
       {working ? `Checking…` : `Check Svelte syntax`}

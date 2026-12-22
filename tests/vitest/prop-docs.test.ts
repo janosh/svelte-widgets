@@ -440,7 +440,7 @@ const plugin_hooks = () => {
     load_plot: (): ComponentDoc => {
       const code = load_module(`\0virtual:prop-docs/Plot`)
       assert(typeof code === `string`, `Plot docs are not a module source`)
-      return JSON.parse(code.replace(/^export default /, ``))
+      return JSON.parse(code.replace(/^export default /, ``)) as ComponentDoc
     },
     hot_update: (graph: object, options: object) =>
       hotUpdate.call({ environment: { moduleGraph: graph } } as never, options as never),

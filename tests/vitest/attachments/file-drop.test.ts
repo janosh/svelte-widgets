@@ -34,7 +34,7 @@ describe(`file_drop`, () => {
   const names_of = (on_files: ReturnType<typeof vi.fn>) =>
     on_files.mock.calls.map(([dropped]) => (dropped as File[]).map(({ name }) => name))
   const active_calls = (on_drag_active: ReturnType<typeof vi.fn>) =>
-    on_drag_active.mock.calls.map(([active]) => active)
+    on_drag_active.mock.calls.map(([active]) => active as boolean)
   // a directory-style drop whose single file entry reads through `read_file`
   const entry_transfer = (name: string, read_file: FileSystemFileEntry[`file`]) => {
     const entry = { isFile: true, isDirectory: false, name, fullPath: `/${name}` }
@@ -268,7 +268,8 @@ describe(`file_drop`, () => {
     [`single link drop`, false, [], [[`https://example.com/a.cif`]], []],
     [`link drop with files`, true, [file(`c.cif`)], [], [[`c.cif`]]],
   ])(`on_urls: %s`, async (_label, multiple, files, url_calls, file_calls) => {
-    const [on_files, on_urls, on_error] = [vi.fn(), vi.fn(), vi.fn()]
+    const [on_files, on_error] = [vi.fn(), vi.fn()]
+    const on_urls = vi.fn<NonNullable<FileDropOptions[`on_urls`]>>()
     const { node } = attach_file_drop({ multiple, on_files, on_urls, on_error })
     expect(drag_through(node, link_transfer(files))).toEqual([true, true, false, true])
     await next_task()

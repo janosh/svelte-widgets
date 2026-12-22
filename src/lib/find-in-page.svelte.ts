@@ -2,14 +2,14 @@
 // observe from separate effects so query updates do not restart observation.
 
 import { untrack } from 'svelte'
-import { merge_defaults, FIND_BAR_LABELS, type FindBarLabels } from './labels'
+import { merge_defaults, FIND_BAR_LABELS, type FindBarLabels } from './labels.ts'
 import {
   create_search_jump,
   highlight_ranges,
   observe_text_mutations,
   search_text,
   type TextMatch,
-} from './text-search'
+} from './text-search.ts'
 
 // Skip invisible UI; search_text already excludes source, hidden content, and controls.
 const IGNORED_SELECTOR = `[aria-hidden="true"], .sr-only`

@@ -64,8 +64,7 @@ Disabled rows can receive focus but cannot be selected or expanded, and ranges s
   mode="multiple"
   bind:value={selected_ids}
   bind:expanded
-  label="Files for batch actions"
-/>
+  label="Files for batch actions" />
 <p>Selected: {selected_ids.join(`, `) || `None`}</p>
 <button onclick={() => (selected_ids = [])}>Clear selection</button>
 ```

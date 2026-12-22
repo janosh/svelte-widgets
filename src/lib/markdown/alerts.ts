@@ -1,4 +1,4 @@
-import type { TokenizerAndRendererExtension } from 'marked'
+import type { MarkedToken, TokenizerAndRendererExtension } from 'marked'
 import { top_level_lists } from './strict.ts'
 
 // GitHub alerts: a top-level blockquote whose first line is only [!NOTE], [!TIP],
@@ -36,7 +36,7 @@ export const alert_extension: TokenizerAndRendererExtension = {
     if (!top_level || !quote_prefix.test(src)) return undefined
     if (!marker_regex.test(src.replace(quote_prefix, ``))) return undefined
     const quote = options.tokenizer?.blockquote(src)
-    const [first, ...rest] = quote?.tokens ?? []
+    const [first, ...rest] = (quote?.tokens ?? []) as MarkedToken[]
     if (!quote || first?.type !== `paragraph`) return quote
     const marker = marker_regex.exec(first.text)
     const first_rest = marker && first.text.slice(marker[0].length)

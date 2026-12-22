@@ -49,7 +49,7 @@ test(`highlight/theme.css mirrors starry-night's light and dark colors`, () => {
         ...readFileSync(path, `utf8`).matchAll(
           /(?<name>--color-prettylights-[\w-]+):\s*(?<value>[^;]+);/g,
         ),
-      ].map(({ groups }) => [groups?.name, groups?.value]),
+      ].map(({ groups = {} }): [string, string] => [groups.name, groups.value]),
     )
   const style_dir = `node_modules/@wooorm/starry-night/style`
   const [light, dark] = [`light`, `dark`].map((theme) =>

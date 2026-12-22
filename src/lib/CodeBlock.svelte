@@ -1,12 +1,12 @@
 <script lang="ts">
   import type { Snippet } from 'svelte'
   import type { HTMLAttributes } from 'svelte/elements'
-  import type { CodeHighlight, CodeHighlighter } from './code-block'
+  import type { CodeHighlight, CodeHighlighter } from './code-block.ts'
   import CopyButton from './CopyButton.svelte'
   import Icon from './Icon.svelte'
-  import type { IconData } from './icons'
-  import { merge_defaults, CODE_BLOCK_LABELS, type CodeBlockLabels } from './labels'
-  import { to_error } from './utils'
+  import type { IconData } from './icons.ts'
+  import { merge_defaults, CODE_BLOCK_LABELS, type CodeBlockLabels } from './labels.ts'
+  import { to_error } from './utils.ts'
 
   let {
     code,
@@ -88,16 +88,14 @@
     style={root ? style : undefined}><code
       >{#if typeof output === `string`}{@html output}{:else if output}{#each output as token}<span
             class={token.css}>{token.text}</span
-          >{/each}{:else}{code}{/if}</code
-    ></pre>
+          >{/each}{:else}{code}{/if}</code></pre>
 {/snippet}
 
 {#if title || actions || copy}
   <figure
     class={[`code-block-file`, class_name]}
     {style}
-    aria-labelledby={title ? title_id : undefined}
-  >
+    aria-labelledby={title ? title_id : undefined}>
     <figcaption>
       {#if title}
         <span class="title">

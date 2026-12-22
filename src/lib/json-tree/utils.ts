@@ -1,6 +1,6 @@
-import type { JsonTreeLabels } from '../labels'
-import { build_path, parse_path } from './path'
-import type { DiffEntry, JsonTreeContext, JsonValueType } from './types'
+import type { JsonTreeLabels } from '../labels.ts'
+import { build_path, parse_path } from './path.ts'
+import type { DiffEntry, JsonTreeContext, JsonValueType } from './types.ts'
 
 type JsonChild = { key: string | number; value: unknown }
 type NodeKey = JsonChild[`key`] | null
@@ -74,8 +74,8 @@ function for_each_child(
     // Map keys stay expandable through { key, value }.
     let idx = 0
     const map = value instanceof Map
-    for (const item of value) {
-      if (idx >= start) visit(idx, map ? { key: item[0], value: item[1] } : item)
+    for (const [key, item] of value.entries()) {
+      if (idx >= start) visit(idx, map ? { key, value: item } : item)
       if (++idx >= end) break
     }
   }

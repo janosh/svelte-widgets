@@ -1,4 +1,5 @@
 import { FileInput } from '#lib'
+import type { FileRejection } from '#lib/types.ts'
 import { createRawSnippet, flushSync, tick, type ComponentProps } from 'svelte'
 import { expect, test, vi } from 'vite-plus/test'
 import {
@@ -41,7 +42,7 @@ const pending_runs = () => {
 
 test(`file picker validates, cancels superseded work, removes files and permits reselection`, async () => {
   const { on_files, runs } = pending_runs()
-  const on_reject = vi.fn()
+  const on_reject = vi.fn<(rejections: FileRejection[]) => void>()
   const props = $state({
     accept: `.json`,
     max_size: 10,
@@ -53,9 +54,11 @@ test(`file picker validates, cancels superseded work, removes files and permits 
   const { target, select, destroy } = render(props)
   const good = json()
   await select([json(`bad.txt`), json(`large.json`, 11), good, good])
-  expect(
-    on_reject.mock.calls[0][0].map(({ reason }: { reason: string }) => reason),
-  ).toEqual([`type`, `size`, `count`])
+  expect(on_reject.mock.calls[0][0].map(({ reason }) => reason)).toEqual([
+    `type`,
+    `size`,
+    `count`,
+  ])
   expect(on_files.mock.calls[0][0]).toEqual([good])
   await select([good])
   // a clean batch reports no rejections

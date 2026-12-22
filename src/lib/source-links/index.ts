@@ -1,7 +1,7 @@
 // Link unambiguous source names and function calls to files or exported definitions.
 // `virtual:source-symbols` supplies locations pinned to the build commit.
 
-import { merge_defaults, SOURCE_LINKS_LABELS, type SourceLinksLabels } from '../labels'
+import { merge_defaults, SOURCE_LINKS_LABELS, type SourceLinksLabels } from '../labels.ts'
 
 export type SourceSymbols = {
   repo: string // repository URL, e.g. https://github.com/janosh/svelte-widgets
@@ -68,7 +68,7 @@ export function create_source_links(
         const built_from = existing?.getAttribute(OWN_LINK_ATTR) ?? null
         // An anchor without the generated-link marker is authored and stays untouched.
         if (existing && built_from === null) continue
-        const name = (code.textContent ?? ``).trim()
+        const name = code.textContent.trim()
         if (existing) {
           // The generated anchor owns the span's text nodes, so Svelte patches text in place and the
           // span stops matching the name the link was built from — without this the link

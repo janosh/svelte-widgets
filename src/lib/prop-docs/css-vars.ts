@@ -5,7 +5,7 @@
 // selector, else `scoped`) or at runtime (`style:--x={...}`, inline `--x:`,
 // `setProperty(`--x`, ...)`).
 import { type AST, parseCss } from 'svelte/compiler'
-import type { CssVarDoc } from './types'
+import type { CssVarDoc } from './types.ts'
 
 type CssVarRead = {
   name: string

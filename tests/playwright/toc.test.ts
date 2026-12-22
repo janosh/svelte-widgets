@@ -38,20 +38,19 @@ test(`mobile ToC title rule spans the panel without overflowing it`, async ({ pa
     const heading = nav.querySelector(`.toc-title`)
     const item = nav.querySelector(`ol > li`)
     if (!heading || !item) throw new Error(`ToC panel is missing its title or entries`)
+    const [outer, title] = [nav, heading].map((el) => el.getBoundingClientRect())
     const border = Number(getComputedStyle(nav).borderLeftWidth.replace(`px`, ``))
     return {
       overflow: nav.scrollWidth - nav.clientWidth,
       border,
-      nav: nav.getBoundingClientRect().toJSON(),
-      title: heading.getBoundingClientRect().toJSON(),
-      gap: item.getBoundingClientRect().top - heading.getBoundingClientRect().bottom,
+      title_insets: [title.left - outer.left, outer.right - title.right],
+      gap: item.getBoundingClientRect().top - title.bottom,
     }
   })
 
   expect(geometry.overflow, `title rule scrolls the panel sideways`).toBe(0)
   // flush to the panel's padding box: inside its border, but past its inline padding
-  expect(geometry.title.left - geometry.nav.left).toBeCloseTo(geometry.border, 1)
-  expect(geometry.nav.right - geometry.title.right).toBeCloseTo(geometry.border, 1)
+  for (const inset of geometry.title_insets) expect(inset).toBeCloseTo(geometry.border, 1)
   // the title is a header here, not a paragraph with a desktop-sized gap under it
   expect(geometry.gap).toBeLessThanOrEqual(10)
 })
@@ -163,7 +162,7 @@ test(`heading links retain history, smooth scrolling and root styles`, async ({
   await page.evaluate(() =>
     document.documentElement.style.setProperty(`scroll-behavior`, `auto`, `important`),
   )
-  const original_state = await page.evaluate(() => history.state)
+  const original_state = await page.evaluate((): unknown => history.state)
   const hashes: string[] = []
   for (const idx of [1, 2]) {
     await toggle.click()
@@ -211,7 +210,7 @@ test(`heading links retain history, smooth scrolling and root styles`, async ({
   await expect(page).toHaveURL(new RegExp(`${hashes[0]}$`))
   await page.goBack()
   await expect(page).toHaveURL(/\/extras$/)
-  expect(await page.evaluate(() => history.state)).toEqual(original_state)
+  expect(await page.evaluate((): unknown => history.state)).toEqual(original_state)
   await expect
     .poll(() =>
       page.evaluate(() => [

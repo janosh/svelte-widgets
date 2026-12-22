@@ -1,12 +1,12 @@
 <script lang="ts">
-  import type { SelectionProps, TreeNode } from './types'
+  import type { SelectionProps, TreeNode } from './types.ts'
   import { create_key_selector, keep_unchanged } from './internal/key-selector.svelte.ts'
-  import { selection_values } from './internal/selection'
+  import { selection_values } from './internal/selection.ts'
   import { tick, type Snippet } from 'svelte'
   import { SvelteMap } from 'svelte/reactivity'
   import type { HTMLAttributes } from 'svelte/elements'
-  import { is_modifier_chord, is_typing_event } from './shortcuts'
-  import { merge_defaults, TREE_VIEW_LABELS, type TreeViewLabels } from './labels'
+  import { is_modifier_chord, is_typing_event } from './shortcuts.ts'
+  import { merge_defaults, TREE_VIEW_LABELS, type TreeViewLabels } from './labels.ts'
 
   let {
     nodes,
@@ -232,8 +232,7 @@
     tabindex="-1"
     aria-label={label}
     aria-multiselectable={multiple || undefined}
-    onkeydown={keydown}
-  >
+    onkeydown={keydown}>
     {#each rows as { node, depth, pos, size, expandable, open, busy } (node.id)}
       <div
         role="treeitem"
@@ -258,8 +257,7 @@
           select(node, event.shiftKey, event.ctrlKey || event.metaKey)
           void focus_node(node.id)
         }}
-        onkeydown={() => {}}
-      >
+        onkeydown={() => {}}>
         {#if expandable}{const toggle_name = $derived(
             (open ? msg.collapse : msg.expand)(node.label),
           )}<button
@@ -272,8 +270,7 @@
               event.stopPropagation()
               void focus_node(node.id)
               toggle_expanded(node)
-            }}
-          >
+            }}>
             {open ? `▾` : `▸`}
           </button>{:else}<span aria-hidden="true" style="width: 1.5em"></span>{/if}
         {#if children}{@render children(node)}{:else}{node.label}{/if}

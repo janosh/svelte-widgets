@@ -3,10 +3,10 @@ import {
   composed_contains,
   deep_active_element,
   event_origin,
-} from '../attachments/shared'
-import { is_editable_event_target } from '../shortcuts'
-import { tsv_cell } from './export'
-import type { CellPos } from './types'
+} from '../attachments/shared.ts'
+import { is_editable_event_target } from '../shortcuts.ts'
+import { tsv_cell } from './export.ts'
+import type { CellPos } from './types.ts'
 
 // Cell-range selection model: a list of rectangles in absolute (row index, column index)
 // coordinates. Drag selects one rectangle, Shift/Cmd/Ctrl-drag adds disjoint ones,

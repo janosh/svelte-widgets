@@ -21,7 +21,5 @@ export default defineConfig({
     source_links({ dir: `lib` }),
     prop_docs_plugin({ dir: `lib` }),
   ],
-  resolve: {
-    conditions: [`svelte`, `browser`],
-  },
+  resolve: { conditions: [`svelte`, `browser`] },
 })

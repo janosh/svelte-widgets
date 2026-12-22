@@ -161,7 +161,7 @@ describe(`option grouping feature`, () => {
   })
 
   test(`group_select_all buttons select groups, collapsed or not`, async () => {
-    const on_select_all = vi.fn()
+    const on_select_all = vi.fn<NonNullable<MultiSelectProps[`on_select_all`]>>()
     await mount_grouped({
       collapsible_groups: true,
       group_select_all: true,
@@ -379,18 +379,18 @@ describe(`option grouping feature`, () => {
       [`Ungrouped Option`, `Rock`],
     ],
   ])(`select-all selects %s`, async (_desc, props, expected_labels) => {
-    const on_select_all = vi.fn()
+    const on_select_all = vi.fn<NonNullable<MultiSelectProps[`on_select_all`]>>()
     await mount_grouped({ on_select_all, ...props })
 
     await click(`ul.options :is(li.select-all, button.group-select-all)`)
 
     expect(on_select_all).toHaveBeenCalledTimes(1)
-    const selected: Option[] = on_select_all.mock.calls[0][0].options
+    const selected = on_select_all.mock.calls[0][0].options
     expect(selected.map(get_label)).toEqual(expected_labels)
   })
 
   test(`select-all skips a group collapsed after mount`, async () => {
-    const on_select_all = vi.fn()
+    const on_select_all = vi.fn<NonNullable<MultiSelectProps[`on_select_all`]>>()
     await mount_grouped({
       collapsible_groups: true,
       select_all_option: true,
@@ -399,7 +399,7 @@ describe(`option grouping feature`, () => {
     await click(find_group_header(`Genre`))
     await click(`ul.options > li.select-all`)
 
-    const selected: Option[] = on_select_all.mock.calls[0][0].options
+    const selected = on_select_all.mock.calls[0][0].options
     expect(selected.map(get_label)).toEqual([`Ungrouped Option`, `C Major`, `D Minor`])
   })
 
@@ -452,7 +452,8 @@ describe(`option grouping feature`, () => {
   })
 
   test(`collapse_all_groups and expand_all_groups functions are bindable`, async () => {
-    const [on_collapse_all, on_expand_all] = [vi.fn(), vi.fn()]
+    const on_collapse_all = vi.fn<NonNullable<MultiSelectProps[`on_collapse_all`]>>()
+    const on_expand_all = vi.fn()
     const props = $state<MultiSelectProps>({
       options: grouped_options,
       collapsible_groups: true,
@@ -484,7 +485,7 @@ describe(`option grouping feature`, () => {
   test.each([false, true])(
     `group selection preserves other groups (colliding keys=%s)`,
     async (colliding_keys) => {
-      const on_remove_all = vi.fn()
+      const on_remove_all = vi.fn<NonNullable<MultiSelectProps[`on_remove_all`]>>()
       const on_change = vi.fn()
       await mount_grouped({
         group_select_all: true,

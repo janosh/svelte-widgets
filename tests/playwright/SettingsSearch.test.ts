@@ -74,7 +74,7 @@ test(`per-setting reset buttons preserve control width and restore keyboard focu
   const row = page.locator(`#settings-section [data-key="radius"]`)
   const input = row.locator(`input`)
   const reset = row.locator(`.setting-reset-button`)
-  await expect(row).toHaveClass(/setting-resettable/u)
+  await expect(row).toHaveAttribute(`data-resettable`)
   const control_width = (await box_of(input)).width
   await input.press(`ArrowUp`)
   await expect(reset).toBeVisible()

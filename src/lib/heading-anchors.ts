@@ -5,7 +5,7 @@ import {
   mask_svelte_expressions,
   strip_svelte_expressions,
 } from './internal/svelte-expressions.ts'
-import { HTML_ATTR_SRC } from './utils'
+import { HTML_ATTR_SRC } from './utils.ts'
 
 // Comments, then tags. Quoted attributes may contain `>`; only an unquoted one ends a tag.
 const heading_attrs = String.raw`(?:[^>"']|"[^"]*"|'[^']*')*`
@@ -59,11 +59,7 @@ export const slugify_heading = (text: string): string =>
 
 const id_cursors = new WeakMap<
   Set<string>,
-  {
-    tail: SetIterator<string>
-    size: number
-    suffixes: Map<string, number>
-  }
+  { tail: SetIterator<string>; size: number; suffixes: Map<string, number> }
 >()
 
 // Reserve the first free id, including holes left by earlier deletions.

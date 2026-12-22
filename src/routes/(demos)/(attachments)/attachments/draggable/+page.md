@@ -16,8 +16,7 @@
       bounds: `parent`,
       on_drag: (event: PointerEvent) =>
         (last_drag = `${event.clientX}, ${event.clientY}`),
-    })}
-  >
+    })}>
     Drag me
     <small style="display: block; opacity: 0.7">this text is also draggable</small>
   </div>
@@ -34,8 +33,7 @@
       on_drag: (event: PointerEvent) =>
         (last_drag = `${event.clientX}, ${event.clientY}`),
       on_drag_end: () => (last_drag = `end`),
-    })}
-  >
+    })}>
     <div class="drag-handle">Drag with custom callbacks</div>
     <small style="display: block; opacity: 0.7">this text is not draggable</small>
   </div>

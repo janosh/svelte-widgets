@@ -1,7 +1,7 @@
 <script lang="ts">
   import ActionMenu from '../ActionMenu.svelte'
   import Icon from '../Icon.svelte'
-  import type { IconData } from '../icons'
+  import type { IconData } from '../icons.ts'
   import {
     ArrowDown,
     ArrowUp,
@@ -11,21 +11,21 @@
     Close,
     Download,
     Search,
-  } from '../icons'
-  import { copy_text, download } from '../browser/index'
+  } from '../icons.ts'
+  import { copy_text, download } from '../browser/index.ts'
   import { create_key_selector } from '../internal/key-selector.svelte.ts'
-  import { JSON_TREE_LABELS, merge_defaults } from '../labels'
-  import { is_modifier_chord, is_typing_event } from '../shortcuts'
-  import { clamp } from '../utils'
+  import { JSON_TREE_LABELS, merge_defaults } from '../labels.ts'
+  import { is_modifier_chord, is_typing_event } from '../shortcuts.ts'
+  import { clamp } from '../utils.ts'
   import { tick, untrack } from 'svelte'
-  import { highlight_matches, tooltip } from '../attachments/index'
-  import { escape_layer, focus_within } from '../attachments/shared'
+  import { highlight_matches, tooltip } from '../attachments/index.ts'
+  import { escape_layer, focus_within } from '../attachments/shared.ts'
   import type { HTMLAttributes } from 'svelte/elements'
-  import type { CmdAction } from '../types'
+  import type { CmdAction } from '../types.ts'
   import { SvelteMap, SvelteSet } from 'svelte/reactivity'
   import JsonNode from './JsonNode.svelte'
-  import type { JsonTreeContext, JsonTreeProps } from './types'
-  import { set_json_tree_context } from './types'
+  import type { JsonTreeContext, JsonTreeProps } from './types.ts'
+  import { set_json_tree_context } from './types.ts'
   import {
     collect_all_paths,
     index_diff,
@@ -38,7 +38,7 @@
     relative_path_segments,
     serialize_for_copy,
     to_json,
-  } from './utils'
+  } from './utils.ts'
 
   // Focus offset per key (clamped to the rendered nodes); Left/Right only matter while no node
   // is focused, as the focused node folds/unfolds on them itself
@@ -356,11 +356,7 @@
         label: msg.copy_value,
         action: () => copy_value(path, node_value, row),
       },
-      {
-        id: `copy_path`,
-        label: msg.copy_path,
-        action: () => copy_path(path, row),
-      },
+      { id: `copy_path`, label: msg.copy_path, action: () => copy_path(path, row) },
       ...(expandable ? [fold_action] : []),
       {
         id: `toggle_pin`,
@@ -546,8 +542,7 @@
   {@attach (node) =>
     escape_layer((event) => !is_typing_event(event) && selected_paths.size > 0, {
       while_focused: node,
-    })}
->
+    })}>
   {#if ui.header !== false}
     <header class="json-tree-header">
       <div class="search-wrapper">
@@ -561,8 +556,7 @@
           onkeydown={handle_search_keydown}
           {@attach (node) =>
             escape_layer(() => search_input_value !== ``, { while_focused: node })}
-          class="search-input"
-        />
+          class="search-input" />
         {#if search_input_value}
           {@render icon_btn(msg.clear_search, clear_search, Close, `clear-search`, 12)}
         {/if}
@@ -628,8 +622,7 @@
         class="copy-path-btn"
         onclick={(event) => focused_path && copy_path(focused_path, event.currentTarget)}
         title={msg.copy_focused_path}
-        {@attach tooltip()}
-      >
+        {@attach tooltip()}>
         {focused_path}
       </button>
     </div>
@@ -642,8 +635,7 @@
         <button
           type="button"
           class="pinned-clear-btn"
-          onclick={() => pinned_paths.clear()}
-        >
+          onclick={() => pinned_paths.clear()}>
           {msg.clear_pinned}
         </button>
       </div>
@@ -655,8 +647,7 @@
             onclick={(event) =>
               copy_value(pinned_path, value_at(pinned_path), event.currentTarget)}
             title={msg.copy_pinned_value}
-            {@attach tooltip()}
-          >
+            {@attach tooltip()}>
             {pinned_path}
           </button>
           <span class="pinned-value">{format_preview(value_at(pinned_path), msg)}</span>
@@ -665,8 +656,7 @@
             class="unpin-btn"
             onclick={() => toggle_pin(pinned_path)}
             title={msg.unpin}
-            aria-label={msg.unpin_path(pinned_path)}
-          >
+            aria-label={msg.unpin_path(pinned_path)}>
             <Icon icon={Close} />
           </button>
         </div>
@@ -685,8 +675,7 @@
       query: search_query,
       css_class: `json-tree-search-match`,
       scroll_to_match: false, // reveal_current_match scrolls to the selected match instead
-    })}
-  >
+    })}>
     <JsonNode node_key={root_label ?? null} {value} path={root_path} depth={0} />
   </div>
 
@@ -699,8 +688,7 @@
       (at) => (context_menu = at && context_menu && { ...context_menu, at })
     }
     actions={context_menu_actions}
-    aria-label={msg.node_actions}
-  />
+    aria-label={msg.node_actions} />
 </div>
 
 <style>

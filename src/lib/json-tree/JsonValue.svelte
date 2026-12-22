@@ -1,25 +1,21 @@
 <script lang="ts">
   import { create_flash } from '../browser/flash.svelte.ts'
   import { tick } from 'svelte'
-  import { escape_layer, is_composing } from '../attachments/shared'
-  import { get_json_tree_context, type JsonValueType } from './types'
+  import { escape_layer, is_composing } from '../attachments/shared.ts'
+  import { get_json_tree_context, type JsonValueType } from './types.ts'
   import {
     format_preview,
     is_css_color,
     is_url,
     parse_edited_value,
     values_equal,
-  } from './utils'
+  } from './utils.ts'
 
   let {
     value,
     value_type,
     path,
-  }: {
-    value: unknown
-    value_type: JsonValueType
-    path: string
-  } = $props()
+  }: { value: unknown; value_type: JsonValueType; path: string } = $props()
 
   const ctx = get_json_tree_context()
   const is_editable = $derived(
@@ -122,8 +118,7 @@
     {@attach (node) => escape_layer(() => true, { while_focused: node })}
     onblur={commit_edit}
     style:width="{Math.max(edit_text.length + 2, 6)}ch"
-    autofocus
-  />
+    autofocus />
 {:else}
   <span
     class={[
@@ -143,8 +138,7 @@
     }}
     role="button"
     tabindex="-1"
-    title={is_editable ? ctx.msg.edit_hint : undefined}
-  >
+    title={is_editable ? ctx.msg.edit_hint : undefined}>
     {#if is_css_color(trimmed_str)}
       <span class="color-swatch" style:background={trimmed_str}></span>
     {/if}
@@ -155,8 +149,7 @@
         target="_blank"
         rel="noopener noreferrer"
         onclick={(event) => event.stopPropagation()}
-        title={ctx.msg.open_url}
-      >
+        title={ctx.msg.open_url}>
         {display_value}
       </a>
     {:else}
@@ -170,8 +163,7 @@
           event.stopPropagation()
           is_expanded = !is_expanded
         }}
-        title={is_expanded ? ctx.msg.collapse_string : ctx.msg.show_full_string}
-      >
+        title={is_expanded ? ctx.msg.collapse_string : ctx.msg.show_full_string}>
         {is_expanded ? `▲` : `...`}
       </button>
     {/if}

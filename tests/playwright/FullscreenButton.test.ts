@@ -21,5 +21,22 @@ for (const color_scheme of [`light`, `dark`] as const) {
     expect(backdrop).toBe(page_bg)
     // the bug this guards: a light page fullscreening onto the browser's black
     if (color_scheme === `light`) expect(backdrop).not.toBe(`rgb(0, 0, 0)`)
+
+    // a page that fades between themes still computes to the old color when the theme changes.
+    // The fade far outlasts the assertions, so waiting for its end can't pass.
+    const next_scheme = color_scheme === `light` ? `dark` : `light`
+    await page.addStyleTag({
+      content: `body {
+        background: light-dark(rgb(250, 251, 252), rgb(7, 8, 9)) !important;
+        transition: background-color 60s !important;
+      }`,
+    })
+    await page.evaluate((scheme) => {
+      document.documentElement.style.colorScheme = scheme
+    }, next_scheme)
+    const next_bg = next_scheme === `dark` ? `rgb(7, 8, 9)` : `rgb(250, 251, 252)`
+    await expect(panel).toHaveCSS(`--fullscreen-bg`, next_bg)
+    await expect(panel).toHaveCSS(`color-scheme`, next_scheme)
+    await expect(page.locator(`body`)).not.toHaveCSS(`background-color`, next_bg)
   })
 }

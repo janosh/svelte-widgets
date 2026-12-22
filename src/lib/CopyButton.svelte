@@ -2,13 +2,13 @@
   import type { Snippet } from 'svelte'
   import { mount, unmount } from 'svelte'
   import type { HTMLAttributes } from 'svelte/elements'
-  // eslint-disable-next-line import/no-self-import -- global mode mounts this component onto external code blocks
+  // eslint-disable-next-line import/no-self-import, import/no-cycle -- global mode mounts this component onto external code blocks
   import Self from './CopyButton.svelte'
   import ActionButton from './ActionButton.svelte'
-  import { fallback_name } from './attachments/shared'
-  import { Alert, Check, Copy, type IconData } from './icons'
-  import { merge_defaults, COPY_BUTTON_LABELS, type CopyButtonLabels } from './labels'
-  import type { ActionButtonContent, ActionState } from './types'
+  import { fallback_name } from './attachments/shared.ts'
+  import { Alert, Check, Copy, type IconData } from './icons.ts'
+  import { merge_defaults, COPY_BUTTON_LABELS, type CopyButtonLabels } from './labels.ts'
+  import type { ActionButtonContent, ActionState } from './types.ts'
 
   type State = Exclude<ActionState, `pending`>
 
@@ -68,7 +68,7 @@
       // release buttons whose code block left the document; re-read the rest so the
       // button copies what the block shows now, not what it showed when mounted
       mounted_copy_buttons = mounted_copy_buttons.filter(({ code, props, component }) => {
-        if (code.isConnected) props.content = code.textContent ?? ``
+        if (code.isConnected) props.content = code.textContent
         else void unmount(component)
         return code.isConnected
       })
@@ -90,7 +90,7 @@
         if (skip_sel && pre.querySelector(skip_sel)) continue
 
         const props = $state({
-          content: code.textContent ?? ``,
+          content: code.textContent,
           as,
           labels,
           icons,
@@ -156,8 +156,7 @@
     on_success={() => on_copy_success(copied_content)}
     on_error={(error) => on_copy_error(error, copied_content)}
     data-sms-copy=""
-    children={copy_children ? copy_content : undefined}
-  />
+    children={copy_children ? copy_content : undefined} />
 {/if}
 
 <style>

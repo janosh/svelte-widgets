@@ -112,7 +112,7 @@ describe(`virtual_list`, () => {
     const scroll_into_view = vi.spyOn(HTMLElement.prototype, `scrollIntoView`)
 
     const n_presses = 25 // active_index 24 lies past the initial window end of 19
-    await press_sequence(get_input(), ...Array(n_presses).fill(`ArrowDown`))
+    await press_sequence(get_input(), ...Array<string>(n_presses).fill(`ArrowDown`))
     await tick() // flush the async scroll adjustment in handle_arrow_navigation
 
     expect(active_text()).toBe(`option ${n_presses - 1}`)
@@ -203,7 +203,7 @@ describe(`virtual_list`, () => {
     expect(ul_options.scrollTop).toBe(item_height) // row 1 (header row 0 above it)
 
     // 11 more presses reach flat idx 11 ("option 6", row 13), still inside the window
-    await press_sequence(input, ...Array(11).fill(`ArrowDown`))
+    await press_sequence(input, ...Array<string>(11).fill(`ArrowDown`))
     expect(active_text()).toBe(`option 6`)
   })
 

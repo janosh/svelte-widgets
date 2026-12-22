@@ -2,12 +2,16 @@
   // Date/time display-mode picker for a DataTable header: a calendar button opening a
   // listbox of the modes the column's kind supports. The host owns `open` (only one header
   // popover may be open at a time) and persists the chosen mode itself through `on_change`.
-  import type { DateTimeFormatMode } from './data-table'
-  import type { DataTableLabels } from './labels'
-  import { html_to_text } from '../utils'
+  import type { DateTimeFormatMode } from './data-table.ts'
+  import type { DataTableLabels } from './labels.ts'
+  import { html_to_text } from '../utils.ts'
   import Icon from '../Icon.svelte'
-  import { anchored_popover, close_before_removal, tooltip } from '../attachments/index'
-  import { Calendar } from '../icons'
+  import {
+    anchored_popover,
+    close_before_removal,
+    tooltip,
+  } from '../attachments/index.ts'
+  import { Calendar } from '../icons.ts'
 
   let {
     col_label,
@@ -40,8 +44,7 @@
   oninput={stop_event}
   onkeydown={stop_event}
   onmousedown={stop_event}
-  onpointerdown={stop_event}
->
+  onpointerdown={stop_event}>
   <button
     bind:this={trigger}
     type="button"
@@ -54,8 +57,7 @@
     {@attach tooltip({
       content: labels.datetime_format(labels.datetime_mode(mode)),
       placement: `top`,
-    })}
-  >
+    })}>
     <Icon icon={Calendar} />
     <span id={label_id} hidden>
       {labels.datetime_format_for(html_to_text(col_label))}
@@ -77,8 +79,7 @@
         // Chromium also fires input on arrow keys, so applying keeps the list open
         const picked = event.currentTarget.value as DateTimeFormatMode
         if (options.includes(picked)) on_change(picked)
-      }}
-    >
+      }}>
       {#each options as option (option)}
         <option value={option}>{labels.datetime_mode(option)}</option>
       {/each}

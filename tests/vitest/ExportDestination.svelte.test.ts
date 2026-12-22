@@ -2,15 +2,16 @@ import {
   BROWSER_DOWNLOADS,
   FileExportState,
   set_download_handler,
+  type DownloadHandler,
 } from '#lib/browser/index.ts'
 import ExportDestination from '#lib/ExportDestination.svelte'
 import destination_source from '#lib/ExportDestination.svelte?raw'
 import { tick } from 'svelte'
-import { afterEach, beforeEach, expect, test, vi } from 'vite-plus/test'
+import { afterEach, assert, beforeEach, expect, test, vi } from 'vite-plus/test'
 import { click, doc_query, fire_input, next_task, render } from './index'
 
 // a download handler observes downloads-destination saves without a module mock
-const download = vi.fn()
+const download = vi.fn<DownloadHandler>()
 beforeEach(() => set_download_handler(download))
 afterEach(() => {
   vi.clearAllMocks()
@@ -106,9 +107,12 @@ test.each([`downloads`, `sink`] as const)(
         if (mode === `sink`) vi.stubGlobal(`ReadableStream`, vi.fn())
         await write(stream)
       },
-      mode === `sink` ? ({ data }) => download(data) : undefined,
+      mode === `sink`
+        ? ({ data, filename, mime }) => download(data, filename, mime)
+        : undefined,
     )
     const [[file]] = download.mock.calls
+    assert(file instanceof Blob)
     expect(file.type).toBe(`chemical/x-xyz`)
     expect(await file.text()).toBe(`atom data`)
   },

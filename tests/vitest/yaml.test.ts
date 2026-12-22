@@ -99,7 +99,7 @@ test.each([
   NaN,
   () => `unsupported`,
   new Map(),
-  Object.setPrototypeOf({ value: 1 }, null),
+  { __proto__: null, value: 1 },
   new Date(`2026-09-07`),
   { value: undefined },
   { value: 1n },

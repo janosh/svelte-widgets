@@ -558,10 +558,7 @@ describe(`load_options feature`, () => {
       fn: load_options,
       resolvers,
       rejectors,
-    } = await mount_deferred_open({
-      on_open: false,
-      debounce_ms: 10,
-    })
+    } = await mount_deferred_open({ on_open: false, debounce_ms: 10 })
 
     // with on_open=false, typing is what triggers the initial load
     const input = await type_search_text(`q`)
@@ -861,7 +858,7 @@ describe(`async on_create`, () => {
     [
       `rejecting`,
       `MultiSelect: on_create promise rejected:`,
-      (error: Error) => Promise.reject(error),
+      (reason: Error) => Promise.reject(reason),
     ],
   ])(
     `on_create %s adds nothing, logs console.error and clears busy`,

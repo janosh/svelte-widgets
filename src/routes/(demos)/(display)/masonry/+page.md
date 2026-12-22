@@ -34,8 +34,7 @@ A grid that balances items across as many columns as the container fits. It meas
   {#snippet children({ item })}
     <div
       style="height: {item.height}px; display: grid; place-items: center; border-radius:
-      4pt; background: var(--surface); border: 1px solid var(--border)"
-    >
+      4pt; background: var(--surface); border: 1px solid var(--border)">
       {item.id}
     </div>
   {/snippet}
@@ -81,13 +80,11 @@ Set `virtualize` with a `height` (required, else it throws) to render only items
   gap={8}
   get_estimated_height={(item) => item.height}
   style="margin-top: 0.75em; padding: 8px; border: 1px solid var(--border);
-  {virtualize ? `` : `max-height: 360px; overflow-y: auto`}"
->
+  {virtualize ? `` : `max-height: 360px; overflow-y: auto`}">
   {#snippet children({ item })}
     <div
       style="height: {item.height}px; display: grid; place-items: center; background:
-      var(--surface); border: 1px solid var(--border)"
-    >
+      var(--surface); border: 1px solid var(--border)">
       Item {item.id}
     </div>
   {/snippet}

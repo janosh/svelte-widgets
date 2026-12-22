@@ -3,9 +3,9 @@ import {
   is_active_element,
   is_composing,
   is_focus_available,
-} from './attachments/shared'
+} from './attachments/shared.ts'
 import { create_key_selector } from './internal/key-selector.svelte.ts'
-import { is_modifier_chord, is_typing_event, reading_order_key } from './shortcuts'
+import { is_modifier_chord, is_typing_event, reading_order_key } from './shortcuts.ts'
 import { SvelteSet } from 'svelte/reactivity'
 // Roving tabindex over keyed HTML or SVG items in DOM order.
 // Home scans forward from the first item, End backward from the last. ArrowLeft/Right follow

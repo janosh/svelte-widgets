@@ -15,23 +15,23 @@
 <script lang="ts" generics="Val = unknown">
   import type { Snippet } from 'svelte'
   import type { HTMLAttributes } from 'svelte/elements'
-  import { anchored_popover, close_before_removal } from '../attachments/index'
+  import { anchored_popover, close_before_removal } from '../attachments/index.ts'
   import Icon from '../Icon.svelte'
-  import { Filter } from '../icons'
-  import { merge_defaults } from '../labels'
+  import { Filter } from '../icons.ts'
+  import { merge_defaults } from '../labels.ts'
   import {
     filter_panel,
     with_category_toggled,
     with_numeric_bound,
     type FilterPanelOptions,
-  } from './filter'
-  import { COLUMN_FILTER_LABELS, type ColumnFilterLabels } from './labels'
+  } from './filter.ts'
+  import { COLUMN_FILTER_LABELS, type ColumnFilterLabels } from './labels.ts'
   import { track_open } from '../internal/open-state.svelte.ts'
   import type {
     ColumnFilterValue,
     ColumnPopoverCloseVia,
     ColumnPopoverOpenVia,
-  } from './types'
+  } from './types.ts'
 
   // Per-column filter for a table header: a funnel button opening an anchored popover whose
   // control depends on the column's data, a min/max range for numbers, a checklist for few
@@ -109,8 +109,7 @@
   onkeydown={stop_activation}
   oninput={stop_event}
   onmousedown={stop_event}
-  onpointerdown={stop_event}
->
+  onpointerdown={stop_event}>
   <button
     bind:this={trigger_el}
     type="button"
@@ -118,8 +117,7 @@
     aria-label={msg.trigger(column)}
     title={msg.trigger(column)}
     aria-expanded={open}
-    onclick={() => change_open(!open, `trigger`)}
-  >
+    onclick={() => change_open(!open, `trigger`)}>
     {#if trigger}
       {@render trigger({ open, active: Boolean(filter) })}
     {:else}
@@ -133,8 +131,7 @@
       {@attach anchored_popover({
         anchor: trigger_el,
         on_close: () => change_open(false, `dismiss`),
-      })}
-    >
+      })}>
       {#if panel.kind === `numeric`}
         {const range = $derived(filter?.kind === `numeric` ? filter : undefined)}
         {#each [`min`, `max`] as const as bound (bound)}
@@ -146,8 +143,11 @@
               value={range?.[bound] ?? ``}
               placeholder={panel.extent ? format_bound(panel.extent[bound], bound) : ``}
               oninput={(event) =>
-                (filter = with_numeric_bound(filter, bound, event.currentTarget.value))}
-            />
+                (filter = with_numeric_bound(
+                  filter,
+                  bound,
+                  event.currentTarget.value,
+                ))} />
           </label>
         {/each}
       {:else if panel.kind === `category`}
@@ -162,8 +162,8 @@
               <input
                 type="checkbox"
                 {checked}
-                onchange={() => (filter = with_category_toggled(filter, value, choices))}
-              />
+                onchange={() =>
+                  (filter = with_category_toggled(filter, value, choices))} />
               {#if option}
                 {@render option({ value, checked })}
               {:else}
@@ -179,15 +179,13 @@
           placeholder={msg.contains}
           value={filter?.kind === `text` ? filter.text : ``}
           oninput={({ currentTarget: { value: text } }) =>
-            (filter = text.trim() ? { kind: `text`, text } : undefined)}
-        />
+            (filter = text.trim() ? { kind: `text`, text } : undefined)} />
       {/if}
       {#if filter}
         <button
           type="button"
           class="column-filter-clear"
-          onclick={() => (filter = undefined)}
-        >
+          onclick={() => (filter = undefined)}>
           {msg.clear}
         </button>
       {/if}

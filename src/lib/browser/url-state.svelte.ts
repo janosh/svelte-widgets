@@ -1,6 +1,6 @@
 import { untrack } from 'svelte'
-import { param_text, sync_url_params, value_from_text } from './url-params'
-import type { UrlLocation, UrlRange, UrlValid, UrlValue } from './url-params'
+import { param_text, sync_url_params, value_from_text } from './url-params.ts'
+import type { UrlLocation, UrlRange, UrlValid, UrlValue } from './url-params.ts'
 
 // A param that is no plain field: read and written through `get` and `set`
 export type UrlAccessor<Value extends UrlValue = UrlValue> = {

@@ -198,9 +198,7 @@ describe(`rows and layouts`, () => {
       insert(3, `arrived`),
     ]
     const expected = new Set([`keep me`, `was here`, `is here`, `dropped`, `arrived`])
-    await mount_diff(rows_result(rows), {
-      options: UNIFIED,
-    })
+    await mount_diff(rows_result(rows), { options: UNIFIED })
 
     expect(document.querySelectorAll(`.diff-row.unified`)).toHaveLength(5)
     expect(new Set(code_texts())).toEqual(expected)
@@ -251,10 +249,7 @@ test.each([4, 150_000])(
         skipped_before: count,
         skipped_after: 1,
       }),
-      {
-        old_text: `${context}old five\ntail`,
-        new_text: `${context}new five\ntail`,
-      },
+      { old_text: `${context}old five\ntail`, new_text: `${context}new five\ntail` },
     )
 
     const gaps = [...document.querySelectorAll(`.diff-gap`)]
@@ -556,9 +551,7 @@ describe(`virtualization`, () => {
     const rows = Array.from({ length: 100 }, (_unused, idx) =>
       replace(idx + 1, `old ${idx}`, `new ${idx}`),
     )
-    await mount_diff(rows_result(rows), {
-      options: UNIFIED,
-    })
+    await mount_diff(rows_result(rows), { options: UNIFIED })
     await scroll_to_row(150)
     expect(code_texts()).toContain(`new 75`)
 

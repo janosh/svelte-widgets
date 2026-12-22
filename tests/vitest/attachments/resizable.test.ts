@@ -147,7 +147,7 @@ describe(`resizable`, () => {
     vi.spyOn(globalThis, `getComputedStyle`).mockImplementation((target) => {
       const style = read_style(target)
       return new Proxy(style, {
-        get(declaration, prop) {
+        get(declaration, prop): unknown {
           log_read()
           const value: unknown = Reflect.get(declaration, prop)
           return typeof value === `function` ? value.bind(declaration) : value

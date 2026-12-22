@@ -1,14 +1,22 @@
 <script lang="ts" generics="Value extends string = string">
   import type { Snippet } from 'svelte'
-  import type { ButtonGroupOption, SelectionProps } from './types'
-  import { selection_values, toggle_value } from './internal/selection'
-  import { chain_handlers } from './utils'
-  import { step_focus } from './shortcuts'
+  import type { ButtonGroupOption, SelectionProps } from './types.ts'
+  import { selection_values, toggle_value } from './internal/selection.ts'
+  import { chain_handlers } from './utils.ts'
+  import { step_focus } from './shortcuts.ts'
   import type { HTMLAttributes, HTMLButtonAttributes } from 'svelte/elements'
-  import { tooltip, type TooltipOptions, type TooltipTrigger } from './attachments/index'
+  import {
+    tooltip,
+    type TooltipOptions,
+    type TooltipTrigger,
+  } from './attachments/index.ts'
   import Spinner from './Spinner.svelte'
   import Icon from './Icon.svelte'
-  import { merge_defaults, BUTTON_GROUP_LABELS, type ButtonGroupLabels } from './labels'
+  import {
+    merge_defaults,
+    BUTTON_GROUP_LABELS,
+    type ButtonGroupLabels,
+  } from './labels.ts'
 
   type CommonProps<Value extends string> = {
     options: readonly (Value | ButtonGroupOption<Value>)[]
@@ -114,8 +122,7 @@
     aria-busy={opt.loading || undefined}
     data-value={opt.value}
     onclick={() => select(opt.value)}
-    {@attach option_tooltip(opt, option_suffix ? `focus` : undefined)}
-  >
+    {@attach option_tooltip(opt, option_suffix ? `focus` : undefined)}>
     {#if option}
       {@render option({ option: opt, selected: is_selected })}
     {:else}
@@ -126,8 +133,7 @@
         <Spinner
           size="0.8em"
           status={false}
-          style={`visibility: ${opt.loading ? `visible` : `hidden`}`}
-        />
+          style={`visibility: ${opt.loading ? `visible` : `hidden`}`} />
       {/if}
     {/if}
   </button>
@@ -139,8 +145,7 @@
     class="options"
     role={multiple ? `group` : `radiogroup`}
     aria-label={label}
-    onkeydown={handle_keydown}
-  >
+    onkeydown={handle_keydown}>
     {#each option_list as opt (opt.value)}
       {const is_selected = $derived(selected_set.has(opt.value))}
       {#if option_suffix}
@@ -164,8 +169,7 @@
       onclick={chain_handlers(
         () => (sort_order = sort_order === `asc` ? `desc` : `asc`),
         sort_button_props?.onclick,
-      )}
-    >
+      )}>
       {sort_order === `asc` ? `↑` : `↓`}
     </button>
   {/if}

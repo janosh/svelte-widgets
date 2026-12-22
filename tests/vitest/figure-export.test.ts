@@ -19,6 +19,7 @@ import {
   onTestFinished,
   test,
   vi,
+  type Mock,
 } from 'vite-plus/test'
 
 afterEach(() => void vi.unstubAllGlobals())
@@ -82,17 +83,20 @@ const mock_boxes = (box_of: (element: Element) => DOMRect) =>
 
 // Offscreen raster canvas returned by document.createElement(`canvas`) for the current
 // test; exports draw into it and read its width/height.
-type MockCanvas = HTMLCanvasElement & { getContext: ReturnType<typeof vi.fn> }
+type MockContext = { fillStyle?: string; fillRect: ReturnType<typeof vi.fn> }
+type MockCanvas = HTMLCanvasElement & { getContext: Mock<() => MockContext> }
 const mock_offscreen_canvas = (): MockCanvas => {
   const canvas = {
     width: 0,
     height: 0,
-    getContext: vi.fn().mockReturnValue({
-      clearRect: vi.fn(),
-      drawImage: vi.fn(),
-      fillRect: vi.fn(),
-      scale: vi.fn(),
-    }),
+    getContext: vi
+      .fn()
+      .mockReturnValue({
+        clearRect: vi.fn(),
+        drawImage: vi.fn(),
+        fillRect: vi.fn(),
+        scale: vi.fn(),
+      }),
     toBlob: vi.fn((callback: BlobCallback) => callback(png_blob())),
   }
   // other elements stay real: get_bg_color probes colors with a <span>
@@ -1056,7 +1060,7 @@ describe(`raster formats`, () => {
       )
       expect(fills_of(await rasterized())).toEqual(fill ? [fill] : [])
       // and a translucent one would blend over black: the JPEG canvas starts white
-      const context = target.getContext.mock.results[0].value
+      const context = target.getContext.mock.results[0].value as MockContext
       expect(context.fillRect.mock.calls).toEqual(
         format === `jpeg` ? [[0, 0, target.width, target.height]] : [],
       )

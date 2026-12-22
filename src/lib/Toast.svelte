@@ -1,12 +1,16 @@
 <script lang="ts">
   import { type Snippet, tick, untrack } from 'svelte'
   import type { HTMLAttributes } from 'svelte/elements'
-  import { hotkey } from './attachments/index'
-  import { deep_active_element, escape_layer, focus_within } from './attachments/shared'
-  import { merge_defaults, TOAST_LABELS, type ToastLabels } from './labels'
+  import { hotkey } from './attachments/index.ts'
+  import {
+    deep_active_element,
+    escape_layer,
+    focus_within,
+  } from './attachments/shared.ts'
+  import { merge_defaults, TOAST_LABELS, type ToastLabels } from './labels.ts'
   import { toast as default_store } from './toast-queue.svelte.ts'
   import type { ToastItem, ToastPosition, ToastStore } from './toast-queue.svelte.ts'
-  import { chain_handlers } from './utils'
+  import { chain_handlers } from './utils.ts'
 
   // Priorities are widened to `string`: this renders whatever ladder its store was built
   // with and never ranks anything itself.
@@ -157,8 +161,7 @@
         type="button"
         aria-label={msg.dismiss}
         title={msg.dismiss}
-        onclick={() => dismiss(item.id)}
-      >
+        onclick={() => dismiss(item.id)}>
         &times;
       </button>
     {/if}
@@ -178,8 +181,7 @@ announced by only some screen readers, and swapping aria-live mid-flight is as u
   onfocusin={chain_handlers(() => set_focused(true), rest.onfocusin)}
   onfocusout={chain_handlers(() => set_focused(false), rest.onfocusout)}
   {@attach hotkey({ bindings, global: true })}
-  {@attach (node) => escape_layer(dismiss_on_escape, { while_focused: node })}
->
+  {@attach (node) => escape_layer(dismiss_on_escape, { while_focused: node })}>
   <div role="status" aria-live="polite" aria-atomic="true">
     {#if active_toast && !is_assertive}
       {#key active_toast.id}{@render toast_card(active_toast)}{/key}

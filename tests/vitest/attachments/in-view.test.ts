@@ -18,7 +18,7 @@ vi.stubGlobal(`IntersectionObserver`, FakeObserver)
 
 test(`reports every crossing with the latest entry of a batch, and forwards options`, () => {
   const node = document.createElement(`div`)
-  const callback = vi.fn()
+  const callback = vi.fn<Parameters<typeof in_view>[0]>()
   const cleanup = in_view(callback, { root_margin: `300px 0px`, threshold: 0.5 })(node)
   expect(observe).toHaveBeenCalledExactlyOnceWith(node)
   expect(options).toMatchObject({ rootMargin: `300px 0px`, threshold: 0.5 })

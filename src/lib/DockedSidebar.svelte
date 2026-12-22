@@ -95,15 +95,13 @@
   on_resize={() => (resized = true)}
   min_px={VIEWER_MIN_PX}
   second_min_px={SIDEBAR_MIN_PX}
-  aria-label="Resize the {label}"
-/>
+  aria-label="Resize the {label}" />
 <aside
   {...rest}
   class={[`docked-sidebar`, !resized && `fit-content`, rest.class]}
   aria-label={label}
   bind:this={aside}
-  bind:clientWidth={width}
->
+  bind:clientWidth={width}>
   {#if header}<h4>{@render header()}</h4>{/if}
   {@render children()}
 </aside>
