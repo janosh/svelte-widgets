@@ -65,7 +65,6 @@ test(`logarithmic tick labels never overlap`, async ({ page }) => {
 })
 
 // Playwright has no test.each API.
-// eslint-disable-next-line vitest/prefer-each
 for (const viewport_width of [390, 1280]) {
   test(`tick layouts reserve label space and preserve pointer mapping at ${viewport_width}px`, async ({
     page,
@@ -140,7 +139,6 @@ test(`coincident handles separate both ways and remain separately keyboard reach
 })
 
 // Playwright has no test.each API.
-// eslint-disable-next-line vitest/prefer-each
 for (const direction of [`attribute`, `css`] as const) {
   test(`RTL ${direction} aligns handles with the track and mirrors keys and dragging`, async ({
     page,

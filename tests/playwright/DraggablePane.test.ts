@@ -98,7 +98,6 @@ test(`a bottom drag caps a pane whose content scrolls, up to all of it`, async (
 })
 
 // Reopening re-anchors (position_pane), rerunning the anchoring maths against the mutated layout
-// oxlint-disable-next-line vitest/prefer-each -- Playwright test has no each API
 for (const [title, mutate_layout] of [
   // The pane's insets resolve against the ancestor's padding box but were computed from its
   // border-box rect, so a bordered host used to push the pane off the toggle by the border.

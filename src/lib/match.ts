@@ -15,7 +15,6 @@ const NON_PRINTABLE_ASCII = /[^ -~]/
 // composes across a non-mark only for Hangul L+V and LV+T jamo and Kirat Rai vowel signs, so
 // those sequences stay whole. fold_case is unit-safe: Final_Sigma is its only
 // context-sensitive lowercasing, and ς folds to σ anyway.
-// oxlint-disable-next-line no-misleading-character-class
 const FOLD_CLUSTER =
   /(?:[\u1100-\u1112]\p{M}*[\u1161-\u1175]|[\uAC00-\uD7A3])\p{M}*(?:[\u11A8-\u11C2]\p{M}*)?|[\u{16D63}\u{16D67}-\u{16D69}](?:\p{M}*[\u{16D67}\u{16D68}])*\p{M}*|\P{M}\p{M}*|\p{M}+/gu
 

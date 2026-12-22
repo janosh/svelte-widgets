@@ -30,6 +30,15 @@ test.each([
   })
 })
 
+// oxlint silently ignores a rule whose plugin isn't enabled
+test(`every configured rule belongs to an enabled plugin`, () => {
+  const { plugins, rules } = make_config().lint
+  const scopes = Object.keys(rules)
+    .filter((rule) => rule.includes(`/`))
+    .map((rule) => rule.split(`/`)[0].replaceAll(/^eslint-plugin-|^@|-eslint$/gu, ``))
+  expect(new Set(scopes)).toEqual(new Set(plugins))
+})
+
 // Importing Vite+ types ties this config to one dependency copy and can overflow TS
 // when consumers resolve another, so the public shapes must stay structural.
 test(`config types stay independent of vite-plus`, async () => {

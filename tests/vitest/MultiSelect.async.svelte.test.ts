@@ -858,7 +858,7 @@ describe(`async on_create`, () => {
     [
       `rejecting`,
       `MultiSelect: on_create promise rejected:`,
-      (error: Error) => Promise.reject(error),
+      (reason: Error) => Promise.reject(reason),
     ],
   ])(
     `on_create %s adds nothing, logs console.error and clears busy`,

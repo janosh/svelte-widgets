@@ -42,7 +42,6 @@ export const track_open = <OpenVia extends string, CloseVia extends string>(
   return (open: boolean, via: OpenVia | CloseVia) => {
     // a no-op change leaves no cause behind to mislabel the next bound-prop change
     if (open === untrack(get_open)) return
-    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the overloads tie via to open
     pending = { open, via } as Pending<OpenVia, CloseVia>
     set_open(open)
   }

@@ -42,7 +42,6 @@ test.beforeEach(async ({ page }) => {
   )
 })
 
-// eslint-disable-next-line vitest/prefer-each -- Playwright does not provide test.each.
 for (const width of [390, 1440]) {
   test(`figure navigation uses definition order and native history at width ${width}`, async ({
     page,
