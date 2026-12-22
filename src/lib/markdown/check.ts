@@ -1,6 +1,6 @@
-import { readFileSync, statSync } from 'node:fs'
+import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { createRequire } from 'node:module'
-import { dirname, resolve } from 'node:path'
+import { basename, dirname, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { compile } from 'svelte/compiler'
 import type * as TsrsAst from 'tsrs/ast'
@@ -40,7 +40,7 @@ export type CheckOptions = {
   // Static checks never execute examples. Only explicitly named assertions can run code.
   assertions?: Record<string, (example: ContentFence) => void | Promise<void>>
   svelte_typechecker?: SvelteTypeChecker
-  // tsrs compiler options, as in a tsconfig's compilerOptions
+  // As in a tsconfig's compilerOptions, with paths relative to the document directory
   compiler_options?: Record<string, unknown>
   typecheck?: boolean
 }
@@ -64,28 +64,36 @@ const error_locations = (error: unknown) => {
 const is_file = (path: string): boolean =>
   statSync(path, { throwIfNoEntry: false })?.isFile() ?? false
 
+// Case-insensitive filesystems also find Theme.svelte as theme.svelte
+const is_exact_file = (path: string): boolean =>
+  is_file(path) && readdirSync(dirname(path)).includes(basename(path))
+
 type SourceSpan = Pick<
   Tsrs.Diagnostic,
   'fileName' | 'pos' | 'end' | 'startPosition' | 'endPosition'
 >
-// A span in a file other than an example (a config, an imported module), else in `filename`
+// A span in a file on disk (a config, an imported module), else the start of `filename`
 const file_diagnostic = (
   { fileName: file_name, pos, end }: SourceSpan,
   code: string,
   message: string,
   filename: string,
 ): Diagnostic => {
-  const text = file_name && is_file(file_name) ? readFileSync(file_name, `utf8`) : ``
-  return make_diagnostic(
-    code,
-    message,
-    source_locator(text, file_name ?? filename)(pos, end),
-  )
+  const locate =
+    file_name && is_file(file_name)
+      ? source_locator(readFileSync(file_name, `utf8`), file_name)
+      : source_locator(``, filename)
+  return make_diagnostic(code, message, locate(pos, end))
 }
 
 // Fences are the roots: the program ignores the config's own include/files, which would
 // check unrelated code. An unreadable config is the one error parsing it can't report.
-function project_config(tsrs: typeof Tsrs, api: Tsrs.API, path: string) {
+function project_config(
+  tsrs: typeof Tsrs,
+  api: Tsrs.API,
+  path: string,
+  reported_in = path,
+) {
   const { error } = api.readConfigFile(path)
   const parsed = error ? undefined : api.parseConfigFile(path)
   const diagnostics = (error ? [error] : (parsed?.errors ?? []))
@@ -95,7 +103,7 @@ function project_config(tsrs: typeof Tsrs, api: Tsrs.API, path: string) {
         diagnostic,
         `TS${diagnostic.code}`,
         tsrs.flattenDiagnosticMessage(diagnostic, `\n`),
-        path,
+        reported_in,
       ),
     )
   return { options: parsed?.options ?? {}, diagnostics }
@@ -104,6 +112,9 @@ function project_config(tsrs: typeof Tsrs, api: Tsrs.API, path: string) {
 // TypeScript normalizes every path it passes to the host to forward slashes, so Windows
 // paths from node:path must match that spelling to find the virtual example modules.
 const ts_path = (path: string): string => path.replaceAll(`\\`, `/`)
+
+// Keeps a component's checked TS clear of an authored X.svelte.ts next to X.svelte
+const COMPONENT_SUFFIX = `.component`
 
 type CheckedSource = Pick<ContentFence, 'code' | 'range' | 'line_positions'>
 type CheckedFile = { fence: CheckedSource; code: string; mappings?: DecodedSourceMap }
@@ -208,7 +219,7 @@ export async function check_examples(
     // Leading references attach the ambient Svelte declarations, one line each above the
     // mapped code, also to components only an import brings into the program
     const references = checker.shims.map((shim) => `/// <reference path="${shim}" />\n`)
-    files.set(`${component_filename}.ts`, {
+    files.set(`${component_filename}${COMPONENT_SUFFIX}.ts`, {
       fence,
       code: references.join(``) + code,
       mappings: [...references.map(() => []), ...decode_source_map(map.mappings)],
@@ -255,13 +266,14 @@ export async function check_examples(
   if (tsrs && files.size) {
     const { serverFS } = require_tool(`tsrs/fs`) as typeof TsrsFs
     const { isStringLiteralLikeNode } = require_tool(`tsrs/ast`) as typeof TsrsAst
-    // `X.svelte.ts` is the checked TS of a component X.svelte, which TypeScript tries first for
-    // `./X.svelte` or an alias to it, rather than an ambient *.svelte declaration that loses
-    // all prop types. Callbacks must not throw: that leaves the tsrs process unusable.
+    // TypeScript looks up `X.d.svelte.ts` first for `X.svelte`, whether imported by path, alias
+    // or package.json `imports`/`exports`, so serve one that re-exports the component's checked
+    // TS. Callbacks must not throw: that leaves the tsrs process unusable.
     const component_file = (path: string): boolean => {
-      const component_filename = path.slice(0, -`.ts`.length)
       if (files.has(path)) return true
-      if (!path.endsWith(`.svelte.ts`) || !is_file(component_filename)) return false
+      if (!path.endsWith(`.d.svelte.ts`) || is_file(path)) return false
+      const component_filename = path.replace(/\.d\.svelte\.ts$/u, `.svelte`)
+      if (!is_exact_file(component_filename)) return false
       let imported_fence: CheckedSource | undefined
       try {
         const source = readFileSync(component_filename, `utf8`)
@@ -273,6 +285,11 @@ export async function check_examples(
         }
         compile(source, { filename: component_filename, generate: false })
         transform_component(imported_fence, component_filename)
+        const module = JSON.stringify(
+          `./${basename(component_filename)}${COMPONENT_SUFFIX}.js`,
+        )
+        const code = `export { default } from ${module}\nexport * from ${module}\n`
+        files.set(path, { fence: imported_fence, code })
         return true
       } catch (error) {
         if (imported_fence)
@@ -290,11 +307,20 @@ export async function check_examples(
     // blanks in the install: drop it here too, so every install reports a missing component
     // as TS2307
     const svelte_types = /[\\/]node_modules[\\/]svelte[\\/]types[\\/]index\.d\.ts$/u
+    // tsrs parses `compiler_options` as a config next to the document, since programs only take
+    // parsed options: enum numbers, resolved `lib` names and the directory `paths` start from
+    const options_path = `${ts_path(filename)}.compiler_options.json`
+    const options_json = JSON.stringify({
+      compilerOptions: options.compiler_options,
+      files: [],
+    })
     const api = new tsrs.API({
       cwd: root,
       fs: {
-        fileExists: (path) => component_file(path) || serverFS.useOS,
+        fileExists: (path) =>
+          path === options_path || component_file(path) || serverFS.useOS,
         readFile: (path) => {
+          if (path === options_path) return options_json
           if (component_file(path)) return files.get(path)?.code
           if (!svelte_types.test(path)) return serverFS.useOS
           const declaration =
@@ -314,8 +340,13 @@ export async function check_examples(
         options.tsconfig === undefined
           ? undefined
           : project_config(tsrs, api, resolve(root, options.tsconfig))
-      if (config?.diagnostics.length) {
-        diagnostics.push(...config.diagnostics)
+      const overrides = project_config(tsrs, api, options_path, filename)
+      const config_diagnostics = [
+        ...(config?.diagnostics ?? []),
+        ...overrides.diagnostics,
+      ]
+      if (config_diagnostics.length) {
+        diagnostics.push(...config_diagnostics)
         return {
           ok: false,
           diagnostics,
@@ -334,9 +365,11 @@ export async function check_examples(
           strict: true,
           types: [],
         }),
-        ...options.compiler_options,
-        // Explicit aliases belong to the document directory, not an inherited config directory.
-        ...(options.compiler_options?.paths ? { pathsBasePath: root } : {}),
+        ...overrides.options,
+        // Default `typeRoots` resolve from the explicit config, if any
+        configFilePath: config?.options.configFilePath,
+        // Components resolve to `.d.svelte.ts` files
+        allowArbitraryExtensions: true,
         // Fences form a virtual checking program, not the project's output/build graph.
         rootDir: undefined,
         composite: false,

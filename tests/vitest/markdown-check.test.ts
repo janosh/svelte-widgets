@@ -246,6 +246,53 @@ describe(`checked Markdown examples`, () => {
     ])
   }, 60_000)
 
+  test(`resolves components through package maps and keeps modules named like one`, async () => {
+    const component = `<script lang="ts">let { count }: { count: number } = $props()</script><p>{count}</p>`
+    const directory = await temporary_directory({
+      'package.json': JSON.stringify({
+        type: `module`,
+        imports: { '#lib/*': `./lib/*` },
+      }),
+      'lib/Counter.svelte': component,
+      'lib/Counter.svelte.ts': `export const counter_state = { count: 1 }`,
+      // Case-insensitive filesystems find Theme.svelte as theme.svelte too
+      'lib/Theme.svelte': component,
+      'lib/theme.svelte.ts': `export const theme_state = { count: 2 }`,
+      'node_modules/fixture-widgets/package.json': JSON.stringify({
+        name: `fixture-widgets`,
+        exports: { './*': `./dist/*` },
+      }),
+      'node_modules/fixture-widgets/dist/Counter.svelte': component,
+    })
+    const check = (source: string, options: CheckOptions = {}) =>
+      check_source(source, { filename: `${directory}/page.md`, ...options })
+    for (const specifier of [
+      `./lib/Counter.svelte`,
+      `#lib/Counter.svelte`,
+      `fixture-widgets/Counter.svelte`,
+    ]) {
+      const usage = (count: string) =>
+        fence(
+          `svelte`,
+          `<script lang="ts">import Counter from "${specifier}"</script>\n<Counter count=${count} />`,
+        )
+      expect(await check(usage(`{1}`)), specifier).toMatchObject({ diagnostics: [] })
+      const wrong = await check(usage(`"wrong"`))
+      expect(diagnostics_at_start(wrong), specifier).toMatchObject([
+        { code: `TS2322`, line: 3, column: 10 },
+      ])
+    }
+    const modules = fence(
+      `ts`,
+      `import { counter_state } from './lib/Counter.svelte.js'\nimport { theme_state } from '$lib/theme'\nconst total: number = counter_state.count + theme_state.count\nconsole.log(total)`,
+    )
+    const paths = { '$lib/*': [`./lib/*`, `./lib/*.svelte`] }
+    expect(await check(modules, { compiler_options: { paths } })).toMatchObject({
+      ok: true,
+      diagnostics: [],
+    })
+  }, 60_000)
+
   test.each([
     [`blockquote`, '> ```ts check\n> const value: number = "bad"\n> ```', [[2, 9]]],
     [
@@ -291,9 +338,22 @@ describe(`checked Markdown examples`, () => {
     [fence(`js`, `const =`), { typecheck: false }, false, { line: 2, code: `TS1134` }],
     [
       fence(`ts`, `const value = 1`),
-      { compiler_options: { noLib: true, lib: [`lib.esnext.d.ts`] } },
+      { compiler_options: { noLib: true, lib: [`esnext`] } },
       false,
       { line: 1, column: 1, offset: 0, code: `TS5053` },
+    ],
+    [
+      fence(`ts`, `const value = 1`),
+      { compiler_options: { module: `nope` } },
+      false,
+      { line: 1, column: 1, offset: 0, code: `TS6046` },
+    ],
+    [
+      // no `dom` in `lib`
+      fence(`ts`, `const value = document.title.at(0)`),
+      { compiler_options: { target: `es2022`, module: `esnext`, lib: [`es2022`] } },
+      false,
+      { line: 2, code: `TS2584` },
     ],
     [
       fence(`ts`, `const value = 1`),
