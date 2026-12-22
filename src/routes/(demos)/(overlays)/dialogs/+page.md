@@ -76,8 +76,7 @@ Any number of choices works. `ask_confirm(body, title, confirm_label = 'OK', can
     onclick={() => {
       ask_delete()
       ask_quit()
-    }}
-  >
+    }}>
     Ask both at once
   </button>
 </div>
@@ -105,8 +104,7 @@ Prints the page with an optional suggested PDF filename, temporarily setting `do
 
 <button
   type="button"
-  onclick={() => print_page({ filename: format_print_filename(`widgets-demo`) })}
->
+  onclick={() => print_page({ filename: format_print_filename(`widgets-demo`) })}>
   Print this page
 </button>
 ```
@@ -197,8 +195,7 @@ Prints the page with an optional suggested PDF filename, temporarily setting `do
   ondragleave={() => (is_dragging = false)}
   style="padding: 2em; text-align: center; border: 2px dashed {is_dragging
     ? `cornflowerblue`
-    : `gray`}; border-radius: 6pt"
->
+    : `gray`}; border-radius: 6pt">
   Drop files or whole folders here
 </div>
 

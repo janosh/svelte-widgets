@@ -92,5 +92,4 @@
     debounce_ms,
     batch_size: clamp_integer(batch_size, 1, Infinity, 12),
   }}
-  {...rest}
-/>
+  {...rest} />

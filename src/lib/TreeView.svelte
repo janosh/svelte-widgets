@@ -232,8 +232,7 @@
     tabindex="-1"
     aria-label={label}
     aria-multiselectable={multiple || undefined}
-    onkeydown={keydown}
-  >
+    onkeydown={keydown}>
     {#each rows as { node, depth, pos, size, expandable, open, busy } (node.id)}
       <div
         role="treeitem"
@@ -258,8 +257,7 @@
           select(node, event.shiftKey, event.ctrlKey || event.metaKey)
           void focus_node(node.id)
         }}
-        onkeydown={() => {}}
-      >
+        onkeydown={() => {}}>
         {#if expandable}{const toggle_name = $derived(
             (open ? msg.collapse : msg.expand)(node.label),
           )}<button
@@ -272,8 +270,7 @@
               event.stopPropagation()
               void focus_node(node.id)
               toggle_expanded(node)
-            }}
-          >
+            }}>
             {open ? `▾` : `▸`}
           </button>{:else}<span aria-hidden="true" style="width: 1.5em"></span>{/if}
         {#if children}{@render children(node)}{:else}{node.label}{/if}

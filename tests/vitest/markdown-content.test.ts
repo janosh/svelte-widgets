@@ -228,9 +228,7 @@ describe(`Markdown content manifests`, () => {
       const target = await document_manifest(`# Target`, `${directory}100%.md`)
       const hash = await document_manifest(`# Hash`, `${directory}a#b.md`)
       expect(
-        validate_content([guide, target, hash], {
-          assets: [`${directory}100%.svg`],
-        }),
+        validate_content([guide, target, hash], { assets: [`${directory}100%.svg`] }),
       ).toEqual([])
     },
   )
@@ -276,10 +274,9 @@ describe(`Markdown content manifests`, () => {
       [`missing_asset`, `Missing asset /missing.png`],
     ])
     expect(diagnostics.slice(0, 2)).toMatchObject(
-      broken.anchors.slice(1).map(({ range }) => ({
-        range,
-        related: [{ range: broken.anchors[0].range }],
-      })),
+      broken.anchors
+        .slice(1)
+        .map(({ range }) => ({ range, related: [{ range: broken.anchors[0].range }] })),
     )
     expect(() => assert_valid_content([broken], { assets: [] })).toThrow(`/guide.md:2:`)
   })

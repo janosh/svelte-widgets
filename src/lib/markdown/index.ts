@@ -137,11 +137,7 @@ export type MarkdownEngine<
   ) => Promise<DiagnosticResult<MarkdownDocument<Metadata>>>
   render: (source: string, input?: MarkdownFile) => Promise<DiagnosticResult<string>>
 }
-type PreparedDocument = {
-  code: string
-  examples: LiveExample[]
-  map: SourceMap
-}
+type PreparedDocument = { code: string; examples: LiveExample[]; map: SourceMap }
 const prepared_documents = new WeakMap<
   MarkdownDocument,
   () => Promise<PreparedDocument>

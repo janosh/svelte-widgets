@@ -44,8 +44,7 @@ The button reserves the width of its widest label up front, so swapping `Save` f
     {icons}
     reset_ms={1500}
     on_success={(result) => (last_outcome = `saved #${result}`)}
-    on_error={(error) => (last_outcome = `failed: ${(error as Error).message}`)}
-  />
+    on_error={(error) => (last_outcome = `failed: ${(error as Error).message}`)} />
   <span>state: <code>{action_state}</code></span>
   <span>last outcome: <code>{last_outcome}</code></span>
 </p>

@@ -35,6 +35,8 @@
 <svelte:element this={tag} {id} {...attributes}>
   {#if icon}<Icon
       {icon}
-      class="heading-icon"
-    />{/if}{@render children?.()}{#if link}{@html heading_anchor_html(id, icon_svg)}{/if}
+      class="heading-icon" />{/if}{@render children?.()}{#if link}{@html heading_anchor_html(
+      id,
+      icon_svg,
+    )}{/if}
 </svelte:element>

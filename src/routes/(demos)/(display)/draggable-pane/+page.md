@@ -28,15 +28,13 @@ Use it for export options, plot controls or a settings panel hanging off a widge
 </div>
 
 <div
-  style="box-sizing: border-box; width: 100%; margin-inline: auto; border: 1px solid gray; border-radius: 5pt; box-shadow: 0 3px 12px rgba(0, 0, 0, 0.3); position: relative; height: 22em; margin-block: 1em; padding: 6pt; display: flex; justify-content: flex-end"
->
+  style="box-sizing: border-box; width: 100%; margin-inline: auto; border: 1px solid gray; border-radius: 5pt; box-shadow: 0 3px 12px rgba(0, 0, 0, 0.3); position: relative; height: 22em; margin-block: 1em; padding: 6pt; display: flex; justify-content: flex-end">
   <DraggablePane
     bind:open
     bind:persistent
     {resize}
     on_close={({ via }) => (last_close = via)}
-    toggle_props={{ title: `Pane options` }}
-  >
+    toggle_props={{ title: `Pane options` }}>
     {#snippet children({ has_been_dragged, dragging })}
       <h4 style="margin: 0">Pane options</h4>
       <label>Name <input placeholder="type something" /></label>
@@ -65,8 +63,7 @@ The pane carries `toc-exclude`, so headings in its content stay out of a page's 
 </script>
 
 <div
-  style="box-sizing: border-box; width: 100%; margin-inline: auto; border: 1px solid gray; border-radius: 5pt; box-shadow: 0 3px 12px rgba(0, 0, 0, 0.3); position: relative; height: 10em; padding: 6pt; display: flex; justify-content: flex-end"
->
+  style="box-sizing: border-box; width: 100%; margin-inline: auto; border: 1px solid gray; border-radius: 5pt; box-shadow: 0 3px 12px rgba(0, 0, 0, 0.3); position: relative; height: 10em; padding: 6pt; display: flex; justify-content: flex-end">
   <DraggablePane toggle_props={{ title: `Layer info` }}>
     {#snippet toggle({ open })}
       <span style="font-size: 0.8em; padding: 0 2pt">{open ? `Hide` : `Info`}</span>
@@ -92,8 +89,7 @@ The pane carries `toc-exclude`, so headings in its content stay out of a page's 
 </script>
 
 <div
-  style="box-sizing: border-box; width: 100%; margin-inline: auto; border: 1px solid gray; border-radius: 5pt; box-shadow: 0 3px 12px rgba(0, 0, 0, 0.3); height: 6em; overflow: hidden; padding: 6pt; display: flex; justify-content: flex-end"
->
+  style="box-sizing: border-box; width: 100%; margin-inline: auto; border: 1px solid gray; border-radius: 5pt; box-shadow: 0 3px 12px rgba(0, 0, 0, 0.3); height: 6em; overflow: hidden; padding: 6pt; display: flex; justify-content: flex-end">
   <DraggablePane position="fixed" resize="height" max_width="320px">
     {#snippet children()}
       <p style="margin: 0">This pane escapes the clipped box its toggle lives in.</p>
@@ -114,11 +110,9 @@ An absolute pane stays within reach of the host it scrolls with. Inside a query 
 <div
   bind:this={host}
   class="contained-pane-demo"
-  style="box-sizing: border-box; border: 1px solid gray; border-radius: 5pt; height: 12em; overflow: hidden; background: var(--page-bg, Canvas)"
->
+  style="box-sizing: border-box; border: 1px solid gray; border-radius: 5pt; height: 12em; overflow: hidden; background: var(--page-bg, Canvas)">
   <div
-    style="box-sizing: border-box; container-type: inline-size; position: relative; height: 100%; padding: 6pt; display: flex; gap: 1em; justify-content: flex-end; align-items: flex-start"
-  >
+    style="box-sizing: border-box; container-type: inline-size; position: relative; height: 100%; padding: 6pt; display: flex; gap: 1em; justify-content: flex-end; align-items: flex-start">
     <button type="button" onclick={() => host?.requestFullscreen()}>Fullscreen</button>
     <DraggablePane max_width="min(300px, 100cqw - 32px)">
       {#snippet children()}

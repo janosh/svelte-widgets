@@ -87,12 +87,14 @@ const mock_offscreen_canvas = (): MockCanvas => {
   const canvas = {
     width: 0,
     height: 0,
-    getContext: vi.fn().mockReturnValue({
-      clearRect: vi.fn(),
-      drawImage: vi.fn(),
-      fillRect: vi.fn(),
-      scale: vi.fn(),
-    }),
+    getContext: vi
+      .fn()
+      .mockReturnValue({
+        clearRect: vi.fn(),
+        drawImage: vi.fn(),
+        fillRect: vi.fn(),
+        scale: vi.fn(),
+      }),
     toBlob: vi.fn((callback: BlobCallback) => callback(png_blob())),
   }
   // other elements stay real: get_bg_color probes colors with a <span>

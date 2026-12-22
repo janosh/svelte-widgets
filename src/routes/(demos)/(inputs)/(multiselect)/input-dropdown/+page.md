@@ -27,8 +27,7 @@
   bind:search_text={color_text}
   bind:value={selected_color}
   placeholder="Type or pick a color"
-  input_props={{ maxlength: 20, [`aria-label`]: `Color input dropdown` }}
->
+  input_props={{ maxlength: 20, [`aria-label`]: `Color input dropdown` }}>
   {#snippet option({ option })}
     <span style="color: {option.value}">{option.label}</span>
   {/snippet}
@@ -59,8 +58,7 @@ Adding `allow_user_options`, `create_option_msg={null}` and an empty `labels.no_
   labels={{ no_matches: `` }}
   bind:search_text={tag_text}
   name="tag"
-  placeholder="Type any tag"
-/>
+  placeholder="Type any tag" />
 
 <p id="quiet-datalist-state">Typed tag: <strong>{tag_text || `empty`}</strong></p>
 ```

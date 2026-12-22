@@ -54,10 +54,7 @@ type VitestCacheHook = {
 export function markdown_vite(
   engine: MarkdownEngine,
   settings: MarkdownViteOptions = {},
-): {
-  preprocess: PreprocessorGroup
-  plugin: Plugin & VitestCacheHook
-} {
+): { preprocess: PreprocessorGroup; plugin: Plugin & VitestCacheHook } {
   const options = engine.options
   const { highlight } = options
   const { highlight_cache_size = 256 } = settings

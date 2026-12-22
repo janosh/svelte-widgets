@@ -51,8 +51,7 @@ Pick a trigger and tune the motion with the sliders; the snippet below shows the
   type="button"
   {@attach shake.attach}
   {...{ [handlers[trigger_on]]: shake.trigger }}
-  style="display: block; margin: 1em auto; font-size: 1.1em; padding: 0.5em 1em"
->
+  style="display: block; margin: 1em auto; font-size: 1.1em; padding: 0.5em 1em">
   🎯 Wiggle me
 </button>
 
@@ -66,8 +65,7 @@ Pick a trigger and tune the motion with the sliders; the snippet below shows the
         {max}
         {step}
         bind:value={options[option]}
-        style="width: 100%"
-      />
+        style="width: 100%" />
     </label>
   {/each}
 </div>
@@ -77,6 +75,5 @@ Pick a trigger and tune the motion with the sliders; the snippet below shows the
   language="svelte"
   highlight={default_highlighter.highlight}
   copy
-  style="margin-top: 1em"
-/>
+  style="margin-top: 1em" />
 ```

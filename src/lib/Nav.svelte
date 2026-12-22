@@ -269,8 +269,7 @@
       class={[{ disabled: route.disabled }, route.class]}
       style={route.style}
       aria-disabled={route.disabled || undefined}
-      {@attach route_tooltip(route)}
-    >
+      {@attach route_tooltip(route)}>
       {@render item_content(route)}
     </span>
   {:else}
@@ -289,8 +288,7 @@
         (event: MouseEvent) => handle_link_click(event, route),
         link_props?.onclick,
       )}
-      {@attach route_tooltip(route)}
-    >
+      {@attach route_tooltip(route)}>
       {@render item_content(route)}
     </a>
   {/if}
@@ -319,8 +317,7 @@
     disabled: !(is_mobile && open) && open_dropdown === null,
     escape: true,
     callback: (_node, _config, { via, focus_inside }) => close_menus(via, focus_inside),
-  })}
->
+  })}>
   <!-- the server can't know the viewport and renders the desktop menu: this applies the
   mobile layout hydration would (script_tag: see its comment). It must precede the menu: a
   menu styled before .mobile lands would fade out from visible (opacity transition). -->
@@ -333,8 +330,7 @@
     aria-expanded={open}
     aria-controls={panel_id}
     class={[`burger`, burger_props?.class]}
-    onclick={chain_handlers(() => change_open(!open, `trigger`), burger_props?.onclick)}
-  >
+    onclick={chain_handlers(() => change_open(!open, `trigger`), burger_props?.onclick)}>
     <span aria-hidden="true"></span>
     <span aria-hidden="true"></span>
     <span aria-hidden="true"></span>
@@ -373,8 +369,7 @@
           data-dropdown-index={route_idx}
           onpointerenter={(event) => handle_dropdown_pointer(event, route_idx)}
           onpointerleave={(event) => handle_dropdown_pointer(event, route_idx)}
-          onkeydown={(event: KeyboardEvent) => handle_dropdown_keydown(event, route_idx)}
-        >
+          onkeydown={(event: KeyboardEvent) => handle_dropdown_keydown(event, route_idx)}>
           <div>
             {@render default_link(route)}
             <button
@@ -387,8 +382,7 @@
               aria-controls={`${panel_id}-${route_idx}`}
               onclick={() => toggle_dropdown(route_idx)}
               onkeydown={(event: KeyboardEvent) =>
-                handle_toggle_keydown(event, route_idx)}
-            >
+                handle_toggle_keydown(event, route_idx)}>
               <Icon icon={ChevronDown} style="width: 1.3em; height: 1.3em" />
             </button>
           </div>
@@ -422,8 +416,7 @@
               focus_trap({
                 initial: false, // toggle_dropdown already picks the entry point
                 restore: hover_open ? false : (dropdown_toggle(route_idx) ?? false),
-              })}
-          >
+              })}>
             <!-- display: contents on desktop; the mobile grid row animates 0fr to 1fr. -->
             <div class="submenu-inner">
               <!-- headings key on their slot: one section name may head several runs -->
@@ -450,8 +443,7 @@
                       { 'column-start': two_columns && slot === n_rows },
                     ]}
                     data-column={column}
-                    data-edge={edge}
-                  >
+                    data-edge={edge}>
                     {item}
                   </div>
                 {:else}

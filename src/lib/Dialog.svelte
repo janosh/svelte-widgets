@@ -124,8 +124,7 @@
       change_open(false, close_via)
       // Explicit restoration also covers removed openers and partial DOM implementations.
       restore_dialog_focus(surface, focus_origin)
-    }, rest.onclose)}
-  >
+    }, rest.onclose)}>
     {#if header}<header>{@render header(controls)}</header>{/if}
     <div class="dialog-content">{@render children(controls)}</div>
     {#if footer}<footer>{@render footer(controls)}</footer>{/if}

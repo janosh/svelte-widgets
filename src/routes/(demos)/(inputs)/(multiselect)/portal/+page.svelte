@@ -48,8 +48,7 @@
 <button
   id="open-modal"
   onclick={() => (open_modal = true)}
-  style="padding: 3pt 6pt; margin: 1em auto"
->
+  style="padding: 3pt 6pt; margin: 1em auto">
   Open Modal
 </button>
 
@@ -60,8 +59,7 @@
     onclick={(event) => {
       if (event.target === event.currentTarget) close_modal()
     }}
-    role="presentation"
-  >
+    role="presentation">
     <div
       bind:this={modal_element}
       class="modal-content modal"
@@ -69,22 +67,19 @@
       aria-modal="true"
       aria-labelledby="modal-title"
       tabindex="-1"
-      {@attach (node) => node.focus()}
-    >
+      {@attach (node) => node.focus()}>
       <Heading level={2} id="modal-title">Modal: Languages & Octicons</Heading>
       <MultiSelect
         bind:value={selected_languages}
         options={languages}
         portal={{ active: true }}
         placeholder="Choose languages..."
-        style="margin-bottom: 1em"
-      />
+        style="margin-bottom: 1em" />
       <MultiSelect
         bind:value={selected_octicons}
         options={octicons}
         portal={{ active: true }}
-        placeholder="Choose octicons..."
-      />
+        placeholder="Choose octicons..." />
       <p>Selected Languages: {selected_languages.join(`, `) || `None`}</p>
       <p>Selected Octicons: {selected_octicons.join(`, `) || `None`}</p>
       <button onclick={close_modal}>Close Modal</button>

@@ -1,5 +1,5 @@
 import { dirname, relative, resolve } from 'node:path'
-import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import type { createRequire as CreateRequire } from 'node:module'
 import { runInNewContext } from 'node:vm'
 import {
@@ -30,9 +30,7 @@ const check_source = async (
   options: CheckOptions = {},
 ): Promise<CheckResult> => {
   options = { filename, ...options }
-  const parsed = await create_markdown().parse(source, {
-    filename: options.filename,
-  })
+  const parsed = await create_markdown().parse(source, { filename: options.filename })
   return parsed.ok
     ? check_document(parsed.value, options)
     : { ...parsed, value: { checked: 0, asserted: 0 } }
@@ -166,13 +164,7 @@ describe(`checked Markdown examples`, () => {
       code: `compile`,
       filename: counter_filename,
     })
-    // Svelte's own types declare any *.svelte module, so the check reports a missing component
-    // itself, unless svelte-check --tsgo (run by the pre-commit hook) blanked that declaration
-    // in the install and TypeScript reports it (TS2307)
-    const svelte_types = await readFile(`node_modules/svelte/types/index.d.ts`, `utf8`)
-    const missing_code = svelte_types.includes(`declare module '*.svelte'`)
-      ? `import`
-      : `TS2307`
+    // TS2307 whether or not the install still declares any *.svelte module
     for (const specifier of [
       `./Missing.svelte`,
       `$docs/Missing.svelte`,
@@ -185,7 +177,7 @@ describe(`checked Markdown examples`, () => {
           filename: page_filename,
           line: 2,
           offset: missing_source.indexOf(`"${specifier}"`),
-          code: missing_code,
+          code: `TS2307`,
         },
       ])
     }

@@ -148,8 +148,7 @@
   label={task_state === `running` ? `Processing files` : `Cancelled`}
   value={35}
   on_cancel={() => (task_state = `cancelled`)}
-  on_retry={() => (task_state = `running`)}
-/>
+  on_retry={() => (task_state = `running`)} />
 <p>
   <code>spinner</code> puts a spinner beside the label while running (styled through
   <code>spinner_props</code>) and shows the bar only once a <code>value</code> arrives.
@@ -164,8 +163,7 @@
       overlay
       spinner
       label="Loading structure…"
-      on_cancel={() => (chart_loading = false)}
-    />
+      on_cancel={() => (chart_loading = false)} />
   {:else}
     <EmptyState overlay message="Nothing plotted yet" />
   {/if}
@@ -185,8 +183,7 @@
 <CodeBlock
   code={'const total = values.reduce((sum, value) => sum + value, 0)'}
   language="javascript"
-  highlight={default_highlighter.highlight}
-/>
+  highlight={default_highlighter.highlight} />
 <p>
   A <code>title</code> (with optional <code>icon</code> and <code>line_count</code>),
   <code>copy</code> button or <code>actions</code> snippet adds a header for showing a source
@@ -199,8 +196,7 @@
   title="sum.ts"
   icon={TypeScript}
   line_count
-  copy
->
+  copy>
   {#snippet actions()}
     <a href="https://github.com/janosh/svelte-widgets" aria-label="View on GitHub">
       <Icon icon={GitHub} />
@@ -217,8 +213,7 @@
     { label: 'Completed', value: 1234, delta: 28, hint: 'Since the previous run' },
     { label: 'Latency', value: 12.5, unit: 'ms', delta: -2.1 },
     { label: 'State', value: 'Ready' },
-  ]}
-/>
+  ]} />
 <Heading level={3} id="feedback" icon={MessageText}>Feedback</Heading>
 <Spinner text="Loading preview" />
 <StatusMessage bind:message type="success" dismissible />
@@ -229,8 +224,7 @@
 </p>
 <button onclick={() => (dragging = !dragging)}>Toggle drop overlay</button>
 <div
-  style="position: relative; min-height: 6rem; margin-block: 1rem; border: 1px dashed currentColor"
->
+  style="position: relative; min-height: 6rem; margin-block: 1rem; border: 1px dashed currentColor">
   <DragOverlay visible={dragging} message="Drop files here" />
 </div>
 <button onclick={(event) => copy_text(`svelte-widgets`, { anchor: event.currentTarget })}>
@@ -260,8 +254,7 @@
     rows={[
       ['Points', n_points],
       ['Spacings', '1.21, 2.42, 3.63, 4.84, 6.05, 7.26, 8.47, 9.68, 10.89'],
-    ]}
-  />
+    ]} />
   <div class="chip-demo">
     <GlassChip>{n_points} points</GlassChip>
   </div>

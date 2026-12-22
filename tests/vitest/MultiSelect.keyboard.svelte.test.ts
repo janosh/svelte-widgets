@@ -153,11 +153,7 @@ test(`a parent's open toggle reports via programmatic and drops the active row`,
 })
 
 test(`an active_index set while closed is neither announced nor selected by Enter`, async () => {
-  const props = mount_bound({
-    options: [`a`, `b`],
-    value: [],
-    active_index: null,
-  })
+  const props = mount_bound({ options: [`a`, `b`], value: [], active_index: null })
   const input = get_input()
   props.active_index = 0
   await tick()
@@ -240,10 +236,7 @@ test(`a loader response arriving after typing activates its first match`, async 
     })
     return { options: [`${search}1`, `${search}2`], has_more: false }
   }
-  const props = mount_bound({
-    load_options: { fetch, debounce_ms: 0 },
-    value: [],
-  })
+  const props = mount_bound({ load_options: { fetch, debounce_ms: 0 }, value: [] })
   const input = await focus_input()
   await vi.runAllTimersAsync()
   await type_search_text(`a`, input)

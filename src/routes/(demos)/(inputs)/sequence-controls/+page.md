@@ -33,19 +33,17 @@
     const inside = event.target instanceof Node && demo?.contains(event.target)
     if (inside && is_sequence_key_target(event) && playback.handle_keydown(event))
       event.preventDefault()
-  }}
-/>
+  }} />
 <div
   bind:this={demo}
-  style="display: flex; align-items: center; gap: 1em; flex-wrap: wrap"
->
+  style="display: flex; align-items: center; gap: 1em; flex-wrap: wrap">
   <SequenceControls {playback} item_name="frame" step_label_positions={[0, 30, 59]} />
 </div>
 <div
   style="width: 3em; height: 3em; margin: 1em; background: cornflowerblue; rotate: {frames[
     sequence.index
-  ]}deg"
-></div>
+  ]}deg">
+</div>
 ```
 
 ### <Icon icon={Keyboard} class="heading-icon" /> Keyboard

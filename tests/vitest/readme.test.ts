@@ -7,6 +7,7 @@ import readme from '#root/readme.md?raw'
 import markdown_guide from '#lib/markdown/readme.md?raw'
 import { expect, test } from 'vite-plus/test'
 import { definition_line, sync_readme_links } from '#root/scripts/readme-links.ts'
+import vite_config from '#root/vite.config.ts?raw'
 
 const pages: Record<string, string> = import.meta.glob(
   `../../src/routes/**/+page.{md,svelte}`,
@@ -137,11 +138,7 @@ test(`every exported component links to its source in the readme component table
 
 const lib_sources: Record<string, string> = import.meta.glob(
   `../../src/lib/**/*.{ts,svelte}`,
-  {
-    query: `?raw`,
-    import: `default`,
-    eager: true,
-  },
+  { query: `?raw`, import: `default`, eager: true },
 )
 test(`source line links point at their symbol's definition`, () => {
   for (const doc of [readme, markdown_guide]) {
@@ -168,4 +165,14 @@ test(`readme links without an exported definition throw`, () => {
   expect(() => sync_readme_links(doc, () => `export const kept = 1`)).toThrow(
     `src/lib/utils.ts#L1 (gone)`,
   )
+})
+
+// vp staged runs separate globs concurrently and stages fixes last, so the link sync must
+// follow vp check in its glob to count formatted lines (read as text: importing the config
+// regenerates icons)
+test(`the pre-commit hook syncs readme links after vp check formats`, () => {
+  const tasks = vite_config.match(/^.*readme-links.*$/gmu)
+  expect(tasks).toEqual([
+    `      [check_glob]: [check_cmd, \`node scripts/readme-links.ts --stage\`],`,
+  ])
 })

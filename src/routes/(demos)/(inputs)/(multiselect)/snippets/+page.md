@@ -16,8 +16,7 @@
   options={languages}
   max_select={5}
   placeholder="What languages do you know?"
-  value={['Python', 'TypeScript', 'Julia']}
->
+  value={['Python', 'TypeScript', 'Julia']}>
   {#snippet children({ option })}
     {const language = $derived(
       option.toLowerCase().replaceAll(`+`, `plus`).replace(`#`, `sharp`),
@@ -27,8 +26,7 @@
         src={`https://cdn.jsdelivr.net/gh/devicons/devicon/icons/${language}/${language}-original.svg`}
         alt={option}
         style={`height: 20px; ${option === `Rust` ? `filter: invert(1)` : ``}`}
-        onerror={(event) => (event.currentTarget.hidden = true)}
-      />
+        onerror={(event) => (event.currentTarget.hidden = true)} />
       {option}
     </span>
   {/snippet}
@@ -40,11 +38,9 @@
         aria-hidden="true"
         fill="currentColor"
         viewBox="0 0 24 24"
-        width="1em"
-      >
+        width="1em">
         <path
-          d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10s10-4.48 10-10S17.52 2 12 2zm4 11H8c-.55 0-1-.45-1-1s.45-1 1-1h8c.55 0 1 .45 1 1s-.45 1-1 1z"
-        />
+          d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10s10-4.48 10-10S17.52 2 12 2zm4 11H8c-.55 0-1-.45-1-1s.45-1 1-1h8c.55 0 1 .45 1 1s-.45 1-1 1z" />
       </svg>{/if}
   {/snippet}
 </MultiSelect>
@@ -73,8 +69,7 @@ This example also moves the expand icon to the right side of the input via `expa
       src={`https://cdn.jsdelivr.net/gh/devicons/devicon/icons/${language}/${language}-original.svg`}
       alt={option}
       style={`height: 20px; ${option === `Rust` ? `filter: invert(1)` : ``}`}
-      onerror={(event) => (event.currentTarget.hidden = true)}
-    />
+      onerror={(event) => (event.currentTarget.hidden = true)} />
     {option}
   </span>
 {/snippet}
@@ -84,8 +79,7 @@ This example also moves the expand icon to the right side of the input via `expa
   max_select={5}
   placeholder="What languages do you know?"
   value={[`Python`, `TypeScript`, `Julia`]}
-  expand_icon_position="right"
->
+  expand_icon_position="right">
   {#snippet selected_item({ option })}
     {@render language_option(option)}
   {/snippet}
@@ -96,8 +90,7 @@ This example also moves the expand icon to the right side of the input via `expa
     <button
       type="button"
       {disabled}
-      aria-label={open ? `Collapse options` : `Expand options`}
-    >
+      aria-label={open ? `Collapse options` : `Expand options`}>
       <Icon icon={open ? Collapse : Expand} />
     </button>
   {/snippet}
@@ -130,8 +123,7 @@ This example also moves the expand icon to the right side of the input via `expa
   max_select={5}
   placeholder="What languages do you know?"
   open
-  allow_user_options
->
+  allow_user_options>
   {#snippet user_msg({ msg })}
     <span>{msg} {selected?.includes(search_text) ? '🤦' : '👷'}</span>
   {/snippet}

@@ -1415,10 +1415,7 @@
     tex: () => table_to_text(table_matrix(shown_text), `tex`),
   }
   const export_panel_sections = $derived(
-    export_sections(export_sources, {
-      export_formats,
-      labels: msg.export_panel,
-    }),
+    export_sections(export_sources, { export_formats, labels: msg.export_panel }),
   )
 
   // === Column picker ===
@@ -1520,8 +1517,7 @@ itself since Safari does not focus a tapped button -->
       style="all: unset; cursor: help"
       title={html_to_text(description)}
       onclick={(event) => event.currentTarget.focus()}
-      {@attach tooltip({ touch_focus: true })}
-    >
+      {@attach tooltip({ touch_focus: true })}>
       {@html render_html(label)}
     </button>
   {:else}
@@ -1534,8 +1530,7 @@ itself since Safari does not focus a tapped button -->
     class="icon-btn"
     aria-label={tip}
     onclick={on_click}
-    {@attach tooltip({ content: tip, placement: `top` })}
-  >
+    {@attach tooltip({ content: tip, placement: `top` })}>
     <Icon {icon} />
   </button>
 {/snippet}
@@ -1551,8 +1546,7 @@ itself since Safari does not focus a tapped button -->
         data-start={start}
         data-end={end}
         aria-hidden="true"
-        data-export-exclude
-      ></span>
+        data-export-exclude></span>
     </span>
   {:else}
     {text}
@@ -1572,8 +1566,7 @@ to the delegated tooltip (otherwise plain text, no extra node) -->
     <div
       class={[`sort-hint`, hint_config.class, { permanent: hint_config.permanent }]}
       style={hint_config.style}
-      data-export-exclude
-    >
+      data-export-exclude>
       {hint_config.text}
     </div>
   {/if}
@@ -1595,8 +1588,7 @@ to the delegated tooltip (otherwise plain text, no extra node) -->
   bind:this={container_el}
   class={[`table-container`, rest.class, { 'cell-dragging': selection.dragging }]}
   data-density={density}
-  data-export-backdrop
->
+  data-export-backdrop>
   {#if show_controls !== `never`}
     <section
       {...controls_props}
@@ -1604,8 +1596,7 @@ to the delegated tooltip (otherwise plain text, no extra node) -->
         [`control-buttons`, `${show_controls}-visible`, controls_props?.class],
         { 'force-visible': controls_active || columns_open || export_pane_open },
       ]}
-      data-export-exclude
-    >
+      data-export-exclude>
       {#if search_config}
         {#if search_expanded || search_query}
           <input
@@ -1615,8 +1606,7 @@ to the delegated tooltip (otherwise plain text, no extra node) -->
             bind:value={search_query}
             onblur={() => {
               if (!search_query) search_expanded = false
-            }}
-          />
+            }} />
           {@render icon_btn(Close, msg.clear_search, () => {
             search_query = ``
             search_expanded = false
@@ -1645,16 +1635,14 @@ to the delegated tooltip (otherwise plain text, no extra node) -->
             const others = [...hidden_ids].filter((identifier) => identifier !== col_id)
             hidden_columns = visible ? others : [...others, col_id]
           }}
-          labels={msg.column_picker}
-        >
+          labels={msg.column_picker}>
           {#snippet trigger({ open })}
             <span
               class={['icon-btn', { active: open }]}
               {@attach tooltip({
                 content: msg.column_picker.trigger ?? COLUMN_PICKER_LABELS.trigger,
                 placement: `top`,
-              })}
-            >
+              })}>
               <Icon icon={Columns} />
             </span>
           {/snippet}
@@ -1682,8 +1670,7 @@ to the delegated tooltip (otherwise plain text, no extra node) -->
             title: msg.export,
             style: `position: static`,
           }}
-          pane_props={{ class: `export-pane`, 'aria-label': msg.export_pane }}
-        >
+          pane_props={{ class: `export-pane`, 'aria-label': msg.export_pane }}>
           {#if export_pane_open}
             <ExportPanel
               sections={export_panel_sections}
@@ -1695,8 +1682,7 @@ to the delegated tooltip (otherwise plain text, no extra node) -->
                 copied: msg.copied,
                 copy_failed: msg.copy_failed,
                 ...msg.export_panel,
-              }}
-            />
+              }} />
           {/if}
         </DraggablePane>
       {/if}
@@ -1706,8 +1692,7 @@ to the delegated tooltip (otherwise plain text, no extra node) -->
           class="icon-btn selection-badge"
           onclick={() => (selected_ids = [])}
           aria-label={msg.clear_selected(selected_ids.length)}
-          title={msg.clear_selected(selected_ids.length)}
-        >
+          title={msg.clear_selected(selected_ids.length)}>
           <span class="badge">{selected_ids.length}</span>
           <Icon icon={Close} />
         </button>
@@ -1731,15 +1716,13 @@ to the delegated tooltip (otherwise plain text, no extra node) -->
       },
     ]}
     bind:this={scroll_el}
-    onscroll={virtual_config ? () => sync_viewport() : undefined}
-  >
+    onscroll={virtual_config ? () => sync_viewport() : undefined}>
     <table
       class="data-table"
       style:--group-header-height="{has_group_header ? group_header_height : 0}px"
       style:margin-right={angled_overhang ? `${angled_overhang}px` : undefined}
       style:margin-left={angled_underhang ? `${angled_underhang}px` : undefined}
-      bind:offsetWidth={table_width}
-    >
+      bind:offsetWidth={table_width}>
       <thead>
         {#if has_group_header}
           <tr class="group-header" bind:clientHeight={group_header_height}>
@@ -1752,8 +1735,7 @@ to the delegated tooltip (otherwise plain text, no extra node) -->
               {:else if visible_columns[col_idx - 1]?.group !== col.group}
                 <th
                   colspan={visible_columns.filter((one) => one.group === col.group)
-                    .length}
-                >
+                    .length}>
                   {@render column_label(col.group)}
                 </th>
               {/if}
@@ -1768,8 +1750,7 @@ to the delegated tooltip (otherwise plain text, no extra node) -->
                 aria-label={all_page_selected ? msg.deselect_all : msg.select_page}
                 data-no-tooltip
                 checked={all_page_selected}
-                onchange={toggle_select_all}
-              />
+                onchange={toggle_select_all} />
             </th>
           {/if}
           {#if show_row_numbers}<th class="row-num-col">{msg.row_number}</th>{/if}
@@ -1806,14 +1787,12 @@ to the delegated tooltip (otherwise plain text, no extra node) -->
               ondragleave={() => (drag_over_col_id = null)}
               ondrop={(event) => handle_drop(event, col)}
               ondragend={reset_drag_state}
-              {@attach view.pin ? track_pinned_width : undefined}
-            >
+              {@attach view.pin ? track_pinned_width : undefined}>
               {#if col.label_angle !== undefined}
                 <span
                   class="angled-label"
                   style:rotate="-{col.label_angle}deg"
-                  {@attach track_angled_label(col_id, col.label_angle)}
-                >
+                  {@attach track_angled_label(col_id, col.label_angle)}>
                   {@render column_label(col.label, col.description)}
                 </span>
               {:else}
@@ -1846,8 +1825,7 @@ to the delegated tooltip (otherwise plain text, no extra node) -->
                   bind:open={
                     () => popover_open(`filter`, col_id),
                     (open) => set_popover(`filter`, col_id, open)
-                  }
-                />
+                  } />
               {/if}
               {#if dt_mode}
                 <DateTimeFormatMenu
@@ -1858,8 +1836,7 @@ to the delegated tooltip (otherwise plain text, no extra node) -->
                   on_toggle={() =>
                     set_popover(`datetime`, col_id, !popover_open(`datetime`, col_id))}
                   on_change={(mode) => set_pref(col_id, `datetime_format`, mode)}
-                  labels={msg}
-                />
+                  labels={msg} />
               {/if}
               <!-- focusable column resize handle (drag or arrow keys); its click must not sort -->
               <!-- svelte-ignore a11y_no_noninteractive_element_interactions, a11y_no_noninteractive_tabindex -->
@@ -1879,8 +1856,7 @@ to the delegated tooltip (otherwise plain text, no extra node) -->
                 aria-orientation="vertical"
                 aria-valuenow={view.width}
                 aria-valuemin={width_bounds(col)[0]}
-                aria-valuemax={width_bounds(col)[1]}
-              ></span>
+                aria-valuemax={width_bounds(col)[1]}></span>
             </th>
           {/each}
         </tr>
@@ -1900,8 +1876,7 @@ to the delegated tooltip (otherwise plain text, no extra node) -->
           ? (event) => void handle_body_keydown(event)
           : undefined}
         onclick={on_row_click ? row_handler(on_row_click) : undefined}
-        ondblclick={on_row_double_click ? row_handler(on_row_double_click) : undefined}
-      >
+        ondblclick={on_row_double_click ? row_handler(on_row_double_click) : undefined}>
         {@render virtual_spacer(spacer_top)}
         {#snippet row_cells(row: Row & RowData, abs_idx: number)}
           {const is_tab_stop = $derived(is_tab_row(abs_idx))}
@@ -1913,8 +1888,7 @@ to the delegated tooltip (otherwise plain text, no extra node) -->
                 aria-label={msg.select_row(abs_idx + 1)}
                 data-no-tooltip
                 checked={is_row_selected(row)}
-                onchange={() => toggle_row_select(row)}
-              />
+                onchange={() => toggle_row_select(row)} />
             </td>
           {/if}
           {#if show_row_numbers}<td class="row-num-col">{abs_idx + 1}</td>{/if}
@@ -1942,8 +1916,7 @@ to the delegated tooltip (otherwise plain text, no extra node) -->
               tabindex={keyboard_cells ? (tab_stop_cell ? 0 : -1) : undefined}
               style:--cell-bg={view.col.render_as === `bar` ? null : color.bg}
               style:color={view.col.render_as === `bar` ? null : color.text}
-              style={view.cell_style}
-            >
+              style={view.cell_style}>
               {#if view.bar}
                 {const fraction = $derived(bar_fraction(finite_num(val), view))}
                 {#if fraction !== null}
@@ -1995,8 +1968,7 @@ to the delegated tooltip (otherwise plain text, no extra node) -->
               animate:flip={{ duration: row_animation_ms }}
               {...row_attrs(row, abs_idx)}
               class:hovered={highlighted_row_id !== null &&
-                is_highlighted(get_row_id(row))}
-            >
+                is_highlighted(get_row_id(row))}>
               {@render row_cells(row, abs_idx)}
             </tr>
           {/each}
@@ -2007,8 +1979,7 @@ to the delegated tooltip (otherwise plain text, no extra node) -->
             <tr
               {...row_attrs(row, abs_idx)}
               class:hovered={highlighted_row_id !== null &&
-                is_highlighted(get_row_id(row))}
-            >
+                is_highlighted(get_row_id(row))}>
               {@render row_cells(row, abs_idx)}
             </tr>
           {/each}
@@ -2060,8 +2031,7 @@ to the delegated tooltip (otherwise plain text, no extra node) -->
       {disabled}
       onclick={() => (current_page = to_page)}
       aria-label={name}
-      title={name}
-    >
+      title={name}>
       {label}
     </button>
   {/snippet}
@@ -2084,8 +2054,7 @@ to the delegated tooltip (otherwise plain text, no extra node) -->
               const val = parseInt(event.currentTarget.value, 10)
               current_page = clamp(Number.isNaN(val) ? 1 : val, 1, total_pages)
               event.currentTarget.value = String(current_page)
-            }}
-          />
+            }} />
           {msg.of_pages(total_pages)}
           <span class="row-count">{msg.total_rows(row_count)}</span>
         </span>
@@ -2101,8 +2070,7 @@ to the delegated tooltip (otherwise plain text, no extra node) -->
             page_size = parseInt(event.currentTarget.value, 10)
             current_page = 1
             pagination_config.on_page_size_change?.(page_size)
-          }}
-        >
+          }}>
           {#each page_sizes as size (size)}
             <option value={size}>{msg.page_size(size)}</option>
           {/each}
@@ -2127,8 +2095,7 @@ to the delegated tooltip (otherwise plain text, no extra node) -->
       `--action-menu-item-hover-bg: light-dark(rgba(0,0,0,0.06), rgba(255,255,255,0.1))`,
       `--action-menu-item-checked-bg: light-dark(rgba(0,0,0,0.1), rgba(255,255,255,0.15))`,
       `--action-menu-z-index: 200`,
-    ].join(`; `)}
-  />
+    ].join(`; `)} />
 </div>
 
 <style>

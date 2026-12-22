@@ -325,8 +325,7 @@
   onscroll={chain_handlers(virtualize ? on_scroll : undefined, rest.onscroll)}
   style={`display: flex; width: 100%; justify-content: center; box-sizing: border-box; ${rest.style ? `${rest.style}; ` : ``}${virtual_style}`}
   class={[`masonry`, rest.class]}
-  data-masonry-id={unique_id}
->
+  data-masonry-id={unique_id}>
   {#each items_to_cols as col, col_idx (col_idx)}
     {const col_window = $derived(col_windows?.[col_idx])}
     {const visible_items = $derived(
@@ -341,8 +340,7 @@
       style:gap="{gap}px"
       style:max-width="{max_col_width}px"
       style:padding-top={col_window && `${col_window.pad_top}px`}
-      style:padding-bottom={col_window && `${col_window.pad_bottom}px`}
-    >
+      style:padding-bottom={col_window && `${col_window.pad_bottom}px`}>
       <!-- FLIP animations don't work well with virtualization. Branch on the prop, not on
       can_virtualize: that flips once the height is measured and would remount every card. -->
       {#if animate && !virtualize}
@@ -351,8 +349,7 @@
             {@attach measure_height(id)}
             in:fade={{ delay: 100, duration: duration_ms }}
             out:fade={{ delay: 0, duration: duration_ms }}
-            animate:flip={{ duration: duration_ms }}
-          >
+            animate:flip={{ duration: duration_ms }}>
             {@render render_item(idx, item)}
           </div>
         {/each}

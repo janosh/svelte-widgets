@@ -51,16 +51,14 @@ One recycled tooltip node serves the whole document, rendered in the browser's t
 </div>
 
 <div
-  style="box-sizing: border-box; width: 100%; margin-inline: auto; border: 1px solid gray; border-radius: 5pt; box-shadow: 0 3px 12px rgba(0, 0, 0, 0.3); display: grid; place-items: center; height: 9em; margin-top: 1em"
->
+  style="box-sizing: border-box; width: 100%; margin-inline: auto; border: 1px solid gray; border-radius: 5pt; box-shadow: 0 3px 12px rgba(0, 0, 0, 0.3); display: grid; place-items: center; height: 9em; margin-top: 1em">
   <button
     {@attach tooltip({
       content: `placement: ${placement} · align: ${align}`,
       placement,
       align,
       offset,
-    })}
-  >
+    })}>
     Hover the target
   </button>
 </div>
@@ -68,8 +66,7 @@ One recycled tooltip node serves the whole document, rendered in the browser's t
 <!-- scrolling starves one side, flipping the tooltip; padding keeps the button visible -->
 <div
   bind:this={scroll_boundary}
-  style="box-sizing: border-box; width: 100%; margin-inline: auto; border: 1px solid gray; border-radius: 5pt; box-shadow: 0 3px 12px rgba(0, 0, 0, 0.3); height: 9em; overflow: auto; margin-top: 1em"
->
+  style="box-sizing: border-box; width: 100%; margin-inline: auto; border: 1px solid gray; border-radius: 5pt; box-shadow: 0 3px 12px rgba(0, 0, 0, 0.3); height: 9em; overflow: auto; margin-top: 1em">
   <div style="padding: 5em 0; display: grid; place-items: center">
     <button
       {@attach tooltip({
@@ -77,8 +74,7 @@ One recycled tooltip node serves the whole document, rendered in the browser's t
         boundary: scroll_boundary,
         placement: `bottom`,
         trigger: `focus`,
-      })}
-    >
+      })}>
       Click, then scroll me past the edges
     </button>
   </div>
@@ -114,8 +110,7 @@ Attach `tooltip()` once to a container and every descendant carrying `title`, `d
   {@attach tooltip({
     delegate: `[data-planet]`,
     content: (trigger) => `Planet ${trigger.dataset.planet} of the solar system`,
-  })}
->
+  })}>
   {#each all_planets.slice(0, shown) as planet, idx (planet)}
     <button data-planet={idx + 1}>{planet}</button>
   {/each}
@@ -153,16 +148,14 @@ With `hover-focus`, touch-induced focus is ignored unless `touch_focus: true` is
 </div>
 
 <div
-  style="display: flex; gap: 1em; margin-top: 1em; flex-wrap: wrap; align-items: center"
->
+  style="display: flex; gap: 1em; margin-top: 1em; flex-wrap: wrap; align-items: center">
   <button
     {@attach tooltip({
       content: `A pointer opens this, Tab does not`,
       trigger: `hover`,
       open_delay_ms,
       close_delay_ms,
-    })}
-  >
+    })}>
     hover only
   </button>
   <button {@attach tooltip({ content: `Tab here — no delay`, trigger: `focus` })}>
@@ -173,8 +166,7 @@ With `hover-focus`, touch-induced focus is ignored unless `touch_focus: true` is
       content: `Reports focus, pointer, and Escape changes`,
       on_open: ({ via }) => (last_via = `open: ${via}`),
       on_close: ({ via }) => (last_via = `close: ${via}`),
-    })}
-  >
+    })}>
     Visibility events
   </button>
   <small>last via: <code>{last_via}</code></small>
@@ -193,8 +185,7 @@ Every CSS variable is read off the trigger, so a tooltip can be themed by the el
 <div style="display: flex; gap: 1em; flex-wrap: wrap">
   <button
     style="--tooltip-bg: #0f2a43; --text-color: #d7ecff; --tooltip-border: 1px solid rgba(0, 128, 255, 0.4); --tooltip-shadow: drop-shadow(0 4px 12px rgba(0, 128, 255, 0.25)); --tooltip-arrow-size: 8px"
-    {@attach tooltip({ content: `Themed through CSS variables`, placement: `top` })}
-  >
+    {@attach tooltip({ content: `Themed through CSS variables`, placement: `top` })}>
     Info theme
   </button>
   <button
@@ -203,8 +194,7 @@ Every CSS variable is read off the trigger, so a tooltip can be themed by the el
       content: `A thick border gets its own arrow triangle behind the fill`,
       placement: `top`,
       style: `box-shadow: 0 10px 25px rgba(66, 153, 225, 0.3); font-weight: bold;`,
-    })}
-  >
+    })}>
     Border arrow
   </button>
   <button {@attach tooltip({ content: `No arrow on this one`, show_arrow: false })}>
@@ -232,8 +222,7 @@ Width resolves to `min(--tooltip-max-width, viewport − padding)`, so a tooltip
       content: `This tooltip uses balanced text wrapping for even line lengths`,
       placement: `top`,
       wrap: `balance`,
-    })}
-  >
+    })}>
     Balanced wrapping
   </button>
   <button
@@ -241,8 +230,7 @@ Width resolves to `min(--tooltip-max-width, viewport − padding)`, so a tooltip
       content: `This one never wraps, however far it runs`,
       placement: `top`,
       wrap: `nowrap`,
-    })}
-  >
+    })}>
     No wrapping
   </button>
   <button
@@ -250,21 +238,18 @@ Width resolves to `min(--tooltip-max-width, viewport − padding)`, so a tooltip
     {@attach tooltip({
       content: `Lorem ipsum dolor sit amet, consectetur adipiscing elit. Sed do eiusmod tempor incididunt ut labore et dolore magna aliqua. Ut enim ad minim veniam, quis nostrud exercitation ullamco laboris nisi ut aliquip ex ea commodo consequat. Duis aute irure dolor in reprehenderit in voluptate velit esse cillum dolore eu fugiat nulla pariatur. Excepteur sint occaecat cupidatat non proident, sunt in culpa qui officia deserunt mollit anim id est laborum.`,
       placement: `bottom`,
-    })}
-  >
+    })}>
     Long text viewport-safe
   </button>
   <button
     {@attach tooltip({
       content: `Donaudampfschifffahrtsgesellschaftskapitän is a German compound word`,
       placement: `top`,
-    })}
-  >
+    })}>
     Long German word
   </button>
   <button
-    {@attach tooltip({ content: `antidisestablishmentarianism`, placement: `left` })}
-  >
+    {@attach tooltip({ content: `antidisestablishmentarianism`, placement: `left` })}>
     Single long word
   </button>
 </div>

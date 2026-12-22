@@ -180,8 +180,7 @@
     // Double-click toggles the whole subtree (collapsed expands all, and vice versa)
     if (expandable) ctx.toggle_collapse_recursive(path, !is_collapsed)
   })}
-  onkeydown={handle_keydown}
->
+  onkeydown={handle_keydown}>
   <span class="node-content" bind:this={row}>
     {#if expandable}
       <button
@@ -190,8 +189,7 @@
         tabindex="-1"
         onclick={toggle_collapse}
         aria-label={is_collapsed ? ctx.msg.expand_node : ctx.msg.collapse_node}
-        title={is_collapsed ? ctx.msg.expand_node : ctx.msg.collapse_node}
-      >
+        title={is_collapsed ? ctx.msg.expand_node : ctx.msg.collapse_node}>
         <span class={[`arrow`, { collapsed: is_collapsed }]}>▼</span>
       </button>
     {:else}
@@ -215,8 +213,7 @@
           else if (event.shiftKey) ctx.copy_path(path, event.currentTarget)
           else if (is_collapsed) ctx.toggle_collapse(path, true)
           else ctx.copy_value(path, value, event.currentTarget)
-        })}
-      >
+        })}>
         {#if typeof node_key === `number` && ctx.settings.show_array_indices}
           <span class="index">{node_key}</span>
         {:else if typeof node_key === `string`}
@@ -245,8 +242,7 @@
           class="collapse-level-btn"
           title={ctx.msg.collapse_to_this_level}
           tabindex="-1"
-          onclick={stopped(() => ctx.collapse_children_only(path))}
-        >
+          onclick={stopped(() => ctx.collapse_children_only(path))}>
           ⊟
         </button>
       {/if}
@@ -275,8 +271,7 @@
           path={build_path(path, child.key)}
           depth={depth + 1}
           ancestors={child_ancestors}
-          is_last={start + idx === total_count - 1}
-        />
+          is_last={start + idx === total_count - 1} />
       {/each}
       {#each visible_ghosts as ghost (ghost.key)}
         <div
@@ -284,8 +279,7 @@
           data-path={ghost.path}
           role="treeitem"
           aria-selected="false"
-          aria-disabled="true"
-        >
+          aria-disabled="true">
           <span class="node-content">
             <span class="no-toggle"></span>
             <span style="color: var(--jt-key, light-dark(#001080, #9cdcfe))">
@@ -310,8 +304,7 @@
               onclick={stopped(() => {
                 if (match_page) end += CHILD_PAGE_SIZE
                 else ctx.shown_counts.set(path, shown_count + CHILD_PAGE_SIZE)
-              })}
-            >
+              })}>
               {ctx.msg.show_more(Math.min(CHILD_PAGE_SIZE, remaining))}
             </button>
           {/if}
@@ -321,8 +314,7 @@
               onclick={stopped(() => {
                 start = 0
                 ctx.shown_counts.set(path, total_count)
-              })}
-            >
+              })}>
               {ctx.msg.show_all(total_count)}
             </button>
           {/if}

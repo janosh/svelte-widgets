@@ -8,7 +8,7 @@ import { create_markdown } from './src/lib/markdown/index.ts'
 import { markdown_vite } from './src/lib/markdown/vite.ts'
 import { prop_docs_plugin } from './src/lib/prop-docs/vite-plugin.ts'
 import source_links from './src/lib/source-links/vite-plugin.ts'
-import { make_config } from './src/lib/vite-config.ts'
+import { check_cmd, check_glob, make_config } from './src/lib/vite-config.ts'
 import { asset_imports } from './src/lib/assets.ts'
 import package_json from './package.json' with { type: 'json' }
 
@@ -29,10 +29,7 @@ const docs = markdown_vite(
     references: true,
     typography: true,
     highlight: default_highlighter.highlight,
-    examples: {
-      wrapper: '/src/lib/CodeExample.svelte',
-      collapsible: true,
-    },
+    examples: { wrapper: '/src/lib/CodeExample.svelte', collapsible: true },
   }),
   { on_manifest: (manifest) => manifests.set(manifest.filename, manifest) },
 )
@@ -115,8 +112,9 @@ export default {
       // `alle` is German for "all", used by the label-override tests; `startIn` is a File
       // System Access API option; `notin` and `curren` are HTML entity names
       '*': `codespell --ignore-words-list afterall,fo,alle,startin,notin,curren --check-filenames`,
-      // keep readme #L source links on their symbols as library lines shift
-      'src/lib/**/*.{ts,svelte}': `node scripts/readme-links.ts --stage`,
+      // keep readme #L source links on their symbols as library lines shift, counting lines
+      // only once vp check has formatted them
+      [check_glob]: [check_cmd, `node scripts/readme-links.ts --stage`],
     },
   }),
 
@@ -143,12 +141,7 @@ export default {
     coverage: {
       reporter: [`text`, `json-summary`],
       include: [`src/lib/**/*.{ts,svelte}`],
-      thresholds: {
-        statements: 95,
-        branches: 89.8,
-        functions: 95,
-        lines: 95,
-      },
+      thresholds: { statements: 95, branches: 89.8, functions: 95, lines: 95 },
     },
     setupFiles: [`tests/vitest/setup.ts`],
   },
@@ -158,11 +151,7 @@ export default {
     conditions: process.env.TEST ? [`browser`] : undefined,
   },
 
-  server: {
-    port: 3000,
-  },
+  server: { port: 3000 },
 
-  preview: {
-    port: 3000,
-  },
+  preview: { port: 3000 },
 }

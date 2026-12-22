@@ -44,8 +44,7 @@
   aria-label={title}
   {@attach tooltip_opts !== false && tooltip({ placement: `bottom`, ...tooltip_opts })}
   {...rest}
-  onclick={chain_handlers(() => apply_theme_mode(next_mode), rest.onclick)}
->
+  onclick={chain_handlers(() => apply_theme_mode(next_mode), rest.onclick)}>
   {#if is_hydrated}
     <Icon icon={mode_icons[theme.mode]} {...icon_props} style={icon_style} />
   {:else}

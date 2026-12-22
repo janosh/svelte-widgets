@@ -129,10 +129,7 @@ test.each([
         await write(ext)
       }
     }
-    mount_items([{ label: `OBJ`, format, on_download }], {
-      filename: `part`,
-      on_export,
-    })
+    mount_items([{ label: `OBJ`, format, on_download }], { filename: `part`, on_export })
     await click(download_button(`OBJ`))
     await next_task()
     expect(

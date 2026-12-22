@@ -30,11 +30,7 @@ Search, grouping, loading, and styling props share `OptionListProps` with [Multi
 [`PageSearch`](https://github.com/janosh/svelte-widgets/blob/-/src/lib/PageSearch.svelte) wraps [`CommandMenu`](https://github.com/janosh/svelte-widgets/blob/-/src/lib/CommandMenu.svelte) with full-text search over statically generated pages. `fallback_actions` are matched locally on every keystroke, so known routes show up without waiting on the index. A failed index, search or result download shows a Retry button; results that did load stay visible, and Retry fetches only the failed ones, restoring their search order. Install `pagefind` as a dev dependency and index the rendered site after the app build, before previewing or deploying:
 
 ```json
-{
-  "scripts": {
-    "build:site": "vite build && pagefind --site build"
-  }
-}
+{ "scripts": { "build:site": "vite build && pagefind --site build" } }
 ```
 
 ```svelte example id="page-search"
@@ -62,8 +58,7 @@ Search, grouping, loading, and styling props share `OptionListProps` with [Multi
   strip_html_suffix
   {pagefind_path}
   triggers={[`j`]}
-  labels={{ menu: `Search documentation`, search: `Search documentation` }}
-/>
+  labels={{ menu: `Search documentation`, search: `Search documentation` }} />
 
 <p>Open the documentation search with <kbd>cmd/ctrl+j</kbd>.</p>
 ```
@@ -92,8 +87,7 @@ The `navigate` callback receives the selected result's `query`, `label`, and `de
     query: highlight_query,
     css_class: `site-search-match`,
     duration_ms: 8000,
-  })}
->
+  })}>
   ...
 </main>
 
@@ -190,8 +184,7 @@ Actions can carry a `description`, `metadata`, `badge`, `keywords`, `shortcut`, 
   {actions}
   triggers={[`p`]}
   recent_actions_key="demo-recent-actions"
-  labels={{ search_placeholder: `Recently used actions float to the top...` }}
-/>
+  labels={{ search_placeholder: `Recently used actions float to the top...` }} />
 <p>
   Open with <kbd>cmd/ctrl+p</kbd> or press <kbd>ctrl+shift+l</kbd> /
   <kbd>ctrl+shift+u</kbd> anywhere on this page. Last triggered:

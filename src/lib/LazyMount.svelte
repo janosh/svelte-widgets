@@ -75,8 +75,7 @@
   class={[`lazy-mount`, rest.class]}
   style:min-height={laid_out ? undefined : height}
   {@attach observe}
-  {@attach hold_height}
->
+  {@attach hold_height}>
   {#if pending && props}
     {#await pending}
       <p role="status" data-lazy-placeholder>Loading {label}…</p>

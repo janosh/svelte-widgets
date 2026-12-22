@@ -34,8 +34,7 @@ Persists the bound `value` in `sessionStorage` across page reloads.
 <MultiSelect
   options={languages}
   placeholder="What languages do you know?"
-  bind:value={selected}
->
+  bind:value={selected}>
   {#snippet children({ idx, option })}
     {const language = $derived(
       option.toLowerCase().replaceAll(`+`, `plus`).replace(`#`, `sharp`),
@@ -46,8 +45,7 @@ Persists the bound `value` in `sessionStorage` across page reloads.
         src={`https://cdn.jsdelivr.net/gh/devicons/devicon/icons/${language}/${language}-original.svg`}
         alt={option}
         style={`height: 20px; ${option === `Rust` ? `filter: invert(1)` : ``}`}
-        onerror={(event) => (event.currentTarget.hidden = true)}
-      />
+        onerror={(event) => (event.currentTarget.hidden = true)} />
       {option}
     </span>
   {/snippet}

@@ -116,8 +116,7 @@
     // Don't let a delayed programmatic close dismiss a newly queued request.
     if (programmatic_close_pending) programmatic_close_pending = false
     else if (!dialog?.open && request) dismiss_dialog()
-  }, rest.onclose)}
->
+  }, rest.onclose)}>
   {#if request}
     <h2 id={title_id} data-heading-anchor="false">{request.title}</h2>
     <!-- the question describes the dialog: focus lands on a control, not on this text -->
@@ -137,8 +136,7 @@
             <button
               type="button"
               class={choice.tone}
-              onclick={() => answer_dialog(choice.id)}
-            >
+              onclick={() => answer_dialog(choice.id)}>
               {choice.label}
             </button>
           {/each}
@@ -157,8 +155,7 @@
                 input_props?.oninput,
               )}
               aria-invalid={validation_message ? `true` : undefined}
-              aria-describedby={input_described_by}
-            />
+              aria-describedby={input_described_by} />
           </label>
           {#if validation_message}
             <p id={error_id} class="validation-error" role="alert">

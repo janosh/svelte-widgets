@@ -146,9 +146,7 @@ async function set_jpeg_dpi(jpeg: Blob, dpi: number): Promise<Blob> {
   // oxfmt-ignore
   const header = Uint8Array.of(0xff, 0xe0, 0, 16, 0x4a, 0x46, 0x49, 0x46, 0, 1, 1, 1, high, low, high, low, 0, 0)
   const rest = jpeg.slice(has_jfif ? 4 + ((bytes[4] << 8) | bytes[5]) : 2)
-  return new Blob([bytes.subarray(0, 2), header, rest], {
-    type: `image/jpeg`,
-  })
+  return new Blob([bytes.subarray(0, 2), header, rest], { type: `image/jpeg` })
 }
 
 export type RasterFormat = `png` | `webp` | `jpeg`

@@ -106,8 +106,7 @@ The bar can sit inside `root`, as here: its own status text and controls are nev
   bind:open
   {closedby}
   aria-labelledby="profile-dialog-title"
-  on_close={({ via }) => (last_close = via)}
->
+  on_close={({ via }) => (last_close = via)}>
   {#snippet trigger(props)}
     <button {...props}>Edit profile</button>
   {/snippet}

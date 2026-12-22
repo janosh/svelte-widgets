@@ -31,8 +31,7 @@
   {...rest}
   aria-label={rest['aria-labelledby'] ? undefined : (rest['aria-label'] ?? label)}
   {max}
-  value={progress}
-></progress>
+  value={progress}></progress>
 
 <style>
   progress {

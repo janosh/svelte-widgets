@@ -650,11 +650,7 @@ test.each<[string, MultiSelectProps, (props: MultiSelectProps) => unknown, boole
   ],
 ])(`after a failed submit, %s revalidates`, async (_desc, extra, change, valid) => {
   const form = make_form()
-  const props = $state<MultiSelectProps>({
-    options: [1, 2, 3],
-    required: true,
-    ...extra,
-  })
+  const props = $state<MultiSelectProps>({ options: [1, 2, 3], required: true, ...extra })
   mount_multiselect(props, form)
   await tick()
   expect(form.checkValidity()).toBe(false)
@@ -1216,10 +1212,7 @@ test(`dragging selected options across each other reorders them and fires on_reo
 
   await drag_chip(0, 1)
   expect(selected_text()).toBe(`1 2 3`)
-  expect(on_reorder).toHaveBeenLastCalledWith({
-    options: [1, 2, 3],
-    previous: [2, 1, 3],
-  })
+  expect(on_reorder).toHaveBeenLastCalledWith({ options: [1, 2, 3], previous: [2, 1, 3] })
 })
 
 test(`canceled drag clears the active drop-target highlight`, async () => {
@@ -1326,9 +1319,7 @@ test.each([
 
     await create_user_option(search_text)
 
-    expect(on_create).toHaveBeenCalledExactlyOnceWith({
-      option: expected_created_option,
-    })
+    expect(on_create).toHaveBeenCalledExactlyOnceWith({ option: expected_created_option })
     // a user-created option fires on_add as well, not just on_create
     expect(on_add).toHaveBeenCalledExactlyOnceWith({
       option: expected_created_option,

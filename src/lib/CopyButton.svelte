@@ -156,8 +156,7 @@
     on_success={() => on_copy_success(copied_content)}
     on_error={(error) => on_copy_error(error, copied_content)}
     data-sms-copy=""
-    children={copy_children ? copy_content : undefined}
-  />
+    children={copy_children ? copy_content : undefined} />
 {/if}
 
 <style>

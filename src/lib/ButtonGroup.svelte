@@ -114,8 +114,7 @@
     aria-busy={opt.loading || undefined}
     data-value={opt.value}
     onclick={() => select(opt.value)}
-    {@attach option_tooltip(opt, option_suffix ? `focus` : undefined)}
-  >
+    {@attach option_tooltip(opt, option_suffix ? `focus` : undefined)}>
     {#if option}
       {@render option({ option: opt, selected: is_selected })}
     {:else}
@@ -126,8 +125,7 @@
         <Spinner
           size="0.8em"
           status={false}
-          style={`visibility: ${opt.loading ? `visible` : `hidden`}`}
-        />
+          style={`visibility: ${opt.loading ? `visible` : `hidden`}`} />
       {/if}
     {/if}
   </button>
@@ -139,8 +137,7 @@
     class="options"
     role={multiple ? `group` : `radiogroup`}
     aria-label={label}
-    onkeydown={handle_keydown}
-  >
+    onkeydown={handle_keydown}>
     {#each option_list as opt (opt.value)}
       {const is_selected = $derived(selected_set.has(opt.value))}
       {#if option_suffix}
@@ -164,8 +161,7 @@
       onclick={chain_handlers(
         () => (sort_order = sort_order === `asc` ? `desc` : `asc`),
         sort_button_props?.onclick,
-      )}
-    >
+      )}>
       {sort_order === `asc` ? `↑` : `↓`}
     </button>
   {/if}

@@ -419,8 +419,7 @@ caller's option snippet too -->
       backdrop.onpointercancel,
       dialog_props?.onpointercancel,
     )}
-    onclick={chain_handlers(backdrop.onclick, dialog_props?.onclick)}
-  >
+    onclick={chain_handlers(backdrop.onclick, dialog_props?.onclick)}>
     {#if page_stack.length}
       <nav aria-label={msg.pages}>
         <ol class="cmd-pages">
@@ -462,8 +461,7 @@ caller's option snippet too -->
       onkeydown={chain_handlers((event) => run_hotkeys(event, input_bindings), onkeydown)}
       option={entry_item}
       --sms-bg="var(--sms-options-bg)"
-      --sms-width="var(--cmd-width, min(38rem, 90vw))"
-    />
+      --sms-width="var(--cmd-width, min(38rem, 90vw))" />
   </dialog>
 {/if}
 

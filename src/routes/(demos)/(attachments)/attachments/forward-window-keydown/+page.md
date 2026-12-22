@@ -19,8 +19,7 @@
       last_key = event.key
       return true
     },
-  })}
->
+  })}>
   Hover here, focus this box and press an arrow key. Last key: {last_key}
 </div>
 ```

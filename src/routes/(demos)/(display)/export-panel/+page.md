@@ -64,8 +64,7 @@ Image exports redraw the element as self-contained SVG, or rasterize it at the p
 
 <div
   bind:this={card}
-  style="width: max-content; padding: 1em; background: teal; color: white"
->
+  style="width: max-content; padding: 1em; background: teal; color: white">
   <strong>Build 128</strong> passed in 42 s
   <small data-export-exclude>(left out of the image)</small>
 </div>
@@ -134,8 +133,7 @@ Sections share a row where they fit. CSS custom properties, set on any ancestor:
 </script>
 
 <div
-  style="--export-panel-section-gap: 14pt; --export-panel-gap: 6pt 28pt; --export-panel-rule: 2px dashed coral; --export-panel-icon-color: coral"
->
+  style="--export-panel-section-gap: 14pt; --export-panel-gap: 6pt 28pt; --export-panel-rule: 2px dashed coral; --export-panel-icon-color: coral">
   <ExportPanel {sections} />
 </div>
 ```

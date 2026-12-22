@@ -47,8 +47,7 @@ Every link has `href` and `label`. A group adds `children`, which use the same l
   {routes}
   pathname="/docs/intro"
   breakpoint={0}
-  link_props={{ onclick: (event) => event.preventDefault() }}
-/>
+  link_props={{ onclick: (event) => event.preventDefault() }} />
 ```
 
 Pass your router’s pathname as a string; for example, SvelteKit callers can use `pathname={page.url.pathname}`. Only the most specific matching link gets `aria-current="page"`: `/docs` stays current on `/docs/intro` unless the nav also links `/docs/intro` itself, and disabled links never claim it.
@@ -75,8 +74,7 @@ One `item({ route, is_active })` snippet formats the content of links, group hea
   {routes}
   pathname="/docs"
   breakpoint={0}
-  on_navigate={() => false}
->
+  on_navigate={() => false}>
   {#snippet item({ route, is_active })}
     <span style:font-weight={is_active ? 'bold' : 'normal'}>
       {route.emoji}
@@ -116,8 +114,7 @@ Use `bind:open` to control the mobile menu. `children({ open, panel_id, routes }
   on_navigate={({ href }) => {
     message = `Selected ${href}`
     return false
-  }}
->
+  }}>
   {#snippet children({ open })}
     <span>{open ? 'Menu open' : 'Menu closed'}</span>
   {/snippet}

@@ -22,8 +22,7 @@ Parks an element next to an anchor and keeps it there while the page scrolls or 
 
 <div
   style="background: teal; color: white; padding: 2pt 6pt; border-radius: 4pt"
-  {@attach float({ anchor, placement, offset: 8, padding: 8 })}
->
+  {@attach float({ anchor, placement, offset: 8, padding: 8 })}>
   floating
 </div>
 ```
@@ -49,8 +48,7 @@ For a dropdown whose trigger and markup you own, `anchored_popover` shows the el
     role="menu"
     style="display: grid; padding: 4pt; border: 1px solid gray; background: Canvas"
     out:close_before_removal
-    {@attach anchored_popover({ anchor: trigger, on_close: () => (open = false) })}
-  >
+    {@attach anchored_popover({ anchor: trigger, on_close: () => (open = false) })}>
     {#each [`apple`, `pear`, `plum`] as fruit (fruit)}
       <button role="menuitem" onclick={() => ((picked = fruit), (open = false))}>
         {fruit}

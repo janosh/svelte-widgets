@@ -26,8 +26,7 @@
 <svelte:head>
   <meta
     name="description"
-    content="Explore Svelte Widgets: accessible components, element attachments, and authoring tools for Svelte 5. Browse live demos, APIs, and examples."
-  />
+    content="Explore Svelte Widgets: accessible components, element attachments, and authoring tools for Svelte 5. Browse live demos, APIs, and examples." />
 </svelte:head>
 
 <main>
@@ -41,11 +40,9 @@
     <div class="getting-started">
       <pre class="language-sh"><Icon
           icon={NPM}
-          style="width: 1.5em; flex-shrink: 0; color: #cb3837"
-        /><code>{install_command}</code><CopyButton
-          content={install_command}
-          style="flex-shrink: 0"
-        /></pre>
+          style="width: 1.5em; flex-shrink: 0; color: #cb3837" /><code
+          >{install_command}</code
+        ><CopyButton content={install_command} style="flex-shrink: 0" /></pre>
       <a href="#try-it">View example <span aria-hidden="true">↓</span></a>
     </div>
   </section>
@@ -128,8 +125,7 @@
       <ContributorList
         {contributors}
         --contributor-avatar-size="36px"
-        --contributor-gap="0.6rem"
-      />
+        --contributor-gap="0.6rem" />
     </section>
   {/if}
 </main>

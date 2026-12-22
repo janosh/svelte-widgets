@@ -55,14 +55,12 @@
   {...rest}
   class={[`lite-youtube`, rest.class, { activated }]}
   onclick={chain_handlers(() => (activated = true), rest.onclick)}
-  role="presentation"
->
+  role="presentation">
   {#key video_id}
     <picture>
       <source
         srcset="https://i.ytimg.com/vi_webp/{safe_id}/hqdefault.webp"
-        type="image/webp"
-      />
+        type="image/webp" />
       <!-- decorative: the play button below already carries the accessible name, and a
       thumbnail described twice reads as two separate things -->
       <img class="poster" src="https://i.ytimg.com/vi/{safe_id}/hqdefault.jpg" alt="" />
@@ -74,8 +72,7 @@
     type="button"
     class={[`play-btn`, play_btn_props?.class]}
     aria-label={play_label}
-    inert={activated}
-  ></button>
+    inert={activated}></button>
   {#if activated}
     <!-- iframe_props can tune loading and policy but cannot replace the player document. -->
     <iframe
@@ -86,8 +83,7 @@
       {...iframe_props}
       srcdoc={undefined}
       title={iframe_title}
-      src={iframe_src}
-    ></iframe>
+      src={iframe_src}></iframe>
   {/if}
 </div>
 

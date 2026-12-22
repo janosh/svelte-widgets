@@ -183,8 +183,7 @@
       log_keydown(event)
     }}
     {@attach (node) =>
-      escape_layer(() => draft !== String(value ?? ``), { while_focused: node })}
-  />
+      escape_layer(() => draft !== String(value ?? ``), { while_focused: node })} />
   <input
     {...range_props}
     type="range"
@@ -200,8 +199,7 @@
       (scale === `log` ? String(slider_value) : undefined)}
     oninput={chain_handlers(preview, range_props?.oninput)}
     onchange={chain_handlers(finalize, range_props?.onchange)}
-    onkeydown={chain_handlers(range_props?.onkeydown, log_keydown)}
-  />
+    onkeydown={chain_handlers(range_props?.onkeydown, log_keydown)} />
 </label>
 
 <style>

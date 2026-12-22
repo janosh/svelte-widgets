@@ -51,8 +51,7 @@
         <span
           class={[`stat-delta`, dir, dir && delta_tone]}
           role="img"
-          aria-label={dir ? `change ${dir} ${shown}` : `change unavailable`}
-        >
+          aria-label={dir ? `change ${dir} ${shown}` : `change unavailable`}>
           {dir ? `${glyph} ${shown}` : `n/a`}
         </span>
       {/if}

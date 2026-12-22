@@ -19,10 +19,7 @@ export function prepare_page(
   authored?: ContentManifest,
 ) {
   const window = new Window({
-    settings: {
-      enableJavaScriptEvaluation: false,
-      disableJavaScriptFileLoading: true,
-    },
+    settings: { enableJavaScriptEvaluation: false, disableJavaScriptFileLoading: true },
   })
   const document = new window.DOMParser().parseFromString(html, `text/html`)
   const locate = source_locator(html, filename)

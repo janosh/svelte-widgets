@@ -170,10 +170,7 @@ export function asset_imports(): PreprocessorGroup {
         .join(``)
       edits.push(...script_edits(content, declarations, undefined, tree))
       const { code, spans } = edit_source(
-        {
-          code: content,
-          spans: [{ generated: 0, original: 0, length: content.length }],
-        },
+        { code: content, spans: [{ generated: 0, original: 0, length: content.length }] },
         edits,
       )
       return { code, map: source_map(content, code, filename, spans) }

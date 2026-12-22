@@ -1169,16 +1169,14 @@
   class={[`code-editor`, rest.class]}
   style:--editor-font-size={`${font_size}px`}
   style:--editor-line-height={`${line_height}px`}
-  style:--editor-tab-size={tab_size}
->
+  style:--editor-tab-size={tab_size}>
   <span hidden id={keyboard_help_id}>{msg.keyboard_help}</span>
   <button
     class="search-toggle"
     type="button"
     onclick={() => void open_search()}
     aria-label={msg.find}
-    title={`${msg.find} (Ctrl/Cmd+F)`}
-  >
+    title={`${msg.find} (Ctrl/Cmd+F)`}>
     <Icon icon={TextSearch} />
   </button>
   {#if search_panel}
@@ -1188,8 +1186,7 @@
       aria-label={search_panel === `find` ? msg.find : msg.go_to_line}
       {@attach (node) => on(node, `keydown`, handle_search_shortcut)}
       {@attach (node) =>
-        escape_layer(close_search, { consume: true, while_focused: node })}
-    >
+        escape_layer(close_search, { consume: true, while_focused: node })}>
       <div>
         {#if search_panel === `find`}
           <input
@@ -1202,8 +1199,7 @@
               search_query = event.currentTarget.value
               select_nearest_match()
             }}
-            onkeydown={on_search_enter((event) => find_next(event.shiftKey ? -1 : 1))}
-          />
+            onkeydown={on_search_enter((event) => find_next(event.shiftKey ? -1 : 1))} />
           <span role="status">
             {search_matches.length
               ? search_result.truncated
@@ -1220,8 +1216,7 @@
               aria-label={label}
               title={keys}
               disabled={!search_matches.length}
-              onclick={() => find_next(direction)}
-            >
+              onclick={() => find_next(direction)}>
               {arrow}
             </button>
           {/each}
@@ -1234,16 +1229,14 @@
             aria-label={msg.line_number}
             bind:this={panel_input}
             bind:value={target_line}
-            onkeydown={on_search_enter(() => go_to_line(target_line))}
-          />
+            onkeydown={on_search_enter(() => go_to_line(target_line))} />
           <button type="button" onclick={() => go_to_line(target_line)}>{msg.go}</button>
         {/if}
         <button
           type="button"
           aria-label={msg.close_search}
           title="Escape"
-          onclick={close_search}
-        >
+          onclick={close_search}>
           ×
         </button>
       </div>
@@ -1257,16 +1250,14 @@
                 onchange={(event) => {
                   search_options[option] = event.currentTarget.checked
                   select_nearest_match()
-                }}
-              />{label}
+                }} />{label}
             </label>
           {/each}
           {#if !editing_disabled}
             <button
               type="button"
               aria-pressed={show_replace}
-              onclick={() => (show_replace = !show_replace)}
-            >
+              onclick={() => (show_replace = !show_replace)}>
               {msg.replace}
             </button>
           {/if}
@@ -1274,8 +1265,7 @@
             type="button"
             onclick={() => void open_line_search()}
             aria-label={msg.go_to_line}
-            title={`${msg.go_to_line} (Ctrl/Cmd+G)`}
-          >
+            title={`${msg.go_to_line} (Ctrl/Cmd+G)`}>
             <Icon icon={Hash} />
           </button>
         </div>
@@ -1286,13 +1276,11 @@
               aria-label={msg.replacement}
               placeholder={msg.replacement}
               bind:value={replacement}
-              onkeydown={on_search_enter(replace_current)}
-            />
+              onkeydown={on_search_enter(replace_current)} />
             <button
               type="button"
               disabled={!search_matches.length}
-              onclick={replace_current}
-            >
+              onclick={replace_current}>
               {msg.replace}
             </button>
             <button type="button" disabled={!search_matches.length} onclick={replace_all}>
@@ -1311,18 +1299,15 @@
       <div
         class="gutter"
         aria-hidden="true"
-        style:width={`${String(line_count).length + 1}ch`}
-      >
+        style:width={`${String(line_count).length + 1}ch`}>
         <div
           class="layer"
           style:height={`${total_height}px`}
-          style:transform={`translateY(${-scroll_top}px)`}
-        >
+          style:transform={`translateY(${-scroll_top}px)`}>
           {#each visible_rows as row (row.line_idx)}
             <div
               class={[`gutter-line`, { active: is_caret_line(row.line_idx) }]}
-              style:top={`${row.top}px`}
-            >
+              style:top={`${row.top}px`}>
               {row.line_idx + 1}
             </div>
           {/each}
@@ -1334,15 +1319,14 @@
       bind:this={scrollport}
       onscroll={(event) => (scroll_top = event.currentTarget.scrollTop)}
       bind:clientHeight={viewport_height}
-      bind:clientWidth={viewport_width}
-    >
+      bind:clientWidth={viewport_width}>
       <div
         class="scroll-space"
         style:pointer-events="none"
         aria-hidden="true"
         style:height={`${total_height}px`}
-        style:width={`${overlay_width}px`}
-      ></div>
+        style:width={`${overlay_width}px`}>
+      </div>
       <pre
         aria-hidden="true"
         class="token-layer layer"

@@ -21,8 +21,7 @@
     <SettingsSection title="Atoms" layout="grid">
       <label
         data-key="atom_radius"
-        data-description="Radius multiplier for rendered atoms"
-      >
+        data-description="Radius multiplier for rendered atoms">
         <span>Atom radius</span><input type="range" />
       </label>
       <label data-key="color_scheme" data-description="Element color palette" hidden>
@@ -42,15 +41,13 @@
     <SettingsSection title="Pointer sensitivity">
       <label
         data-key="rotation_damping"
-        data-description="Motion inertia after releasing the pointer"
-      >
+        data-description="Motion inertia after releasing the pointer">
         <span>Damping</span><input type="range" />
       </label>
       <label
         data-key="zoom_speed"
         data-description="Pointer wheel zoom sensitivity"
-        hidden={zoom_speed_hidden}
-      >
+        hidden={zoom_speed_hidden}>
         <span>Zoom speed</span><input type="range" />
       </label>
     </SettingsSection>

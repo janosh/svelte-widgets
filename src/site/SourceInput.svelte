@@ -7,12 +7,7 @@
     language,
     label,
     rows = 13,
-  }: {
-    value: string
-    language: string
-    label: string
-    rows?: number
-  } = $props()
+  }: { value: string; language: string; label: string; rows?: number } = $props()
   let preview: HTMLDivElement | undefined = $state()
 </script>
 
@@ -22,8 +17,7 @@
       code={`${value}\n`}
       {language}
       highlight={default_highlighter.highlight}
-      tabindex={-1}
-    />
+      tabindex={-1} />
   </div>
   <textarea
     bind:value

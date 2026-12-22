@@ -175,8 +175,7 @@ Select an interval by dragging the handles, clicking the track, using the keyboa
   step={10}
   bind:value
   format_value={(value) => '$' + value}
-  on_commit={(value) => console.log('Apply filter', value)}
-/>
+  on_commit={(value) => console.log('Apply filter', value)} />
 ```
 
 </section>

@@ -22,13 +22,16 @@ export type SharedConfig = {
     semi: boolean
     singleQuote: boolean
     printWidth: number
+    objectWrap: `preserve` | `collapse`
+    bracketSameLine: boolean
     svelte: boolean
     ignorePatterns?: string[]
   }
   build: { cssTarget: string }
   // lint-staged allows a function here, but vite-plus JSON.stringifies this to reach its
-  // Rust side, which drops functions, so this config always uses a glob map.
-  staged: Record<string, string>
+  // Rust side, which drops functions, so this config always uses a glob map. A list of
+  // commands runs in order, while separate globs run concurrently.
+  staged: Record<string, string | string[]>
 }
 
 // Rules at plain `error` severity beyond the categories enabled below, by plugin (`eslint` for
@@ -168,14 +171,21 @@ const fmt: SharedConfig[`fmt`] = {
   semi: false,
   singleQuote: true,
   printWidth: 90,
+  // put an object on one line whenever it fits, and a multi-line tag's `>` on its last line
+  objectWrap: `collapse`,
+  bracketSameLine: true,
   svelte: true,
 }
 
 // the default chrome111 lacks light-dark(), which LightningCSS polyfills into broken toggles
 const build: SharedConfig[`build`] = { cssTarget: `esnext` }
 
+// the files `vp check --fix` formats, exported so a caller can run a command after it
+export const check_glob = `*.{js,ts,svelte,html,css,scss,less,md,json,yaml,graphql,gql}`
+export const check_cmd = `vp check --fix --no-error-on-unmatched-pattern`
+
 const staged: SharedConfig[`staged`] = {
-  '*.{js,ts,svelte,html,css,scss,less,md,json,yaml,graphql,gql}': `vp check --fix --no-error-on-unmatched-pattern`,
+  [check_glob]: check_cmd,
   '*.{ts,svelte}': `sh -c 'npx svelte-kit sync && npx svelte-check --threshold error'`,
 }
 

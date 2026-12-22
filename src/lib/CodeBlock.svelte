@@ -88,16 +88,14 @@
     style={root ? style : undefined}><code
       >{#if typeof output === `string`}{@html output}{:else if output}{#each output as token}<span
             class={token.css}>{token.text}</span
-          >{/each}{:else}{code}{/if}</code
-    ></pre>
+          >{/each}{:else}{code}{/if}</code></pre>
 {/snippet}
 
 {#if title || actions || copy}
   <figure
     class={[`code-block-file`, class_name]}
     {style}
-    aria-labelledby={title ? title_id : undefined}
-  >
+    aria-labelledby={title ? title_id : undefined}>
     <figcaption>
       {#if title}
         <span class="title">

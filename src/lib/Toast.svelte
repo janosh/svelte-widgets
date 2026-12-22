@@ -157,8 +157,7 @@
         type="button"
         aria-label={msg.dismiss}
         title={msg.dismiss}
-        onclick={() => dismiss(item.id)}
-      >
+        onclick={() => dismiss(item.id)}>
         &times;
       </button>
     {/if}
@@ -178,8 +177,7 @@ announced by only some screen readers, and swapping aria-live mid-flight is as u
   onfocusin={chain_handlers(() => set_focused(true), rest.onfocusin)}
   onfocusout={chain_handlers(() => set_focused(false), rest.onfocusout)}
   {@attach hotkey({ bindings, global: true })}
-  {@attach (node) => escape_layer(dismiss_on_escape, { while_focused: node })}
->
+  {@attach (node) => escape_layer(dismiss_on_escape, { while_focused: node })}>
   <div role="status" aria-live="polite" aria-atomic="true">
     {#if active_toast && !is_assertive}
       {#key active_toast.id}{@render toast_card(active_toast)}{/key}

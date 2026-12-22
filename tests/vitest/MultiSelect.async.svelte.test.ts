@@ -558,10 +558,7 @@ describe(`load_options feature`, () => {
       fn: load_options,
       resolvers,
       rejectors,
-    } = await mount_deferred_open({
-      on_open: false,
-      debounce_ms: 10,
-    })
+    } = await mount_deferred_open({ on_open: false, debounce_ms: 10 })
 
     // with on_open=false, typing is what triggers the initial load
     const input = await type_search_text(`q`)

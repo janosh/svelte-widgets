@@ -14,6 +14,5 @@
     bugs_url={bugs}
     status_page_url="https://githubstatus.com"
     home_href={resolve_demo_path(`/`)}
-    logo={favicon}
-  />
+    logo={favicon} />
 </main>

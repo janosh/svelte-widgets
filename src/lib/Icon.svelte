@@ -36,8 +36,7 @@
   viewBox={resolved_icon.viewBox}
   fill={resolved_icon.fill ?? (resolved_icon.stroke ? `none` : `currentColor`)}
   stroke={resolved_icon.stroke}
-  {...rest}
->
+  {...rest}>
   {#if `markup` in resolved_icon}
     <!-- several shapes rather than one `d`. Only set glyphs reach {@html}; a caller's
     `path` always becomes the `d` below, so markup in it cannot inject nodes -->

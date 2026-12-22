@@ -91,21 +91,18 @@
   onscroll={(event) => {
     scroll_top = event.currentTarget.scrollTop
     rest.onscroll?.(event)
-  }}
->
+  }}>
   <div style:height={`${total_height}px`} style:position="relative">
     <div
       style:position="absolute"
       style:inset-inline="0"
-      style:top={`${start * item_size}px`}
-    >
+      style:top={`${start * item_size}px`}>
       {#each items.slice(start, end) as item, offset (key(item, start + offset))}
         <div
           style:height={`${item_size}px`}
           style:display="flow-root"
           style:box-sizing="border-box"
-          data-index={start + offset}
-        >
+          data-index={start + offset}>
           {@render children(item, start + offset)}
         </div>
       {/each}

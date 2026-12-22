@@ -15,5 +15,4 @@
   options={virtual_options}
   virtual_list
   open
-  ul_options_props={{ style: `max-height: 300px` }}
-/>
+  ul_options_props={{ style: `max-height: 300px` }} />

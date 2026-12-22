@@ -274,12 +274,7 @@ describe(`parse_paste`, () => {
       return `${label}`.length >= 3 ? undefined : false
     })
     const { on_add, on_parsed_paste, props } = await paste_into(
-      {
-        options: [],
-        value: [],
-        allow_user_options: `append`,
-        on_create: oncreate_spy,
-      },
+      { options: [], value: [], allow_user_options: `append`, on_create: oncreate_spy },
       `ab,valid,x,also_ok`,
     )
     expect(oncreate_spy).toHaveBeenCalledTimes(4)

@@ -240,8 +240,7 @@
       class="reset-button"
       onclick={handle_reset}
       title={msg.reset_section(title)}
-      aria-label={msg.reset_section(title)}
-    >
+      aria-label={msg.reset_section(title)}>
       <Icon icon={Reset} style="width: 0.9em; height: 0.9em" />
       {msg.reset}
     </button>
@@ -252,8 +251,7 @@
   {...rest}
   class={[`settings-section`, rest.class, layout]}
   aria-labelledby={title_id}
-  {@attach enhance_rows}
->
+  {@attach enhance_rows}>
   {@render children()}
 </section>
 

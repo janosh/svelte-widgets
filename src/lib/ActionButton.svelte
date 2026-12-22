@@ -124,8 +124,7 @@
   onkeydown={(event) => {
     if ((event.key === `Enter` || event.key === ` `) && !activate(event)) return
     rest.onkeydown?.(event)
-  }}
->
+  }}>
   <span data-sms-action-content="" style="justify-content: center">
     {#if children}
       {@render children({

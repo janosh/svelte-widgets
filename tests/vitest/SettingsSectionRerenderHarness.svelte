@@ -23,8 +23,7 @@
 <SettingsSection
   title="Atoms"
   {changed_keys}
-  on_reset_key={(key) => (values = { ...values, [key]: Reflect.get(defaults, key) })}
->
+  on_reset_key={(key) => (values = { ...values, [key]: Reflect.get(defaults, key) })}>
   {#if row_visible}
     {#key row_generation}
       <label data-key={row_key}>

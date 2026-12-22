@@ -263,12 +263,21 @@ export async function check_examples(
         return false
       }
     }
+    // Svelte 5's types declare any *.svelte module, which Svelte 6 drops and svelte-check --tsgo
+    // blanks in the install: drop it here too, so every install reports a missing component
+    // as TS2307
+    const svelte_types = /[\\/]node_modules[\\/]svelte[\\/]types[\\/]index\.d\.ts$/u
     const api = new tsrs.API({
       cwd: root,
       fs: {
         fileExists: (path) => component_file(path) || serverFS.useOS,
-        readFile: (path) =>
-          component_file(path) ? files.get(path)?.code : serverFS.useOS,
+        readFile: (path) => {
+          if (component_file(path)) return files.get(path)?.code
+          if (!svelte_types.test(path)) return serverFS.useOS
+          const declaration =
+            /declare module (?<quote>['"])\*\.svelte\k<quote> \{[\s\S]*?\n\}/gu
+          return readFileSync(path, `utf8`).replaceAll(declaration, ``)
+        },
         directoryExists: serverFS.useOS,
         getAccessibleEntries: serverFS.useOS,
         realpath: serverFS.useOS,
@@ -341,8 +350,9 @@ export async function check_examples(
               ...program.getSemanticDiagnostics(),
               ...(settings.declaration ? program.getDeclarationDiagnostics() : []),
             ])
-      // An ambient *.svelte declaration matches any missing .svelte import, relative ones too,
-      // so TypeScript reports none of them: check every authored module's .svelte imports
+      // A project's own ambient *.svelte declaration matches any missing .svelte import,
+      // relative ones too, so TypeScript reports none of them: check every authored module's
+      // .svelte imports
       const missing = new Set(
         type_diagnostics
           .filter(({ code }) => code === 2307)

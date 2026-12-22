@@ -871,10 +871,7 @@ describe(`code and math`, () => {
         ssr: true,
         write: false,
         minify: false,
-        rolldownOptions: {
-          input: layout_file,
-          external: (id) => id !== layout_file,
-        },
+        rolldownOptions: { input: layout_file, external: (id) => id !== layout_file },
       },
     })
     if (!(`output` in output)) throw new Error(`Expected in-memory bundle`)

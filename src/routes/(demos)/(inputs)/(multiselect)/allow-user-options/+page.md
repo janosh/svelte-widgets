@@ -24,8 +24,7 @@ With `allow_user_options`, users create custom options by typing text and pressi
   {duplicates}
   bind:value={selected}
   create_option_msg={({ search_text }) => `Add '${search_text}' as custom food`}
-  on_create={({ option }) => (last_created = String(option))}
-/>
+  on_create={({ option }) => (last_created = String(option))} />
 
 {#if last_created}
   <p style="color: mediumseagreen; margin-top: 0.5em">
@@ -63,8 +62,7 @@ With `allow_user_options`, users create custom options by typing text and pressi
   allow_user_options="append"
   bind:value={selected_append}
   create_option_msg={({ search_text, options }) =>
-    `Add '${search_text}' (${options.length} languages available)`}
->
+    `Add '${search_text}' (${options.length} languages available)`}>
   {#snippet children({ option })}
     {const language = $derived(
       option.toLowerCase().replaceAll(`+`, `plus`).replace(`#`, `sharp`),
@@ -74,8 +72,7 @@ With `allow_user_options`, users create custom options by typing text and pressi
         src={`https://cdn.jsdelivr.net/gh/devicons/devicon/icons/${language}/${language}-original.svg`}
         alt={option}
         style={`height: 20px; ${option === `Rust` ? `filter: invert(1)` : ``}`}
-        onerror={(event) => (event.currentTarget.hidden = true)}
-      />
+        onerror={(event) => (event.currentTarget.hidden = true)} />
       {option}
     </span>
   {/snippet}
@@ -104,8 +101,7 @@ Without `options`, users populate MultiSelect from scratch, like a tagging input
   allow_user_options="append"
   bind:value={selected}
   labels={{ no_matches: `` }}
-  create_option_msg={null}
-/>
+  create_option_msg={null} />
 ```
 
 ## Paste Multiple Values
@@ -136,8 +132,7 @@ Without `options`, users populate MultiSelect from scratch, like a tagging input
       <CopyButton
         content={text}
         style="padding: 0.3em 0.7em; border-radius: 4px; border: 1px solid var(--sms-border, light-dark(lightgray, #555)); background: var(--sms-options-bg, light-dark(white, #333)); cursor: pointer; font-size: 0.85em; white-space: nowrap"
-        labels={{ ready: label, success: `Copied!`, error: `Failed` }}
-      />
+        labels={{ ready: label, success: `Copied!`, error: `Failed` }} />
       <code style="font-size: 0.85em; opacity: 0.7">{text}</code>
     </div>
   {/each}
@@ -161,8 +156,7 @@ Without `options`, users populate MultiSelect from scratch, like a tagging input
     }
     log = [...log, `+ ${option}`]
   }}
-  on_remove={({ option }) => (log = [...log, `- ${option}`])}
-/>
+  on_remove={({ option }) => (log = [...log, `- ${option}`])} />
 
 <p style="margin-top: 0.5em">
   Selected ({selected.length}): {selected.join(', ') || 'none'}
@@ -172,8 +166,7 @@ Without `options`, users populate MultiSelect from scratch, like a tagging input
   <details open style="margin-top: 0.5em">
     <summary>Event log ({log.length})</summary>
     <pre style="max-height: 8em; overflow: auto; font-size: 0.85em"><code
-        >{log.join('\n')}</code
-      ></pre>
+        >{log.join('\n')}</code></pre>
   </details>
 {/if}
 ```

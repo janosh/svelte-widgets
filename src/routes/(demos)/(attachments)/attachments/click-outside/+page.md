@@ -11,8 +11,7 @@
   <button
     class="toggle"
     onclick={() => (open_menu = !open_menu)}
-    {@attach tooltip({ content: 'Toggle menu', placement: 'top' })}
-  >
+    {@attach tooltip({ content: 'Toggle menu', placement: 'top' })}>
     Menu
   </button>
 
@@ -24,8 +23,7 @@
         inside: ['.toggle'],
         escape: true,
         callback: () => (open_menu = false),
-      })}
-    >
+      })}>
       <li><a href="#one">First</a></li>
       <li><a href="#two">Second</a></li>
       <li>

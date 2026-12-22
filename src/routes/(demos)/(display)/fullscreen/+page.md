@@ -76,15 +76,13 @@ Send one panel fullscreen; the other's flag stays `false`.
 
 <div
   bind:this={wrapper}
-  style="padding: 9pt; border: 1px solid color-mix(in srgb, currentcolor 20%, transparent); border-radius: 4pt"
->
+  style="padding: 9pt; border: 1px solid color-mix(in srgb, currentcolor 20%, transparent); border-radius: 4pt">
   <p style="display: flex; gap: 1em; align-items: center; margin: 0 0 6pt">
     <FullscreenButton
       {wrapper}
       bind:fullscreen
       on_change={(next) => (events = [`on_change: ${next}`, ...events].slice(0, 4))}
-      on_request_error={(error) => (events = [`error: ${error}`, ...events])}
-    />
+      on_request_error={(error) => (events = [`error: ${error}`, ...events])} />
     <label>
       <input type="checkbox" bind:checked={fullscreen} />
       fullscreen

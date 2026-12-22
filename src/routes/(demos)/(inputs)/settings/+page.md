@@ -41,8 +41,7 @@ Filters the rows below it as you type, hiding sections and groups without a matc
 {#if query}<small>filtering on <code>{query}</code></small>{/if}
 
 <div
-  style="box-sizing: border-box; width: 100%; margin-inline: auto; border: 1px solid gray; border-radius: 5pt; box-shadow: 0 3px 12px rgba(0, 0, 0, 0.3); position: relative; max-width: 26em; margin-block: 1em; padding: 1ex"
->
+  style="box-sizing: border-box; width: 100%; margin-inline: auto; border: 1px solid gray; border-radius: 5pt; box-shadow: 0 3px 12px rgba(0, 0, 0, 0.3); position: relative; max-width: 26em; margin-block: 1em; padding: 1ex">
   <SettingsSearch {trigger} bind:query>
     <SettingsGroup title="Appearance" open>
       <SettingsSection title="Atoms" layout="grid">
@@ -53,8 +52,7 @@ Filters the rows below it as you type, hiding sections and groups without a matc
             min="0"
             max="2"
             step="0.1"
-            bind:value={settings.atom_radius}
-          />
+            bind:value={settings.atom_radius} />
         </label>
         <label data-key="color_scheme" data-description="Element color palette">
           <span>Color scheme</span>
@@ -70,16 +68,14 @@ Filters the rows below it as you type, hiding sections and groups without a matc
       <SettingsSection title="Pointer sensitivity" layout="grid">
         <label
           data-key="damping"
-          data-description="Motion inertia after releasing the pointer"
-        >
+          data-description="Motion inertia after releasing the pointer">
           <span>Damping</span>
           <input
             type="number"
             min="0"
             max="1"
             step="0.05"
-            bind:value={settings.damping}
-          />
+            bind:value={settings.damping} />
         </label>
         <label data-key="zoom" data-description="Wheel zoom sensitivity">
           <span>Zoom speed</span>
@@ -117,20 +113,17 @@ A keyed row's `data-description` is extra searchable text for SettingsSearch; Se
 </script>
 
 <div
-  style="box-sizing: border-box; width: 100%; margin-inline: auto; border: 1px solid gray; border-radius: 5pt; box-shadow: 0 3px 12px rgba(0, 0, 0, 0.3); max-width: 26em; padding: 1ex"
->
+  style="box-sizing: border-box; width: 100%; margin-inline: auto; border: 1px solid gray; border-radius: 5pt; box-shadow: 0 3px 12px rgba(0, 0, 0, 0.3); max-width: 26em; padding: 1ex">
   <SettingsSection
     title="Atoms"
     layout="grid"
     changed_keys={Object.keys(defaults).filter(
       (key) => Reflect.get(settings, key) !== Reflect.get(defaults, key),
     )}
-    on_reset_key={(key) => Reflect.set(settings, key, Reflect.get(defaults, key))}
-  >
+    on_reset_key={(key) => Reflect.set(settings, key, Reflect.get(defaults, key))}>
     <label
       data-key="radius"
-      data-description="Radius multiplier applied to every rendered atom"
-    >
+      data-description="Radius multiplier applied to every rendered atom">
       <span>Radius</span>
       <input type="number" min="0" max="2" step="0.1" bind:value={settings.radius} />
     </label>
@@ -167,8 +160,7 @@ A `<details>` one level above `SettingsSection`, for panes with more sections th
 </script>
 
 <div
-  style="box-sizing: border-box; width: 100%; margin-inline: auto; border: 1px solid gray; border-radius: 5pt; box-shadow: 0 3px 12px rgba(0, 0, 0, 0.3); max-width: 26em; padding: 1ex"
->
+  style="box-sizing: border-box; width: 100%; margin-inline: auto; border: 1px solid gray; border-radius: 5pt; box-shadow: 0 3px 12px rgba(0, 0, 0, 0.3); max-width: 26em; padding: 1ex">
   <SettingsGroup title="Appearance" subtitle={open ? `` : `3 settings`} bind:open>
     <label>Background <input type="color" value="#1a1a1a" /></label>
     <label>Grid <input type="checkbox" checked /></label>
@@ -192,8 +184,7 @@ A number input and a slider bound to one value, in a flex `<label>`. `min`, `max
 </script>
 
 <div
-  style="box-sizing: border-box; width: 100%; margin-inline: auto; border: 1px solid gray; border-radius: 5pt; box-shadow: 0 3px 12px rgba(0, 0, 0, 0.3); display: grid; gap: 4pt; max-width: 26em; padding: 1ex"
->
+  style="box-sizing: border-box; width: 100%; margin-inline: auto; border: 1px solid gray; border-radius: 5pt; box-shadow: 0 3px 12px rgba(0, 0, 0, 0.3); display: grid; gap: 4pt; max-width: 26em; padding: 1ex">
   <NumberRangeInput
     data-key="atom_radius"
     label="Radius"
@@ -201,8 +192,7 @@ A number input and a slider bound to one value, in a flex `<label>`. `min`, `max
     max={2}
     step={0.05}
     title="Radius multiplier applied to every rendered atom"
-    bind:value={radius}
-  >
+    bind:value={radius}>
     Radius <small>&times;</small>
   </NumberRangeInput>
   <NumberRangeInput
@@ -211,8 +201,7 @@ A number input and a slider bound to one value, in a flex `<label>`. `min`, `max
     step={0.05}
     label="Opacity"
     title="Fill opacity"
-    bind:value={opacity}
-  >
+    bind:value={opacity}>
     Opacity
   </NumberRangeInput>
   <NumberRangeInput
@@ -222,8 +211,7 @@ A number input and a slider bound to one value, in a flex `<label>`. `min`, `max
     step={0.1}
     label="Pressure in bar"
     title="Pressure in bar"
-    bind:value={pressure}
-  >
+    bind:value={pressure}>
     Pressure <small>bar</small>
   </NumberRangeInput>
   <NumberRangeInput
@@ -234,8 +222,7 @@ A number input and a slider bound to one value, in a flex `<label>`. `min`, `max
     commit="change"
     label="Logarithmic gain"
     title="Logarithmic gain"
-    bind:value={gain}
-  >
+    bind:value={gain}>
     Gain
   </NumberRangeInput>
 </div>

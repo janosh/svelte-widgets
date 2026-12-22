@@ -22,8 +22,7 @@
   class={[`sheet`, class_name]}
   data-side={side}
   aria-label={aria_label ?? (aria_labelledby ? undefined : `Sheet`)}
-  aria-labelledby={aria_labelledby}
-/>
+  aria-labelledby={aria_labelledby} />
 
 <style>
   /* .dialog too: Dialog's own rule is class-scoped (0,2,0), which a bare dialog.sheet loses

@@ -231,8 +231,7 @@
     onmouseenter={chain_handlers(hover_mode ? enter_pointer : null, rest.onmouseenter)}
     onmouseleave={chain_handlers(hover_mode ? leave_pointer : null, rest.onmouseleave)}
     onfocusin={chain_handlers(click_mode ? null : enter_focus, rest.onfocusin)}
-    onfocusout={chain_handlers(click_mode ? null : leave_focus, rest.onfocusout)}
-  >
+    onfocusout={chain_handlers(click_mode ? null : leave_focus, rest.onfocusout)}>
     {@render children()}
   </div>
 {/if}

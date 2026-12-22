@@ -37,8 +37,7 @@
   {...rest}
   class={[`spinner`, rest.class]}
   data-export-exclude
-  style={[style, ...custom_props].filter(Boolean).join(`; `) || undefined}
->
+  style={[style, ...custom_props].filter(Boolean).join(`; `) || undefined}>
   <span class="circle"></span>
   {#if text}<span>{text}</span>{/if}
 </span>

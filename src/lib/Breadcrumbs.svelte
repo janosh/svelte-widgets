@@ -93,8 +93,8 @@
               class="ellipsis"
               aria-label={msg.expand(hidden.end - hidden.start)}
               title={msg.expand(hidden.end - hidden.start)}
-              onclick={(event) => expand(event.currentTarget.closest(`ol`), hidden.start)}
-            >
+              onclick={(event) =>
+                expand(event.currentTarget.closest(`ol`), hidden.start)}>
               …
             </button>
           {:else}
@@ -111,8 +111,7 @@
               aria-current={current ? aria_current : undefined}
               onclick={tag === `span`
                 ? undefined
-                : (event: MouseEvent) => activate(item, index, event)}
-            >
+                : (event: MouseEvent) => activate(item, index, event)}>
               {#if item_snippet}
                 {@render item_snippet({ item, index, current })}
               {:else}

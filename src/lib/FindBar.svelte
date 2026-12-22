@@ -84,8 +84,7 @@
     escape_layer(() => on_close({ via: `escape` }), {
       consume: true,
       while_focused: node,
-    })}
->
+    })}>
   <Icon icon={Search} class="find-icon" />
   <input
     aria-label={find_label}
@@ -94,8 +93,7 @@
     onkeydown={handle_keydown}
     placeholder="{find_label}…"
     type="search"
-    value={find.query}
-  />
+    value={find.query} />
   <span aria-live="polite" class="find-status">{find.status}</span>
   {#each step_buttons as { direction, arrow, shortcut, label: match_label } (direction)}
     <button
@@ -104,8 +102,7 @@
       onclick={() => find.step(direction)}
       title={msg.match_shortcut(match_label, shortcut)}
       type="button"
-      {@attach tooltip()}
-    >
+      {@attach tooltip()}>
       {arrow}
     </button>
   {/each}
@@ -115,8 +112,7 @@
     onclick={() => on_close({ via: `close` })}
     title={msg.close_shortcut}
     type="button"
-    {@attach tooltip()}
-  >
+    {@attach tooltip()}>
     ×
   </button>
 </div>

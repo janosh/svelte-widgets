@@ -23,8 +23,7 @@
   labels={{ remove_all: `Remove all foods` }}
   close_dropdown_on_select
   style="width: min(500px, 100%)"
-  invalid
-/>
+  invalid />
 ```
 
 ### Retain Focus Picker
@@ -39,8 +38,7 @@
 <MultiSelect
   {options}
   close_dropdown_on_select="retain-focus"
-  placeholder="Pick a framework"
-/>
+  placeholder="Pick a framework" />
 ```
 
 This page is the fixture for the Playwright UI tests in `tests/playwright/MultiSelect.test.ts`, which cover keyboard navigation, focus and dropdown open/close behavior, and readable default colors.

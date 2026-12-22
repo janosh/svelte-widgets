@@ -111,8 +111,7 @@
     : rest.style}
   aria-pressed={fullscreen}
   class={[`fullscreen-btn`, placement === `corner` && `corner`, rest.class]}
-  onclick={chain_handlers(() => (fullscreen = !fullscreen), rest.onclick)}
->
+  onclick={chain_handlers(() => (fullscreen = !fullscreen), rest.onclick)}>
   {#if children}
     {@render children({ fullscreen })}
   {:else}

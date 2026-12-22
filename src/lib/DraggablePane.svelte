@@ -27,11 +27,7 @@
 
   // Handed to both snippets so they can react to pane chrome, e.g. a plot pausing its
   // animation while the pane is dragged over it.
-  type PaneState = {
-    open: boolean
-    has_been_dragged: boolean
-    dragging: boolean
-  }
+  type PaneState = { open: boolean; has_been_dragged: boolean; dragging: boolean }
 
   let {
     open = $bindable(false),
@@ -497,8 +493,7 @@
     // it the neighboring toolbar buttons; below only when there's no room above
     placement: `top`,
     flip: [`bottom`],
-  })}
->
+  })}>
   {#if toggle}
     {@render toggle(pane_state)}
   {:else}
@@ -573,8 +568,7 @@ several panes can be renamed via pane_props -->
     callback: (_node, _config, { via }) => {
       if (via === `escape` || !persistent) close_pane(via)
     },
-  })}
->
+  })}>
   {#snippet control(
     name: string,
     label: string,
@@ -588,8 +582,7 @@ several panes can be renamed via pane_props -->
       title={label}
       aria-label={label}
       aria-pressed={pressed}
-      {onclick}
-    >
+      {onclick}>
       <Icon {icon} />
     </button>
   {/snippet}

@@ -99,8 +99,7 @@
       aria-label={aria_label}
       class="hint"
       fit_text
-      title=""
-    >
+      title="">
       {#snippet trigger(trigger_props)}<span {...trigger_props} title="">
           {label}
         </span>{/snippet}
@@ -157,8 +156,7 @@
                 aria-describedby={hint_id}
                 title={`${msg.download(item.label)}${
                   item.image === `raster` ? ` ${msg.at_dpi(png_dpi)}` : ``
-                }${why_suffix}`}
-              >
+                }${why_suffix}`}>
                 <Icon icon={Download} />
               </button>
             {/if}
@@ -169,8 +167,7 @@
                 disabled={busy || state.busy || disabled}
                 aria-label={msg.copy(item.label)}
                 aria-describedby={hint_id}
-                title={`${msg.copy(item.label)}${why_suffix}`}
-              >
+                title={`${msg.copy(item.label)}${why_suffix}`}>
                 <Icon icon={Copy} />
               </button>
             {/if}
@@ -185,8 +182,7 @@
               min={min_dpi}
               max={max_dpi}
               bind:value={png_dpi}
-              onchange={clamp_dpi}
-            />
+              onchange={clamp_dpi} />
           </label>
         {/if}
         {#if image_kinds.some(Boolean)}

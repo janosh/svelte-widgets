@@ -20,8 +20,7 @@
   placeholder="What languages do you know?"
   min_select={1}
   bind:value={selected}
-  on_max_reached={() => (max_msg = `Maximum of 5 reached!`)}
->
+  on_max_reached={() => (max_msg = `Maximum of 5 reached!`)}>
   {#snippet children({ option })}
     {const language = $derived(
       option.toLowerCase().replaceAll(`+`, `plus`).replace(`#`, `sharp`),
@@ -31,8 +30,7 @@
         src={`https://cdn.jsdelivr.net/gh/devicons/devicon/icons/${language}/${language}-original.svg`}
         alt={option}
         style={`height: 20px; ${option === `Rust` ? `filter: invert(1)` : ``}`}
-        onerror={(event) => (event.currentTarget.hidden = true)}
-      />
+        onerror={(event) => (event.currentTarget.hidden = true)} />
       {option}
     </span>
   {/snippet}
@@ -64,8 +62,7 @@ Reaching `max_select` closes the dropdown and blocks further selections (firing 
     required={3}
     name="numbers"
     sort_selected
-    placeholder="Pick at least 3..."
-  />
+    placeholder="Pick at least 3..." />
   <button>submit</button>
 </form>
 ```
@@ -89,8 +86,7 @@ Reaching `max_select` closes the dropdown and blocks further selections (firing 
     required={2}
     max_select={3}
     name="numbers"
-    sort_selected
-  />
+    sort_selected />
   <button>submit</button>
 </form>
 ```
@@ -113,8 +109,7 @@ Reaching `max_select` closes the dropdown and blocks further selections (firing 
   select_all_option
   shortcuts={{ select_all: `ctrl+a` }}
   max_select={5}
-  placeholder="Pick your favorite fruits"
-/>
+  placeholder="Pick your favorite fruits" />
 
 <p>Selected ({selected.length}/5): {selected.join(`, `) || `none`}</p>
 ```
@@ -145,8 +140,7 @@ Pass a string to customize the label:
   options={colors}
   bind:value={selected}
   select_all_option="Add all colors"
-  placeholder="Select colors..."
-/>
+  placeholder="Select colors..." />
 
 <div style="display: flex; gap: 4px; margin-top: 8px; flex-wrap: wrap;">
   {#each selected as color}

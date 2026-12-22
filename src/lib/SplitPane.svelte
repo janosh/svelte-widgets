@@ -211,8 +211,8 @@
   onpointermove={resize_from_pointer}
   onpointerup={stop_resize}
   onpointercancel={stop_resize}
-  onlostpointercapture={stop_resize}
-></div>
+  onlostpointercapture={stop_resize}>
+</div>
 
 <style>
   .pane-divider {

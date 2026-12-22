@@ -212,8 +212,7 @@
         onblur={() => {
           if (collapsible && !query) opened = false
         }}
-        aria-describedby={no_matches ? status_id : undefined}
-      />
+        aria-describedby={no_matches ? status_id : undefined} />
       {#if query}
         <button
           type="button"
@@ -227,8 +226,7 @@
             opened = true
             query = ``
             search_input?.focus()
-          }}
-        >
+          }}>
           ×
         </button>
       {/if}
@@ -239,8 +237,7 @@
         class="open-search"
         aria-label={msg.search}
         title={msg.search}
-        onclick={open_search}
-      >
+        onclick={open_search}>
         <Icon icon={Search} />
       </button>
     {/if}

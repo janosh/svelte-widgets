@@ -104,8 +104,7 @@
     disabled,
     on_files: receive,
     on_error: (cause) => (error = String(cause)),
-  })}
->
+  })}>
   <label>
     {msg.choose}<input
       type="file"
@@ -116,8 +115,7 @@
         const incoming = Array.from(event.currentTarget.files ?? [])
         event.currentTarget.value = ``
         if (incoming.length) void receive(incoming)
-      }}
-    />
+      }} />
   </label>
   {#if children}{@render children(files)}
   {:else if files.length}
@@ -133,8 +131,7 @@
               files = files.filter((_file, file_idx) => file_idx !== idx)
               if (!files.length) cancel()
               on_remove?.(file)
-            }}
-          >
+            }}>
             {msg.remove}
           </button>
         </li>
@@ -151,8 +148,7 @@
       label={error || msg.processing}
       on_cancel={cancel}
       on_retry={() => receive(files)}
-      labels={msg}
-    />{/if}
+      labels={msg} />{/if}
 </div>
 
 <style>

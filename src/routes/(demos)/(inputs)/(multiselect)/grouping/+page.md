@@ -29,8 +29,7 @@ Options with a `group` key are listed under group headers. Requested in [janosh/
   {options}
   bind:value={selected}
   {search_matches_groups}
-  placeholder="Select technologies..."
-/>
+  placeholder="Select technologies..." />
 
 <p>Selected: {selected.map((opt) => opt.label).join(`, `) || `none`}</p>
 ```
@@ -90,8 +89,7 @@ Options with a `group` key are listed under group headers. Requested in [janosh/
   {keyboard_expands_collapsed_groups}
   bind:collapse_all_groups
   bind:expand_all_groups
-  placeholder="Click headers or use arrow keys..."
-/>
+  placeholder="Click headers or use arrow keys..." />
 
 <p>Collapsed: {[...collapsed_groups].join(`, `) || `none`}</p>
 ```
@@ -120,8 +118,7 @@ Options with a `group` key are listed under group headers. Requested in [janosh/
   bind:value={selected}
   group_select_all
   keep_selected_in_dropdown="checkboxes"
-  placeholder="Select colors..."
-/>
+  placeholder="Select colors..." />
 
 <p>Selected: {selected.map((opt) => opt.label).join(`, `) || `none`}</p>
 ```
@@ -177,8 +174,7 @@ Use `ungrouped_position` for options without a `group` key, and `group_sort_orde
   bind:value={selected}
   {ungrouped_position}
   {group_sort_order}
-  placeholder="Select items..."
-/>
+  placeholder="Select items..." />
 ```
 
 ### Sticky Headers & Dynamic Loading
@@ -237,8 +233,7 @@ Use `sticky_group_headers` for long lists. Grouping also works with `load_option
   {sticky_group_headers}
   collapsible_groups
   group_select_all
-  placeholder="Scroll to see sticky headers..."
-/>
+  placeholder="Scroll to see sticky headers..." />
 ```
 
 ### Custom Group Header
@@ -274,8 +269,7 @@ Use the `group_header` snippet for complete control over header rendering:
   collapsible_groups
   group_select_all
   placeholder="Select cities..."
-  li_group_header_props={{ style: `gap: 8px` }}
->
+  li_group_header_props={{ style: `gap: 8px` }}>
   {#snippet group_header({ group, options, collapsed })}
     <span style="font-size: 1.2em">{emojis[group]}</span>
     <strong>{group}</strong>

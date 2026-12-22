@@ -76,8 +76,7 @@
   ]
     .filter(Boolean)
     .join(`; `)}
-  {@attach auto_contrast}
->
+  {@attach auto_contrast}>
   <svelte:element
     this={tag_name}
     class="content"
@@ -89,8 +88,7 @@
     disabled={tag_name === `button` ? disabled : undefined}
     aria-pressed={tag_name === `button` ? active : undefined}
     onclick={disabled ? undefined : onclick}
-    {...rest}
-  >
+    {...rest}>
     {#if icon}<Icon {icon} />{/if}
     {#if children}{@render children()}{:else}{label}{/if}
     {#if count !== undefined}<span class="count">{count}</span>{/if}
@@ -104,8 +102,7 @@
       aria-labelledby="{uid}-remove {content_id}"
       title={label ? `${msg.remove} ${label}` : msg.remove}
       {disabled}
-      onclick={on_remove}
-    >
+      onclick={on_remove}>
       <Icon icon={Close} />
     </button>
   {/if}

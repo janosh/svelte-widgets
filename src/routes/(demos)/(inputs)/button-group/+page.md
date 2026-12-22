@@ -34,8 +34,7 @@ The n-way sibling of [`Toggle`](extras#toggle): a row of buttons over a fixed se
   bind:value={sort_by}
   bind:sort_order
   label="Sort projects by"
-  style="--btn-group-gap: 6pt"
-/>
+  style="--btn-group-gap: 6pt" />
 
 <p>
   sorting by <code>{sort_by}</code> in <code>{sort_order}</code>ending order
@@ -67,8 +66,7 @@ The `option` snippet replaces a button's contents, `on_change` fires with the ne
   mode="multiple"
   bind:value={active}
   label="Filter by tag"
-  style="--btn-group-btn-radius: 1em; --btn-group-btn-active-bg: cornflowerblue; --btn-group-btn-active-color: white"
->
+  style="--btn-group-btn-radius: 1em; --btn-group-btn-active-bg: cornflowerblue; --btn-group-btn-active-color: white">
   {#snippet option({ option: opt, selected })}
     {opt.label}
     <span style="opacity: 0.6">{selected ? `×` : `+`}</span>

@@ -32,8 +32,7 @@
         type="button"
         onclick={() => (message = undefined)}
         aria-label={msg.dismiss}
-        title={msg.dismiss}
-      >
+        title={msg.dismiss}>
         <Icon icon={Close} />
       </button>
     {/if}

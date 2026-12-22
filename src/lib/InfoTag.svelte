@@ -61,8 +61,7 @@
     {...rest}
     {labels}
     class={[`info-tag`, class_name]}
-    onclick={action}
-  >
+    onclick={action}>
     {@html label}
     <em style="font-style: normal; font-weight: 600">{@html value ?? ``}</em>
     {#if copied.has(`value`)}<Icon icon={Check} class="copy-checkmark" />{/if}
@@ -75,8 +74,7 @@
     trigger_mode="hover"
     trap_focus={false}
     open_delay_ms={200}
-    aria-label={msg.details}
-  >
+    aria-label={msg.details}>
     {#snippet trigger(trigger_props)}{@render tag(trigger_props)}{/snippet}
     {@html title}
   </Popover>

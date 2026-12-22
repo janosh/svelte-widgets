@@ -281,8 +281,7 @@ Pass `backend` to an individual view, as below, or call `set_diff_backend()` onc
   filename="greeting.ts"
   old_label="Before"
   new_label="After"
-  style="height: 12rem; border: 1px solid lightgray"
-/>
+  style="height: 12rem; border: 1px solid lightgray" />
 ```
 
 The demo backend returns a fixed `DiffResult` to keep the browser bundle dependency-free. A production backend receives `old_text`, `new_text`, `filename` and `context_lines` through `diff_text()` and can return syntax spans for token coloring and intra-line emphasis.

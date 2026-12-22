@@ -40,8 +40,7 @@ A trail of levels from a root to the current page, rendered as `nav[aria-label] 
   on_navigate={(_item, index) => {
     path = path.slice(0, index + 1)
     expanded = false
-  }}
-/>
+  }} />
 <p>
   <code>{path.join(`/`)}</code>
   <button onclick={() => (path = [...path, `level${path.length}`])}>Descend</button>
@@ -70,8 +69,7 @@ A trail of levels from a root to the current page, rendered as `nav[aria-label] 
   {#snippet item({ item: crumb, current })}
     <span
       style="overflow: hidden; text-overflow: ellipsis"
-      style:font-style={current ? `italic` : null}
-    >
+      style:font-style={current ? `italic` : null}>
       {crumb.label}
     </span>
     <small>({crumb.count})</small>

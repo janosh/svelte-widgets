@@ -241,8 +241,7 @@
   class={[[`range-slider`, class_name], { dragging: Boolean(drag) }]}
   role="group"
   aria-labelledby={`${uid}-label`}
-  aria-describedby={description ? `${uid}-description` : undefined}
->
+  aria-describedby={description ? `${uid}-description` : undefined}>
   <div class="heading">
     <span id={`${uid}-label`} class="label">{label}</span>
     <div class="summary">
@@ -282,8 +281,7 @@
                 escape_layer(
                   () => drafts.some((draft, idx) => draft !== String(values[idx])),
                   { while_focused: node },
-                )}
-            />
+                )} />
           {/if}
         </div>
       {/each}
@@ -301,13 +299,12 @@
       onpointermove={move_pointer}
       onpointerup={stop_pointer}
       onpointercancel={stop_pointer}
-      onlostpointercapture={stop_pointer}
-    >
+      onlostpointercapture={stop_pointer}>
       <div class="track" aria-hidden="true">
         <div
           style:inset-inline-start={`${positions[0]}%`}
-          style:width={`${positions[1] - positions[0]}%`}
-        ></div>
+          style:width={`${positions[1] - positions[0]}%`}>
+        </div>
       </div>
       {#each ends as thumb}
         <button
@@ -324,8 +321,7 @@
           aria-valuetext={format_value(values[thumb])}
           aria-orientation="horizontal"
           onfocus={() => (active = thumb)}
-          onkeydown={(event) => keydown(event, thumb)}
-        >
+          onkeydown={(event) => keydown(event, thumb)}>
           <span class="knob"></span>
         </button>
       {/each}

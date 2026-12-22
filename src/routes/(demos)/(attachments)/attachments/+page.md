@@ -22,8 +22,7 @@ Every attachment is a function you call and spread onto an element. They compose
   <div
     {@attach float({ anchor })}
     {@attach focus_trap()}
-    {@attach click_outside({ callback: () => (open = false) })}
-  >
+    {@attach click_outside({ callback: () => (open = false) })}>
     …
   </div>
 {/if}

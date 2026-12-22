@@ -38,8 +38,7 @@
   bind:value={selected}
   {duplicates}
   key={key === 'JSON.stringify' ? JSON.stringify : (option) => option}
-  on_duplicate={({ option }) => (dupe_msg = `'${option.label}' is already selected`)}
-/>
+  on_duplicate={({ option }) => (dupe_msg = `'${option.label}' is already selected`)} />
 
 {#if dupe_msg}
   <p style="color: #e74c3c; margin-top: 0.5em">{dupe_msg}</p>

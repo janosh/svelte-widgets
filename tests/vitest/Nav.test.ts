@@ -976,9 +976,7 @@ test.each([
 ])(
   `a submenu opened by %s stays under keyboard control after %s`,
   async (interaction, key) => {
-    const { dropdown, submenu, toggle } = mount_dropdown({
-      routes: two_child_route,
-    })
+    const { dropdown, submenu, toggle } = mount_dropdown({ routes: two_child_route })
     await open_dropdown(dropdown, interaction)
     expect(is_visible(submenu)).toBe(true)
     const [first_link, second_link] = submenu.querySelectorAll(`a`)

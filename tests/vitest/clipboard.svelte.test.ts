@@ -195,9 +195,7 @@ test(`copy_text defaults to the focus inside open shadow roots`, async () => {
   const dialog = document.createElement(`dialog`)
   shadow.append(dialog)
   stub_modal_dialog(dialog)
-  stub_props(shadow, {
-    activeElement: element_at(new DOMRect(30, 50, 70, 20), dialog),
-  })
+  stub_props(shadow, { activeElement: element_at(new DOMRect(30, 50, 70, 20), dialog) })
   stub_props(document, { activeElement: shadow_host })
   const write = vi.fn(async () => {})
   expect(await copy_text(`x`, { write })).toBe(true)

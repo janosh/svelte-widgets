@@ -29,8 +29,7 @@ This site's own TOC uses the Markdown manifest; the example below scopes its one
     heading_selector=".toc-demo-doc :is(h2, h3)"
     collapse_subheadings="h3"
     title="On this page"
-    aside_props={{ style: `width: 14em` }}
-  />
+    aside_props={{ style: `width: 14em` }} />
 </div>
 ```
 
@@ -54,12 +53,10 @@ In an app, the headings often scroll inside a pane rather than the page. Pass th
     breakpoint={0}
     react_to_keys={false}
     title=""
-    aside_props={{ style: `width: 10em` }}
-  />
+    aside_props={{ style: `width: 10em` }} />
   <div
     bind:this={pane}
-    style="flex: 1; overflow: auto; border: 1px solid; padding: 0 1em"
-  >
+    style="flex: 1; overflow: auto; border: 1px solid; padding: 0 1em">
     {#each [`Setup`, `Usage`, `Results`, `Notes`] as name (name)}
       <Heading level={2} id="pane-{name.toLowerCase()}">{name}</Heading>
       <p style="height: 10em">Scroll this pane: the entry on the left follows.</p>

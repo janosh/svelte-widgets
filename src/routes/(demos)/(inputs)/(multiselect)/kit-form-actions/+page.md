@@ -46,8 +46,7 @@ Handling MultiSelect fields with a SvelteKit form action. If you don't need [pro
     name="colors"
     required
     invalid={!!form?.error}
-    value={form?.colors ?? [`Red`]}
-  >
+    value={form?.colors ?? [`Red`]}>
     {#snippet children({ idx, option })}
       {@render color_option(option, idx)}
     {/snippet}

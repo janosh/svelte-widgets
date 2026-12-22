@@ -247,8 +247,7 @@
     onclick={() => (layout = option)}
     title={label}
     type="button"
-    {@attach tooltip()}
-  >
+    {@attach tooltip()}>
     <svg viewBox="0 0 16 16">
       <rect x="2" y="3" width="12" height="10" rx="1.5" />
       <path d={divider} />
@@ -265,8 +264,7 @@
     onclick={() => target !== undefined && scroll_to_row(target)}
     title={label}
     type="button"
-    {@attach tooltip()}
-  >
+    {@attach tooltip()}>
     {glyph}
   </button>
 {/snippet}
@@ -305,8 +303,7 @@
   style:--editor-font-size={`${font_size}px`}
   style:--editor-line-height={`${row_height}px`}
   style:--diff-old-gutter={`${String(diff?.old_line_count ?? 1).length + 2}ch`}
-  style:--diff-new-gutter={`${String(diff?.new_line_count ?? 1).length + 2}ch`}
->
+  style:--diff-new-gutter={`${String(diff?.new_line_count ?? 1).length + 2}ch`}>
   {#if !single_col}
     <header class="panel-header">
       <div class="panel-summary">
@@ -357,20 +354,17 @@
         scroll_top = event.currentTarget.scrollTop
       }}
       role="region"
-      tabindex="0"
-    >
+      tabindex="0">
       <div
         class="diff-body"
-        style:padding-block={`${window_start * row_height}px ${(display_rows.length - window_end) * row_height}px`}
-      >
+        style:padding-block={`${window_start * row_height}px ${(display_rows.length - window_end) * row_height}px`}>
         {#each visible_rows as row, row_idx (window_start + row_idx)}
           {#if row.kind === `gap`}
             <button
               aria-expanded="false"
               class="diff-gap"
               onclick={() => expanded_gaps.add(row.gap_idx)}
-              type="button"
-            >
+              type="button">
               {msg.unchanged_lines(row.skipped)}
             </button>
           {:else if row_layout === `side-by-side`}

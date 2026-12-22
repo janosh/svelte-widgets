@@ -80,8 +80,7 @@
       // Tab back into the list lands on the selected tab, not the last one arrowed to
       if (!(relatedTarget instanceof Node && currentTarget.contains(relatedTarget)))
         roving_value = selected_value
-    }}
-  >
+    }}>
     {#each items as item (item.value)}
       {const selected = $derived(item.value === selected_value)}
       {const focused = $derived(item.value === tab_stop)}
@@ -100,8 +99,7 @@
           roving_value = item.value
           if (activation === `automatic`) select(item.value)
         }}
-        onclick={() => select(item.value)}
-      >
+        onclick={() => select(item.value)}>
         {#if tab}
           {@render tab({ item, selected, focused })}
         {:else}
@@ -119,8 +117,7 @@
       aria-labelledby={id_of(`tab`, item)}
       tabindex="0"
       hidden={!selected}
-      data-state={selected ? `active` : `inactive`}
-    >
+      data-state={selected ? `active` : `inactive`}>
       {@render panel?.({ item, selected })}
     </div>
   {/each}

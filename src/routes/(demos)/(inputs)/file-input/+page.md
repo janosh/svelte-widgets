@@ -19,8 +19,7 @@ Choose or drop up to three text files. A new accepted selection replaces the pre
   multiple
   max_files={3}
   max_size={1000000}
-  labels={{ choose: `Choose text files` }}
-/>
+  labels={{ choose: `Choose text files` }} />
 <p>{files.length ? `${files.length} files selected` : `No files selected yet.`}</p>
 ```
 
@@ -47,8 +46,7 @@ Select a valid JSON file to preview it, or a malformed one to see the error stat
   max_size={1000000}
   labels={{ choose: `Choose a JSON file` }}
   on_files={read_json}
-  on_remove={() => (preview = undefined)}
-/>
+  on_remove={() => (preview = undefined)} />
 {#if preview}
   <JsonTree value={preview.value} />
 {:else}

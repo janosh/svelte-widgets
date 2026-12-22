@@ -115,8 +115,7 @@ The countdown pauses while the keyboard is inside the stack or the pointer is ov
 <Toast
   {store}
   position="bottom-left"
-  style="--toast-bg: darkslateblue; --toast-color: white; --toast-radius: 2em"
->
+  style="--toast-bg: darkslateblue; --toast-color: white; --toast-radius: 2em">
   {#snippet children(item)}
     <strong>{item.priority}</strong>
     <span>{item.message}</span>

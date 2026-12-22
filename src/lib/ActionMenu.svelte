@@ -256,8 +256,7 @@
             ? [...(dismiss?.inside ?? []), trigger_wrapper]
             : dismiss?.inside,
           callback: (_node, _config, { via }) => close(via),
-        })}
-  >
+        })}>
     {#each actions as entry (is_section(entry) ? entry : entry.id)}
       {#if is_section(entry)}
         {#if entry.actions.length || all_empty}
@@ -289,8 +288,7 @@
     disabled={action.disabled}
     tabindex="-1"
     title={action.description}
-    onclick={() => run(action, section)}
-  >
+    onclick={() => run(action, section)}>
     {#if item}
       {@render item({ action, section, checked })}
     {:else}

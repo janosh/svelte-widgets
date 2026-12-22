@@ -18,8 +18,7 @@ Keeps Tab inside a surface and hands the keyboard back when it closes — the ot
     aria-label="Trapped panel"
     style="display: grid; gap: 6pt; max-width: 20em; margin-top: 1ex; padding: 1ex 1em; border: 1px solid gray; border-radius: 5pt"
     {@attach focus_trap({ restore: trigger })}
-    {@attach click_outside({ escape: true, callback: () => (open = false) })}
-  >
+    {@attach click_outside({ escape: true, callback: () => (open = false) })}>
     <input placeholder="Tab cycles between these" />
     <input placeholder="…and never leaves the panel" />
     <button onclick={() => (open = false)}>Close</button>
@@ -34,8 +33,7 @@ Keeps Tab inside a surface and hands the keyboard back when it closes — the ot
 ```svelte
 <div
   class="dialog-layer"
-  {@attach focus_trap({ root: `.dialog`, on_escape: on_close, recapture: true })}
->
+  {@attach focus_trap({ root: `.dialog`, on_escape: on_close, recapture: true })}>
   <button class="dialog-backdrop" onclick={on_close}></button>
   <section class="dialog" role="dialog" aria-modal="true">…</section>
 </div>

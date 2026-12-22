@@ -11,8 +11,7 @@
   id="home-languages"
   {options}
   bind:value={selected}
-  placeholder="Choose your languages…"
-/>
+  placeholder="Choose your languages…" />
 <p aria-live="polite">
   Selected:
   {#each selected as language (language)}<Tag label={language} />{' '}{:else}None yet{/each}

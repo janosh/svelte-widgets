@@ -53,8 +53,7 @@ Favorite Frontend Tools?
   options={[
     { label: 'Red', value: '#ff0000' },
     { label: 'Blue', value: '#0000ff' },
-  ]}
-/>
+  ]} />
 ```
 
 ### Troubleshooting
@@ -87,8 +86,7 @@ Props ordered by how often you'll reach for them.
      options={[
        { label: 'Red', value: '#ff0000', hex: true },
        { label: 'Green', value: '#00ff00', hex: true },
-     ]}
-   />
+     ]} />
    ```
 
 1. `mode: 'multiple' | 'single' = 'multiple'` and bindable `value`
@@ -525,8 +523,7 @@ See the [grouping demo](https://svelte-widgets.janosh.dev/grouping) for live exa
      labels={{
        more_chips: (hidden) => `+${hidden} weitere`,
        show_less: `weniger anzeigen`,
-     }}
-   />
+     }} />
    ```
 
 1. ```ts
@@ -693,8 +690,7 @@ Example using several snippets:
     <span style="display: flex; align-items: center; gap: 6pt">
       <span
         style:background={`${option}`}
-        style="border-radius: 50%; width: 1em; height: 1em"
-      ></span>
+        style="border-radius: 50%; width: 1em; height: 1em"></span>
       {#if type === `option`}{idx + 1}{/if}
       {option}
     </span>
@@ -824,8 +820,7 @@ Alert on every selection change:
     if (type === 'remove_all') alert(`You removed ${options}`)
     if (type === 'select_all') alert(`You selected all: ${options}`)
     if (type === 'reorder') alert(`New order: ${options}`)
-  }}
-/>
+  }} />
 ```
 
 The `option(s)` payloads are objects or strings/numbers, matching your `options`.
@@ -835,8 +830,7 @@ Other attributes and DOM event handlers (e.g. `onkeyup`, `onclick`) are spread o
 ```svelte
 <MultiSelect
   options={[1, 2, 3]}
-  onkeyup={(event) => console.log('key', event.target.value)}
-/>
+  onkeyup={(event) => console.log('key', event.target.value)} />
 ```
 
 ## TypeScript

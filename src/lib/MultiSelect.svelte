@@ -1433,8 +1433,7 @@
     {:else}
       <Icon
         icon={ChevronExpand}
-        style="width: 15px; min-width: 1em; padding: 0 1pt; cursor: pointer"
-      />
+        style="width: 15px; min-width: 1em; padding: 0 1pt; cursor: pointer" />
     {/if}
   </span>
 {/snippet}
@@ -1453,8 +1452,7 @@
     class={[
       [`remove`, { 'remove-all': icon_props.is_remove_all }],
       { 'default-icon': !remove_icon },
-    ]}
-  >
+    ]}>
     {#if remove_icon}
       {@render remove_icon(icon_props)}
     {:else}
@@ -1488,8 +1486,7 @@
   title={disabled ? msg.input_disabled : null}
   data-id={id}
   tabindex="-1"
-  {style}
->
+  {style}>
   <!-- hidden control for validation and form submission; its value mirrors the selected
   options in chip mode and the visible text in input mode -->
   <input
@@ -1500,16 +1497,14 @@
     aria-hidden="true"
     class="form-control"
     bind:this={form_input}
-    oninvalid={() => (invalid = true)}
-  />
+    oninvalid={() => (invalid = true)} />
   {#if expand_icon_position === `left`}
     {@render render_expand_icon()}
   {/if}
   <ul
     {...ul_selected_props}
     class={[`selected`, ul_selected_props.class]}
-    aria-label={msg.selected_options}
-  >
+    aria-label={msg.selected_options}>
     {@render before_input?.(input_snippet_props)}
     {#if selected_display === `summary` && selected.length > 0}
       <li class="summary">
@@ -1544,8 +1539,7 @@
           style={merge_styles(option, `selected`, li_selected_props.style)}
           onmouseup={can_remove && !disabled
             ? (event) => event.stopPropagation()
-            : undefined}
-        >
+            : undefined}>
           {#if selected_item}
             {@render selected_item({ option, idx })}
           {:else}
@@ -1573,8 +1567,7 @@
               // collapse instantly and "show less" is a no-op
               if (!is_chip_list_expanded) highlighted_idx = null
             }}
-            onmouseup={(event) => event.stopPropagation()}
-          >
+            onmouseup={(event) => event.stopPropagation()}>
             {is_chip_list_expanded
               ? msg.show_less
               : msg.more_chips(selected.length - visible_chips.length)}
@@ -1616,8 +1609,7 @@
       onmouseup={chain_handlers(open_dropdown, onmouseup)}
       onkeydown={chain_handlers(handle_keydown, onkeydown)}
       onfocus={chain_handlers(handle_input_focus, onfocus)}
-      onblur={chain_handlers(handle_input_blur, onblur)}
-    />
+      onblur={chain_handlers(handle_input_blur, onblur)} />
     {@render after_input?.(input_snippet_props)}
   </ul>
   {#if expand_icon_position === `right`}
@@ -1638,16 +1630,14 @@
         icon={Ban}
         style="width: 14pt; margin: 0 2pt"
         data-name="disabled-icon"
-        aria-disabled="true"
-      />
+        aria-disabled="true" />
     {/if}
   {:else if !input_display && selected.length > 0}
     {#if max_select && (max_select > 1 || max_select_msg)}
       <span
         {...max_select_msg_props}
         {@attach max_wiggle.attach}
-        class={[`max-select-msg`, max_select_msg_props.class]}
-      >
+        class={[`max-select-msg`, max_select_msg_props.class]}>
         {max_select_msg?.(selected.length, max_select)}
       </span>
     {/if}
@@ -1699,8 +1689,7 @@
       onmousedown={(event) => {
         // pressing a row must not blur the input
         if (close_dropdown_on_select === `retain-focus`) event.preventDefault()
-      }}
-    >
+      }}>
       {#if select_all_option && effective_options.length > 0 && multi_select}
         {const row_disabled = $derived(
           !select_all_deselects &&
@@ -1715,8 +1704,7 @@
           aria-selected={selected.length > 0 && all_candidates_selected}
           aria-disabled={row_disabled || undefined}
           title={row_disabled ? get_select_all_disabled_title() : null}
-          tabindex={row_disabled ? -1 : 0}
-        >
+          tabindex={row_disabled ? -1 : 0}>
           {select_all_deselects
             ? msg.deselect_all
             : typeof select_all_option === `string`
@@ -1758,8 +1746,7 @@
           style:box-sizing={view.row_height && `border-box`}
           onkeydown={if_enter_or_space((event) =>
             handle_option_interact(option_item, event, flat_idx),
-          )}
-        >
+          )}>
           {#if keep_selected_in_dropdown === `checkboxes`}
             <!-- suppressing the native toggle leaves the box driven only by `is_selected`;
                  the click still bubbles to the <li>, so a rejected toggle (max_select/min_select
@@ -1770,8 +1757,7 @@
               checked={is_selected}
               aria-label={msg.toggle_option(label_of(option_item))}
               tabindex="-1"
-              onclick={(event) => event.preventDefault()}
-            />
+              onclick={(event) => event.preventDefault()} />
           {/if}
           {#if option}
             {@render option({
@@ -1788,12 +1774,8 @@
       {/snippet}
       <!-- group header <li> shared by the virtual and non-virtual render paths -->
       {#snippet group_header_li(row: OptionGroupRow<Option>)}
-        {const {
-          group: group_name,
-          options: group_opts,
-          collapsed,
-          selectable,
-        } = $derived(row)}
+        {const { group: group_name, options: group_opts } = $derived(row)}
+        {const { collapsed, selectable } = $derived(row)}
         {const all_selected = $derived(
           selectable.length > 0 && selectable.every(has_selected_option),
         )}
@@ -1816,15 +1798,10 @@
           role="presentation"
           style:height={view.row_height}
           style:box-sizing={view.row_height && `border-box`}
-          onclick={handle_toggle}
-        >
+          onclick={handle_toggle}>
           <span hidden id={group_id(base_id, group_name)}>{msg.group(group_name)}</span>
           {#if group_header}
-            {@render group_header({
-              group: group_name,
-              options: group_opts,
-              collapsed,
-            })}
+            {@render group_header({ group: group_name, options: group_opts, collapsed })}
           {:else}
             <span class="group-label">{group_name}</span>
             <span class="group-count">
@@ -1838,8 +1815,7 @@
                 type="button"
                 class={[`group-select-all`, { deselect: all_selected }]}
                 disabled={group_blocked}
-                onclick={(event) => toggle_selection(selectable, all_selected, event)}
-              >
+                onclick={(event) => toggle_selection(selectable, all_selected, event)}>
                 {all_selected ? msg.group_deselect_all : msg.group_select_all}
               </button>
             {/if}
@@ -1850,8 +1826,7 @@
                 aria-expanded={!collapsed}
                 aria-label={msg.group(group_name)}
                 title={collapsed ? msg.expand_group : msg.collapse_group}
-                onclick={handle_toggle}
-              >
+                onclick={handle_toggle}>
                 <Icon icon={collapsed ? ChevronRight : ChevronDown} style="width: 12px" />
               </button>
             {/if}
@@ -1892,12 +1867,9 @@
             ],
             { active: is_user_message_active },
           ]}
-          style:cursor={{
-            dupe: `not-allowed`,
-            create: `pointer`,
-            'no-match': `default`,
-          }[msg_type]}
-        >
+          style:cursor={{ dupe: `not-allowed`, create: `pointer`, 'no-match': `default` }[
+            msg_type
+          ]}>
           {#if user_msg}
             {@render user_msg({ search_text, msg_type, msg: user_msg_text })}
           {:else}
@@ -1920,8 +1892,7 @@
         {disabled}
         onclick={with_focus_rescue(() => {
           void loader.load(!loader.options.length)
-        })}
-      >
+        })}>
         {msg.retry}
       </button>
     </div>

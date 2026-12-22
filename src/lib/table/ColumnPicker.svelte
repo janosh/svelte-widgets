@@ -148,8 +148,7 @@
     onclick={() => reset_columns(items)}
     type="button"
     aria-label={msg.reset(name)}
-    {@attach tooltip()}
-  >
+    {@attach tooltip()}>
     <Icon icon={Reset} width="12px" />
   </button>
 {/snippet}
@@ -162,8 +161,7 @@
         checked={is_visible(col)}
         disabled={col.disabled}
         onchange={(event) =>
-          publish_visibility([{ ...col, visible: event.currentTarget.checked }])}
-      />
+          publish_visibility([{ ...col, visible: event.currentTarget.checked }])} />
       {#if toggle_label}
         {@render toggle_label({ column: col, visible: is_visible(col) })}
       {:else}
@@ -195,8 +193,7 @@ overflow and stacking contexts, and the browser owns light dismiss and Escape --
     aria-expanded={open}
     aria-label={trigger ? msg.trigger : undefined}
     title={trigger ? msg.trigger : undefined}
-    onclick={() => change_open(!open, `trigger`)}
-  >
+    onclick={() => change_open(!open, `trigger`)}>
     {#if trigger}
       {@render trigger({ open, changed: has_any_changes })}
     {:else}
@@ -216,8 +213,7 @@ overflow and stacking contexts, and the browser owns light dismiss and Escape --
       {@attach anchored_popover({
         anchor: trigger_el,
         on_close: () => change_open(false, `dismiss`),
-      })}
-    >
+      })}>
       {#if header || show_search}
         <div class="menu-header">
           {#if show_search}
@@ -226,8 +222,7 @@ overflow and stacking contexts, and the browser owns light dismiss and Escape --
               bind:value={query}
               class="column-search"
               placeholder={msg.search}
-              type="search"
-            />
+              type="search" />
           {/if}
           {@render header?.()}
         </div>
@@ -243,12 +238,10 @@ overflow and stacking contexts, and the browser owns light dismiss and Escape --
                 class="section-header"
                 aria-expanded={!collapsed}
                 onclick={() => toggle_group(section.name)}
-                type="button"
-              >
+                type="button">
                 <Icon
                   icon={collapsed ? ChevronRight : ChevronDown}
-                  class="collapse-icon"
-                />
+                  class="collapse-icon" />
                 {section.name}
               </button>
               {#if section.items.some(is_changed)}
@@ -260,8 +253,7 @@ overflow and stacking contexts, and the browser owns light dismiss and Escape --
             <div
               class="column-items"
               style:grid-template-columns={grid_template(section.items.length)}
-              transition:slide={{ duration: motion_duration(slide_ms) }}
-            >
+              transition:slide={{ duration: motion_duration(slide_ms) }}>
               {#each section.items as col (col.id)}
                 {@render column_toggle(col)}
               {/each}

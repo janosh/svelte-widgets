@@ -98,10 +98,7 @@ describe(`get_style`, () => {
     expect(get_style(option)).toBe(expected)
   })
 
-  const option_style: OptionStyle = {
-    selected: `color: blue`,
-    option: `color: green`,
-  }
+  const option_style: OptionStyle = { selected: `color: blue`, option: `color: green` }
   // object styles normalize trailing semicolons like string styles, and may be partial;
   // a null/undefined key selects no sub-style but still validates the style object
   test.each([

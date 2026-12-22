@@ -59,11 +59,7 @@ export const slugify_heading = (text: string): string =>
 
 const id_cursors = new WeakMap<
   Set<string>,
-  {
-    tail: SetIterator<string>
-    size: number
-    suffixes: Map<string, number>
-  }
+  { tail: SetIterator<string>; size: number; suffixes: Map<string, number> }
 >()
 
 // Reserve the first free id, including holes left by earlier deletions.

@@ -573,11 +573,7 @@ test(`windows 10,000 items round-robin regardless of the order prop`, () => {
 
 test(`padding uses estimated heights, not measured`, () => {
   measured_height = () => 200 // 2x the estimate
-  mount_virtualized(100, {
-    calc_cols: () => 1,
-    gap: 10,
-    get_estimated_height: () => 100,
-  })
+  mount_virtualized(100, { calc_cols: () => 1, gap: 10, get_estimated_height: () => 100 })
   // 3 on-screen rows + 5 overscan render; the other 92 pad at estimate 100 + gap 10 each
   const { paddingTop, paddingBottom } = col_els()[0].style
   expect([paddingTop, paddingBottom]).toEqual([`0px`, `10120px`])

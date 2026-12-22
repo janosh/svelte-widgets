@@ -694,12 +694,7 @@ test(`filters by subsequence or, with fuzzy=false, by substring`, async () => {
 })
 
 test(`handles bindable props correctly`, async () => {
-  const props = mount_menu({
-    open: false,
-    dialog: null,
-    input: null,
-    outer_div: null,
-  })
+  const props = mount_menu({ open: false, dialog: null, input: null, outer_div: null })
 
   expect(props.dialog).toBeNull()
   expect(props.input).toBeNull()
@@ -828,10 +823,7 @@ test.each([`search`, `keyboard`])(
 )
 
 test(`active_option binding selects initial and externally changed commands`, async () => {
-  const props = mount_menu({
-    active_option: mock_actions[1],
-    active_index: null,
-  })
+  const props = mount_menu({ active_option: mock_actions[1], active_index: null })
   expect(props.active_index).toBe(1)
   expect(doc_query(`li.active`).textContent).toContain(`action 2`)
   props.active_option = { ...mock_actions[2] }

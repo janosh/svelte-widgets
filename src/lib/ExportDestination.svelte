@@ -58,8 +58,7 @@
       type="text"
       bind:value={export_state.filename}
       aria-invalid={Boolean(problem)}
-      title={msg.file_name_title}
-    />
+      title={msg.file_name_title} />
   </label>
   <!-- Only a browser with a file picker has a destination to choose; elsewhere exports go
     where the browser or the host app's download handler sends them, which this group cannot name -->
@@ -72,8 +71,7 @@
             type="radio"
             {name}
             checked={export_state.destination === value}
-            onchange={() => (export_state.destination = value)}
-          />{label}
+            onchange={() => (export_state.destination = value)} />{label}
         </label>
       {/each}
       {#if pickers.directory}

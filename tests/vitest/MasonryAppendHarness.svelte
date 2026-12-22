@@ -32,8 +32,7 @@
   {order}
   {virtualize}
   height={300}
-  overscan={0}
->
+  overscan={0}>
   {#snippet children({ item })}
     <AppendRenderProbe {events} {item} />
   {/snippet}

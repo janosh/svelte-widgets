@@ -7,10 +7,10 @@
     visible = false,
     message = `Drop file to load`,
     ...rest
-  }: {
-    visible?: boolean
-    message?: string
-  } & Omit<HTMLAttributes<HTMLDivElement>, `children`> = $props()
+  }: { visible?: boolean; message?: string } & Omit<
+    HTMLAttributes<HTMLDivElement>,
+    `children`
+  > = $props()
 </script>
 
 {#if visible}

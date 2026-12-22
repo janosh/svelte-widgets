@@ -131,7 +131,7 @@ afterAll(() => {
 
 Object.defineProperty(globalThis, `matchMedia`, {
   writable: true,
-  value: vi.fn().mockImplementation((query: string) => ({
+  value: vi.fn((query: string) => ({
     media: query,
     matches: false,
     addEventListener: vi.fn(),

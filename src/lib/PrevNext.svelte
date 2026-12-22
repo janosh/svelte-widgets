@@ -57,8 +57,7 @@
               href={item.href}
               target={item.target ?? link_props?.target}
               rel={item.rel ?? link_props?.rel}
-              title={item.title ?? link_props?.title}
-            >
+              title={item.title ?? link_props?.title}>
               {item.label}
             </a>
           </div>

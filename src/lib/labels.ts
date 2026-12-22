@@ -400,9 +400,7 @@ export const PREV_NEXT_LABELS = { previous: `← Previous`, next: `Next →` }
 export type PrevNextLabels = typeof PREV_NEXT_LABELS
 
 // last-resort slider name, only when the row has no title, schema description or `setting` key
-export const NUMBER_RANGE_INPUT_LABELS = {
-  value: `Value`,
-}
+export const NUMBER_RANGE_INPUT_LABELS = { value: `Value` }
 export type NumberRangeInputLabels = typeof NUMBER_RANGE_INPUT_LABELS
 
 // `range_label` is RangeSlider's `label` prop, the visible name of the whole control.
