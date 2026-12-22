@@ -8,12 +8,14 @@
     row_generation,
     input_generation,
     row_visible,
+    dragging = false,
   }: {
     values: Values
     row_key: keyof Values
     row_generation: number
     input_generation: number
     row_visible: boolean
+    dragging?: boolean
   } = $props()
   const defaults: Values = { radius: 1, diameter: 2 }
   const keys = [`radius`, `diameter`] as const
@@ -26,7 +28,7 @@
   on_reset_key={(key) => (values = { ...values, [key]: Reflect.get(defaults, key) })}>
   {#if row_visible}
     {#key row_generation}
-      <label data-key={row_key}>
+      <label data-key={row_key} class={{ dragging }}>
         <span>Radius</span>
         {#key input_generation}
           <input type="range" bind:value={values.radius} />

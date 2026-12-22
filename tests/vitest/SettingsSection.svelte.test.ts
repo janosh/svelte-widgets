@@ -83,7 +83,7 @@ describe(`SettingsSection`, () => {
       children: raw_snippet(`<label data-key="radius"><input></label>`),
     })
     expect(document.querySelector(`.setting-reset-button`)).toBeNull()
-    expect(doc_query(`[data-key="radius"]`).classList).not.toContain(`setting-resettable`)
+    expect(doc_query(`[data-key="radius"]`).dataset.resettable).toBeUndefined()
   })
 
   test(`uses caller-supplied changed keys and gives section reset precedence`, async () => {
@@ -197,7 +197,7 @@ describe(`SettingsSection`, () => {
       )
       const row = doc_query(`[data-key="show_labels"]`)
       const input = doc_query<HTMLInputElement>(`[data-key="show_labels"] input`)
-      expect(row.classList).not.toContain(`setting-resettable`)
+      expect(row.dataset.resettable).toBeUndefined()
       tracked.values = { show_labels: true }
       await tick()
       expect(input.getAttribute(`aria-label`)).toBe(`Site labels`)
@@ -208,7 +208,7 @@ describe(`SettingsSection`, () => {
       input.type = `checkbox`
       await tick()
       expect(row.querySelector(`button`)).toBeNull()
-      expect(row.classList).not.toContain(`setting-resettable`)
+      expect(row.dataset.resettable).toBeUndefined()
       await click(doc_query(`.reset-button`))
       expect(tracked.values).toEqual({ show_labels: false })
     },
@@ -335,13 +335,13 @@ describe(`SettingsSection`, () => {
     for (const radius of [1, 2, 1]) {
       tracked.values = { radius }
       await tick()
-      expect(row.classList).toContain(`setting-resettable`)
+      expect(row.dataset.resettable).toBe(``)
       expect(Boolean(row.querySelector(`.setting-reset-button`))).toBe(radius !== 1)
-      expect(doc_query(`[data-key="unknown"]`).classList).toContain(`setting-resettable`)
+      expect(doc_query(`[data-key="unknown"]`).dataset.resettable).toBe(``)
     }
     tracked.values = {}
     await tick()
-    expect(row.classList).toContain(`setting-resettable`)
+    expect(row.dataset.resettable).toBe(``)
   })
 
   test(`refreshes replaced controls, changed keys, and remounted rows`, async () => {
@@ -374,6 +374,13 @@ describe(`SettingsSection`, () => {
     expect(row_input()).not.toBe(previous_input)
     expect(reset_buttons()[0]).toBe(initial_button)
     expect(row_input().getAttribute(`aria-label`)).toBe(`Radius`)
+
+    // a row's own class changes keep its reset gutter
+    for (const dragging of [true, false]) {
+      await update({ dragging })
+      expect(row()?.classList.contains(`dragging`)).toBe(dragging)
+      expect(row()?.dataset.resettable).toBe(``)
+    }
 
     await update({ row_key: `diameter` })
     expect(reset_buttons()[0].getAttribute(`aria-label`)).toBe(`Reset Radius to default`)

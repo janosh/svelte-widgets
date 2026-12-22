@@ -114,7 +114,7 @@
 
     const cleanup_enhancement = (row: HTMLElement): void => {
       remove_reset_button(row)
-      row.classList.remove(`setting-resettable`)
+      delete row.dataset.resettable
       for (const control of owned_controls(row, `[${AUTO_LABEL_ATTR}]`)) {
         release_auto_label(control)
       }
@@ -176,7 +176,8 @@
       const lone_checkbox =
         controls.length === 1 && controls[0].matches(`input[type="checkbox"]`)
       const resettable = Boolean(on_reset_key) && !lone_checkbox
-      row.classList.toggle(`setting-resettable`, resettable)
+      // An attribute, since a row whose own `class` changes overwrites classes added here
+      row.toggleAttribute(`data-resettable`, resettable)
       if (!resettable || !changed_keys.includes(key)) remove_reset_button(row)
       else {
         let reset_button = row.querySelector<HTMLButtonElement>(RESET_SELECTOR)
@@ -291,14 +292,14 @@
       box-shadow: 0 1px 2px rgba(0, 0, 0, 0.1);
     }
   }
-  section :global([data-key].setting-resettable) {
+  section :global([data-key][data-resettable]) {
     position: relative;
     box-sizing: border-box;
     padding-inline-end: 1.6em;
   }
   /* A compact toggle with a swatch can occupy a wide grid cell. Keep its reset
      next to the content and let the label shrink in a narrow cell. */
-  section :global(label.setting-resettable:has(> input[type='checkbox'])) {
+  section :global(label[data-resettable]:has(> input[type='checkbox'])) {
     inline-size: fit-content;
     max-inline-size: 100%;
   }
