@@ -183,7 +183,7 @@ export const check_cmd = `vp check --fix --no-error-on-unmatched-pattern`
 
 const staged: SharedConfig[`staged`] = {
   [check_glob]: check_cmd,
-  '*.{ts,svelte}': `sh -c 'npx svelte-kit sync && npx svelte-check --threshold error'`,
+  '*.{ts,svelte}': `sh -c 'npx svelte-kit sync && npx svelte-check --fail-on-warnings'`,
 }
 
 // `staged` skips Partial: an index-signature record already accepts a subset of globs, and

@@ -32,7 +32,7 @@ jobs:
         run: npx vp check
 
       - name: Svelte type check
-        run: npx svelte-check --threshold error
+        run: npx svelte-check --fail-on-warnings
 
   unit:
     runs-on: ubuntu-latest
