@@ -1,4 +1,4 @@
-import type { CmdBase } from './types'
+import type { CmdBase } from './types.ts'
 import {
   DIACRITIC,
   collapse_spaces,
@@ -7,7 +7,7 @@ import {
   is_plain,
   scan_fuzzy,
   splits_letter,
-} from './internal/text-fold'
+} from './internal/text-fold.ts'
 
 const NON_ASCII = /\P{ASCII}/u
 const NON_PRINTABLE_ASCII = /[^ -~]/

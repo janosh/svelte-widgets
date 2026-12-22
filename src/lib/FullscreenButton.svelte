@@ -1,17 +1,17 @@
 <script lang="ts">
   import type { Snippet } from 'svelte'
   import type { HTMLButtonAttributes } from 'svelte/elements'
-  import { create_shortcut_flash, sync_fullscreen } from './browser/index'
+  import { create_shortcut_flash, sync_fullscreen } from './browser/index.ts'
   import Icon from './Icon.svelte'
-  import { FullscreenExit, Fullscreen, type IconData } from './icons'
+  import { FullscreenExit, Fullscreen, type IconData } from './icons.ts'
   import {
     merge_defaults,
     FULLSCREEN_BUTTON_LABELS,
     type FullscreenButtonLabels,
-  } from './labels'
-  import { viewer_keys } from './attachments/keyboard'
-  import { format_shortcut_keys } from './shortcuts'
-  import { chain_handlers } from './utils'
+  } from './labels.ts'
+  import { viewer_keys } from './attachments/keyboard.ts'
+  import { format_shortcut_keys } from './shortcuts.ts'
+  import { chain_handlers } from './utils.ts'
 
   // Both mdi glyphs span units 5-19 of 24, so one crop makes them fill 76.8% of the icon box
   const crop = `2.885417 2.885417 18.229166 18.229166`

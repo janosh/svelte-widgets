@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { Snippet } from 'svelte'
   import type { HTMLAttributes, HTMLInputAttributes } from 'svelte/elements'
-  import { is_composing } from './attachments/shared'
+  import { is_composing } from './attachments/shared.ts'
 
   let {
     checked = $bindable(false),

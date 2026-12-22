@@ -1,6 +1,6 @@
-import { is_composing } from './attachments/shared'
-import { clamp } from './utils'
-import { is_modifier_chord } from './shortcuts'
+import { is_composing } from './attachments/shared.ts'
+import { clamp } from './utils.ts'
+import { is_modifier_chord } from './shortcuts.ts'
 
 export type RangeValue = [number, number]
 export type RangeScale = 'linear' | 'log'

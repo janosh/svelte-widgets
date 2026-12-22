@@ -5,7 +5,7 @@ import {
   mask_svelte_expressions,
   strip_svelte_expressions,
 } from './internal/svelte-expressions.ts'
-import { HTML_ATTR_SRC } from './utils'
+import { HTML_ATTR_SRC } from './utils.ts'
 
 // Comments, then tags. Quoted attributes may contain `>`; only an unquoted one ends a tag.
 const heading_attrs = String.raw`(?:[^>"']|"[^"]*"|'[^']*')*`

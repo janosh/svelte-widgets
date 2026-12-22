@@ -1,10 +1,14 @@
 <script lang="ts">
   import { onMount } from 'svelte'
   import type { HTMLAttributes, SVGAttributes } from 'svelte/elements'
-  import { tooltip, type TooltipOptions } from './attachments/index'
+  import { tooltip, type TooltipOptions } from './attachments/index.ts'
   import Icon from './Icon.svelte'
-  import { Monitor, Moon, Sun } from './icons'
-  import { merge_defaults, THEME_TOGGLE_LABELS, type ThemeToggleLabels } from './labels'
+  import { Monitor, Moon, Sun } from './icons.ts'
+  import {
+    merge_defaults,
+    THEME_TOGGLE_LABELS,
+    type ThemeToggleLabels,
+  } from './labels.ts'
   import {
     apply_theme_mode,
     init_theme,
@@ -12,7 +16,7 @@
     THEME_MODE_CYCLE,
     THEME_MODES,
   } from './theme.svelte.ts'
-  import { chain_handlers } from './utils'
+  import { chain_handlers } from './utils.ts'
 
   let {
     tooltip: tooltip_opts = {},

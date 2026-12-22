@@ -1,6 +1,6 @@
 <script lang="ts">
   import Icon from './Icon.svelte'
-  import { Info } from './icons'
+  import { Info } from './icons.ts'
   import type { HTMLAttributes } from 'svelte/elements'
 
   let {

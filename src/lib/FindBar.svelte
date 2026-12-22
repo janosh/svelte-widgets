@@ -1,14 +1,14 @@
 <script lang="ts">
-  import { Search } from './icons'
+  import { Search } from './icons.ts'
   // Find-in-page bar over root: Enter/Shift+Enter step, Escape closes. Matches use
   // ::highlight(find-match), which can't be scoped; for custom chrome use create_find_state.
   import { tick } from 'svelte'
   import type { HTMLAttributes } from 'svelte/elements'
-  import { tooltip } from './attachments/index'
-  import { escape_layer } from './attachments/shared'
+  import { tooltip } from './attachments/index.ts'
+  import { escape_layer } from './attachments/shared.ts'
   import { create_find_state, type FindOptions } from './find-in-page.svelte.ts'
   import Icon from './Icon.svelte'
-  import { merge_defaults, FIND_BAR_LABELS } from './labels'
+  import { merge_defaults, FIND_BAR_LABELS } from './labels.ts'
 
   type Props = Omit<HTMLAttributes<HTMLDivElement>, `children`> &
     FindOptions & {

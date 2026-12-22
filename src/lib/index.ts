@@ -1,4 +1,4 @@
-export * from './heading-anchors'
+export * from './heading-anchors.ts'
 export { default as Accordion } from './Accordion.svelte'
 export { default as ActionMenu } from './ActionMenu.svelte'
 export { default as ActionButton } from './ActionButton.svelte'
@@ -8,13 +8,13 @@ export { default as ColorInput } from './ColorInput.svelte'
 export { default as CommandMenu } from './CommandMenu.svelte'
 export { default as ConfirmDialog } from './ConfirmDialog.svelte'
 export { default as Dialog } from './Dialog.svelte'
-export type * from './dialog'
+export type * from './dialog.ts'
 export { default as ContributorList } from './ContributorList.svelte'
 export { default as Popover } from './Popover.svelte'
 export { default as PageSearch } from './PageSearch.svelte'
 export { default as CodeExample } from './CodeExample.svelte'
 export { default as CodeEditor } from './code-editor/CodeEditor.svelte'
-export { create_editor_model } from './code-editor/model'
+export { create_editor_model } from './code-editor/model.ts'
 export { default as CopyButton } from './CopyButton.svelte'
 export { default as DockedSidebar } from './DockedSidebar.svelte'
 export { default as SequenceControls } from './SequenceControls.svelte'
@@ -32,7 +32,7 @@ export { default as Icon } from './Icon.svelte'
 export { default as InfoCard } from './InfoCard.svelte'
 export { default as InfoTag } from './InfoTag.svelte'
 // Glyphs stay on 'svelte-widgets/icons' so a root import does not pin the set.
-export type { IconData } from './icons'
+export type { IconData } from './icons.ts'
 export { default as KeyValueList } from './KeyValueList.svelte'
 export { default as LazyMount } from './LazyMount.svelte'
 export { default as LiteYouTubeEmbed } from './LiteYouTubeEmbed.svelte'
@@ -42,7 +42,7 @@ export { default as MultiSelect } from './MultiSelect.svelte'
 export { default as Nav } from './Nav.svelte'
 export { default as NumberRangeInput } from './NumberRangeInput.svelte'
 export { default as RangeSlider } from './RangeSlider.svelte'
-export type { RangeScale, RangeValue } from './range-slider'
+export type { RangeScale, RangeValue } from './range-slider.ts'
 export { default as PrevNext } from './PrevNext.svelte'
 export { default as PropsTable } from './PropsTable.svelte'
 export type {
@@ -50,7 +50,7 @@ export type {
   ComponentDocLoaders,
   CssVarDoc,
   PropDoc,
-} from './prop-docs/types'
+} from './prop-docs/types.ts'
 export { default as SettingsGroup } from './SettingsGroup.svelte'
 export { default as SettingsSearch } from './SettingsSearch.svelte'
 export { default as SettingsSection } from './SettingsSection.svelte'
@@ -72,19 +72,19 @@ export {
   type ThemeMode,
 } from './theme.svelte.ts'
 export { default as ThemeScript } from './ThemeScript.svelte'
-export type * from './types'
-export type { MasonryOrder } from './utils' // Masonry's `order` prop
+export type * from './types.ts'
+export type { MasonryOrder } from './utils.ts' // Masonry's `order` prop
 
 export { default as SplitPane } from './SplitPane.svelte'
 export { default as VirtualList } from './VirtualList.svelte'
-export { virtual_window } from './virtual'
+export { virtual_window } from './virtual.ts'
 export { default as FileInput } from './FileInput.svelte'
 export { default as ExportDestination } from './ExportDestination.svelte'
 export { default as ExportPanel } from './ExportPanel.svelte'
 export { default as Progress } from './Progress.svelte'
 export { default as TaskStatus } from './TaskStatus.svelte'
 export { default as JsonTree } from './json-tree/JsonTree.svelte'
-export type { JsonTreeProps } from './json-tree/types'
+export type { JsonTreeProps } from './json-tree/types.ts'
 export { default as TreeView } from './TreeView.svelte'
 export { default as DragOverlay } from './DragOverlay.svelte'
 export { default as StatusMessage } from './StatusMessage.svelte'
@@ -99,6 +99,6 @@ export type {
   ColumnPopoverCloseVia,
   ColumnPopoverOpenVia,
   TableColumn,
-} from './table/types'
+} from './table/types.ts'
 
-export type { CodeToken, CodeHighlight, CodeHighlighter } from './code-block'
+export type { CodeToken, CodeHighlight, CodeHighlighter } from './code-block.ts'

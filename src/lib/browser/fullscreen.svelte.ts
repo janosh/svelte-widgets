@@ -1,6 +1,6 @@
-import { get_bg_color, pick_contrast_color } from '../attachments/index'
-import { composed_contains, deep_tree_element } from '../attachments/shared'
-import { watch_theme_changes } from '../theme-core'
+import { get_bg_color, pick_contrast_color } from '../attachments/index.ts'
+import { composed_contains, deep_tree_element } from '../attachments/shared.ts'
+import { watch_theme_changes } from '../theme-core.ts'
 
 // The fullscreen element node is in (node itself or a composed ancestor), else null.
 // document.fullscreenElement is only the outermost shadow host (a notebook widget's).

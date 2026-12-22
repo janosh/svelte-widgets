@@ -5,10 +5,10 @@
   // eslint-disable-next-line import/no-self-import -- global mode mounts this component onto external code blocks
   import Self from './CopyButton.svelte'
   import ActionButton from './ActionButton.svelte'
-  import { fallback_name } from './attachments/shared'
-  import { Alert, Check, Copy, type IconData } from './icons'
-  import { merge_defaults, COPY_BUTTON_LABELS, type CopyButtonLabels } from './labels'
-  import type { ActionButtonContent, ActionState } from './types'
+  import { fallback_name } from './attachments/shared.ts'
+  import { Alert, Check, Copy, type IconData } from './icons.ts'
+  import { merge_defaults, COPY_BUTTON_LABELS, type CopyButtonLabels } from './labels.ts'
+  import type { ActionButtonContent, ActionState } from './types.ts'
 
   type State = Exclude<ActionState, `pending`>
 

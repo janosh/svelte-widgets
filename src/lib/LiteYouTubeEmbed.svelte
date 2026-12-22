@@ -5,7 +5,7 @@
     HTMLButtonAttributes,
     HTMLIframeAttributes,
   } from 'svelte/elements'
-  import { chain_handlers } from './utils'
+  import { chain_handlers } from './utils.ts'
 
   // Shows the poster image behind a play button and only creates the iframe on the
   // first click, so an unwatched embed costs one image instead of a YouTube player.

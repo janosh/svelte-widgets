@@ -6,9 +6,9 @@ import {
   is_plain,
   scan_fuzzy,
   splits_letter,
-} from './internal/text-fold'
-import { sync_owned_highlight } from './internal/owned-highlight'
-import { evict_oldest, lower_bound } from './utils'
+} from './internal/text-fold.ts'
+import { sync_owned_highlight } from './internal/owned-highlight.ts'
+import { evict_oldest, lower_bound } from './utils.ts'
 
 // Block elements define match segments regardless of nested inline markup.
 export const DEFAULT_SEGMENT_SELECTOR =

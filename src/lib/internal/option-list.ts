@@ -1,7 +1,12 @@
-import type { GroupedOptions, LoadOptionsConfig, Option, OptionListProps } from '../types'
-import { create_term_matcher } from '../match'
-import { get_label, has_group, is_object } from '../utils'
-import { virtual_window } from '../virtual'
+import type {
+  GroupedOptions,
+  LoadOptionsConfig,
+  Option,
+  OptionListProps,
+} from '../types.ts'
+import { create_term_matcher } from '../match.ts'
+import { get_label, has_group, is_object } from '../utils.ts'
+import { virtual_window } from '../virtual.ts'
 
 export const option_disabled = (option: Option): boolean =>
   Boolean(is_object(option) && option.disabled)

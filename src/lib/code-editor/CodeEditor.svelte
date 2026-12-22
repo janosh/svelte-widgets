@@ -1,7 +1,7 @@
 <script lang="ts" module>
-  import { clamp, lower_bound } from '../utils'
-  import type { RenderedToken } from './tokens'
-  import type { EditorSelection } from './types'
+  import { clamp, lower_bound } from '../utils.ts'
+  import type { RenderedToken } from './tokens.ts'
+  import type { EditorSelection } from './types.ts'
 
   let next_doc_seq = 0
   const OVERSCAN_ROWS = 8
@@ -78,15 +78,15 @@
   import { on } from 'svelte/events'
   import type { HTMLAttributes } from 'svelte/elements'
   import Icon from '../Icon.svelte'
-  import { Hash, TextSearch } from '../icons'
+  import { Hash, TextSearch } from '../icons.ts'
   import {
     css_px,
     escape_layer,
     is_active_element,
     is_composing,
-  } from '../attachments/shared'
-  import { merge_defaults, CODE_EDITOR_LABELS, type CodeEditorLabels } from '../labels'
-  import { clamp_integer, to_error } from '../utils'
+  } from '../attachments/shared.ts'
+  import { merge_defaults, CODE_EDITOR_LABELS, type CodeEditorLabels } from '../labels.ts'
+  import { clamp_integer, to_error } from '../utils.ts'
   import {
     auto_close_pair,
     auto_indent_newline,
@@ -96,20 +96,20 @@
     indent_selection,
     toggle_line_comment,
     visible_line_window,
-  } from './edit-ops'
-  import type { EditorState, LineWindow, RangeEdit } from './edit-ops'
-  import { create_highlight_client } from './highlight-client'
-  import type { HighlightSpansEvent } from './highlight-client'
-  import { line_comment_token } from './languages'
+  } from './edit-ops.ts'
+  import type { EditorState, LineWindow, RangeEdit } from './edit-ops.ts'
+  import { create_highlight_client } from './highlight-client.ts'
+  import type { HighlightSpansEvent } from './highlight-client.ts'
+  import { line_comment_token } from './languages.ts'
   import {
     iterate_editor_matches,
     replace_editor_matches,
     update_editor_matches,
-  } from './search'
-  import type { EditorMatch } from './search'
+  } from './search.ts'
+  import type { EditorMatch } from './search.ts'
   import { create_key_selector, keep_unchanged } from '../internal/key-selector.svelte.ts'
-  import { render_tokens } from './tokens'
-  import { resolve_editor_backend } from './types'
+  import { render_tokens } from './tokens.ts'
+  import { resolve_editor_backend } from './types.ts'
   import type {
     CodeEditorOptions,
     EditorBackend,
@@ -119,7 +119,7 @@
     EditorUpdate,
     SpanList,
     TextEdit,
-  } from './types'
+  } from './types.ts'
 
   const keyboard_help_id = $props.id()
   const graphemes = new Intl.Segmenter(undefined, { granularity: `grapheme` })

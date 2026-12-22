@@ -4,7 +4,7 @@
   import { flip } from 'svelte/animate'
   import type { HTMLAttributes } from 'svelte/elements'
   import { fade } from 'svelte/transition'
-  import { chain_handlers, lower_bound, type MasonryOrder } from './utils'
+  import { chain_handlers, lower_bound, type MasonryOrder } from './utils.ts'
 
   type ItemId = string | number
   type ItemRecord = { id: ItemId; idx: number; item: Item }

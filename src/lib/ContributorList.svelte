@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { HTMLAttributes } from 'svelte/elements'
-  import { tooltip, type TooltipOptions } from './attachments/index'
-  import type { Contributor } from './types'
+  import { tooltip, type TooltipOptions } from './attachments/index.ts'
+  import type { Contributor } from './types.ts'
 
   let {
     contributors,

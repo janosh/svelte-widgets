@@ -1,10 +1,10 @@
 <script lang="ts" generics="Value extends string = string">
   import type { Snippet } from 'svelte'
   import type { HTMLAttributes } from 'svelte/elements'
-  import type { AccordionItem, SelectionProps } from './types'
-  import { selection_values, toggle_value } from './internal/selection'
-  import { chain_handlers } from './utils'
-  import { step_focus } from './shortcuts'
+  import type { AccordionItem, SelectionProps } from './types.ts'
+  import { selection_values, toggle_value } from './internal/selection.ts'
+  import { chain_handlers } from './utils.ts'
+  import { step_focus } from './shortcuts.ts'
 
   // Headless styling hooks: .accordion, .accordion-item, .accordion-heading,
   // .accordion-trigger and .accordion-panel. Items and panels expose data-state.

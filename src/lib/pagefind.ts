@@ -3,8 +3,8 @@ import type {
   LoadOptionsParams,
   LoadOptionsResult,
   PageSearchNavigateDetails,
-} from './types'
-import { slug_to_title, to_error } from './utils'
+} from './types.ts'
+import { slug_to_title, to_error } from './utils.ts'
 
 type PagefindSubResult = { title: string; url: string; plain_excerpt: string }
 

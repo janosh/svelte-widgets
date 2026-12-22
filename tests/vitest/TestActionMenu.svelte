@@ -14,7 +14,7 @@
     open?: boolean
     match_width?: boolean
     disabled?: boolean
-    // indexed, not Pick<>: svelte-check --tsgo rejects a Pick of ComponentProps
+    // indexed, not Pick<>: svelte-check rejects a Pick of ComponentProps
     on_open?: ComponentProps<typeof ActionMenu>[`on_open`]
     on_close?: ComponentProps<typeof ActionMenu>[`on_close`]
   } = $props()

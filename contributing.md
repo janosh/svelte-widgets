@@ -8,16 +8,14 @@ To report a bug, open an issue with a minimal repro, e.g. starting from the [Sve
 
 To submit a pull request, clone the repo, install dependencies and start the dev server to see changes as you make them.
 
-Use Node.js 22.18+, 24.11+ or 26+, the lines vite-plus supports (not 23 or 25); CI runs Node 24.
+Use Node.js 24.22+ or 26.9+, the versions `@sveltejs/package` supports; CI runs Node 24.
 
 ```sh
 git clone https://github.com/janosh/svelte-widgets
 cd svelte-widgets
-npm install --legacy-peer-deps
+npm install
 npx vp dev
 ```
-
-`--legacy-peer-deps` is needed because vite-plus and standalone Vitest require different versions of optional browser adapters.
 
 Before committing, check out a descriptively named branch:
 

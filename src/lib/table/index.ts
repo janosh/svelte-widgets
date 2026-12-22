@@ -22,13 +22,13 @@ export {
   parse_numeric_val,
   sort_table_rows,
   text_matches_query,
-} from './data'
+} from './data.ts'
 // the placeholder texts every table reads as missing: hosts .add() or .delete() their own
-export { MISSING_PLACEHOLDERS } from './cells'
-export * from './data-table'
-export * from './export'
-export * from './filter'
-export * from './labels'
+export { MISSING_PLACEHOLDERS } from './cells.ts'
+export * from './data-table.ts'
+export * from './export.ts'
+export * from './filter.ts'
+export * from './labels.ts'
 export * from './selection.svelte.ts'
-export * from './sort-params'
-export type * from './types'
+export * from './sort-params.ts'
+export type * from './types.ts'

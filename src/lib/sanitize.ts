@@ -7,7 +7,7 @@ import {
   escape_stray_tags,
   html_to_text,
   escape_html,
-} from './utils'
+} from './utils.ts'
 
 const SAFE_ATTRS = [`style`, `class`, `title`, `href`, `target`, `rel`]
 const SAFE_TAG_SET = new Set(FORMAT_TAGS)

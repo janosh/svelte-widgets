@@ -1,12 +1,12 @@
 <script lang="ts">
   import type { ExportTarget, FileExportState } from './browser/file-export.svelte.ts'
-  import { file_pickers, PICKER_ID } from './internal/file-pickers'
+  import { file_pickers, PICKER_ID } from './internal/file-pickers.ts'
   import {
     EXPORT_DESTINATION_LABELS,
     merge_defaults,
     type ExportDestinationLabels,
-  } from './labels'
-  import { to_error } from './utils'
+  } from './labels.ts'
+  import { to_error } from './utils.ts'
 
   let {
     state: export_state,

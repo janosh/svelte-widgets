@@ -1,6 +1,6 @@
-import type { JsonTreeLabels } from '../labels'
-import { build_path, parse_path } from './path'
-import type { DiffEntry, JsonTreeContext, JsonValueType } from './types'
+import type { JsonTreeLabels } from '../labels.ts'
+import { build_path, parse_path } from './path.ts'
+import type { DiffEntry, JsonTreeContext, JsonValueType } from './types.ts'
 
 type JsonChild = { key: string | number; value: unknown }
 type NodeKey = JsonChild[`key`] | null

@@ -1,22 +1,22 @@
 <script lang="ts" generics="Action extends CmdAction = CmdAction">
   import { onDestroy, untrack, type Snippet } from 'svelte'
   import type { HTMLAttributes } from 'svelte/elements'
-  import { click_outside, type DismissConfig, float } from './attachments/index'
+  import { click_outside, type DismissConfig, float } from './attachments/index.ts'
   import type {
     ActionMenuCloseVia,
     ActionMenuOpenVia,
     ActionMenuTriggerProps,
     CmdAction,
     CmdSection,
-  } from './types'
-  import { show_popover } from './attachments/anchored-popover'
-  import { deep_active_element, focus_within, focusable } from './attachments/shared'
-  import { ACTION_MENU_LABELS, merge_defaults, type ActionMenuLabels } from './labels'
-  import { validate_cmd_actions } from './internal/command'
+  } from './types.ts'
+  import { show_popover } from './attachments/anchored-popover.ts'
+  import { deep_active_element, focus_within, focusable } from './attachments/shared.ts'
+  import { ACTION_MENU_LABELS, merge_defaults, type ActionMenuLabels } from './labels.ts'
+  import { validate_cmd_actions } from './internal/command.ts'
   import { track_open } from './internal/open-state.svelte.ts'
-  import { chain_handlers } from './utils'
-  import { format_shortcut, step_focus } from './shortcuts'
-  import type { Placement } from './position'
+  import { chain_handlers } from './utils.ts'
+  import { format_shortcut, step_focus } from './shortcuts.ts'
+  import type { Placement } from './position.ts'
 
   type ContextMode = {
     // Where the menu is open, as viewport coordinates. null while closed.

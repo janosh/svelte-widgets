@@ -1,4 +1,4 @@
-import { lower_bound } from '../utils'
+import { lower_bound } from '../utils.ts'
 import type {
   EditorModel,
   EditorModelInit,
@@ -8,7 +8,7 @@ import type {
   EditorUpdateSource,
   TextEdit,
   TransactOptions,
-} from './types'
+} from './types.ts'
 
 const BOM = `\uFEFF`
 const CHUNK_SIZE = 16 * 1024

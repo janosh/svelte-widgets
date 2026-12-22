@@ -1,6 +1,7 @@
 import { readFileSync, statSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { dirname, resolve } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { compile } from 'svelte/compiler'
 import type * as TsrsAst from 'tsrs/ast'
 import type * as TsrsFs from 'tsrs/fs'
@@ -160,31 +161,53 @@ export async function check_examples(
   }
   const files = new Map<string, CheckedFile>()
   let tsrs: typeof Tsrs | undefined
-  let svelte_checker = options.svelte_typechecker
-  const transform_component = (
-    fence: CheckedSource,
-    component_filename: string,
-  ): void => {
-    svelte_checker ??= {
-      transform: (
-        require_peer(`svelte2tsx`, `svelte_typechecker`) as {
-          svelte2tsx: SvelteTypeChecker['transform']
-        }
-      ).svelte2tsx,
+  let script_parser: { dispose: () => void } | undefined
+  const load_svelte_checker = async (): Promise<SvelteTypeChecker> => {
+    const { svelte2tsx } = require_peer(`svelte2tsx`, `svelte_typechecker`) as {
+      svelte2tsx: (
+        source: string,
+        options: { filename: string; isTsFile: boolean; typescript: unknown },
+      ) => ReturnType<SvelteTypeChecker['transform']>
+    }
+    // `svelte2tsx/tsgo` loads CommonJS, which mistakes happy-dom's document for a browser
+    const tsgo_entry = pathToFileURL(require_tool.resolve(`svelte2tsx/tsgo.mjs`)).href
+    const { createTsgoFacade } = (await import(/* @vite-ignore */ tsgo_entry)) as {
+      createTsgoFacade: (options: {
+        typescript: string
+      }) => Promise<{ dispose: () => void }>
+    }
+    // svelte2tsx parses scripts with TypeScript 6 unless given tsrs
+    const typescript = await createTsgoFacade({
+      typescript: dirname(require_tool.resolve(`tsrs/package.json`)),
+    })
+    script_parser = typescript
+    return {
+      transform: (source, transform_options) =>
+        svelte2tsx(source, { ...transform_options, typescript }),
       shims: [
         require_tool.resolve(`svelte2tsx/svelte-shims-v4.d.ts`),
         require_tool.resolve(`svelte2tsx/svelte-jsx-v4.d.ts`),
       ],
     }
-    const { code, map } = svelte_checker.transform(fence.code, {
+  }
+  // Imported components transform in synchronous callbacks, too late to await the checker, and
+  // failing to load it only matters once there is a component
+  const [svelte_checker] = await Promise.allSettled([
+    options.svelte_typechecker ?? load_svelte_checker(),
+  ])
+  const transform_component = (
+    fence: CheckedSource,
+    component_filename: string,
+  ): void => {
+    if (svelte_checker.status === `rejected`) throw svelte_checker.reason
+    const checker = svelte_checker.value
+    const { code, map } = checker.transform(fence.code, {
       filename: component_filename,
       isTsFile: true,
     })
     // Leading references attach the ambient Svelte declarations, one line each above the
     // mapped code, also to components only an import brings into the program
-    const references = svelte_checker.shims.map(
-      (shim) => `/// <reference path="${shim}" />\n`,
-    )
+    const references = checker.shims.map((shim) => `/// <reference path="${shim}" />\n`)
     files.set(`${component_filename}.ts`, {
       fence,
       code: references.join(``) + code,
@@ -263,7 +286,7 @@ export async function check_examples(
         return false
       }
     }
-    // Svelte 5's types declare any *.svelte module, which Svelte 6 drops and svelte-check --tsgo
+    // Svelte 5's types declare any *.svelte module, which Svelte 6 drops and svelte-check
     // blanks in the install: drop it here too, so every install reports a missing component
     // as TS2307
     const svelte_types = /[\\/]node_modules[\\/]svelte[\\/]types[\\/]index\.d\.ts$/u
@@ -399,8 +422,9 @@ export async function check_examples(
       }
     } finally {
       api.close()
+      script_parser?.dispose()
     }
-  }
+  } else script_parser?.dispose()
   let asserted = 0
   // Assertions only run after the entire batch has passed static validation.
   if (!diagnostics.some(({ severity }) => severity === `error`)) {

@@ -1,13 +1,13 @@
 import { untrack } from 'svelte'
 import type { Attachment } from 'svelte/attachments'
-import { merge_defaults, RESIZABLE_LABELS, type ResizableLabels } from '../labels'
-import { clamp } from '../utils'
+import { merge_defaults, RESIZABLE_LABELS, type ResizableLabels } from '../labels.ts'
+import { clamp } from '../utils.ts'
 import {
   claimed_pointer_events,
   css_px,
   follow_pointer,
   is_primary_press,
-} from './shared'
+} from './shared.ts'
 
 export type Dimensions = { width: number; height: number }
 export type ResizeEvent = MouseEvent | KeyboardEvent

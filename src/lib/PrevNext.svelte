@@ -1,8 +1,8 @@
 <script lang="ts" generics="Item extends LinkItem = LinkItem">
   import type { Snippet } from 'svelte'
   import type { HTMLAnchorAttributes, HTMLAttributes } from 'svelte/elements'
-  import type { LinkItem } from './types'
-  import { merge_defaults, PREV_NEXT_LABELS, type PrevNextLabels } from './labels'
+  import type { LinkItem } from './types.ts'
+  import { merge_defaults, PREV_NEXT_LABELS, type PrevNextLabels } from './labels.ts'
 
   type SnippetProps = { item: Item; index: number; total: number }
 

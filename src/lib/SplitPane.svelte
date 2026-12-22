@@ -1,8 +1,8 @@
 <script lang="ts">
-  import { observe_resize } from './attachments/shared'
-  import { clamp } from './utils'
-  import { merge_defaults, SPLIT_PANE_LABELS, type SplitPaneLabels } from './labels'
-  import { is_modifier_chord } from './shortcuts'
+  import { observe_resize } from './attachments/shared.ts'
+  import { clamp } from './utils.ts'
+  import { merge_defaults, SPLIT_PANE_LABELS, type SplitPaneLabels } from './labels.ts'
+  import { is_modifier_chord } from './shortcuts.ts'
 
   type Orientation = `horizontal` | `vertical`
 

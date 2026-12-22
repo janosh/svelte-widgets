@@ -1,7 +1,7 @@
 // Link unambiguous source names and function calls to files or exported definitions.
 // `virtual:source-symbols` supplies locations pinned to the build commit.
 
-import { merge_defaults, SOURCE_LINKS_LABELS, type SourceLinksLabels } from '../labels'
+import { merge_defaults, SOURCE_LINKS_LABELS, type SourceLinksLabels } from '../labels.ts'
 
 export type SourceSymbols = {
   repo: string // repository URL, e.g. https://github.com/janosh/svelte-widgets

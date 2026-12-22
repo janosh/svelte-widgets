@@ -1,8 +1,8 @@
 import { tick, untrack } from 'svelte'
-import type { Option, OptionListEvents, OptionListProps } from '../types'
+import type { Option, OptionListEvents, OptionListProps } from '../types.ts'
 import { create_option_loader, type LoaderInputs } from './option-loader.svelte.ts'
-import { has_group } from '../utils'
-import { reveal_scroll } from '../virtual'
+import { has_group } from '../utils.ts'
+import { reveal_scroll } from '../virtual.ts'
 import { create_key_selector } from './key-selector.svelte.ts'
 import {
   create_option_rows,
@@ -13,7 +13,7 @@ import {
   navigable_options,
   option_window,
   validate_option_list_config,
-} from './option-list'
+} from './option-list.ts'
 
 type ViewInputs<T extends Option> = LoaderInputs<T> & {
   filter: () => Required<

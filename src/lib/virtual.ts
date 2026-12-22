@@ -1,4 +1,4 @@
-import { clamp } from './utils'
+import { clamp } from './utils.ts'
 
 // Visible [start, end) indices for uniform items, padded by `overscan` on each side.
 // Scroll is relative to the first item; negative offsets allow leading content, and stale

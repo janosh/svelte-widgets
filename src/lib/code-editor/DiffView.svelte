@@ -4,17 +4,17 @@
   import { getAbortSignal, untrack } from 'svelte'
   import { SvelteSet } from 'svelte/reactivity'
   import type { HTMLAttributes } from 'svelte/elements'
-  import { tooltip } from '../attachments/index'
-  import { merge_defaults, DIFF_VIEW_LABELS, type DiffViewLabels } from '../labels'
+  import { tooltip } from '../attachments/index.ts'
+  import { merge_defaults, DIFF_VIEW_LABELS, type DiffViewLabels } from '../labels.ts'
   import {
     editor_font_size,
     editor_line_height,
     split_text_lines,
     visible_line_window,
-  } from './edit-ops'
-  import { render_tokens } from './tokens'
-  import { resolve_diff_backend } from './types'
-  import { lower_bound, to_error } from '../utils'
+  } from './edit-ops.ts'
+  import { render_tokens } from './tokens.ts'
+  import { resolve_diff_backend } from './types.ts'
+  import { lower_bound, to_error } from '../utils.ts'
   import type {
     DiffBackend,
     DiffLayout,
@@ -22,7 +22,7 @@
     DiffResult,
     DiffViewOptions,
     RowKind,
-  } from './types'
+  } from './types.ts'
 
   let {
     old_text,

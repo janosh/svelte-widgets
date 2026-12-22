@@ -2,15 +2,15 @@
 // (CommandMenu / PageSearch actions), plus everything rune-free from theme-core.ts, which
 // bundles built without the Svelte compiler (workers, Node) import directly.
 
-import { persisted_choice, storage_set } from './browser/index'
+import { persisted_choice, storage_set } from './browser/index.ts'
 import {
   system_scheme,
   THEME_MODES,
   type ColorScheme,
   type ThemeMode,
-} from './theme-core'
+} from './theme-core.ts'
 
-export * from './theme-core'
+export * from './theme-core.ts'
 
 const resolve_theme_mode = (initial_mode: ThemeMode = `system`): ThemeMode =>
   persisted_choice(`theme`, THEME_MODES, initial_mode)

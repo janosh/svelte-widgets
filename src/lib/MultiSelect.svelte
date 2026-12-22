@@ -1,4 +1,4 @@
-<script lang="ts" generics="Option extends import('./types').Option">
+<script lang="ts" generics="Option extends import('./types.ts').Option">
   // === Imports ===
   import OptionRows from './internal/OptionRows.svelte'
   import {
@@ -12,7 +12,7 @@
     reject_config,
     same_value_zero,
     unique_enabled_index,
-  } from './internal/option-list'
+  } from './internal/option-list.ts'
   import { OptionView } from './internal/option-view.svelte.ts'
   import { create_key_selector } from './internal/key-selector.svelte.ts'
   import { track_open } from './internal/open-state.svelte.ts'
@@ -23,7 +23,7 @@
     float,
     highlight_matches as attach_highlight_matches,
     portal,
-  } from './attachments/index'
+  } from './attachments/index.ts'
   import {
     deep_active_element,
     escape_layer,
@@ -32,27 +32,27 @@
     focusable,
     is_active_element,
     is_composing,
-  } from './attachments/shared'
-  import { create_wiggle } from './attachments/wiggle'
+  } from './attachments/shared.ts'
+  import { create_wiggle } from './attachments/wiggle.ts'
   import Spinner from './Spinner.svelte'
   import Icon from './Icon.svelte'
   import LiveMessage from './LiveMessage.svelte'
-  import { ChevronDown, ChevronExpand, ChevronRight, Close, Ban } from './icons'
-  import { merge_defaults, MULTI_SELECT_LABELS } from './labels'
+  import { ChevronDown, ChevronExpand, ChevronRight, Close, Ban } from './icons.ts'
+  import { merge_defaults, MULTI_SELECT_LABELS } from './labels.ts'
   import type {
     MultiSelectCloseVia,
     MultiSelectOpenVia,
     MultiSelectProps,
     SelectAllScope,
-  } from './types'
-  import { run_hotkeys } from './shortcuts'
+  } from './types.ts'
+  import { run_hotkeys } from './shortcuts.ts'
   import {
     chain_handlers,
     get_label,
     get_option_key,
     get_style,
     is_object,
-  } from './utils'
+  } from './utils.ts'
 
   // === Props ===
   let {

@@ -1,11 +1,11 @@
 <script lang="ts">
-  import type { FileRejection } from './types'
+  import type { FileRejection } from './types.ts'
   import type { HTMLAttributes } from 'svelte/elements'
   import { untrack, type Snippet } from 'svelte'
-  import { file_drop } from './attachments/file-drop'
-  import { create_file_accept_filter } from './file-drop'
+  import { file_drop } from './attachments/file-drop.ts'
+  import { create_file_accept_filter } from './file-drop.ts'
   import TaskStatus from './TaskStatus.svelte'
-  import { FILE_INPUT_LABELS, merge_defaults, type FileInputLabels } from './labels'
+  import { FILE_INPUT_LABELS, merge_defaults, type FileInputLabels } from './labels.ts'
 
   let {
     files = $bindable([]),

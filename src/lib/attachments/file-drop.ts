@@ -1,5 +1,5 @@
 import type { Attachment } from 'svelte/attachments'
-import { files_from_data_transfer, filter_accepted_files } from '../file-drop'
+import { files_from_data_transfer, filter_accepted_files } from '../file-drop.ts'
 
 export interface FileDropOptions {
   accept?: string

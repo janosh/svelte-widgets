@@ -1,14 +1,14 @@
 <script lang="ts">
   import type { ComponentProps } from 'svelte'
   import CommandMenu from './CommandMenu.svelte'
-  import { merge_defaults, PAGE_SEARCH_LABELS, type PageSearchLabels } from './labels'
+  import { merge_defaults, PAGE_SEARCH_LABELS, type PageSearchLabels } from './labels.ts'
   import {
     create_pagefind_loader,
     strip_html_extension,
     type PagefindLoaderOptions,
-  } from './pagefind'
-  import type { CmdAction } from './types'
-  import { clamp_integer } from './utils'
+  } from './pagefind.ts'
+  import type { CmdAction } from './types.ts'
+  import { clamp_integer } from './utils.ts'
 
   type Props = Omit<
     ComponentProps<typeof CommandMenu>,

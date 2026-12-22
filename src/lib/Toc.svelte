@@ -3,24 +3,24 @@
   import { untrack } from 'svelte'
   import type { SVGAttributes, SvelteHTMLElements } from 'svelte/elements'
   import { blur, type BlurParams } from 'svelte/transition'
-  import type { CollapseMode, TocCloseVia, TocHeadingData, TocOpenVia } from './types'
+  import type { CollapseMode, TocCloseVia, TocHeadingData, TocOpenVia } from './types.ts'
   import { create_key_selector } from './internal/key-selector.svelte.ts'
-  import { flash_toc_target, get_heading_visibility } from './toc-utils'
+  import { flash_toc_target, get_heading_visibility } from './toc-utils.ts'
   import {
     is_editable_event_target,
     is_modified_click,
     is_modifier_chord,
-  } from './shortcuts'
+  } from './shortcuts.ts'
   import {
     deep_active_element,
     escape_layer,
     focus_within,
     is_composing,
     override_style,
-  } from './attachments/shared'
-  import { fragment_href } from './heading-anchors'
+  } from './attachments/shared.ts'
+  import { fragment_href } from './heading-anchors.ts'
   import { track_open } from './internal/open-state.svelte.ts'
-  import { merge_defaults, TOC_LABELS, type TocLabels } from './labels'
+  import { merge_defaults, TOC_LABELS, type TocLabels } from './labels.ts'
 
   let {
     active_heading = $bindable(null),

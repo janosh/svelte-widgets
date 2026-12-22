@@ -1,9 +1,9 @@
 // Headless per-column filtering: compiling a filter into a cell test, picking the control a
 // column's filter panel shows, and the edits that panel makes. Hosts with their own cell
 // semantics (markup, units, uncertainties, placeholders) pass `to_text` / `to_number` readers.
-import { DECIMAL_SRC } from '../utils'
-import { is_absent, MISSING_PLACEHOLDERS, parse_infinity } from './cells'
-import type { ColumnFilterValue, FilterKind, FilterPanel } from './types'
+import { DECIMAL_SRC } from '../utils.ts'
+import { is_absent, MISSING_PLACEHOLDERS, parse_infinity } from './cells.ts'
+import type { ColumnFilterValue, FilterKind, FilterPanel } from './types.ts'
 
 // Typed by the host's cell value, so readers written for that type plug in directly
 export type CellReaders<Val = unknown> = {

@@ -25,14 +25,14 @@ jobs:
           cache: npm
           cache-dependency-path: package.json
 
-      # prepare builds dist/, which tests/package-smoke type-checks against
-      - run: npm install --legacy-peer-deps
+      # prepare runs svelte-kit sync and builds dist/, which tests/package-smoke type-checks against
+      - run: npm install
 
       - name: Lint, format, and type check
         run: npx vp check
 
       - name: Svelte type check
-        run: npx svelte-kit sync && npx svelte-check --tsgo --threshold error
+        run: npx svelte-check --threshold error
 
   unit:
     runs-on: ubuntu-latest
@@ -47,7 +47,7 @@ jobs:
 
       # skips prepare's dist/ build: test:package builds it itself, no dependency has an
       # install script, and loading vite.config.ts generates the icons
-      - run: npm install --legacy-peer-deps --ignore-scripts
+      - run: npm install --ignore-scripts
 
       - name: Unit tests with coverage
         run: npm run test:coverage -- --maxWorkers=100%
@@ -71,7 +71,7 @@ jobs:
           cache: npm
           cache-dependency-path: package.json
 
-      - run: npm install --legacy-peer-deps --ignore-scripts
+      - run: npm install --ignore-scripts
 
       - name: Install Playwright
         run: npx playwright install chromium --only-shell
@@ -127,7 +127,7 @@ jobs:
           cache: npm
           cache-dependency-path: package.json
 
-      - run: npm install --legacy-peer-deps --ignore-scripts
+      - run: npm install --ignore-scripts
       - run: npm run build:site
         env:
           BASE_PATH: /${{ github.event.repository.name }}
@@ -169,7 +169,7 @@ jobs:
           cache-dependency-path: package.json
 
       # npm install runs prepare, which builds dist/
-      - run: npm install --legacy-peer-deps
+      - run: npm install
 
       # Upload under a temporary name, then swap it in: --clobber on the final name deletes
       # the old tarball before the new one finishes uploading, failing installs in between.
@@ -212,7 +212,7 @@ jobs:
         with:
           node-version: 24
 
-      - run: npm install --legacy-peer-deps --ignore-scripts
+      - run: npm install --ignore-scripts
 
-      # prepublishOnly builds dist/ via `npm run package`; OIDC attaches provenance
+      # prepare builds dist/ via `npm run package`; OIDC attaches provenance
       - run: npm publish --provenance

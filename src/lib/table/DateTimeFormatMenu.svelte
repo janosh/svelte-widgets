@@ -2,12 +2,16 @@
   // Date/time display-mode picker for a DataTable header: a calendar button opening a
   // listbox of the modes the column's kind supports. The host owns `open` (only one header
   // popover may be open at a time) and persists the chosen mode itself through `on_change`.
-  import type { DateTimeFormatMode } from './data-table'
-  import type { DataTableLabels } from './labels'
-  import { html_to_text } from '../utils'
+  import type { DateTimeFormatMode } from './data-table.ts'
+  import type { DataTableLabels } from './labels.ts'
+  import { html_to_text } from '../utils.ts'
   import Icon from '../Icon.svelte'
-  import { anchored_popover, close_before_removal, tooltip } from '../attachments/index'
-  import { Calendar } from '../icons'
+  import {
+    anchored_popover,
+    close_before_removal,
+    tooltip,
+  } from '../attachments/index.ts'
+  import { Calendar } from '../icons.ts'
 
   let {
     col_label,

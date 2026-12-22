@@ -1,19 +1,23 @@
 <script lang="ts">
   import type { Snippet } from 'svelte'
-  import { copy_text, FileExportState } from './browser/index'
+  import { copy_text, FileExportState } from './browser/index.ts'
   import {
     export_sink,
     type ExportItem,
     type ExportProps,
     type ExportSection,
-  } from './export'
+  } from './export.ts'
   import ExportDestination from './ExportDestination.svelte'
-  import { DEFAULT_PNG_DPI } from './figure-export'
+  import { DEFAULT_PNG_DPI } from './figure-export.ts'
   import Icon from './Icon.svelte'
-  import { Copy, Download } from './icons'
-  import { EXPORT_PANEL_LABELS, merge_defaults, type ExportPanelLabels } from './labels'
+  import { Copy, Download } from './icons.ts'
+  import {
+    EXPORT_PANEL_LABELS,
+    merge_defaults,
+    type ExportPanelLabels,
+  } from './labels.ts'
   import Popover from './Popover.svelte'
-  import { clamp, escape_html, to_error } from './utils'
+  import { clamp, escape_html, to_error } from './utils.ts'
 
   // The content of an export pane or menu: where files go, a download and copy button per
   // format (see export_sections) and the image options of the sections holding images

@@ -9,16 +9,16 @@
   import DraggablePane from '../DraggablePane.svelte'
   import ExportPanel from '../ExportPanel.svelte'
   import Icon from '../Icon.svelte'
-  import { tooltip } from '../attachments/index'
-  import { observe_resize } from '../attachments/shared'
-  import { copy_text, FileExportState } from '../browser/index'
-  import { export_sections, figure_sources, type ExportSources } from '../export'
-  import { DEFAULT_PNG_DPI } from '../figure-export'
-  import { merge_defaults } from '../labels'
-  import { format_locale, format_num } from '../format'
-  import { Columns, Close, ExportVariant, Search as SearchIcon } from '../icons'
-  import type { IconData } from '../icons'
-  import type { CmdAction, CmdSection } from '../types'
+  import { tooltip } from '../attachments/index.ts'
+  import { observe_resize } from '../attachments/shared.ts'
+  import { copy_text, FileExportState } from '../browser/index.ts'
+  import { export_sections, figure_sources, type ExportSources } from '../export.ts'
+  import { DEFAULT_PNG_DPI } from '../figure-export.ts'
+  import { merge_defaults } from '../labels.ts'
+  import { format_locale, format_num } from '../format.ts'
+  import { Columns, Close, ExportVariant, Search as SearchIcon } from '../icons.ts'
+  import type { IconData } from '../icons.ts'
+  import type { CmdAction, CmdSection } from '../types.ts'
   import {
     clamp,
     html_to_text,
@@ -26,10 +26,10 @@
     make_change_detector,
     same_while_equal,
     with_defaults,
-  } from '../utils'
+  } from '../utils.ts'
   import { create_key_selector } from '../internal/key-selector.svelte.ts'
-  import { toggle_value } from '../internal/selection'
-  import { virtual_window } from '../virtual'
+  import { toggle_value } from '../internal/selection.ts'
+  import { virtual_window } from '../virtual.ts'
   import ColumnFilter from './ColumnFilter.svelte'
   import ColumnPicker from './ColumnPicker.svelte'
   import DateTimeFormatMenu from './DateTimeFormatMenu.svelte'
@@ -46,13 +46,13 @@
     RowId,
     SummaryStat,
     DataTableProps,
-  } from './data-table'
+  } from './data-table.ts'
   import {
     compute_column_stats,
     NULL_CELL_COLOR,
     resolve_domain,
     VIRTUAL_ROW_THRESHOLD,
-  } from './data-table'
+  } from './data-table.ts'
   import {
     cell_readers,
     cell_text,
@@ -71,17 +71,17 @@
     sort_table_rows,
     text_matches_query,
     value_text,
-  } from './data'
-  import { is_absent } from './cells'
-  import { table_to_json, table_to_text, tsv_cell } from './export'
-  import { compile_filter } from './filter'
-  import { COLUMN_PICKER_LABELS, DATA_TABLE_LABELS } from './labels'
+  } from './data.ts'
+  import { is_absent } from './cells.ts'
+  import { table_to_json, table_to_text, tsv_cell } from './export.ts'
+  import { compile_filter } from './filter.ts'
+  import { COLUMN_PICKER_LABELS, DATA_TABLE_LABELS } from './labels.ts'
   import {
     cell_range_select,
     CellSelection,
     INTERACTIVE_SELECTOR,
   } from './selection.svelte.ts'
-  import type { CellPos, ColumnFilterValue, TableMatrix } from './types'
+  import type { CellPos, ColumnFilterValue, TableMatrix } from './types.ts'
   import { tick, untrack } from 'svelte'
   import { flip } from 'svelte/animate'
 

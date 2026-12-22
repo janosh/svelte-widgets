@@ -13,9 +13,9 @@
     dismiss_dialog,
     submit_prompt,
   } from './dialogs.svelte.ts'
-  import { deep_active_element, focusable } from './attachments/shared'
-  import { restore_dialog_focus, show_modal, track_backdrop_dismiss } from './dialog'
-  import { chain_handlers } from './utils'
+  import { deep_active_element, focusable } from './attachments/shared.ts'
+  import { restore_dialog_focus, show_modal, track_backdrop_dismiss } from './dialog.ts'
+  import { chain_handlers } from './utils.ts'
 
   // An app mounting this alongside its own dialogs needs its card class on the element
   let {

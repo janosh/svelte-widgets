@@ -1,9 +1,9 @@
 <script lang="ts" generics="Item">
   import { untrack, type Snippet } from 'svelte'
   import type { HTMLAttributes } from 'svelte/elements'
-  import { observe_resize } from './attachments/shared'
-  import { clamp } from './utils'
-  import { reveal_scroll, virtual_window } from './virtual'
+  import { observe_resize } from './attachments/shared.ts'
+  import { clamp } from './utils.ts'
+  import { reveal_scroll, virtual_window } from './virtual.ts'
 
   let {
     items,

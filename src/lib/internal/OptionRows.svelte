@@ -2,7 +2,7 @@
   lang="ts"
   generics="Row extends { render_key: unknown; kind?: string; group?: string | null }">
   import type { Snippet } from 'svelte'
-  import { group_id } from './option-list'
+  import { group_id } from './option-list.ts'
 
   let {
     rows,

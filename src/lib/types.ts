@@ -6,9 +6,9 @@ import type {
   HTMLAttributes,
   HTMLInputAttributes,
 } from 'svelte/elements'
-import type { DismissConfig, TooltipOptions } from './attachments/index'
-import type { IconData } from './icons/types'
-import type { MultiSelectLabels } from './labels'
+import type { DismissConfig, TooltipOptions } from './attachments/index.ts'
+import type { IconData } from './icons/types.ts'
+import type { MultiSelectLabels } from './labels.ts'
 
 export type Option = string | number | ObjectOption
 

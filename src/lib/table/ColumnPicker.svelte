@@ -2,16 +2,24 @@
   import type { Snippet } from 'svelte'
   import type { HTMLAttributes } from 'svelte/elements'
   import { slide } from 'svelte/transition'
-  import { anchored_popover, close_before_removal, tooltip } from '../attachments/index'
+  import {
+    anchored_popover,
+    close_before_removal,
+    tooltip,
+  } from '../attachments/index.ts'
   import { motion_duration } from '../effects.svelte.ts'
   import Icon from '../Icon.svelte'
-  import { ChevronDown, ChevronRight, Columns, Reset } from '../icons'
-  import { merge_defaults } from '../labels'
+  import { ChevronDown, ChevronRight, Columns, Reset } from '../icons.ts'
+  import { merge_defaults } from '../labels.ts'
   import Popover from '../Popover.svelte'
-  import { COLUMN_PICKER_LABELS, type ColumnPickerLabels } from './labels'
-  import { toggle_value } from '../internal/selection'
+  import { COLUMN_PICKER_LABELS, type ColumnPickerLabels } from './labels.ts'
+  import { toggle_value } from '../internal/selection.ts'
   import { track_open } from '../internal/open-state.svelte.ts'
-  import type { ColumnPopoverCloseVia, ColumnPopoverOpenVia, TableColumn } from './types'
+  import type {
+    ColumnPopoverCloseVia,
+    ColumnPopoverOpenVia,
+    TableColumn,
+  } from './types.ts'
 
   // Show/hide menu for table columns (or any toggleable items): a trigger button opening an
   // anchored native popover of checkboxes, sectioned by `group`, searchable when long, with

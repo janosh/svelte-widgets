@@ -4,7 +4,7 @@
   // loaded data survive, and renders only the placeholder during SSR.
   import type { Component, Snippet } from 'svelte'
   import type { HTMLAttributes } from 'svelte/elements'
-  import { in_view } from './attachments/index'
+  import { in_view } from './attachments/index.ts'
 
   let {
     load,

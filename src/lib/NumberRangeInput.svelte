@@ -1,21 +1,21 @@
 <script lang="ts">
   import type { Snippet } from 'svelte'
   import type { HTMLAttributes, HTMLInputAttributes } from 'svelte/elements'
-  import { tooltip } from './attachments/index'
-  import { escape_layer } from './attachments/shared'
+  import { tooltip } from './attachments/index.ts'
+  import { escape_layer } from './attachments/shared.ts'
   import {
     merge_defaults,
     NUMBER_RANGE_INPUT_LABELS,
     type NumberRangeInputLabels,
-  } from './labels'
+  } from './labels.ts'
   import {
     create_range_scale,
     range_key_action,
     snap_range_value,
     step_range_coordinate,
     type RangeScale,
-  } from './range-slider'
-  import { chain_handlers, clamp } from './utils'
+  } from './range-slider.ts'
+  import { chain_handlers, clamp } from './utils.ts'
 
   // The wrapping label names the number input; the slider needs its own accessible label.
   let {

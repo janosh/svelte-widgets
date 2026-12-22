@@ -1,7 +1,7 @@
 // Cell semantics shared by DataTable (data.ts), the sortable attachment and filters (filter.ts):
 // what is missing, how text reads as a number or date, and how sort keys compare
-import { DECIMAL_SRC } from '../utils'
-import type { SortDir } from './data-table'
+import { DECIMAL_SRC } from '../utils.ts'
+import type { SortDir } from './data-table.ts'
 
 // Display placeholders for a missing value, matched exactly on trimmed text: `Na`, `NA` and an
 // ASCII `-` stay values. Hosts with their own add or delete entries before rendering

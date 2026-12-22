@@ -2,7 +2,7 @@
   import type { Snippet } from 'svelte'
   import type { HTMLAttributes } from 'svelte/elements'
   import Icon from './Icon.svelte'
-  import type { FooterLink } from './types'
+  import type { FooterLink } from './types.ts'
 
   let {
     links = [],

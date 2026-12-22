@@ -1,12 +1,12 @@
 <script lang="ts">
   import type { HTMLAttributes } from 'svelte/elements'
   import Icon from './Icon.svelte'
-  import { Close } from './icons'
+  import { Close } from './icons.ts'
   import {
     merge_defaults,
     STATUS_MESSAGE_LABELS,
     type StatusMessageLabels,
-  } from './labels'
+  } from './labels.ts'
 
   let {
     message = $bindable(),

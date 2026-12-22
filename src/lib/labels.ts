@@ -3,7 +3,7 @@
 // rules. Types derive from these records. Consumer content (e.g. Toc.title, a per-option
 // `disabled_title`, MultiSelect's per-state `create_option_msg`) and icons stay separate props.
 
-import { plural } from './internal/plural'
+import { plural } from './internal/plural.ts'
 
 // Top-level spreads retain the source labels in unrelated component bundles.
 /* #__NO_SIDE_EFFECTS__ */ function combine<Base extends object, Extra extends object>(

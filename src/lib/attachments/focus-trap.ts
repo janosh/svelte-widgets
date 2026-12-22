@@ -7,7 +7,7 @@ import {
   focusable,
   is_focus_available,
   register_trap_layer,
-} from './shared'
+} from './shared.ts'
 
 export interface FocusTrapOptions {
   disabled?: boolean

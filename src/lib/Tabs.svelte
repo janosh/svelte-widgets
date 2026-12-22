@@ -1,8 +1,8 @@
 <script lang="ts" generics="Value extends string = string">
   import type { Snippet } from 'svelte'
   import type { HTMLAttributes } from 'svelte/elements'
-  import type { TabItem } from './types'
-  import { step_focus } from './shortcuts'
+  import type { TabItem } from './types.ts'
+  import { step_focus } from './shortcuts.ts'
 
   // Headless styling hooks: .tabs, .tabs-list, .tabs-tab and .tabs-panel.
   // Tabs and panels expose data-state="active|inactive". The one default style: tabs inherit

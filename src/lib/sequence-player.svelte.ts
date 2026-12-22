@@ -1,8 +1,8 @@
 import { untrack } from 'svelte'
-import { event_origin } from './attachments/shared'
+import { event_origin } from './attachments/shared.ts'
 import { create_shortcut_flash } from './browser/flash.svelte.ts'
-import { is_editable_event_target } from './shortcuts'
-import { clamp } from './utils'
+import { is_editable_event_target } from './shortcuts.ts'
+import { clamp } from './utils.ts'
 
 // Shared playback/navigation for ordered collections. Inputs are read lazily off one object
 // (getters/setters or a $state proxy), like Svelte props, which preserves reactivity without

@@ -98,7 +98,7 @@ test(`every non-component subpath links to its source in the readme export table
     .flatMap(([subpath, target]) => {
       if (target === null) return []
       const source_path = (`default` in target ? target.default : target.types)
-        .replace(`./dist/`, `src/lib/`)
+        .replace(/^\.\/dist\/(?:src|types)\//u, `src/lib/`)
         .replace(/\.js$/u, `.ts`)
       return [
         [

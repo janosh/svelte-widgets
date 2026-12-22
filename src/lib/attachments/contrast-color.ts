@@ -1,4 +1,4 @@
-import { composed_parent } from './shared'
+import { composed_parent } from './shared.ts'
 
 export interface ContrastOptions {
   // Fill behind the text (required by pick_contrast_color); the attachment defaults it to what

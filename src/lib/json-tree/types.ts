@@ -1,6 +1,6 @@
 import { createContext } from 'svelte'
-import type { JsonTreeLabels } from '../labels'
-import type { GhostEntry } from './utils'
+import type { JsonTreeLabels } from '../labels.ts'
+import type { GhostEntry } from './utils.ts'
 
 // Value type classification for rendering and styling
 export type JsonValueType =

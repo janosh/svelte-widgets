@@ -1,12 +1,12 @@
 <script lang="ts">
-  import type { SelectionProps, TreeNode } from './types'
+  import type { SelectionProps, TreeNode } from './types.ts'
   import { create_key_selector, keep_unchanged } from './internal/key-selector.svelte.ts'
-  import { selection_values } from './internal/selection'
+  import { selection_values } from './internal/selection.ts'
   import { tick, type Snippet } from 'svelte'
   import { SvelteMap } from 'svelte/reactivity'
   import type { HTMLAttributes } from 'svelte/elements'
-  import { is_modifier_chord, is_typing_event } from './shortcuts'
-  import { merge_defaults, TREE_VIEW_LABELS, type TreeViewLabels } from './labels'
+  import { is_modifier_chord, is_typing_event } from './shortcuts.ts'
+  import { merge_defaults, TREE_VIEW_LABELS, type TreeViewLabels } from './labels.ts'
 
   let {
     nodes,

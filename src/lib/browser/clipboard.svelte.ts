@@ -1,6 +1,6 @@
 import { SvelteSet } from 'svelte/reactivity'
-import { deep_active_element } from '../attachments/shared'
-import { compute_position } from '../position'
+import { deep_active_element } from '../attachments/shared.ts'
+import { compute_position } from '../position.ts'
 
 // Headless "recently copied" state for UIs rendering their own copy affordances, where
 // CopyButton's markup is in the way: a value table with a checkmark per row, a code block

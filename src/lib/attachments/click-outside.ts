@@ -6,7 +6,7 @@ import {
   event_origin,
   focus_within,
   is_primary_press,
-} from './shared'
+} from './shared.ts'
 
 // Element.closest across shadow roots and slots: an inside selector may match a page-level
 // trigger outside the widget's shadow root

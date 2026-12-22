@@ -2,8 +2,8 @@
   import type { Snippet } from 'svelte'
   import type { HTMLAttributes } from 'svelte/elements'
   import Icon from './Icon.svelte'
-  import type { IconData } from './icons/types'
-  import { heading_anchor_html } from './heading-anchors'
+  import type { IconData } from './icons/types.ts'
+  import { heading_anchor_html } from './heading-anchors.ts'
 
   let {
     id,

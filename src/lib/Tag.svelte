@@ -4,12 +4,12 @@
 <script lang="ts">
   import type { Snippet } from 'svelte'
   import type { ClassValue, HTMLAnchorAttributes, HTMLAttributes } from 'svelte/elements'
-  import { get_bg_color, pick_contrast_color } from './attachments/contrast-color'
+  import { get_bg_color, pick_contrast_color } from './attachments/contrast-color.ts'
   import Icon from './Icon.svelte'
-  import type { IconData } from './icons'
-  import { Close } from './icons'
-  import { merge_defaults, TAG_LABELS, type TagLabels } from './labels'
-  import { watch_theme_changes } from './theme-core'
+  import type { IconData } from './icons.ts'
+  import { Close } from './icons.ts'
+  import { merge_defaults, TAG_LABELS, type TagLabels } from './labels.ts'
+  import { watch_theme_changes } from './theme-core.ts'
 
   let {
     label,

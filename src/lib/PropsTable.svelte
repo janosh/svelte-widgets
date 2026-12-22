@@ -1,5 +1,5 @@
 <script lang="ts" module>
-  import type { ComponentDoc, ComponentDocLoaders, PropDoc } from './prop-docs/types'
+  import type { ComponentDoc, ComponentDocLoaders, PropDoc } from './prop-docs/types.ts'
 
   type Loader = ComponentDocLoaders[string]
 

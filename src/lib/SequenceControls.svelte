@@ -1,16 +1,16 @@
 <script lang="ts">
   import type { Snippet } from 'svelte'
-  import { tooltip } from './attachments/tooltip'
-  import { format_num } from './format'
+  import { tooltip } from './attachments/tooltip.ts'
+  import { format_num } from './format.ts'
   import Icon from './Icon.svelte'
-  import { SkipNext, Pause, Play, SkipPrevious } from './icons'
+  import { SkipNext, Pause, Play, SkipPrevious } from './icons.ts'
   import {
     merge_defaults,
     SEQUENCE_CONTROLS_LABELS,
     type SequenceControlsLabels,
-  } from './labels'
+  } from './labels.ts'
   import type { create_sequence_player } from './sequence-player.svelte.ts'
-  import { format_shortcut } from './shortcuts'
+  import { format_shortcut } from './shortcuts.ts'
 
   type Section = `nav` | `step` | `fps`
   let {

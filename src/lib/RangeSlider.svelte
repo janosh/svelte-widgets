@@ -8,10 +8,14 @@
     validate_range,
     type RangeScale,
     type RangeValue,
-  } from './range-slider'
-  import { escape_layer, is_composing, is_primary_press } from './attachments/shared'
-  import { clamp } from './utils'
-  import { merge_defaults, RANGE_SLIDER_LABELS, type RangeSliderLabels } from './labels'
+  } from './range-slider.ts'
+  import { escape_layer, is_composing, is_primary_press } from './attachments/shared.ts'
+  import { clamp } from './utils.ts'
+  import {
+    merge_defaults,
+    RANGE_SLIDER_LABELS,
+    type RangeSliderLabels,
+  } from './labels.ts'
 
   let {
     min = 0,

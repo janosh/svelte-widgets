@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onDestroy } from 'svelte'
-  import { deep_active_element, focusable } from './attachments/shared'
+  import { deep_active_element, focusable } from './attachments/shared.ts'
   import {
     restore_dialog_focus,
     show_modal,
@@ -10,9 +10,9 @@
     type DialogOpenVia,
     type DialogProps,
     type DialogTriggerProps,
-  } from './dialog'
+  } from './dialog.ts'
   import { track_open } from './internal/open-state.svelte.ts'
-  import { chain_handlers } from './utils'
+  import { chain_handlers } from './utils.ts'
 
   const unique_id = $props.id()
   let {

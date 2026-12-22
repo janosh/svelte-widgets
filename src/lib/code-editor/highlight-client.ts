@@ -1,11 +1,11 @@
-import { to_error } from '../utils'
+import { to_error } from '../utils.ts'
 import type {
   EditorBackend,
   EditorModel,
   EditorTransaction,
   OpenDocResult,
   SpanList,
-} from './types'
+} from './types.ts'
 
 export interface HighlightSpansEvent {
   start_line: number

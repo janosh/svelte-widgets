@@ -5,7 +5,7 @@
   import type { ComponentProps } from 'svelte'
 
   type PaneProps = ComponentProps<typeof DraggablePane>
-  // indexed, not Pick<>: svelte-check --tsgo rejects a Pick of ComponentProps
+  // indexed, not Pick<>: svelte-check rejects a Pick of ComponentProps
   type Props = {
     dismiss_on?: PaneProps[`dismiss_on`]
     on_open?: PaneProps[`on_open`]

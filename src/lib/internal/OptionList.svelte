@@ -1,17 +1,17 @@
-<script lang="ts" generics="Item extends import('../types').Option">
+<script lang="ts" generics="Item extends import('../types.ts').Option">
   import { flushSync, untrack } from 'svelte'
-  import { highlight_matches as highlight } from '../attachments/highlight-matches'
-  import { is_composing } from '../attachments/shared'
-  import { get_label, get_option_key } from '../utils'
-  import type { OptionListProps } from '../types'
-  import { merge_defaults, MULTI_SELECT_LABELS } from '../labels'
+  import { highlight_matches as highlight } from '../attachments/highlight-matches.ts'
+  import { is_composing } from '../attachments/shared.ts'
+  import { get_label, get_option_key } from '../utils.ts'
+  import type { OptionListProps } from '../types.ts'
+  import { merge_defaults, MULTI_SELECT_LABELS } from '../labels.ts'
   import {
     group_id,
     next_option_index,
     option_disabled,
     option_matches,
     same_value_zero,
-  } from './option-list'
+  } from './option-list.ts'
   import { OptionView } from './option-view.svelte.ts'
   import OptionRows from './OptionRows.svelte'
 

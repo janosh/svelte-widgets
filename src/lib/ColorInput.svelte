@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { HTMLAttributes } from 'svelte/elements'
-  import { escape_layer, is_composing } from './attachments/shared'
-  import { COLOR_INPUT_LABELS, merge_defaults, type ColorInputLabels } from './labels'
+  import { escape_layer, is_composing } from './attachments/shared.ts'
+  import { COLOR_INPUT_LABELS, merge_defaults, type ColorInputLabels } from './labels.ts'
 
   let {
     value = $bindable(`#000000`),

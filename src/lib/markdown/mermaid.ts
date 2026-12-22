@@ -3,7 +3,7 @@
 // the first diagram, so pages without diagrams never load it.
 import type { MermaidConfig } from 'mermaid'
 import type { Attachment } from 'svelte/attachments'
-import { is_dark_mode, watch_theme_changes } from '../theme-core'
+import { is_dark_mode, watch_theme_changes } from '../theme-core.ts'
 
 // Mermaid's own config (its MermaidConfig, minus startOnLoad), declared structurally so the
 // published types don't need the optional `mermaid` package installed

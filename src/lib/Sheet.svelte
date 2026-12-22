@@ -1,6 +1,6 @@
 <script lang="ts">
   import Dialog from './Dialog.svelte'
-  import type { DialogProps } from './dialog'
+  import type { DialogProps } from './dialog.ts'
 
   type SheetProps = DialogProps & { side?: `top` | `right` | `bottom` | `left` }
 

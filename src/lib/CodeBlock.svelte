@@ -1,12 +1,12 @@
 <script lang="ts">
   import type { Snippet } from 'svelte'
   import type { HTMLAttributes } from 'svelte/elements'
-  import type { CodeHighlight, CodeHighlighter } from './code-block'
+  import type { CodeHighlight, CodeHighlighter } from './code-block.ts'
   import CopyButton from './CopyButton.svelte'
   import Icon from './Icon.svelte'
-  import type { IconData } from './icons'
-  import { merge_defaults, CODE_BLOCK_LABELS, type CodeBlockLabels } from './labels'
-  import { to_error } from './utils'
+  import type { IconData } from './icons.ts'
+  import { merge_defaults, CODE_BLOCK_LABELS, type CodeBlockLabels } from './labels.ts'
+  import { to_error } from './utils.ts'
 
   let {
     code,

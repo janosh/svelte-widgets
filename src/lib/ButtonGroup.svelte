@@ -1,14 +1,22 @@
 <script lang="ts" generics="Value extends string = string">
   import type { Snippet } from 'svelte'
-  import type { ButtonGroupOption, SelectionProps } from './types'
-  import { selection_values, toggle_value } from './internal/selection'
-  import { chain_handlers } from './utils'
-  import { step_focus } from './shortcuts'
+  import type { ButtonGroupOption, SelectionProps } from './types.ts'
+  import { selection_values, toggle_value } from './internal/selection.ts'
+  import { chain_handlers } from './utils.ts'
+  import { step_focus } from './shortcuts.ts'
   import type { HTMLAttributes, HTMLButtonAttributes } from 'svelte/elements'
-  import { tooltip, type TooltipOptions, type TooltipTrigger } from './attachments/index'
+  import {
+    tooltip,
+    type TooltipOptions,
+    type TooltipTrigger,
+  } from './attachments/index.ts'
   import Spinner from './Spinner.svelte'
   import Icon from './Icon.svelte'
-  import { merge_defaults, BUTTON_GROUP_LABELS, type ButtonGroupLabels } from './labels'
+  import {
+    merge_defaults,
+    BUTTON_GROUP_LABELS,
+    type ButtonGroupLabels,
+  } from './labels.ts'
 
   type CommonProps<Value extends string> = {
     options: readonly (Value | ButtonGroupOption<Value>)[]

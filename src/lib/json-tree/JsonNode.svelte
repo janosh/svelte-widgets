@@ -1,10 +1,10 @@
 <script lang="ts">
-  import { build_path } from './path'
-  import { format_bytes } from '../format'
+  import { build_path } from './path.ts'
+  import { format_bytes } from '../format.ts'
   // oxlint-disable-next-line import/no-self-import -- recursive Svelte component
   import JsonNode from './JsonNode.svelte'
   import JsonValue from './JsonValue.svelte'
-  import { get_json_tree_context } from './types'
+  import { get_json_tree_context } from './types.ts'
   import {
     child_keys,
     estimate_byte_size,
@@ -15,7 +15,7 @@
     get_value_type,
     is_expandable_type,
     is_folded,
-  } from './utils'
+  } from './utils.ts'
 
   // Children mount in pages: a 50k-entry container would otherwise render 50k rows (and
   // their DOM) the moment it is expanded. The bound is per node and grows on demand.

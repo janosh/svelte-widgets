@@ -1,4 +1,4 @@
-import { escape_html } from '../utils'
+import { escape_html } from '../utils.ts'
 
 // Shared as an inline style because Markdown's code-only output is raw HTML with no
 // component scope. `pre` preserves whitespace, so the label must stay out of flow.

@@ -1,7 +1,7 @@
 <script lang="ts">
   import ActionMenu from '../ActionMenu.svelte'
   import Icon from '../Icon.svelte'
-  import type { IconData } from '../icons'
+  import type { IconData } from '../icons.ts'
   import {
     ArrowDown,
     ArrowUp,
@@ -11,21 +11,21 @@
     Close,
     Download,
     Search,
-  } from '../icons'
-  import { copy_text, download } from '../browser/index'
+  } from '../icons.ts'
+  import { copy_text, download } from '../browser/index.ts'
   import { create_key_selector } from '../internal/key-selector.svelte.ts'
-  import { JSON_TREE_LABELS, merge_defaults } from '../labels'
-  import { is_modifier_chord, is_typing_event } from '../shortcuts'
-  import { clamp } from '../utils'
+  import { JSON_TREE_LABELS, merge_defaults } from '../labels.ts'
+  import { is_modifier_chord, is_typing_event } from '../shortcuts.ts'
+  import { clamp } from '../utils.ts'
   import { tick, untrack } from 'svelte'
-  import { highlight_matches, tooltip } from '../attachments/index'
-  import { escape_layer, focus_within } from '../attachments/shared'
+  import { highlight_matches, tooltip } from '../attachments/index.ts'
+  import { escape_layer, focus_within } from '../attachments/shared.ts'
   import type { HTMLAttributes } from 'svelte/elements'
-  import type { CmdAction } from '../types'
+  import type { CmdAction } from '../types.ts'
   import { SvelteMap, SvelteSet } from 'svelte/reactivity'
   import JsonNode from './JsonNode.svelte'
-  import type { JsonTreeContext, JsonTreeProps } from './types'
-  import { set_json_tree_context } from './types'
+  import type { JsonTreeContext, JsonTreeProps } from './types.ts'
+  import { set_json_tree_context } from './types.ts'
   import {
     collect_all_paths,
     index_diff,
@@ -38,7 +38,7 @@
     relative_path_segments,
     serialize_for_copy,
     to_json,
-  } from './utils'
+  } from './utils.ts'
 
   // Focus offset per key (clamped to the rendered nodes); Left/Right only matter while no node
   // is focused, as the focused node folds/unfolds on them itself

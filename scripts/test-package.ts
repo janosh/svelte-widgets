@@ -99,7 +99,7 @@ const demo_ids = new Set([
   `code-editor-basic`,
 ])
 const demo_components: string[] = []
-const { create_markdown } = await import(`../dist/markdown/index.js`)
+const { create_markdown } = await import(`svelte-widgets/markdown`)
 const engine = create_markdown({ math: true, references: true, examples: {} })
 for (const entry of await readdir(resolve(root, `src/routes/(demos)`), {
   recursive: true,

@@ -1,4 +1,4 @@
-import { clamp, evict_oldest } from './utils'
+import { clamp, evict_oldest } from './utils.ts'
 
 // Binary-prefixed file size, e.g. 1536 -> `1.5 KiB`.
 const BYTE_UNITS = [`B`, `KiB`, `MiB`, `GiB`, `TiB`, `PiB`] as const

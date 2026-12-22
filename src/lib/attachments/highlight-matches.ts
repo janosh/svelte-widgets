@@ -1,7 +1,7 @@
-import type { TextMutationOptions, TextSearchNodeFilter } from '../text-search'
-import { create_burst_debounce, search_text } from '../text-search'
-import { sync_owned_highlight } from '../internal/owned-highlight'
-import { fuzzy_match_indices } from '../match'
+import type { TextMutationOptions, TextSearchNodeFilter } from '../text-search.ts'
+import { create_burst_debounce, search_text } from '../text-search.ts'
+import { sync_owned_highlight } from '../internal/owned-highlight.ts'
+import { fuzzy_match_indices } from '../match.ts'
 
 export type HighlightOptions = {
   query?: string

@@ -1,15 +1,15 @@
 <script lang="ts">
   import { tick, type Snippet } from 'svelte'
   import type { HTMLAttributes } from 'svelte/elements'
-  import { deep_active_element, is_active_element } from './attachments/shared'
+  import { deep_active_element, is_active_element } from './attachments/shared.ts'
   import Icon from './Icon.svelte'
-  import { Reset } from './icons'
+  import { Reset } from './icons.ts'
   import {
     merge_defaults,
     SETTINGS_SECTION_LABELS,
     type SettingsSectionLabels,
-  } from './labels'
-  import { observe_subtree } from './utils'
+  } from './labels.ts'
+  import { observe_subtree } from './utils.ts'
 
   let {
     title,

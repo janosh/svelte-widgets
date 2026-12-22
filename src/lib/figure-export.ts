@@ -13,9 +13,9 @@
 //   or descendant of the SVG's parent, redrawn as SVG at its on-screen position
 // - set_export_painter, set_export_renderer: canvases redraw at export resolution instead of
 //   being upscaled
-import { paint_color } from './attachments/contrast-color'
-import { blob_to_data_url } from './browser/download'
-import { clamp, hash_string, with_timeout } from './utils'
+import { paint_color } from './attachments/contrast-color.ts'
+import { blob_to_data_url } from './browser/download.ts'
+import { clamp, hash_string, with_timeout } from './utils.ts'
 
 // Default PNG resolution: exactly 2x CSS pixels
 export const DEFAULT_PNG_DPI = 144

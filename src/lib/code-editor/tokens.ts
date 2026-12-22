@@ -2,9 +2,9 @@
 // never emits a boundary inside a surrogate pair. Malformed spans are a backend bug, but
 // throwing would blank the editor, so they fall back to unstyled text.
 
-import { clamp_integer } from '../utils'
-import { CLASS_MASK, EMPHASIS_BIT, TOKEN_CLASS_NAMES } from './types'
-import type { SpanList, TokenClassName } from './types'
+import { clamp_integer } from '../utils.ts'
+import { CLASS_MASK, EMPHASIS_BIT, TOKEN_CLASS_NAMES } from './types.ts'
+import type { SpanList, TokenClassName } from './types.ts'
 
 export interface DecodedSpan {
   start: number // inclusive, UTF-16 code units
@@ -58,5 +58,5 @@ export const render_tokens = (text: string, spans: SpanList): RenderedToken[] =>
 
 // tok-<name> maps to --tok-<name> in editor.css; tok-emph gets intra-line diff color
 // from its row. code-editor-tokens.test.ts guards CSS class drift.
-export const css_class_for = (class_name: TokenClassName, emphasized: boolean): string =>
+const css_class_for = (class_name: TokenClassName, emphasized: boolean): string =>
   emphasized ? `tok-${class_name} tok-emph` : `tok-${class_name}`

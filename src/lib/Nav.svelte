@@ -1,26 +1,26 @@
 <script lang="ts">
-  import { ChevronDown } from './icons'
+  import { ChevronDown } from './icons.ts'
   import { tick, type Snippet } from 'svelte'
   import type {
     HTMLAnchorAttributes,
     HTMLAttributes,
     HTMLButtonAttributes,
   } from 'svelte/elements'
-  import type { TooltipOptions } from './attachments/index'
+  import type { TooltipOptions } from './attachments/index.ts'
   import {
     auto_update_position,
     click_outside,
     focus_trap,
     tooltip,
-  } from './attachments/index'
+  } from './attachments/index.ts'
   import Icon from './Icon.svelte'
   import { track_open } from './internal/open-state.svelte.ts'
   import { create_key_selector } from './internal/key-selector.svelte.ts'
-  import { merge_defaults, NAV_LABELS, type NavLabels } from './labels'
-  import type { NavCloseVia, NavGroup, NavLink, NavOpenVia, NavRoute } from './types'
-  import { deep_active_element, is_composing } from './attachments/shared'
-  import { chain_handlers } from './utils'
-  import { step_focus } from './shortcuts'
+  import { merge_defaults, NAV_LABELS, type NavLabels } from './labels.ts'
+  import type { NavCloseVia, NavGroup, NavLink, NavOpenVia, NavRoute } from './types.ts'
+  import { deep_active_element, is_composing } from './attachments/shared.ts'
+  import { chain_handlers } from './utils.ts'
+  import { step_focus } from './shortcuts.ts'
 
   type Route = NavLink | NavGroup
   let {

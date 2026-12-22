@@ -1,8 +1,8 @@
 import { untrack } from 'svelte'
 import { on } from 'svelte/events'
-import type { Hotkey } from '../shortcuts'
-import { is_modifier_chord, is_typing_event, run_hotkeys } from '../shortcuts'
-import { is_composing } from './shared'
+import type { Hotkey } from '../shortcuts.ts'
+import { is_modifier_chord, is_typing_event, run_hotkeys } from '../shortcuts.ts'
+import { is_composing } from './shared.ts'
 
 export interface HotkeyOptions {
   bindings: Hotkey[]

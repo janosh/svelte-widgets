@@ -1,4 +1,4 @@
-import type { Option } from './types'
+import type { Option } from './types.ts'
 
 export const chain_handlers =
   <EventType>(...handlers: (((event: EventType) => unknown) | null | undefined)[]) =>

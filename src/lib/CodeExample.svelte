@@ -8,10 +8,14 @@
   } from 'svelte/elements'
   import Icon from './Icon.svelte'
   import LazyMount from './LazyMount.svelte'
-  import { ChevronCollapse, ChevronExpand, GitHub, Svelte } from './icons'
-  import { language_label_html } from './internal/language-label'
-  import { merge_defaults, CODE_EXAMPLE_LABELS, type CodeExampleLabels } from './labels'
-  import { chain_handlers } from './utils'
+  import { ChevronCollapse, ChevronExpand, GitHub, Svelte } from './icons.ts'
+  import { language_label_html } from './internal/language-label.ts'
+  import {
+    merge_defaults,
+    CODE_EXAMPLE_LABELS,
+    type CodeExampleLabels,
+  } from './labels.ts'
+  import { chain_handlers } from './utils.ts'
 
   let {
     src = ``,

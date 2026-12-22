@@ -1,15 +1,15 @@
 <script lang="ts">
   import { create_flash } from '../browser/flash.svelte.ts'
   import { tick } from 'svelte'
-  import { escape_layer, is_composing } from '../attachments/shared'
-  import { get_json_tree_context, type JsonValueType } from './types'
+  import { escape_layer, is_composing } from '../attachments/shared.ts'
+  import { get_json_tree_context, type JsonValueType } from './types.ts'
   import {
     format_preview,
     is_css_color,
     is_url,
     parse_edited_value,
     values_equal,
-  } from './utils'
+  } from './utils.ts'
 
   let {
     value,

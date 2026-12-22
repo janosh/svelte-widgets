@@ -10,7 +10,6 @@ import { prop_docs_plugin } from './src/lib/prop-docs/vite-plugin.ts'
 import source_links from './src/lib/source-links/vite-plugin.ts'
 import { check_cmd, check_glob, make_config } from './src/lib/vite-config.ts'
 import { asset_imports } from './src/lib/assets.ts'
-import package_json from './package.json' with { type: 'json' }
 
 // vp check runs tsconfig.json's contentMappers only with this set, else it rejects the key.
 // Remove once https://github.com/oxc-project/oxc/pull/31011 ships in vite-plus.
@@ -34,40 +33,11 @@ const docs = markdown_vite(
   { on_manifest: (manifest) => manifests.set(manifest.filename, manifest) },
 )
 
-// Demos, tests and docs import the package by name so examples stay copy-pasteable, which
-// subpath imports can't express. Stateful exports point at `.svelte.ts` modules, so their
-// aliases precede the prefix rule (tsconfig.json `paths` resolves them by a fallback location).
-const self_aliases: { find: string | RegExp; replacement: string }[] = []
-// TypeScript 7 infers the JSON exports' values as unknown, so name the shape we read
-// (null targets block internal subpaths)
-for (const [path, target] of Object.entries<{ default?: string; types?: string } | null>(
-  package_json.exports,
-)) {
-  if (target?.default?.endsWith(`.svelte.js`))
-    self_aliases.push({
-      find: path.replace(`.`, `svelte-widgets`),
-      replacement: resolve(
-        import.meta.dirname,
-        target.default.replace(`./dist/`, `src/lib/`).replace(/\.js$/u, `.ts`),
-      ),
-    })
-}
-self_aliases.push({
-  find: /^svelte-widgets(?=\/|$)/u,
-  replacement: resolve(import.meta.dirname, `src/lib`),
-})
-
-// svelte-package loads this config too (as `serve`, so only the running script tells them
-// apart; an env var prefix in the npm script would not run under cmd.exe on Windows).
-// Keep it to plain `.svelte` without site preprocessors so it neither compiles src/lib
-// Markdown guides into dist nor runs docs transforms over library components.
-const packaging = /[\\/]svelte-package(?:\.js)?$/u.test(process.argv[1] ?? ``)
-
 // Inline Kit options configure the docs site
 const svelte_config = {
-  extensions: packaging ? [`.svelte`] : [`.svelte`, `.md`],
+  extensions: [`.svelte`, `.md`],
 
-  preprocess: packaging ? [] : [docs.preprocess, asset_imports()],
+  preprocess: [docs.preprocess, asset_imports()],
 
   adapter: site_adapter(manifests),
   paths: { base: base_path },
@@ -101,13 +71,11 @@ const native_svelte_compiler = {
 export default {
   // shared lint/fmt/build/staged, published as svelte-widgets/vite-config
   ...make_config({
-    // Vite+ 1.10 flags early exits like `return void_call()` in void functions.
+    // Vite+ flags early exits like `return void_call()` in void functions.
     lint: { rules: { '@typescript-eslint/consistent-return': `off` } },
     // generated fixtures compared byte-for-byte
     fmt: { ignorePatterns: [`tests/vitest/fixtures/*.json`] },
     staged: {
-      // --tsgo picks tsrs over the TypeScript 6 that svelte-package still needs
-      '*.{ts,svelte}': `sh -c 'npx svelte-kit sync && npx svelte-check --tsgo --threshold error'`,
       // afterAll is a Vitest API; `fo` is a fixture splitting `foo` across markup;
       // `alle` is German for "all", used by the label-override tests; `startIn` is a File
       // System Access API option; `notin` and `curren` are HTML entity names
@@ -147,7 +115,16 @@ export default {
   },
 
   resolve: {
-    alias: self_aliases,
+    // Demos, tests and docs import the package by name so examples stay copy-pasteable, which
+    // subpath imports can't express. tsconfig.json `paths` does the same for types.
+    alias: [
+      {
+        find: /^svelte-widgets(?=\/|$)/u,
+        replacement: resolve(import.meta.dirname, `src/lib`),
+      },
+    ],
+    // finds a stateful entry like `svelte-widgets/theme` in `theme.svelte.ts`
+    extensions: [`.mjs`, `.js`, `.ts`, `.json`, `.svelte.ts`],
     conditions: process.env.TEST ? [`browser`] : undefined,
   },
 

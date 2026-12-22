@@ -1,6 +1,6 @@
-import { download, type DownloadData } from './download'
-import { file_pickers, PICKER_ID } from '../internal/file-pickers'
-import { to_error } from '../utils'
+import { download, type DownloadData } from './download.ts'
+import { file_pickers, PICKER_ID } from '../internal/file-pickers.ts'
+import { to_error } from '../utils.ts'
 
 // Where an export UI saves its files: a base name plus a destination, by default browser
 // downloads via `download`. Where the File System Access API allows, the user may instead pick

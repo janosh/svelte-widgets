@@ -1,6 +1,6 @@
 import { untrack } from 'svelte'
-import { css_px } from './attachments/shared'
-import { set_export_painter } from './figure-export'
+import { css_px } from './attachments/shared.ts'
+import { set_export_painter } from './figure-export.ts'
 
 export interface CanvasFrame {
   ctx: CanvasRenderingContext2D

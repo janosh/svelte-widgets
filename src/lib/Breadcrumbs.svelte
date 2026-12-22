@@ -5,10 +5,10 @@
   import { tick, type Snippet } from 'svelte'
   import type { HTMLAttributes } from 'svelte/elements'
   import Icon from './Icon.svelte'
-  import { BREADCRUMBS_LABELS, merge_defaults, type BreadcrumbsLabels } from './labels'
-  import type { BreadcrumbItem } from './types'
-  import { clamp_integer } from './utils'
-  import { is_modified_click } from './shortcuts'
+  import { BREADCRUMBS_LABELS, merge_defaults, type BreadcrumbsLabels } from './labels.ts'
+  import type { BreadcrumbItem } from './types.ts'
+  import { clamp_integer } from './utils.ts'
+  import { is_modified_click } from './shortcuts.ts'
 
   let {
     items,

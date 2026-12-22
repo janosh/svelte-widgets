@@ -3,7 +3,7 @@
   import type { HTMLAttributes } from 'svelte/elements'
   import Progress from './Progress.svelte'
   import Spinner from './Spinner.svelte'
-  import { TASK_STATUS_LABELS, merge_defaults, type TaskStatusLabels } from './labels'
+  import { TASK_STATUS_LABELS, merge_defaults, type TaskStatusLabels } from './labels.ts'
 
   let {
     state = `running`,

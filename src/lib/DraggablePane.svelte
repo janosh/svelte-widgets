@@ -5,25 +5,25 @@
     HTMLButtonAttributes,
     SVGAttributes,
   } from 'svelte/elements'
-  import type { ResizableOptions } from './attachments/index'
-  import { click_outside, draggable, resizable, tooltip } from './attachments/index'
+  import type { ResizableOptions } from './attachments/index.ts'
+  import { click_outside, draggable, resizable, tooltip } from './attachments/index.ts'
   import {
     composed_contains,
     composed_parent,
     fallback_name,
     focus_within,
-  } from './attachments/shared'
+  } from './attachments/shared.ts'
   import { fullscreen_container } from './browser/fullscreen.svelte.ts'
   import Icon from './Icon.svelte'
-  import { Close, DragIndicator, Expand, Pin, Reset, type IconData } from './icons'
+  import { Close, DragIndicator, Expand, Pin, Reset, type IconData } from './icons.ts'
   import {
     merge_defaults,
     DRAGGABLE_PANE_LABELS,
     type DraggablePaneLabels,
-  } from './labels'
-  import type { DraggablePaneCloseVia, DraggablePaneOpenVia } from './types'
+  } from './labels.ts'
+  import type { DraggablePaneCloseVia, DraggablePaneOpenVia } from './types.ts'
   import { track_open } from './internal/open-state.svelte.ts'
-  import { chain_handlers } from './utils'
+  import { chain_handlers } from './utils.ts'
 
   // Handed to both snippets so they can react to pane chrome, e.g. a plot pausing its
   // animation while the pane is dragged over it.
