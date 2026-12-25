@@ -6,6 +6,9 @@ import type { IconData } from './types.ts'
 export const AreaPlot = icon(
   `<path d="M3 3v18h18" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/><path d="M5 18c2-7 4-4 6-8s4 1 8-5v13z" fill="currentColor" opacity="0.45"/><path d="M5 18c2-7 4-4 6-8s4 1 8-5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>`,
 )
+export const Auto = path(
+  `M12 6v3l4-4l-4-4v3a8 8 0 0 0-8 8c0 1.57.46 3.03 1.24 4.26L6.7 14.8A5.9 5.9 0 0 1 6 12a6 6 0 0 1 6-6m6.76 1.74L17.3 9.2c.44.84.7 1.8.7 2.8a6 6 0 0 1-6 6v-3l-4 4l4 4v-3a8 8 0 0 0 8-8c0-1.57-.46-3.03-1.24-4.26M12 8.2l1.1 2.7 2.7 1.1-2.7 1.1L12 15.8l-1.1-2.7L8.2 12l2.7-1.1z`,
+)
 export const BandStructure = {
   viewBox: `0 0 28 24`,
   stroke: `currentColor`,
@@ -30,6 +33,9 @@ export const BubblePlot = icon(
 export const CalendarHeatmap = icon(
   `<g fill="currentColor"><rect x="2" y="4" width="3" height="3" rx="0.5" opacity="0.25"/><rect x="6.2" y="4" width="3" height="3" rx="0.5" opacity="0.75"/><rect x="10.4" y="4" width="3" height="3" rx="0.5"/><rect x="14.6" y="4" width="3" height="3" rx="0.5" opacity="0.45"/><rect x="18.8" y="4" width="3" height="3" rx="0.5" opacity="0.65"/><rect x="2" y="8.5" width="3" height="3" rx="0.5" opacity="0.7"/><rect x="6.2" y="8.5" width="3" height="3" rx="0.5" opacity="0.3"/><rect x="10.4" y="8.5" width="3" height="3" rx="0.5" opacity="0.55"/><rect x="14.6" y="8.5" width="3" height="3" rx="0.5"/><rect x="18.8" y="8.5" width="3" height="3" rx="0.5" opacity="0.2"/><rect x="2" y="13" width="3" height="3" rx="0.5" opacity="0.4"/><rect x="6.2" y="13" width="3" height="3" rx="0.5"/><rect x="10.4" y="13" width="3" height="3" rx="0.5" opacity="0.3"/><rect x="14.6" y="13" width="3" height="3" rx="0.5" opacity="0.7"/><rect x="18.8" y="13" width="3" height="3" rx="0.5" opacity="0.5"/><rect x="2" y="17.5" width="3" height="3" rx="0.5"/><rect x="6.2" y="17.5" width="3" height="3" rx="0.5" opacity="0.45"/><rect x="10.4" y="17.5" width="3" height="3" rx="0.5" opacity="0.8"/><rect x="14.6" y="17.5" width="3" height="3" rx="0.5" opacity="0.25"/><rect x="18.8" y="17.5" width="3" height="3" rx="0.5" opacity="0.6"/></g>`,
 )
+export const ChatInfo = path(
+  `M12 3C6.5 3 2 6.58 2 11a7.22 7.22 0 0 0 2.75 5.5c0 .6-.42 2.17-2.75 4.5c2.37-.11 4.64-1 6.47-2.5c1.14.33 2.34.5 3.53.5c5.5 0 10-3.58 10-8s-4.5-8-10-8m0 14c-4.42 0-8-2.69-8-6s3.58-6 8-6s8 2.69 8 6s-3.58 6-8 6m-1-10v2h2V7zm0 3v5h2v-5z`,
+)
 export const ChevronCollapse = {
   viewBox: `0 0 16 16`,
   d: `M3.646 2.146a.5.5 0 0 1 .708 0L8 5.793l3.646-3.647a.5.5 0 0 1 .708.708l-4 4a.5.5 0 0 1-.708 0l-4-4a.5.5 0 0 1 0-.708zm0 11.708a.5.5 0 0 0 .708 0L8 10.207l3.646 3.647a.5.5 0 0 0 .708-.708l-4-4a.5.5 0 0 0-.708 0l-4 4a.5.5 0 0 0 0 .708z`,
@@ -40,6 +46,9 @@ export const ChevronExpand = {
 } satisfies IconData
 export const ChordDiagram = icon(
   `<circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.4" opacity="0.45"/><g fill="none" stroke="currentColor" stroke-linecap="round"><path d="M5 7c8 0 6 10 14 10M7 19c0-8 10-6 10-14M4 14c5-5 11-5 16 0" stroke-width="2" opacity="0.7"/></g><g fill="currentColor"><circle cx="5" cy="7" r="1.6"/><circle cx="17" cy="5" r="1.6"/><circle cx="19" cy="17" r="1.6"/><circle cx="7" cy="19" r="1.6"/></g>`,
+)
+export const Climbing = path(
+  `M2 22L11 8.5V2h7l-1.5 2.25L18 6.5h-5v2L22 22zM5.7 20h12.6l-3.1-4.7-1.7 1.2L12 15l-1.5 1.5-1.7-1.2z`,
 )
 export const ColorBar = icon(
   `<rect x="6" y="2" width="5" height="20" rx="2.5" fill="currentColor" opacity="0.15"/><rect x="6" y="2" width="5" height="15" rx="2.5" fill="currentColor" opacity="0.4"/><rect x="6" y="2" width="5" height="10" rx="2.5" fill="currentColor" opacity="0.7"/><rect x="6" y="2" width="5" height="5" rx="2.5" fill="currentColor"/><g stroke="currentColor" stroke-width="1.2" opacity="0.5"><line x1="13" y1="4" x2="16" y2="4"/><line x1="13" y1="12" x2="16" y2="12"/><line x1="13" y1="20" x2="16" y2="20"/></g>`,
@@ -96,6 +105,9 @@ export const DumbbellPlot = icon(
 export const FermiSurface = icon(
   `<g stroke-width="1.3" fill="none"><circle cx="12" cy="12" r="9" opacity="0.3"/><ellipse cx="12" cy="12" rx="9" ry="4"/><ellipse cx="12" cy="12" rx="4" ry="9"/><ellipse cx="12" cy="12" rx="6" ry="7" transform="rotate(45 12 12)" opacity="0.5"/></g>`,
   { stroke: `currentColor` },
+)
+export const FileInfo = path(
+  `M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zm4 18H6V4h7v5h5zM11 10h2v2h-2zM11 13h2v5h-2z`,
 )
 export const FunnelPlot = icon(
   `<g fill="currentColor"><path d="M2 3h20l-3 4H5z"/><path d="M6 9h12l-3 4H9z" opacity="0.75"/><path d="M10 15h4l-1 6h-2z" opacity="0.5"/></g>`,

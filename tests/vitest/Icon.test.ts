@@ -54,7 +54,8 @@ describe(`icons-manifest`, () => {
     expect(names.filter((name) => lower_cased.test(name))).toEqual([])
   })
 
-  // pane toolbar glyphs side by side need one line weight: 2/24 units (mdi, lucide)
+  // pane toolbar glyphs side by side need one line weight: 2/24 units (mdi, lucide) or
+  // close to it (octicon's 1.5/16)
   test.each([
     `Close`,
     `DragIndicator`,
@@ -67,7 +68,7 @@ describe(`icons-manifest`, () => {
     `Reset`,
     `Settings`,
   ] as const)(`toolbar glyph %s comes from an equal-weight set`, (name) => {
-    expect(iconify_icons[name]).toMatch(/^(?:mdi|lucide|material-symbols):/)
+    expect(iconify_icons[name]).toMatch(/^(?:mdi:|lucide:|octicon:.+-16$)/)
   })
 
   test(`emits each glyph's aliases into its generated comment`, () => {
