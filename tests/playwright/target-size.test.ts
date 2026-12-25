@@ -222,6 +222,7 @@ test.describe(`without JavaScript`, () => {
       [black, `rgb(0 0 0 / 0.51)`, black],
       [black, `rgb(110 110 110 / 0.6)`, black],
       [black, `rgb(0 0 0 / 0.6)`, white],
+      [black, `color(xyz-d65 0 -0.1 0)`, white], // out of gamut, painted black
     ] as const) {
       await tag.evaluate(
         (node, color) => {
