@@ -36,9 +36,7 @@ The n-way sibling of [`Toggle`](extras#toggle): a row of buttons over a fixed se
   label="Sort projects by"
   style="--btn-group-gap: 6pt" />
 
-<p>
-  sorting by <code>{sort_by}</code> in <code>{sort_order}</code>ending order
-</p>
+<p>sorting by <code>{sort_by}</code> in <code>{sort_order}</code>ending order</p>
 ```
 
 ### Multi-select

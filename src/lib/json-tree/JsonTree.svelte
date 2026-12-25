@@ -542,7 +542,8 @@
   {@attach (node) =>
     escape_layer((event) => !is_typing_event(event) && selected_paths.size > 0, {
       while_focused: node,
-    })}>
+    })
+  }>
   {#if ui.header !== false}
     <header class="json-tree-header">
       <div class="search-wrapper">
@@ -555,7 +556,8 @@
           oninput={handle_search_input}
           onkeydown={handle_search_keydown}
           {@attach (node) =>
-            escape_layer(() => search_input_value !== ``, { while_focused: node })}
+            escape_layer(() => search_input_value !== ``, { while_focused: node })
+          }
           class="search-input" />
         {#if search_input_value}
           {@render icon_btn(msg.clear_search, clear_search, Close, `clear-search`, 12)}
@@ -645,7 +647,8 @@
             type="button"
             class="pinned-path"
             onclick={(event) =>
-              copy_value(pinned_path, value_at(pinned_path), event.currentTarget)}
+              copy_value(pinned_path, value_at(pinned_path), event.currentTarget)
+            }
             title={msg.copy_pinned_value}
             {@attach tooltip()}>
             {pinned_path}

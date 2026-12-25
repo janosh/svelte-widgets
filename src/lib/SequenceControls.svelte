@@ -109,7 +109,8 @@
       disabled={count <= 1}
       oninput={(event) => playback.go_to(event.currentTarget.valueAsNumber - 1)}
       onchange={({ currentTarget }) =>
-        queueMicrotask(() => (currentTarget.value = String(display_idx(index))))}
+        queueMicrotask(() => (currentTarget.value = String(display_idx(index))))
+      }
       class="step-input"
       style={playback.shortcut_flash.style(`step`)}
       title={msg.step_input_title(item_name)}

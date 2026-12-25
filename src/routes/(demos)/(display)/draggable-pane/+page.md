@@ -18,13 +18,17 @@ Use it for export options, plot controls or a settings panel hanging off a widge
   <label>
     Resize
     <select bind:value={resize}>
-      {#each [`both`, `width`, `height`, `none`] as mode (mode)}<option>
+      {#each [`both`, `width`, `height`, `none`] as mode (mode)}
+        <option>
           {mode}
-        </option>{/each}
+        </option>
+      {/each}
     </select>
   </label>
   <label>Persistent <Toggle bind:checked={persistent} /></label>
-  {#if last_close}<small>last closed via <code>{last_close}</code></small>{/if}
+  {#if last_close}
+    <small>last closed via <code>{last_close}</code></small>
+  {/if}
 </div>
 
 <div

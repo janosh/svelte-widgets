@@ -1,12 +1,15 @@
 // Generates tree-shakeable named exports in src/lib/icons/generated.ts via @iconify-json/*.
 /// <reference types="node" />
-import { getIconData, iconToSVG } from '@iconify/utils'
 import { readFile, writeFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import * as custom from '../src/lib/icons/custom.ts'
 import { icon_aliases, iconify_icons } from './icons-manifest.ts'
 
-type IconifyJSON = Parameters<typeof getIconData>[0]
+type Frame = { left?: number; top?: number; width?: number; height?: number }
+type IconifyJSON = Frame & {
+  icons: Record<string, Frame & { body: string }>
+  aliases?: Record<string, { parent: string }>
+}
 const require_from_here = createRequire(import.meta.url)
 const collections = new Map<string, IconifyJSON>()
 
@@ -24,6 +27,24 @@ const load_collection = async (prefix: string): Promise<IconifyJSON> => {
   const collection = JSON.parse(await readFile(path, `utf8`)) as IconifyJSON
   collections.set(prefix, collection)
   return collection
+}
+
+// An alias only renames its parent: none of the icons used rotates or flips it
+const get_icon = (
+  { icons, aliases, ...frame }: IconifyJSON,
+  id: string,
+): { viewBox: string; body: string } | undefined => {
+  const alias = aliases?.[id]
+  if (alias) {
+    const { parent, ...changes } = alias
+    if (Object.keys(changes).length)
+      throw new Error(`Unsupported alias ${id}: ${JSON.stringify(changes)}`)
+    return get_icon({ icons, aliases, ...frame }, parent)
+  }
+  const icon = icons[id]
+  if (!icon) return undefined
+  const { left = 0, top = 0, width = 16, height = 16, body } = { ...frame, ...icon }
+  return { viewBox: `${left} ${top} ${width} ${height}`, body }
 }
 
 const single_path = /^<path(?<attrs>(?:\s+[a-z-]+="[^"]*")*)\s*\/>$/
@@ -63,13 +84,11 @@ export const generate_icons = async (): Promise<void> => {
     }
     claimed_ids.set(icon_id, name)
     const [prefix, id] = icon_id.split(`:`)
-    const collection = await load_collection(prefix)
-    const data = getIconData(collection, id)
-    if (!data) {
+    const glyph = get_icon(await load_collection(prefix), id)
+    if (!glyph) {
       problems.push(`${name}: '${icon_id}' not in @iconify-json/${prefix}`)
       continue
     }
-    const { body, attributes } = iconToSVG(data, { height: `none` })
     const aliases: readonly string[] =
       icon_aliases[name as keyof typeof icon_aliases] ?? []
     if (aliases.some((alias) => alias.includes(`,`) || alias.includes(`\n`)))
@@ -77,7 +96,7 @@ export const generate_icons = async (): Promise<void> => {
     // one line per glyph (same shape as custom.ts); the trailing comment keeps the Iconify id and aliases greppable
     const comment = aliases.length ? `${icon_id} aka ${aliases.join(`, `)}` : icon_id
     entries.push(
-      `export const ${name} = { viewBox: \`${escape_template_literal(attributes.viewBox)}\`, ${as_shape(body.trim())} } satisfies IconData // ${comment}`,
+      `export const ${name} = { viewBox: \`${escape_template_literal(glyph.viewBox)}\`, ${as_shape(glyph.body.trim())} } satisfies IconData // ${comment}`,
     )
   }
 

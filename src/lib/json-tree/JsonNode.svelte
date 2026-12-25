@@ -175,7 +175,8 @@
   }}
   onauxclick={copy_path_on_middle_click}
   oncontextmenu={(event) =>
-    ctx.show_context_menu(event, path, value, expandable, is_collapsed)}
+    ctx.show_context_menu(event, path, value, expandable, is_collapsed)
+  }
   ondblclick={stopped(() => {
     // Double-click toggles the whole subtree (collapsed expands all, and vice versa)
     if (expandable) ctx.toggle_collapse_recursive(path, !is_collapsed)

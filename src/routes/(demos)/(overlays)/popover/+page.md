@@ -21,9 +21,11 @@ Use `flip={false}` to keep a popover on its requested side or `flip={['top', 'bo
 <label>
   Placement
   <select bind:value={placement}>
-    {#each [`top`, `right`, `bottom`, `left`] as side (side)}<option>
+    {#each [`top`, `right`, `bottom`, `left`] as side (side)}
+      <option>
         {side}
-      </option>{/each}
+      </option>
+    {/each}
   </select>
 </label>
 
@@ -52,8 +54,12 @@ Use `flip={false}` to keep a popover on its requested side or `flip={['top', 'bo
     <p style="margin: 0">Escape closes whichever one you opened last.</p>
   </Popover>
 
-  {#if last_close}<small>last closed via <code>{last_close}</code></small>{/if}
-  {#if nested_close}<small>nested closed via <code>{nested_close}</code></small>{/if}
+  {#if last_close}
+    <small>last closed via <code>{last_close}</code></small>
+  {/if}
+  {#if nested_close}
+    <small>nested closed via <code>{nested_close}</code></small>
+  {/if}
 </div>
 ```
 

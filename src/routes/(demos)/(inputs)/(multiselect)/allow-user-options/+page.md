@@ -62,7 +62,8 @@ With `allow_user_options`, users create custom options by typing text and pressi
   allow_user_options="append"
   bind:value={selected_append}
   create_option_msg={({ search_text, options }) =>
-    `Add '${search_text}' (${options.length} languages available)`}>
+    `Add '${search_text}' (${options.length} languages available)`
+  }>
   {#snippet children({ option })}
     {const language = $derived(
       option.toLowerCase().replaceAll(`+`, `plus`).replace(`#`, `sharp`),
@@ -148,7 +149,8 @@ Without `options`, users populate MultiSelect from scratch, like a tagging input
     text
       .split(/[,\n]+/)
       .map((s) => s.trim())
-      .filter(Boolean)}
+      .filter(Boolean)
+  }
   on_create={({ option }) => {
     if (String(option).length < 3) {
       log = [...log, `✗ rejected "${option}" (too short)`]

@@ -241,20 +241,26 @@
             style:box-sizing={view.row_height && `border-box`}>
             <span hidden id={group_id(base_id, row.group)}>{msg.group(row.group)}</span>
             <span>
-              {#if group_header}{@render group_header({
+              {#if group_header}
+                {@render group_header({
                   group: row.group,
                   options: row.options,
                   collapsed: row.collapsed,
-                })}{:else}{row.group}{/if}
+                })}
+              {:else}
+                {row.group}
+              {/if}
             </span>
-            {#if collapsible_groups}<button
+            {#if collapsible_groups}
+              <button
                 type="button"
                 aria-expanded={!row.collapsed}
                 onclick={() => view.toggle_group(row.group)}
                 aria-label={msg.group(row.group)}
                 title={row.collapsed ? msg.expand_group : msg.collapse_group}>
                 {row.collapsed ? `▸` : `▾`}
-              </button>{/if}
+              </button>
+            {/if}
           </li>
         {:else}
           {const disabled_option = $derived(disabled || option_disabled(row.option))}
@@ -288,32 +294,38 @@
                 on_execute(row.option)
               }
             }}>
-            {#if option}{@render option({
+            {#if option}
+              {@render option({
                 option: row.option,
                 idx: row.flat_idx,
                 selected: false,
                 active: is_active,
                 disabled: disabled_option,
               })}
-            {:else if option_children}{@render option_children({
+            {:else if option_children}
+              {@render option_children({
                 option: row.option,
                 idx: row.flat_idx,
                 type: `option`,
               })}
-            {:else}{get_label(row.option)}{/if}
+            {:else}
+              {get_label(row.option)}
+            {/if}
           </li>
         {/if}
       {/snippet}
     </OptionRows>
-    {#if !matching.length && !loading && !loader.pending && !loader.error && msg.no_matches}<li
-        class="user-msg"
-        role="option"
-        aria-selected="false">
+    {#if
+      !matching.length && !loading && !loader.pending && !loader.error && msg.no_matches
+    }
+      <li class="user-msg" role="option" aria-selected="false">
         {msg.no_matches}
-      </li>{/if}
+      </li>
+    {/if}
     {#if loading || loader.loading}<li role="status">{msg.loading_more}</li>{/if}
   </ul>
-  {#if loader.error}<div class="load-error">
+  {#if loader.error}
+    <div class="load-error">
       <span role="alert">{msg.loading_failed}</span><button
         type="button"
         onclick={() => {
@@ -322,7 +334,8 @@
         }}>
         {msg.retry}
       </button>
-    </div>{/if}
+    </div>
+  {/if}
 </div>
 
 <style>

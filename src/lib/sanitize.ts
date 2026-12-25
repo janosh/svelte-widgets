@@ -1,5 +1,5 @@
 // HTML sanitizer for untrusted markup reaching {@html}: text formatting tags and links only.
-// Needs the optional peer dependency `dompurify`, so it lives on its own subpath.
+// On its own subpath so only its importers bundle `dompurify`.
 import DOMPurify from 'dompurify'
 import {
   FORMAT_TAGS,

@@ -247,16 +247,18 @@
       match_width: trigger_snippet && match_width,
       strategy,
     })}
-    {@attach native_dismiss
-      ? null
-      : click_outside({
-          escape: true,
-          ...dismiss,
-          inside: trigger_snippet
-            ? [...(dismiss?.inside ?? []), trigger_wrapper]
-            : dismiss?.inside,
-          callback: (_node, _config, { via }) => close(via),
-        })}>
+    {@attach 
+      native_dismiss
+        ? null
+        : click_outside({
+            escape: true,
+            ...dismiss,
+            inside: trigger_snippet
+              ? [...(dismiss?.inside ?? []), trigger_wrapper]
+              : dismiss?.inside,
+            callback: (_node, _config, { via }) => close(via),
+          })
+    }>
     {#each actions as entry (is_section(entry) ? entry : entry.id)}
       {#if is_section(entry)}
         {#if entry.actions.length || all_empty}

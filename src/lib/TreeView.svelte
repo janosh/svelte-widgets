@@ -258,9 +258,9 @@
           void focus_node(node.id)
         }}
         onkeydown={() => {}}>
-        {#if expandable}{const toggle_name = $derived(
-            (open ? msg.collapse : msg.expand)(node.label),
-          )}<button
+        {#if expandable}
+          {const toggle_name = $derived((open ? msg.collapse : msg.expand)(node.label))}
+          <button
             type="button"
             tabindex="-1"
             disabled={node.disabled}
@@ -272,7 +272,10 @@
               toggle_expanded(node)
             }}>
             {open ? `▾` : `▸`}
-          </button>{:else}<span aria-hidden="true" style="width: 1.5em"></span>{/if}
+          </button>
+        {:else}
+          <span aria-hidden="true" style="width: 1.5em"></span>
+        {/if}
         {#if children}{@render children(node)}{:else}{node.label}{/if}
       </div>
     {/each}

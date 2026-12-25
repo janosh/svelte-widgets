@@ -169,7 +169,8 @@
         checked={is_visible(col)}
         disabled={col.disabled}
         onchange={(event) =>
-          publish_visibility([{ ...col, visible: event.currentTarget.checked }])} />
+          publish_visibility([{ ...col, visible: event.currentTarget.checked }])
+        } />
       {#if toggle_label}
         {@render toggle_label({ column: col, visible: is_visible(col) })}
       {:else}

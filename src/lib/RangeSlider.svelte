@@ -265,7 +265,8 @@
               style:width={`${Math.max(3, drafts[thumb].length)}ch`}
               title={names[thumb]}
               oninput={(event) =>
-                (drafts = drafts.with(thumb, event.currentTarget.value))}
+                (drafts = drafts.with(thumb, event.currentTarget.value))
+              }
               onchange={(event) => commit_number(event.currentTarget, thumb)}
               onblur={(event) => commit_number(event.currentTarget, thumb)}
               onkeydown={(event) => {
@@ -285,7 +286,8 @@
                 escape_layer(
                   () => drafts.some((draft, idx) => draft !== String(values[idx])),
                   { while_focused: node },
-                )} />
+                )
+              } />
           {/if}
         </div>
       {/each}
@@ -307,8 +309,7 @@
       <div class="track" aria-hidden="true">
         <div
           style:inset-inline-start={`${positions[0]}%`}
-          style:width={`${positions[1] - positions[0]}%`}>
-        </div>
+          style:width={`${positions[1] - positions[0]}%`}></div>
       </div>
       {#each ends as thumb}
         <button

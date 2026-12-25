@@ -84,7 +84,11 @@
         <li>
           {#if index > 0}
             <span class="separator" aria-hidden="true">
-              {#if typeof separator === `string`}{separator}{:else}{@render separator()}{/if}
+              {#if typeof separator === `string`}
+                {separator}
+              {:else}
+                {@render separator()}
+              {/if}
             </span>
           {/if}
           {#if hidden && index === hidden.start}
@@ -94,7 +98,8 @@
               aria-label={msg.expand(hidden.end - hidden.start)}
               title={msg.expand(hidden.end - hidden.start)}
               onclick={(event) =>
-                expand(event.currentTarget.closest(`ol`), hidden.start)}>
+                expand(event.currentTarget.closest(`ol`), hidden.start)
+              }>
               …
             </button>
           {:else}
@@ -109,9 +114,11 @@
               tabindex={tag === `span` ? -1 : undefined}
               title={item.title}
               aria-current={current ? aria_current : undefined}
-              onclick={tag === `span`
-                ? undefined
-                : (event: MouseEvent) => activate(item, index, event)}>
+              onclick={
+                tag === `span`
+                  ? undefined
+                  : (event: MouseEvent) => activate(item, index, event)
+              }>
               {#if item_snippet}
                 {@render item_snippet({ item, index, current })}
               {:else}

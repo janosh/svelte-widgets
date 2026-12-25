@@ -1,4 +1,5 @@
 import { parse_color_literal } from '#lib/attachments/contrast-color.ts'
+import { load_tooltips } from '#lib/attachments/tooltip.ts'
 import type * as Tokens from '#lib/code-editor/tokens.ts'
 import Heading from '#lib/Heading.svelte'
 import { mount, unmount } from 'svelte'
@@ -59,6 +60,9 @@ OffscreenCanvas.prototype.getContext = function get_fake_context() {
     getImageData: () => ({ data: pixel }),
   }
 } as unknown as OffscreenCanvas[`getContext`]
+
+// so tests can hover and see a tooltip synchronously; tooltip.test.ts covers the first load
+beforeAll(load_tooltips)
 
 const open_popovers = new WeakSet<HTMLElement>()
 const native_matches = Element.prototype.matches

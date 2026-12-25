@@ -199,11 +199,9 @@
   aria-valuemin={collapsed ? 0 : Math.round(aria_bounds[0])}
   aria-valuemax={Number.isFinite(aria_bounds[1]) ? Math.round(aria_bounds[1]) : undefined}
   aria-valuenow={collapsed ? 0 : aria_value}
-  aria-valuetext={collapsed
-    ? msg.collapsed
-    : px_mode
-      ? msg.pixels(aria_value)
-      : msg.percent(aria_value)}
+  aria-valuetext={
+    collapsed ? msg.collapsed : px_mode ? msg.pixels(aria_value) : msg.percent(aria_value)
+  }
   tabindex="0"
   title={msg.separator_title}
   onkeydown={resize_from_keyboard}
@@ -211,8 +209,7 @@
   onpointermove={resize_from_pointer}
   onpointerup={stop_resize}
   onpointercancel={stop_resize}
-  onlostpointercapture={stop_resize}>
-</div>
+  onlostpointercapture={stop_resize}></div>
 
 <style>
   .pane-divider {

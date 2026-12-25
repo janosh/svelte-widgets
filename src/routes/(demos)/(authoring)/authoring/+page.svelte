@@ -56,7 +56,8 @@
   See the
   <a href="{resolve(`markdown`)}#incremental-compilation">
     incremental compilation guide
-  </a> for module identity and caching behavior.
+  </a>
+  for module identity and caching behavior.
 </p>
 <Heading class="authoring-section-heading" id="scientific-references" icon={Flask}>
   Scientific references
@@ -64,15 +65,14 @@
 <p>
   Figures, equations, and citations share a validated reference graph. Labels can appear
   after their first reference; numbering and the bibliography follow automatically. See
-  the <a href="{resolve(`markdown`)}#scientific-references">
-    scientific reference API guide
-  </a> for syntax and configuration.
+  the
+  <a href="{resolve(`markdown`)}#scientific-references">scientific reference API guide</a>
+  for syntax and configuration.
 </p>
 <p>
-  Edit a label, equation, or caption and render it again. The bibliography includes <code>
-    guide
-  </code>. Unresolved references fail with source locations; rendered HTML stays in an
-  isolated frame.
+  Edit a label, equation, or caption and render it again. The bibliography includes
+  <code>guide</code>. Unresolved references fail with source locations; rendered HTML
+  stays in an isolated frame.
 </p>
 <MarkdownLab mode="references" image={favicon} />
 

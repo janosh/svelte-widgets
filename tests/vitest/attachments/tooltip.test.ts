@@ -891,6 +891,67 @@ describe(`tooltip manager`, () => {
     expect(tooltip_el.hidden).toBe(true)
   })
 
+  // setup.ts preloads the manager, so a fresh module instance is what still has to load it
+  it.each<[string, (element: HTMLElement, cleanup: () => void) => void, string | null]>([
+    [`opens once loaded`, () => {}, `Help`],
+    [
+      `opens for focus that outlasts the pointer`,
+      (element) => {
+        focus_in(element)
+        pointer_out(element)
+      },
+      `Help`,
+    ],
+    [`stays closed if the pointer left`, (element) => pointer_out(element), null],
+    [
+      `stays closed if pressed`,
+      (element) => element.dispatchEvent(pointer_event(`pointerdown`, 110, 110)),
+      null,
+    ],
+    [
+      `stays closed and keeps its title if removed`,
+      (_element, cleanup) => cleanup(),
+      null,
+    ],
+  ])(`the first hover loads the tooltip code: %s`, async (_label, meanwhile, shown) => {
+    vi.resetModules()
+    const fresh = await import('#lib/attachments/tooltip.ts')
+    const element = create_element(`button`)
+    element.title = `Help`
+    mock_rect(element, { left: 100, top: 100, width: 80, height: 30 })
+    // a second trigger keeps the document's tooltips alive once the first is removed
+    onTestFinished(fresh.tooltip()(create_element()) ?? (() => {}))
+    const on_open = vi.fn()
+    const cleanup = fresh.tooltip({ open_delay_ms: 0, on_open })(element)
+    if (!cleanup) throw new Error(`tooltip did not return cleanup`)
+    onTestFinished(cleanup)
+    pointer_over(element)
+    expect(document.querySelector(`.custom-tooltip`)).toBeNull()
+    meanwhile(element, cleanup)
+    await fresh.load_tooltips()
+    await vi.advanceTimersByTimeAsync(0)
+    const open = document.querySelector(`.custom-tooltip:not([hidden])`)
+    expect(open?.textContent ?? null).toBe(shown)
+    expect(on_open).toHaveBeenCalledTimes(shown ? 1 : 0)
+    expect(element.title).toBe(meanwhile.length === 2 ? `Help` : ``)
+  })
+
+  it(`a tooltip whose attachment re-runs while its code loads still opens`, async () => {
+    vi.resetModules()
+    const fresh = await import('#lib/attachments/tooltip.ts')
+    const element = create_element(`button`)
+    mock_rect(element, { left: 100, top: 100, width: 80, height: 30 })
+    const attach = (content: string) =>
+      fresh.tooltip({ content, open_delay_ms: 0 })(element) ?? (() => {})
+    const cleanup = attach(`Old`)
+    pointer_over(element)
+    cleanup()
+    onTestFinished(attach(`New`))
+    await fresh.load_tooltips()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(doc_query(`.custom-tooltip:not([hidden])`).textContent).toBe(`New`)
+  })
+
   it(`attaches nothing to non-HTML elements`, () => {
     const svg = document.createElementNS(`http://www.w3.org/2000/svg`, `svg`)
     expect(tooltip({ content: `Never` })(svg)).toBeUndefined()

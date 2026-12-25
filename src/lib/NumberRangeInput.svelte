@@ -183,7 +183,8 @@
       log_keydown(event)
     }}
     {@attach (node) =>
-      escape_layer(() => draft !== String(value ?? ``), { while_focused: node })} />
+      escape_layer(() => draft !== String(value ?? ``), { while_focused: node })
+    } />
   <input
     {...range_props}
     type="range"
@@ -195,8 +196,10 @@
     aria-valuemin={scale === `log` ? min : range_props?.['aria-valuemin']}
     aria-valuemax={scale === `log` ? max : range_props?.['aria-valuemax']}
     aria-valuenow={scale === `log` ? slider_value : range_props?.['aria-valuenow']}
-    aria-valuetext={range_props?.['aria-valuetext'] ??
-      (scale === `log` ? String(slider_value) : undefined)}
+    aria-valuetext={
+      range_props?.['aria-valuetext'] ??
+      (scale === `log` ? String(slider_value) : undefined)
+    }
     oninput={chain_handlers(preview, range_props?.oninput)}
     onchange={chain_handlers(finalize, range_props?.onchange)}
     onkeydown={chain_handlers(range_props?.onkeydown, log_keydown)} />

@@ -143,11 +143,8 @@
               value={range?.[bound] ?? ``}
               placeholder={panel.extent ? format_bound(panel.extent[bound], bound) : ``}
               oninput={(event) =>
-                (filter = with_numeric_bound(
-                  filter,
-                  bound,
-                  event.currentTarget.value,
-                ))} />
+                (filter = with_numeric_bound(filter, bound, event.currentTarget.value))
+              } />
           </label>
         {/each}
       {:else if panel.kind === `category`}
@@ -163,7 +160,8 @@
                 type="checkbox"
                 {checked}
                 onchange={() =>
-                  (filter = with_category_toggled(filter, value, choices))} />
+                  (filter = with_category_toggled(filter, value, choices))
+                } />
               {#if option}
                 {@render option({ value, checked })}
               {:else}
@@ -179,7 +177,8 @@
           placeholder={msg.contains}
           value={filter?.kind === `text` ? filter.text : ``}
           oninput={({ currentTarget: { value: text } }) =>
-            (filter = text.trim() ? { kind: `text`, text } : undefined)} />
+            (filter = text.trim() ? { kind: `text`, text } : undefined)
+          } />
       {/if}
       {#if filter}
         <button

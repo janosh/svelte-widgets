@@ -5,6 +5,7 @@
   import { is_active_element } from './attachments/shared.ts'
   import { show_modal, track_backdrop_dismiss } from './dialog.ts'
   import OptionList from './internal/OptionList.svelte'
+  import LiveMessage from './LiveMessage.svelte'
   import { create_recent_list } from './browser/index.ts'
   import { validate_cmd_actions } from './internal/command.ts'
   import { track_open } from './internal/open-state.svelte.ts'
@@ -392,16 +393,22 @@
 caller's option snippet too -->
 {#snippet entry_item(args: EntryArgs)}
   {#snippet content()}
-    {#if option_snippet}{@render option_snippet(args)}
-    {:else if has_action_meta}{@render action_item(args)}
-    {:else}{get_label(args.option)}{/if}
+    {#if option_snippet}
+      {@render option_snippet(args)}
+    {:else if has_action_meta}
+      {@render action_item(args)}
+    {:else}
+      {get_label(args.option)}
+    {/if}
   {/snippet}
   {#if is_page(args.option)}
     <span class="cmd-page">
       {@render content()}
-      <span class="sr-only">{msg.opens_page}</span>
+      <LiveMessage aria-live={undefined} message={msg.opens_page} />
     </span>
-  {:else}{@render content()}{/if}
+  {:else}
+    {@render content()}
+  {/if}
 {/snippet}
 
 {#if open}
@@ -434,7 +441,9 @@ caller's option snippet too -->
                 <button type="button" onclick={() => go_to(page_stack.slice(0, idx + 1))}>
                   {page.label}
                 </button>
-              {:else}<span aria-current="page">{page.label}</span>{/if}
+              {:else}
+                <span aria-current="page">{page.label}</span>
+              {/if}
             </li>
           {/each}
         </ol>
@@ -513,14 +522,6 @@ caller's option snippet too -->
     content: var(--cmd-page-arrow, '›') / '';
     margin-inline-start: auto;
     opacity: 0.6;
-  }
-  .sr-only {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
   }
   .cmd-pages {
     display: flex;

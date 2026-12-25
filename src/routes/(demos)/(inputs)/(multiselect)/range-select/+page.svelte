@@ -16,7 +16,9 @@
   let select_all_scope = $state<SelectAllScope>(`visible`)
 </script>
 
-<svelte:head><title>Range and select-all scopes demo</title></svelte:head>
+<svelte:head>
+  <title>Range and select-all scopes demo</title>
+</svelte:head>
 
 <section class="demo" style="max-width: 42rem; margin: 2rem auto">
   <Heading level={1} id="range-and-select-all-scopes">
@@ -24,9 +26,8 @@
   </Heading>
   <p>
     Select an anchor, then Shift-click or use Shift+Arrow to add an inclusive range. The
-    scope selector controls whether select-all includes rows beyond <code>
-      max_options
-    </code>.
+    scope selector controls whether select-all includes rows beyond
+    <code>max_options</code>.
   </p>
 
   <label style="display: grid; max-width: 18rem; gap: 0.35rem; margin: 1.5rem 0 1rem">

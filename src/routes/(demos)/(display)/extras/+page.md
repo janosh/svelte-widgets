@@ -99,7 +99,7 @@ Cycles light → system → dark → light, writes the choice to `localStorage.t
 
 Renders one glyph from the bundled icon set at `1em` square, inheriting `currentColor`. Pass the glyph value (`<Icon icon={Info} />`), not a name.
 
-To draw your own glyph in the same 24x24 frame, build it with `markup_icon(svg_markup, { stroke: 'currentColor' })` or `path_icon(d)` from `svelte-widgets/icons/builders`.
+The [icon catalog](icons) shows all of them. To draw your own glyph in the same 24x24 frame, build it with `markup_icon(svg_markup, { stroke: 'currentColor' })` or `path_icon(d)` from `svelte-widgets/icons/builders`.
 
 ```svelte example id="icon-demo"
 <script lang="ts">
@@ -114,6 +114,7 @@ To draw your own glyph in the same 24x24 frame, build it with `markup_icon(svg_m
   )
   // zero-width spaces let long CamelCase names wrap between words instead of mid-word
   const wrappable = (name: string) => name.replace(/(?<=[a-z\d])(?=[A-Z])/g, `​`)
+  const max_shown = 24
   let query = $state(``)
   let filtered_catalog = $derived(
     catalog.filter(([name]) => name.toLowerCase().includes(query.trim().toLowerCase())),
@@ -125,11 +126,15 @@ To draw your own glyph in the same 24x24 frame, build it with `markup_icon(svg_m
   <input type="search" bind:value={query} placeholder="Try GitHub, arrow, file…" />
 </label>
 
-<p aria-live="polite">{filtered_catalog.length} matching icons</p>
+<p aria-live="polite">
+  {filtered_catalog.length} matching icons{#if filtered_catalog.length > max_shown}
+    , first {max_shown} shown
+  {/if}
+</p>
 
 <div
   style="display: grid; grid-template-columns: repeat(auto-fill, minmax(12em, 1fr)); gap: 0.6em; --card-bg: var(--sms-options-bg, light-dark(white, #333))">
-  {#each filtered_catalog as [name, icon] (name)}
+  {#each filtered_catalog.slice(0, max_shown) as [name, icon] (name)}
     <CopyButton
       content={`import { ${name} } from 'svelte-widgets/icons'`}
       title={`Copy ${name} import`}
@@ -224,7 +229,8 @@ An inline pill for categories, statuses, filters and counts. It is a static `<sp
       onclick={() =>
         (selected = active
           ? selected.filter((other) => other !== topic)
-          : [...selected, topic])} />
+          : [...selected, topic])
+      } />
   {/each}
 </div>
 <p>Selected: {selected.join(`, `) || `none`}</p>

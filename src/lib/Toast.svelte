@@ -8,6 +8,7 @@
     focus_within,
   } from './attachments/shared.ts'
   import { merge_defaults, TOAST_LABELS, type ToastLabels } from './labels.ts'
+  import LiveMessage from './LiveMessage.svelte'
   import { toast as default_store } from './toast-queue.svelte.ts'
   import type { ToastItem, ToastPosition, ToastStore } from './toast-queue.svelte.ts'
   import { chain_handlers } from './utils.ts'
@@ -148,7 +149,7 @@
       <!-- aria-atomic reads the whole card, so an aria-label here would splice the badge's
       wording into the message; the count is announced separately -->
       <span class="toast-pending" aria-hidden="true">+{count}</span>
-      <span class="sr-only">{msg.pending(count)}</span>
+      <LiveMessage aria-live={undefined} message={msg.pending(count)} />
     {/if}
     {#if item.action}
       <button class="toast-action" type="button" onclick={() => run_action(item.id)}>
@@ -257,17 +258,6 @@ announced by only some screen readers, and swapping aria-live mid-flight is as u
       margin-left: auto;
       opacity: 0.7;
       font-size: 0.85em;
-    }
-    .sr-only {
-      position: absolute;
-      width: 1px;
-      height: 1px;
-      padding: 0;
-      margin: -1px;
-      overflow: hidden;
-      clip-path: inset(50%);
-      white-space: nowrap;
-      border: 0;
     }
     .toast-dismiss {
       background: none;

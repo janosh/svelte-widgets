@@ -42,8 +42,7 @@
 <div
   style="width: 3em; height: 3em; margin: 1em; background: cornflowerblue; rotate: {frames[
     sequence.index
-  ]}deg">
-</div>
+  ]}deg"></div>
 ```
 
 ### <Icon icon={Keyboard} class="heading-icon" /> Keyboard

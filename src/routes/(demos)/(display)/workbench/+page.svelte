@@ -67,9 +67,8 @@
 <Heading level={2} id="workbench-widgets" icon={Widgets}>Workbench widgets</Heading>
 <p>
   Compose controls for settings, file loading, pane layouts, and large data explorers.
-  Start with the focused examples and API guides for <a href={resolve(`tree-view`)}>
-    TreeView
-  </a>,
+  Start with the focused examples and API guides for
+  <a href={resolve(`tree-view`)}>TreeView</a>,
   <a href={resolve(`json-tree`)}>JsonTree</a>,
   <a href={resolve(`split-pane`)}>SplitPane</a>,
   <a href={resolve(`virtual-list`)}>VirtualList</a>, and
@@ -79,9 +78,10 @@
 <Heading level={3} id="numberrangeinput" icon={Tune}>NumberRangeInput</Heading>
 <p>
   Draft text stays local until it is finite and within bounds. Clearing retains the value;
-  use <code>empty="undefined"</code> for optional fields. <code>commit="change"</code>
-  waits for Enter, blur, or change. <code>on_commit</code> receives accepted changes.
-  Native input attributes go in <code>number_props</code> and <code>range_props</code>.
+  use <code>empty="undefined"</code> for optional fields.
+  <code>commit="change"</code> waits for Enter, blur, or change.
+  <code>on_commit</code> receives accepted changes. Native input attributes go in
+  <code>number_props</code> and <code>range_props</code>.
 </p>
 <NumberRangeInput label="Opacity" bind:value min={0} max={1} step={0.1} commit="change">
   Opacity
@@ -95,9 +95,9 @@
   <code>ratio</code>
   or <code>first_px</code>; <code>min_px</code>, <code>max_px</code>, and
   <code>second_min_px</code>
-  constrain it. Arrow keys resize, Home/End reach the limits, and Enter collapses or restores
-  when <code>collapsible</code> is set. Save bindings or <code>on_resize</code> values in your
-  own store for persistence.
+  constrain it. Arrow keys resize, Home/End reach the limits, and Enter collapses or
+  restores when <code>collapsible</code> is set. Save bindings or
+  <code>on_resize</code> values in your own store for persistence.
 </p>
 <div class="split-demo">
   <section style:width="var(--split-pane-size, 40%)">
@@ -109,19 +109,18 @@
   </section>
 </div>
 <p>
-  TreeView accepts stable unique IDs, labels, children, or an async <code>
-    load(signal)
-  </code> function. It renders expanded nodes only and supports arrow keys, Home/End, selection,
-  and type-to-focus. JsonTree adds search, copy, paths, editing callbacks and comparison highlighting
-  for object data.
+  TreeView accepts stable unique IDs, labels, children, or an async
+  <code>load(signal)</code> function. It renders expanded nodes only and supports arrow
+  keys, Home/End, selection, and type-to-focus. JsonTree adds search, copy, paths, editing
+  callbacks and comparison highlighting for object data.
 </p>
 <Heading level={3} id="virtuallist" icon={ListBulleted}>VirtualList</Heading>
 <p>
   Only visible rows plus <code>overscan</code> are mounted. Set a fixed
   <code>item_size</code>
   that fits your content and call <code>scroll_to_index</code> to reveal a row. The
-  exported <code>virtual_window</code> helper supports custom table and grid markup. Variable-height
-  rows require a different layout.
+  exported <code>virtual_window</code> helper supports custom table and grid markup.
+  Variable-height rows require a different layout.
 </p>
 <VirtualList {items} item_size={32} style="height: 160px" aria-label="Ten thousand items">
   {#snippet children(item, idx)}<div>{idx + 1}: {item}</div>{/snippet}
@@ -130,9 +129,9 @@
 <p>
   Picker and drop validation share <code>accept</code>, <code>max_size</code>,
   <code>max_files</code>, and <code>multiple</code>. Rejections include type, size, or
-  count reasons. Supply <code>on_files(files, signal)</code> to parse or upload; replacement,
-  cancellation, and unmount abort the signal. Supply a children snippet for custom previews,
-  including FileDetails for text.
+  count reasons. Supply <code>on_files(files, signal)</code> to parse or upload;
+  replacement, cancellation, and unmount abort the signal. Supply a children snippet for
+  custom previews, including FileDetails for text.
 </p>
 <FileInput accept=".json,.txt" multiple max_files={3} max_size={1000000} />
 <Heading level={3} id="progress-and-taskstatus" icon={Progress}>
@@ -153,8 +152,8 @@
   <code>spinner</code> puts a spinner beside the label while running (styled through
   <code>spinner_props</code>) and shows the bar only once a <code>value</code> arrives.
   <code>label</code> also takes a snippet for markup, and errors go to an assertive alert
-  region. <code>overlay</code> centers the status over a positioned parent while pointer events
-  pass through to it everywhere but the buttons.
+  region. <code>overlay</code> centers the status over a positioned parent while pointer
+  events pass through to it everywhere but the buttons.
 </p>
 <button onclick={() => (chart_loading = !chart_loading)}>Toggle loading overlay</button>
 <div class="overlay-demo">
@@ -175,9 +174,9 @@
 <p>
   <code>CodeBlock</code> accepts plain code or an optional
   <code>highlight(code, language, signal)</code>
-  callback. Return tokens with raw text and an optional CSS class (the component escapes the
-  text), or trusted highlighted HTML. Changes cancel pending work; failures leave the source
-  visible and show the error. Set
+  callback. Return tokens with raw text and an optional CSS class (the component escapes
+  the text), or trusted highlighted HTML. Changes cancel pending work; failures leave the
+  source visible and show the error. Set
   <code>wrap</code> for long lines.
 </p>
 <CodeBlock
@@ -186,11 +185,13 @@
   highlight={default_highlighter.highlight} />
 <p>
   A <code>title</code> (with optional <code>icon</code> and <code>line_count</code>),
-  <code>copy</code> button or <code>actions</code> snippet adds a header for showing a source
-  file.
+  <code>copy</code> button or <code>actions</code> snippet adds a header for showing a
+  source file.
 </p>
 <CodeBlock
-  code={'export const sum = (values: number[]) =>\n  values.reduce((total, value) => total + value, 0)'}
+  code={
+    'export const sum = (values: number[]) =>\n  values.reduce((total, value) => total + value, 0)'
+  }
   language="typescript"
   highlight={default_highlighter.highlight}
   title="sum.ts"
@@ -205,8 +206,8 @@
 </CodeBlock>
 <p>
   <code>StatGrid</code> accepts items with label, value, optional unit, delta and hint. A
-  custom <code>format</code> callback controls value formatting. Non-finite values and changes
-  display as unavailable.
+  custom <code>format</code> callback controls value formatting. Non-finite values and
+  changes display as unavailable.
 </p>
 <StatGrid
   items={[
@@ -231,8 +232,9 @@
   Copy package name
 </button>
 <p>
-  <code>DragOverlay</code> fills a positioned parent. <code>copy_text</code> confirms a copy
-  beside its anchor (an element or a viewport point) and announces it to screen readers.
+  <code>DragOverlay</code> fills a positioned parent. <code>copy_text</code> confirms a
+  copy beside its anchor (an element or a viewport point) and announces it to screen
+  readers.
 </p>
 <Heading level={3} id="layout-primitives" icon={ListBulleted}>Layout primitives</Heading>
 <p>
@@ -242,8 +244,8 @@
   term/value rows that ellipsize long values. <code>SettingsGroup</code> with
   <code>collapsible=&lbrace;false&rbrace;</code> is an unframed fieldset headed by its
   title. <code>GlassChip</code> is a frosted label over visual content, placed with
-  <code>--glass-chip-top</code>/<code>-left</code>. <code>LiveMessage</code> is a visually hidden
-  live region that announces its message as it changes.
+  <code>--glass-chip-top</code>/<code>-left</code>. <code>LiveMessage</code> is a visually
+  hidden live region that announces its message as it changes.
 </p>
 <div class="primitives-demo">
   <SettingsGroup title="Sample" collapsible={false}>
@@ -267,8 +269,8 @@
   reactive canvas and optional overlay getters, an optional CSS height, draw callbacks and
   <code>repaint_deps</code>. Create it during component initialization. Frames receive a
   2D context and CSS width/height. The base is cleared before drawing; the overlay clears
-  itself. <code>schedule(false)</code> redraws only the overlay. Parent resizes and DPR changes
-  update both backing stores; cleanup stops observers and pending frames.
+  itself. <code>schedule(false)</code> redraws only the overlay. Parent resizes and DPR
+  changes update both backing stores; cleanup stops observers and pending frames.
 </p>
 <p>
   <code>create_roving_focus</code> from <code>svelte-widgets/roving-focus</code> takes

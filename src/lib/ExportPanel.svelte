@@ -104,9 +104,11 @@
       class="hint"
       fit_text
       title="">
-      {#snippet trigger(trigger_props)}<span {...trigger_props} title="">
+      {#snippet trigger(trigger_props)}
+        <span {...trigger_props} title="">
           {label}
-        </span>{/snippet}
+        </span>
+      {/snippet}
       {@html render_html(hint)}
       {#if why}<em style="display: block">{why}</em>{/if}
     </Popover>
@@ -154,7 +156,8 @@
                   state.run(
                     (context) => item.on_download?.({ ...context, png_dpi, opaque }),
                     export_sink(item.format, on_export, { png_dpi, opaque }),
-                  )}
+                  )
+                }
                 disabled={busy || state.disabled || disabled || save_as_blocked}
                 aria-label={msg.download(item.label)}
                 aria-describedby={hint_id}
