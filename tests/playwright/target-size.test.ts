@@ -101,6 +101,8 @@ test.describe(`touch`, () => {
   ]) {
     test(`${selector} on ${route} doesn't zoom the page`, async ({ page }) => {
       await goto(page, route)
+      // the page's own 16px font would hide a missing rule
+      await page.addStyleTag({ content: `div.multiselect { --sms-font-size: 12px }` })
       if (opener) await page.locator(opener).first().tap()
       const fields = page.locator(`main ${selector}`)
       await expect(fields.first()).toBeAttached()
