@@ -106,9 +106,11 @@
   aria-label={label}
   aria-keyshortcuts={live_hotkey || undefined}
   {...rest}
-  style={live_hotkey
-    ? [rest.style, shortcut_flash.style(`fullscreen`)].filter(Boolean).join(`; `)
-    : rest.style}
+  style={
+    live_hotkey
+      ? [rest.style, shortcut_flash.style(`fullscreen`)].filter(Boolean).join(`; `)
+      : rest.style
+  }
   aria-pressed={fullscreen}
   class={[`fullscreen-btn`, placement === `corner` && `corner`, rest.class]}
   onclick={chain_handlers(() => (fullscreen = !fullscreen), rest.onclick)}>

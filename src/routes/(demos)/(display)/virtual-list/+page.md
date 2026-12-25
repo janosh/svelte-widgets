@@ -44,7 +44,8 @@ Use stable keys when filtering or reordering items. `scroll_to_index` reveals a 
 </script>
 
 <label>
-  Filter records <input
+  Filter records
+  <input
     bind:value={query}
     oninput={async () => {
       await tick()

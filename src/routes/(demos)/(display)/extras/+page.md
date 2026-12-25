@@ -224,7 +224,8 @@ An inline pill for categories, statuses, filters and counts. It is a static `<sp
       onclick={() =>
         (selected = active
           ? selected.filter((other) => other !== topic)
-          : [...selected, topic])} />
+          : [...selected, topic])
+      } />
   {/each}
 </div>
 <p>Selected: {selected.join(`, `) || `none`}</p>

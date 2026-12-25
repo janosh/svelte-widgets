@@ -480,8 +480,9 @@
 <button
   bind:this={toggle_btn}
   {...toggle_props}
-  {@attach !toggle_props[`aria-label`] &&
-    fallback_name(open ? msg.close_pane : msg.open_pane)}
+  {@attach 
+    !toggle_props[`aria-label`] && fallback_name(open ? msg.close_pane : msg.open_pane)
+  }
   type="button"
   aria-expanded={open}
   aria-controls={pane_id}

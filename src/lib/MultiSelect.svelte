@@ -1537,9 +1537,9 @@
             drag_start_idx = null
           }}
           style={merge_styles(option, `selected`, li_selected_props.style)}
-          onmouseup={can_remove && !disabled
-            ? (event) => event.stopPropagation()
-            : undefined}>
+          onmouseup={
+            can_remove && !disabled ? (event) => event.stopPropagation() : undefined
+          }>
           {#if selected_item}
             {@render selected_item({ option, idx })}
           {:else}
@@ -1588,9 +1588,11 @@
       {autocomplete}
       {inputmode}
       {pattern}
-      placeholder={selected.length === 0 || input_display || placeholder_persistent
-        ? placeholder_text
-        : null}
+      placeholder={
+        selected.length === 0 || input_display || placeholder_persistent
+          ? placeholder_text
+          : null
+      }
       role="combobox"
       aria-haspopup="listbox"
       aria-expanded={open}
@@ -1722,9 +1724,11 @@
           {...li_option_props}
           id="{base_id}-opt-{flat_idx}"
           onclick={(event) => handle_option_interact(option_item, event, flat_idx)}
-          title={row.disabled
-            ? row.disabled_title
-            : (is_selected && row.selected_title) || row.title || li_option_props.title}
+          title={
+            row.disabled
+              ? row.disabled_title
+              : (is_selected && row.selected_title) || row.title || li_option_props.title
+          }
           class={[
             [li_option_props.class, is_active && li_active_option_class],
             { selected: is_selected, active: is_active, disabled: row.disabled },
@@ -1867,9 +1871,9 @@
             ],
             { active: is_user_message_active },
           ]}
-          style:cursor={{ dupe: `not-allowed`, create: `pointer`, 'no-match': `default` }[
-            msg_type
-          ]}>
+          style:cursor={
+            { dupe: `not-allowed`, create: `pointer`, 'no-match': `default` }[msg_type]
+          }>
           {#if user_msg}
             {@render user_msg({ search_text, msg_type, msg: user_msg_text })}
           {:else}

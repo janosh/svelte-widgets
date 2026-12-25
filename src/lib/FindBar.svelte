@@ -84,7 +84,8 @@
     escape_layer(() => on_close({ via: `escape` }), {
       consume: true,
       while_focused: node,
-    })}>
+    })
+  }>
   <Icon icon={Search} class="find-icon" />
   <input
     aria-label={find_label}

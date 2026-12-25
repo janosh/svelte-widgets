@@ -36,8 +36,8 @@ Reading MultiSelect values in a JavaScript submit handler. With SvelteKit, [form
     {#snippet children({ idx, option })}
       <span style="display: inline-flex; align-items: center; gap: 5pt">
         {idx + 1}
-        <span style={`background: ${option}; width: 1em; height: 1em; border-radius: 2pt`}
-        ></span>
+        <span
+          style={`background: ${option}; width: 1em; height: 1em; border-radius: 2pt`}></span>
         {option}
       </span>
     {/snippet}

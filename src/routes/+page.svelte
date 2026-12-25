@@ -52,7 +52,9 @@
     Component and attachment guides with working examples and API details.
   </p>
   <div class="catalog">
-    {#each demo_nav_routes as { name, title, description, detail, icon, href, children } (name)}
+    {#each
+      demo_nav_routes as { name, title, description, detail, icon, href, children } (name)
+    }
       <section aria-labelledby={`category-${name}`}>
         <Heading level={3} link={false} id={`category-${name}`}>
           <a href={resolve_path(href)}>
@@ -84,8 +86,8 @@
 
   <Heading level={2} id="try-it" icon={PlayCircle}>MultiSelect example</Heading>
   <p class="section-intro">
-    Select options in <code>MultiSelect</code> with the mouse or keyboard. Expand the code to
-    view the source.
+    Select options in <code>MultiSelect</code> with the mouse or keyboard. Expand the code
+    to view the source.
   </p>
   <Examples />
 

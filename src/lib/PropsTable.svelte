@@ -84,7 +84,17 @@
             </tr>
           </thead>
           <tbody>
-            {#each sort_by_name(props) as { name: prop, type, default: fallback, default_value, description, bindable, required }, idx (prop)}
+            {#each
+              sort_by_name(props) as {
+                name: prop,
+                type,
+                default: fallback,
+                default_value,
+                description,
+                bindable,
+                required,
+              }, idx (prop)
+            }
               {const key = $derived(`${name}.${prop}`)}
               <tr>
                 <td>{idx + 1}</td>
@@ -103,19 +113,29 @@
                       onclick={() => (expanded[key] = !expanded[key])}>
                       <code>{type}</code>
                     </button>
-                  {:else if type}<code>{type}</code>{/if}
+                  {:else if type}
+                    <code>{type}</code>
+                  {/if}
                 </td>
                 <td>
                   <!-- a constant or setting shows its value, the name beneath -->
                   {#if default_value}
                     <code>{default_value}</code><small>{fallback}</small>
-                  {:else if fallback}<code>{fallback}</code>{/if}
+                  {:else if fallback}
+                    <code>{fallback}</code>
+                  {/if}
                 </td>
                 <!-- `code` spans in the source comment render as code (odd parts of the split) -->
                 <td>
-                  {#each description?.split(/`([^`]+)`/) ?? [] as part, idx (idx)}{#if idx % 2}<code>
+                  {#each description?.split(/`([^`]+)`/) ?? [] as part, idx (idx)}
+                    {#if idx % 2}
+                      <code>
                         {part}
-                      </code>{:else}{part}{/if}{/each}
+                      </code>
+                    {:else}
+                      {part}
+                    {/if}
+                  {/each}
                 </td>
               </tr>
             {/each}
@@ -124,8 +144,8 @@
       </div>
       {#if rest_attributes}
         <p class="rest-attributes">
-          Also takes any {rest_attributes} attribute (class, style, aria-*, event handlers,
-          ...), passed on to its root element.
+          Also takes any {rest_attributes} attribute (class, style, aria-*, event
+          handlers, ...), passed on to its root element.
         </p>
       {/if}
       {#if css_vars?.length}
@@ -136,9 +156,11 @@
             {#each css_vars as { name: css_var, defaults } (css_var)}
               <li>
                 <code>{css_var}</code>
-                {#each defaults as value (value)}<small>
+                {#each defaults as value (value)}
+                  <small>
                     <code>{value}</code>
-                  </small>{/each}
+                  </small>
+                {/each}
               </li>
             {/each}
           </ul>

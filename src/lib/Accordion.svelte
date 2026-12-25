@@ -77,9 +77,9 @@
           id={trigger_id}
           aria-controls={panel_id}
           aria-expanded={open}
-          aria-disabled={item.disabled ||
-            (open && !multiple && !collapsible) ||
-            undefined}
+          aria-disabled={
+            item.disabled || (open && !multiple && !collapsible) || undefined
+          }
           disabled={item.disabled}
           onclick={() => toggle(item)}>
           {#if trigger}

@@ -212,14 +212,16 @@
       boundary,
       cross_axis_offset,
     })}
-    {@attach native_dismiss
-      ? null
-      : click_outside({
-          inside: [trigger_wrapper],
-          escape,
-          dismiss_on,
-          callback: (_node, _config, { via }) => close(via),
-        })}
+    {@attach 
+      native_dismiss
+        ? null
+        : click_outside({
+            inside: [trigger_wrapper],
+            escape,
+            dismiss_on,
+            callback: (_node, _config, { via }) => close(via),
+          })
+    }
     {@attach focus_trap({
       disabled: !trap_focus,
       // Hover/focus opening must not steal focus.

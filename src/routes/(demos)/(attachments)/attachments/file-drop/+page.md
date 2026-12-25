@@ -45,7 +45,8 @@
           accepted_file_types,
           allow_multiple,
         ),
-      )} />
+      )
+    } />
 </label>
 <p aria-live="polite">{names.join(`, `) || `No files selected`}</p>
 ```

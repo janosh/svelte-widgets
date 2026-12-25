@@ -49,8 +49,8 @@
 <Heading level={2} id="icons">Icons</Heading>
 
 <p>
-  {catalog.length} glyphs, tree-shakeable one by one. Import the glyph itself rather than its
-  name so a bundle only carries what it renders:
+  {catalog.length} glyphs, tree-shakeable one by one. Import the glyph itself rather than
+  its name so a bundle only carries what it renders:
 </p>
 
 <CodeBlock

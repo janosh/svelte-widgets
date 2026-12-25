@@ -29,7 +29,17 @@
 
   <nav class="grid">
     <!-- index-prefixed: an href is a destination, so two cards may point at one page -->
-    {#each subpages as { label, href, description, icon, target, rel, title: link_title }, idx (`${idx}-${href}`)}
+    {#each
+      subpages as {
+        label,
+        href,
+        description,
+        icon,
+        target,
+        rel,
+        title: link_title,
+      }, idx (`${idx}-${href}`)
+    }
       <a {href} {target} {rel} title={link_title} class="card">
         <Icon icon={icon ?? fallback_icon} class="icon" />
         <h2>{label}</h2>

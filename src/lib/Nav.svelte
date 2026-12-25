@@ -382,7 +382,8 @@
               aria-controls={`${panel_id}-${route_idx}`}
               onclick={() => toggle_dropdown(route_idx)}
               onkeydown={(event: KeyboardEvent) =>
-                handle_toggle_keydown(event, route_idx)}>
+                handle_toggle_keydown(event, route_idx)
+              }>
               <Icon icon={ChevronDown} style="width: 1.3em; height: 1.3em" />
             </button>
           </div>
@@ -411,12 +412,14 @@
                 node.style.removeProperty(`translate`)
               }
             }}
-            {@attach dropdown_open &&
+            {@attach 
+              dropdown_open &&
               // closed dropdowns read no hover state, so hovering one rebuilds no other trap
               focus_trap({
                 initial: false, // toggle_dropdown already picks the entry point
                 restore: hover_open ? false : (dropdown_toggle(route_idx) ?? false),
-              })}>
+              })
+            }>
             <!-- display: contents on desktop; the mobile grid row animates 0fr to 1fr. -->
             <div class="submenu-inner">
               <!-- headings key on their slot: one section name may head several runs -->

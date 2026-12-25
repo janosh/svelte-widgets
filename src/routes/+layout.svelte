@@ -168,7 +168,12 @@
   </div>
 
   {#snippet reference_navigation()}
-    {#each [[`figure`, `Figures`], [`equation`, `Equations`]] as [kind, title] (kind)}
+    {#each
+      [
+        [`figure`, `Figures`],
+        [`equation`, `Equations`],
+      ] as [kind, title] (kind)
+    }
       {const links = $derived(
         reference_links.filter(
           ({ target }) => target.matches(`figure`) === (kind === `figure`),

@@ -38,7 +38,9 @@ Filters the rows below it as you type, hiding sections and groups without a matc
     {#each [`icon`, `inline`] as mode (mode)}<option>{mode}</option>{/each}
   </select>
 </label>
-{#if query}<small>filtering on <code>{query}</code></small>{/if}
+{#if query}
+  <small>filtering on <code>{query}</code></small>
+{/if}
 
 <div
   style="box-sizing: border-box; width: 100%; margin-inline: auto; border: 1px solid gray; border-radius: 5pt; box-shadow: 0 3px 12px rgba(0, 0, 0, 0.3); position: relative; max-width: 26em; margin-block: 1em; padding: 1ex">
@@ -57,9 +59,11 @@ Filters the rows below it as you type, hiding sections and groups without a matc
         <label data-key="color_scheme" data-description="Element color palette">
           <span>Color scheme</span>
           <select bind:value={settings.color_scheme}>
-            {#each [`Vesta`, `Jmol`, `Alloy`] as scheme (scheme)}<option>
+            {#each [`Vesta`, `Jmol`, `Alloy`] as scheme (scheme)}
+              <option>
                 {scheme}
-              </option>{/each}
+              </option>
+            {/each}
           </select>
         </label>
       </SettingsSection>

@@ -29,8 +29,7 @@
 {#snippet spacer(height: number)}
   <li
     aria-hidden="true"
-    style="height: {height}px; padding: 0; margin: 0; visibility: hidden">
-  </li>
+    style="height: {height}px; padding: 0; margin: 0; visibility: hidden"></li>
 {/snippet}
 {#if viewport}{@render spacer(start * viewport.item_height)}{/if}
 {#if leading_group != null}

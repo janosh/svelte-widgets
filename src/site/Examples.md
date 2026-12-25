@@ -14,7 +14,11 @@
   placeholder="Choose your languages…" />
 <p aria-live="polite">
   Selected:
-  {#each selected as language (language)}<Tag label={language} />{' '}{:else}None yet{/each}
+  {#each selected as language (language)}
+    <Tag label={language} />{' '}
+  {:else}
+    None yet
+  {/each}
 </p>
 ```
 

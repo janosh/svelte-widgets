@@ -1630,7 +1630,8 @@ to the delegated tooltip (otherwise plain text, no extra node) -->
           search_text={(col) =>
             [col.id, col.key, html_to_text(col.label), col.description, col.group]
               .filter(Boolean)
-              .join(` `)}
+              .join(` `)
+          }
           on_toggle={({ id: col_id }, visible) => {
             const others = [...hidden_ids].filter((identifier) => identifier !== col_id)
             hidden_columns = visible ? others : [...others, col_id]
@@ -1728,14 +1729,17 @@ to the delegated tooltip (otherwise plain text, no extra node) -->
           <tr class="group-header" bind:clientHeight={group_header_height}>
             {#if show_row_select}<th class="select-col"></th>{/if}
             {#if show_row_numbers}<th class="row-num-col"></th>{/if}
-            {#each cols as { col, id: identifier, pin_class, pin_style }, col_idx (identifier)}
+            {#each
+              cols as { col, id: identifier, pin_class, pin_style }, col_idx (identifier)
+            }
               {#if !col.group}
                 <th class={pin_class} style={pin_style}></th>
                 <!-- once per group, on its first column (ordered_columns keeps groups together) -->
               {:else if visible_columns[col_idx - 1]?.group !== col.group}
                 <th
-                  colspan={visible_columns.filter((one) => one.group === col.group)
-                    .length}>
+                  colspan={
+                    visible_columns.filter((one) => one.group === col.group).length
+                  }>
                   {@render column_label(col.group)}
                 </th>
               {/if}
@@ -1800,9 +1804,11 @@ to the delegated tooltip (otherwise plain text, no extra node) -->
               {/if}
               {#if sort_idx !== -1}
                 <span style="font-size: 0.8em">
-                  {sort[sort_idx]?.dir === `asc` ? `↓` : `↑`}{#if sort.length > 1}<sup>
+                  {sort[sort_idx]?.dir === `asc` ? `↓` : `↑`}{#if sort.length > 1}
+                    <sup>
                       {sort_idx + 1}
-                    </sup>{/if}
+                    </sup>
+                  {/if}
                 </span>
               {/if}
               {#if show_filters && col.filter !== false}
@@ -1834,7 +1840,8 @@ to the delegated tooltip (otherwise plain text, no extra node) -->
                   options={view.dt_options}
                   open={popover_open(`datetime`, col_id)}
                   on_toggle={() =>
-                    set_popover(`datetime`, col_id, !popover_open(`datetime`, col_id))}
+                    set_popover(`datetime`, col_id, !popover_open(`datetime`, col_id))
+                  }
                   on_change={(mode) => set_pref(col_id, `datetime_format`, mode)}
                   labels={msg} />
               {/if}
@@ -1866,15 +1873,17 @@ to the delegated tooltip (otherwise plain text, no extra node) -->
       <!-- svelte-ignore a11y_no_noninteractive_element_interactions (delegated cell navigation and row actions) -->
       <tbody
         bind:this={tbody_el}
-        onpointerover={on_row_hover
-          ? (event) => report_hover(row_under(event))
-          : undefined}
+        onpointerover={
+          on_row_hover ? (event) => report_hover(row_under(event)) : undefined
+        }
         onpointerleave={on_row_hover ? () => report_hover(null) : undefined}
         onfocusin={handle_body_focusin}
         oncontextmenu={handle_body_contextmenu}
-        onkeydown={keyboard_cells || on_row_click
-          ? (event) => void handle_body_keydown(event)
-          : undefined}
+        onkeydown={
+          keyboard_cells || on_row_click
+            ? (event) => void handle_body_keydown(event)
+            : undefined
+        }
         onclick={on_row_click ? row_handler(on_row_click) : undefined}
         ondblclick={on_row_double_click ? row_handler(on_row_double_click) : undefined}>
         {@render virtual_spacer(spacer_top)}
@@ -1926,11 +1935,12 @@ to the delegated tooltip (otherwise plain text, no extra node) -->
                     class="data-bar"
                     aria-hidden="true"
                     style:width="{fraction * 100}%"
-                    style:background={view.col.render_as === `both`
-                      ? `currentColor`
-                      : (color.bg ??
-                        `var(--accent-color, light-dark(#4a7abf, cornflowerblue))`)}
-                  ></span>
+                    style:background={
+                      view.col.render_as === `both`
+                        ? `currentColor`
+                        : (color.bg ??
+                          `var(--accent-color, light-dark(#4a7abf, cornflowerblue))`)
+                    }></span>
                 {/if}
               {/if}
               {#if view.col.cell}
@@ -1959,16 +1969,21 @@ to the delegated tooltip (otherwise plain text, no extra node) -->
           {/each}
         {/snippet}
         {#if display_rows.length === 0}
-          <tr class="empty-row"><td colspan={body_colspan}>{msg.no_data}</td></tr>
-        {:else if !prefersReducedMotion.current && row_animation_ms > 0 && !virtual_config}
+          <tr class="empty-row">
+            <td colspan={body_colspan}>{msg.no_data}</td>
+          </tr>
+        {:else if
+          !prefersReducedMotion.current && row_animation_ms > 0 && !virtual_config
+        }
           {#each display_rows as row, row_idx (row_each_key(row, first_row + row_idx))}
             {const abs_idx = $derived(first_row + row_idx)}
             <!-- svelte-ignore class_directive_deprecated - a directive updates alone, while a class in the spread would re-run every row's attributes on each highlight change -->
             <tr
               animate:flip={{ duration: row_animation_ms }}
               {...row_attrs(row, abs_idx)}
-              class:hovered={highlighted_row_id !== null &&
-                is_highlighted(get_row_id(row))}>
+              class:hovered={
+                highlighted_row_id !== null && is_highlighted(get_row_id(row))
+              }>
               {@render row_cells(row, abs_idx)}
             </tr>
           {/each}
@@ -1978,8 +1993,9 @@ to the delegated tooltip (otherwise plain text, no extra node) -->
             <!-- svelte-ignore class_directive_deprecated - a directive updates alone, while a class in the spread would re-run every row's attributes on each highlight change -->
             <tr
               {...row_attrs(row, abs_idx)}
-              class:hovered={highlighted_row_id !== null &&
-                is_highlighted(get_row_id(row))}>
+              class:hovered={
+                highlighted_row_id !== null && is_highlighted(get_row_id(row))
+              }>
               {@render row_cells(row, abs_idx)}
             </tr>
           {/each}
@@ -1997,7 +2013,16 @@ to the delegated tooltip (otherwise plain text, no extra node) -->
                 <td class="select-col">{show_row_numbers ? `` : stat_name}</td>
               {/if}
               {#if show_row_numbers}<td class="row-num-col">{stat_name}</td>{/if}
-              {#each cols as { col, id: identifier, numeric, stats, pin_class, pin_style }, col_idx (identifier)}
+              {#each
+                cols as {
+                  col,
+                  id: identifier,
+                  numeric,
+                  stats,
+                  pin_class,
+                  pin_style,
+                }, col_idx (identifier)
+              }
                 <td class={[pin_class, { 'numeric-col': numeric }]} style={pin_style}>
                   {#if col_idx === 0 && leading_cols === 0}
                     <span class="summary-label">{stat_name}</span>

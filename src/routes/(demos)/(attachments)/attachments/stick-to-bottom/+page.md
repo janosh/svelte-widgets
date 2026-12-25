@@ -29,9 +29,8 @@ Keeps a scroll container pinned to the end of growing content, such as a streami
     role="region"
     tabindex="0"
     aria-label="Streaming log"
-    style="height: 12em; overflow: auto; margin: 0; padding: 0.5em; border: 1px solid gray; border-radius: 4pt">{lines.join(
-      `\n`,
-    )}</pre>
+    style="height: 12em; overflow: auto; margin: 0; padding: 0.5em; border: 1px solid gray; border-radius: 4pt"
+    >{lines.join(`\n`)}</pre>
   {#if !stick.stuck && stick.far_from_end}
     <button
       style="position: absolute; bottom: 0.5em; right: 1.5em"

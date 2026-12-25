@@ -146,16 +146,17 @@
     <p class="summary" role="status">
       {output.summary}{source !== last_source ? ` · Edited; run to update` : ``}
     </p>
-    {#if output.html}<iframe
+    {#if output.html}
+      <iframe
         title="Scientific reference preview"
         sandbox=""
-        srcdoc={frame_source}></iframe
-      >{/if}
+        srcdoc={frame_source}></iframe>
+    {/if}
     {#if output.diagnostics?.length}
       <ul class="error" aria-label="Validation issues">
-        {#each output.diagnostics as diagnostic}<li>
-            Line {diagnostic.range.start.line}: {diagnostic.message}
-          </li>{/each}
+        {#each output.diagnostics as diagnostic}
+          <li>Line {diagnostic.range.start.line}: {diagnostic.message}</li>
+        {/each}
       </ul>
     {/if}
     <JsonTree

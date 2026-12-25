@@ -761,7 +761,9 @@
       aria-expanded={open}
       aria-controls={nav_id}
       aria-label={open ? msg.close : msg.open}>
-      {#if open_toc_icon}{@render open_toc_icon()}{:else}
+      {#if open_toc_icon}
+        {@render open_toc_icon()}
+      {:else}
         <!-- both glyphs stay mounted and cross-fade instead of swapping in one frame -->
         {#each Object.entries(TOGGLE_ICONS) as [state, icon] (state)}
           <svg

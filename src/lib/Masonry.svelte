@@ -311,7 +311,9 @@
 </svelte:head>
 
 {#snippet render_item(idx: number, item: Item)}
-  {#if children}{@render children({ idx, item })}{:else}
+  {#if children}
+    {@render children({ idx, item })}
+  {:else}
     <span>{item}</span>
   {/if}
 {/snippet}

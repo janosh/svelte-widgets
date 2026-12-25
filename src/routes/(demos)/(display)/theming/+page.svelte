@@ -35,7 +35,8 @@
 </script>
 
 {#snippet properties(props: string[])}
-  {#each props as prop (prop)}<code>{prop}</code>
+  {#each props as prop (prop)}
+    <code>{prop}</code>
   {/each}
 {/snippet}
 
@@ -44,8 +45,8 @@
 <p>
   Components read CSS custom properties for colors, spacing and sizes. This page is
   generated at build time from the library source, so it lists {n_vars} variables across
-  {data.groups.length} components and modules, and {data.shared.length} shared tokens. Set a
-  variable on the component (most forward <code>style</code> and <code>class</code>
+  {data.groups.length} components and modules, and {data.shared.length} shared tokens. Set
+  a variable on the component (most forward <code>style</code> and <code>class</code>
   to their root element) or on any ancestor:
 </p>
 
@@ -59,9 +60,9 @@
   The <em>default</em> column shows the value a component uses when a variable is unset:
   its <code>var()</code> fallbacks, or a <small>declared</small> value the component sets
   on its own root element, which you override there rather than on an ancestor. A
-  <em>note</em> flags variables the component sets at runtime (from props or measurements),
-  which may override yours, and values derived from other variables, whose inputs you can override
-  instead.
+  <em>note</em> flags variables the component sets at runtime (from props or
+  measurements), which may override yours, and values derived from other variables, whose
+  inputs you can override instead.
 </p>
 
 <label class="filter">
@@ -75,13 +76,17 @@
 {#if shared.length}
   <Heading level={3} id="shared-tokens">Shared tokens</Heading>
   <p>
-    Read by {data.shared_min_groups} or more components, so one declaration restyles all of
-    them.
+    Read by {data.shared_min_groups} or more components, so one declaration restyles all
+    of them.
   </p>
   <div style="overflow-x: auto">
     <table aria-labelledby="shared-tokens">
       <thead>
-        <tr><th>Variable</th><th>Feeds</th><th>Read by</th></tr>
+        <tr>
+          <th>Variable</th>
+          <th>Feeds</th>
+          <th>Read by</th>
+        </tr>
       </thead>
       <tbody>
         {#each shared as token (token.name)}
@@ -112,10 +117,17 @@
       <div style="overflow-x: auto">
         <table aria-labelledby={heading_id}>
           <thead>
-            <tr><th>Variable</th><th>Default</th><th>Feeds</th><th>Note</th></tr>
+            <tr>
+              <th>Variable</th>
+              <th>Default</th>
+              <th>Feeds</th>
+              <th>Note</th>
+            </tr>
           </thead>
           <tbody>
-            {#each group.vars as { name, declared, fallbacks, properties: props, note } (name)}
+            {#each
+              group.vars as { name, declared, fallbacks, properties: props, note } (name)
+            }
               <tr>
                 <td><code>{name}</code></td>
                 <td>

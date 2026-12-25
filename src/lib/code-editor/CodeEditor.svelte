@@ -1186,7 +1186,8 @@
       aria-label={search_panel === `find` ? msg.find : msg.go_to_line}
       {@attach (node) => on(node, `keydown`, handle_search_shortcut)}
       {@attach (node) =>
-        escape_layer(close_search, { consume: true, while_focused: node })}>
+        escape_layer(close_search, { consume: true, while_focused: node })
+      }>
       <div>
         {#if search_panel === `find`}
           <input
@@ -1210,7 +1211,12 @@
                 : msg.match_position(current_match + 1, search_matches.length)
               : msg.no_matches}
           </span>
-          {#each [[-1, `↑`, `Shift+Enter / Shift+F3`, msg.previous_match], [1, `↓`, `Enter / F3`, msg.next_match]] as const as [direction, arrow, keys, label]}
+          {#each
+            [
+              [-1, `↑`, `Shift+Enter / Shift+F3`, msg.previous_match],
+              [1, `↓`, `Enter / F3`, msg.next_match],
+            ] as const as [direction, arrow, keys, label]
+          }
             <button
               type="button"
               aria-label={label}
@@ -1242,7 +1248,12 @@
       </div>
       {#if search_panel === `find`}
         <div>
-          {#each [[`case_sensitive`, msg.match_case], [`whole_word`, msg.whole_word]] as const as [option, label]}
+          {#each
+            [
+              [`case_sensitive`, msg.match_case],
+              [`whole_word`, msg.whole_word],
+            ] as const as [option, label]
+          }
             <label>
               <input
                 type="checkbox"
@@ -1325,8 +1336,7 @@
         style:pointer-events="none"
         aria-hidden="true"
         style:height={`${total_height}px`}
-        style:width={`${overlay_width}px`}>
-      </div>
+        style:width={`${overlay_width}px`}></div>
       <pre
         aria-hidden="true"
         class="token-layer layer"
@@ -1353,7 +1363,8 @@
               else tab_moves_focus = true
             },
             { consume: true, while_focused: node },
-          )}
+          )
+        }
         onbeforeinput={on_before_input}
         onblur={() => (tab_moves_focus = false)}
         oncompositionend={on_composition_end}

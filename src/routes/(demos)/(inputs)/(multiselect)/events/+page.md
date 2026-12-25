@@ -78,8 +78,7 @@ Logs selection, dropdown, search, activation and native input events.
         <span style="display: inline-flex; align-items: center; gap: 5pt">
           {idx + 1}
           <span
-            style={`background: ${option}; width: 1em; height: 1em; border-radius: 2pt`}
-          ></span>
+            style={`background: ${option}; width: 1em; height: 1em; border-radius: 2pt`}></span>
           {option}
         </span>
       {/snippet}

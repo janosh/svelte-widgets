@@ -392,16 +392,22 @@
 caller's option snippet too -->
 {#snippet entry_item(args: EntryArgs)}
   {#snippet content()}
-    {#if option_snippet}{@render option_snippet(args)}
-    {:else if has_action_meta}{@render action_item(args)}
-    {:else}{get_label(args.option)}{/if}
+    {#if option_snippet}
+      {@render option_snippet(args)}
+    {:else if has_action_meta}
+      {@render action_item(args)}
+    {:else}
+      {get_label(args.option)}
+    {/if}
   {/snippet}
   {#if is_page(args.option)}
     <span class="cmd-page">
       {@render content()}
       <span class="sr-only">{msg.opens_page}</span>
     </span>
-  {:else}{@render content()}{/if}
+  {:else}
+    {@render content()}
+  {/if}
 {/snippet}
 
 {#if open}
@@ -434,7 +440,9 @@ caller's option snippet too -->
                 <button type="button" onclick={() => go_to(page_stack.slice(0, idx + 1))}>
                   {page.label}
                 </button>
-              {:else}<span aria-current="page">{page.label}</span>{/if}
+              {:else}
+                <span aria-current="page">{page.label}</span>
+              {/if}
             </li>
           {/each}
         </ol>

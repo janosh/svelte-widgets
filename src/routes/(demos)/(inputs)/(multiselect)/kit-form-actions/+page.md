@@ -29,8 +29,8 @@ Handling MultiSelect fields with a SvelteKit form action. If you don't need [pro
 {#snippet color_option(option: string, idx?: number)}
   <span style="display: inline-flex; align-items: center; gap: 5pt">
     {#if idx !== undefined}{idx + 1}{/if}
-    <span style={`background: ${option}; width: 1em; height: 1em; border-radius: 2pt`}
-    ></span>
+    <span
+      style={`background: ${option}; width: 1em; height: 1em; border-radius: 2pt`}></span>
     {option}
   </span>
 {/snippet}

@@ -167,7 +167,9 @@
         {is_expanded ? `▲` : `...`}
       </button>
     {/if}
-    {#if ctx.settings.show_data_types && value_type !== `null` && value_type !== `undefined`}
+    {#if
+      ctx.settings.show_data_types && value_type !== `null` && value_type !== `undefined`
+    }
       <span class="type-annotation">{value_type}</span>
     {/if}
   </span>

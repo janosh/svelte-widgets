@@ -94,7 +94,9 @@ Send one panel fullscreen; the other's flag stays `false`.
   </p>
   {#if events.length}
     <ul style="margin: 6pt 0 0; padding-left: 1.25em">
-      {#each events as event, idx (idx)}<li><code>{event}</code></li>{/each}
+      {#each events as event, idx (idx)}
+        <li><code>{event}</code></li>
+      {/each}
     </ul>
   {/if}
 </div>

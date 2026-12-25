@@ -117,7 +117,8 @@
         if (incoming.length) void receive(incoming)
       }} />
   </label>
-  {#if children}{@render children(files)}
+  {#if children}
+    {@render children(files)}
   {:else if files.length}
     <ul>
       {#each files as file, idx (idx)}
@@ -143,12 +144,14 @@
       <div>{file.name}: {msg[`rejected_${reason}`]}</div>
     {/each}
   </div>
-  {#if controller || error}<TaskStatus
+  {#if controller || error}
+    <TaskStatus
       state={error ? `error` : `running`}
       label={error || msg.processing}
       on_cancel={cancel}
       on_retry={() => receive(files)}
-      labels={msg} />{/if}
+      labels={msg} />
+  {/if}
 </div>
 
 <style>

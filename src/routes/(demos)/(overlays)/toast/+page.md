@@ -82,7 +82,9 @@ A repeat with the same `dedupe_key` (default: the message) updates the queued to
 </div>
 
 <ol>
-  {#each log as entry, idx (idx)}<li><code>{entry}</code></li>{/each}
+  {#each log as entry, idx (idx)}
+    <li><code>{entry}</code></li>
+  {/each}
 </ol>
 
 <Toast {store} position="top-center" />
