@@ -170,15 +170,23 @@ test.describe(`touch`, () => {
 test.describe(`without JavaScript`, () => {
   test.use({ javaScriptEnabled: false })
 
-  // the server can't measure a background, so CSS picks the text color
-  for (const [colorScheme, text] of [
-    [`light`, `oklch(1 0 0)`],
-    [`dark`, `oklch(0 0 0)`],
-  ] as const) {
-    test(`filled tags have readable text in ${colorScheme} mode`, async ({ page }) => {
-      await page.emulateMedia({ colorScheme })
-      await page.goto(`/extras`)
-      await expect(page.locator(`.tag.active`).first()).toHaveCSS(`color`, text)
-    })
-  }
+  // the server can't measure a background, so CSS picks black or white text
+  test(`active tags have readable text on any background`, async ({ page }) => {
+    await page.goto(`/extras`)
+    const tag = page.locator(`.tag.active`).first()
+    const text_on = (css: string) =>
+      tag.evaluate((node, style) => {
+        node.setAttribute(`style`, style)
+        const context = new OffscreenCanvas(1, 1).getContext(`2d`)
+        if (!context) throw new Error(`no 2d context`)
+        context.fillStyle = getComputedStyle(node).color
+        context.fillRect(0, 0, 1, 1)
+        return [...context.getImageData(0, 0, 1, 1).data]
+      }, css)
+    const [white, black] = [255, 0].map((value) => [value, value, value, 255])
+    expect(await text_on(``)).toEqual(white)
+    expect(await text_on(`--tag-color: red`)).toEqual(black) // 5.3:1, white would be 4:1
+    expect(await text_on(`--tag-active-bg: gold`)).toEqual(black)
+    expect(await text_on(`--tag-active-bg: rgb(0 0 0 / 0.9)`)).toEqual(white)
+  })
 })

@@ -134,18 +134,23 @@
     background: var(--tag-bg, transparent);
   }
   .tag.solid {
-    background: var(--tag-bg, var(--tag-fill));
+    --tag-painted: var(--tag-bg, var(--tag-fill));
   }
   .tag.active {
-    background: var(--tag-active-bg, var(--tag-fill));
+    --tag-painted: var(--tag-active-bg, var(--tag-fill));
   }
   .tag:is(.solid, .active) {
-    /* black or white by the fill's lightness until hydration measures the background */
+    background: var(--tag-painted);
+    /* until hydration measures the background: white below the luminance (y) where black and
+       white contrast equally, at 4.6:1, else black. The upper bounds are white's x, y and z. */
     color: var(
       --tag-text-color,
       var(
         --tag-contrast-color,
-        oklch(from var(--tag-fill) clamp(0, (0.65 - l) * 1000, 1) 0 0)
+        color(
+          from var(--tag-painted) xyz-d65 clamp(0, (0.179 - y) * 1e4, 0.9505)
+            clamp(0, (0.179 - y) * 1e4, 1) clamp(0, (0.179 - y) * 1e4, 1.0891) / 1
+        )
       )
     );
   }
