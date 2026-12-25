@@ -4,7 +4,8 @@
 
   // Visually hidden polite live region: screen readers announce `message` (or `children`, which
   // take precedence) as it changes. Keep it mounted while empty: a region inserted together
-  // with its first message is often missed. `aria-live="assertive"` or `aria-atomic` pass through.
+  // with its first message is often missed. `aria-live="assertive"` or `aria-atomic` pass
+  // through, and `aria-live={undefined}` leaves plain screen reader text.
   let {
     message,
     children,

@@ -70,9 +70,15 @@ for (const route of demo_routes()) {
   test(`${route} is accessible, has one main landmark and colors its code`, async ({
     page,
   }) => {
+    let loading = 0
+    page.on(`request`, () => loading++)
+    for (const done of [`requestfinished`, `requestfailed`] as const)
+      page.on(done as `requestfinished`, () => loading--)
     const response = await goto(page, route)
     expect(response?.ok(), `${route} responds`).toBe(true)
-    await page.waitForLoadState(`networkidle`) // audit lazily loaded content too
+    // audit lazily loaded content too, without networkidle's half second on pages with none
+    for (let quiet = 0; quiet < 3; quiet = loading > 0 ? 0 : quiet + 1)
+      await page.waitForTimeout(30)
     expect.soft(await page.evaluate(audit_a11y)).toEqual([])
     // the docs styles and heading selectors scope to it, so a second or missing one breaks both
     await expect.soft(page.locator(`main`)).toHaveCount(1)
