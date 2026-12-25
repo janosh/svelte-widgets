@@ -127,6 +127,15 @@
     }
   })
 
+  // tells the code below a mounted button how much of its corner the button covers
+  const reserve_corner = (node: HTMLElement) => {
+    const observer = new ResizeObserver(() =>
+      node.parentElement?.style.setProperty(`--copy-btn-width`, `${node.offsetWidth}px`),
+    )
+    observer.observe(node)
+    return () => observer.disconnect()
+  }
+
   const handle_action_state = (next_state: ActionState): void => {
     if (next_state !== `pending`) copy_state = next_state
   }
@@ -145,6 +154,7 @@
 {#if !(global || global_selector)}
   <ActionButton
     {...rest}
+    {@attach `data-copy-overlay` in rest && reserve_corner}
     {@attach !rest[`aria-label`] && fallback_name(name)}
     action={() => navigator.clipboard.writeText((copied_content = content))}
     state={copy_state}
@@ -167,6 +177,6 @@
   }
   /* long lines scroll clear of a button laid over the code's corner */
   :global(pre:has(> [data-copy-overlay]) > code) {
-    padding-inline-end: 30px;
+    padding-inline-end: calc(var(--copy-btn-width, 22px) + 6pt);
   }
 </style>

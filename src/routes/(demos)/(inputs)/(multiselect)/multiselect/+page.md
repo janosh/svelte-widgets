@@ -915,7 +915,7 @@ For small adjustments, pass these CSS variables to the component as props or set
   - `opacity: var(--sms-placeholder-opacity)`
 - `div.multiselect > ul.selected > li`
   - `background: var(--sms-selected-bg, light-dark(rgba(100, 120, 140, 0.15), rgba(120, 170, 255, 0.2)))`
-  - `padding: var(--sms-selected-li-padding, 0 2pt 0 5pt)`
+  - `padding: var(--sms-selected-li-padding, 0 0 0 5pt)`
   - `color: var(--sms-selected-text-color, var(--sms-text-color, light-dark(#222, #eee)))`
 - `div.multiselect button.remove`
   - `--sms-remove-btn-size` (default `24px`): Size of the clickable area around the remove-one and remove-all icons, which keep their size. Chips move apart to fit larger values, e.g. `44px` for the WCAG AAA target size.

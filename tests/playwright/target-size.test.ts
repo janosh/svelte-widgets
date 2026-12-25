@@ -41,9 +41,24 @@ for (const size of [24, 44]) {
       node.style.width = `330px`
       if (px !== 24) node.style.setProperty(`--sms-remove-btn-size`, `${px}px`)
     }, size)
-    await expect
-      .poll(() => undersized(buttons, size)) // chips animate to their new rows
-      .toEqual({ count: 5, missed: [] })
+    // glyphs of any size keep their target, clear of the search input
+    const input = field.locator(`ul.selected > input`)
+    for (const glyph_px of [null, 4]) {
+      if (glyph_px)
+        await page.addStyleTag({
+          content: `button.remove svg { width: ${glyph_px}px; height: ${glyph_px}px }`,
+        })
+      await expect
+        .poll(() => undersized(buttons, size)) // chips animate to their new rows
+        .toEqual({ count: 5, missed: [] })
+      const ends_hit = await input.evaluate((node) => {
+        const { left, right, top, height } = node.getBoundingClientRect()
+        return [left + 1, right - 1].map((x) =>
+          node.contains(document.elementFromPoint(x, top + height / 2)),
+        )
+      })
+      expect(ends_hit).toEqual([true, true])
+    }
   })
 }
 
@@ -100,6 +115,16 @@ test.describe(`touch`, () => {
     await page.setViewportSize({ width: 375, height: 700 })
     await goto(page, `/toast`)
     await expect(page.locator(`pre > [data-sms-copy]`).first()).toBeAttached()
+    // a labelled button, wider than the icon alone
+    await page.addStyleTag({ content: `pre > [data-sms-copy] { min-width: 120px }` })
+    await expect
+      .poll(() =>
+        page
+          .locator(`pre:has(> [data-sms-copy]) > code`)
+          .first()
+          .evaluate((code) => getComputedStyle(code).paddingInlineEnd),
+      )
+      .toBe(`128px`)
     const overlaps = await page
       .locator(`pre:has(> [data-sms-copy]) > code`)
       .evaluateAll((codes) =>
@@ -115,5 +140,35 @@ test.describe(`touch`, () => {
         }),
       )
     expect(Math.max(...overlaps)).toBeLessThanOrEqual(0)
+    // code taller than its pre scrolls inside it, so its horizontal scrollbar stays in view
+    await page.locator(`nav:has(+ .code-example) > button`).first().tap()
+    const [cut_off, scrolls] = await page
+      .locator(`.code-example pre.open > code`)
+      .first()
+      .evaluate((code) => {
+        const pre = code.parentElement as HTMLElement
+        pre.style.cssText += `max-height: 80px; transition: none`
+        const below =
+          code.getBoundingClientRect().bottom - pre.getBoundingClientRect().bottom
+        return [below, code.scrollHeight > code.clientHeight]
+      })
+    expect(cut_off).toBeLessThanOrEqual(0)
+    expect(scrolls).toBe(true)
   })
+})
+
+test.describe(`without JavaScript`, () => {
+  test.use({ javaScriptEnabled: false })
+
+  // the server can't measure a background, so CSS picks the text color
+  for (const [colorScheme, text] of [
+    [`light`, `oklch(1 0 0)`],
+    [`dark`, `oklch(0 0 0)`],
+  ] as const) {
+    test(`filled tags have readable text in ${colorScheme} mode`, async ({ page }) => {
+      await page.emulateMedia({ colorScheme })
+      await page.goto(`/extras`)
+      await expect(page.locator(`.tag.active`).first()).toHaveCSS(`color`, text)
+    })
+  }
 })

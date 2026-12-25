@@ -140,7 +140,14 @@
     background: var(--tag-active-bg, var(--tag-fill));
   }
   .tag:is(.solid, .active) {
-    color: var(--tag-text-color, var(--tag-contrast-color, inherit));
+    /* black or white by the fill's lightness until hydration measures the background */
+    color: var(
+      --tag-text-color,
+      var(
+        --tag-contrast-color,
+        oklch(from var(--tag-fill) clamp(0, (0.65 - l) * 1000, 1) 0 0)
+      )
+    );
   }
   .tag.disabled {
     opacity: var(--tag-disabled-opacity, 0.5);

@@ -1975,7 +1975,7 @@
       --sms-selected-bg,
       light-dark(rgba(100, 120, 140, 0.15), rgba(120, 170, 255, 0.2))
     );
-    padding: var(--sms-selected-li-padding, 0 2pt 0 5pt);
+    padding: var(--sms-selected-li-padding, 0 0 0 5pt);
     color: var(--sms-selected-text-color, var(--sms-text-color, light-dark(#222, #eee)));
   }
   /* summary text reads as the field's value, not a chip */
@@ -2015,19 +2015,16 @@
     min-height: 0; /* let aspect-ratio win over content sizing */
   }
   :is(div.multiselect button.remove) {
-    /* sizes above the default push neighbors apart rather than cover them */
-    --extra-gap: max(0px, (var(--sms-remove-btn-size, 24px) - 24px) / 2);
     position: relative;
-    margin-inline: calc(2pt + var(--extra-gap)) var(--extra-gap);
+    /* margins included as wide as its hit area, however small the glyph */
+    min-width: calc(var(--sms-remove-btn-size, 24px) - 4pt);
+    margin-inline: 2pt;
   }
   /* invisible hit area around the small glyph */
   :is(div.multiselect button.remove)::before {
     content: '';
     position: absolute;
     inset: min(0px, (100% - var(--sms-remove-btn-size, 24px)) / 2);
-  }
-  :is(div.multiselect button.remove-all) {
-    margin-inline-end: calc(2pt + var(--extra-gap));
   }
   :is(div.multiselect button.remove-all:not(.default-icon)) {
     border-radius: 3pt;

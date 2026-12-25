@@ -38,8 +38,9 @@ test(`CodeExample toggles class .open on <pre> on button click`, async () => {
 
   await click(toggle_button)
 
-  expect(getComputedStyle(doc_query(`pre.open`)).overflow).toBe(`auto`)
-  expect(doc_query(`pre.open > code`).textContent).toBe(src)
+  const code = doc_query(`pre.open > code`) // scrolls under a copy button pinned to the pre
+  expect(getComputedStyle(code).overflow).toBe(`auto`)
+  expect(code.textContent).toBe(src)
   expect(toggle_label()).toBe(`Close`)
   expect(toggle_button.getAttribute(`aria-expanded`)).toBe(`true`)
   expect(onclick).toHaveBeenCalledOnce()
