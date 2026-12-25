@@ -32,7 +32,7 @@ const mock_pane_rect = (pane: HTMLElement, left = 0, top = 0) =>
 
 // The untouched default cap: 450px, but never wider than the viewport less its margins and control tab.
 // happy-dom keeps the declaration verbatim, so these assert the string the component writes.
-const default_max_width = `min(450px, calc(100vw - 46px))`
+const default_max_width = `min(450px, calc(100vw - 48px))`
 
 describe(`DraggablePane`, () => {
   // raw snippets render once, so this captures the payload; the reactive half is
@@ -1164,7 +1164,8 @@ describe(`DraggablePane`, () => {
     expect(pane_source).toContain(
       `--pane-field-size: var(--pane-input-font-size, 0.85em);`,
     )
-    expect(pane_source).toMatch(/font: inherit;\s*font-size: var\(--pane-field-size\);/)
+    const field_rule = rule_body(`input:is(:not([type]), [type='text']`)
+    expect(field_rule).toMatch(/font: inherit;\s*font-size: var\(--pane-field-size\);/)
     expect(pane_source).toMatch(/:not\(\s*\.multiselect \*\s*\)/) // MultiSelect sizes its own input
     const row_rule = rule_body(`:where(label > input[type='text'], label > select`)
     expect(row_rule).toContain(`flex-grow: 1;`)

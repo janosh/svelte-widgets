@@ -2067,6 +2067,12 @@
     cursor: inherit; /* needed for disabled state */
     border-radius: 0; /* reset ul.selected > li */
   }
+  /* iOS Safari zooms the page when a focused field's font is below 16px */
+  @media (pointer: coarse) {
+    :where(div.multiselect > ul.selected > input) {
+      font-size: max(16px, 1em);
+    }
+  }
   :where(div.multiselect.input-display > ul.selected > input) {
     width: 100%;
     min-width: 0;

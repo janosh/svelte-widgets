@@ -188,7 +188,7 @@
       color: var(--jt-boolean, light-dark(#0000ff, #569cd6));
     }
     &.null {
-      color: var(--jt-null, light-dark(#6e6e6e, #858585));
+      color: var(--jt-null, light-dark(#666, #999));
     }
   }
   .json-value {
@@ -254,7 +254,7 @@
   }
   .type-annotation {
     font-size: 0.7em;
-    color: var(--jt-type-annotation, light-dark(#6e6e6e, #858585));
+    color: var(--jt-type-annotation, light-dark(#666, #999));
     margin-left: 4px;
   }
   .url-link {
@@ -272,6 +272,10 @@
     background: var(--jt-edit-bg, light-dark(#fff, #1a1a2e));
     outline: none;
     min-width: 4ch;
+    /* iOS Safari zooms the page when a focused field's font is below 16px */
+    @media (pointer: coarse) {
+      font-size: 16px;
+    }
   }
   .color-swatch {
     display: inline-block;

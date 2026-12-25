@@ -248,8 +248,7 @@
         </button>
       {/if}
     {:else if is_circular}
-      <span
-        style="color: var(--jt-preview, light-dark(#6e6e6e, #858585)); font-style: italic">
+      <span style="color: var(--jt-preview, light-dark(#666, #999)); font-style: italic">
         {ctx.msg.circular}
       </span>
     {:else}
@@ -293,7 +292,7 @@
             </span>
             <span class="colon">:</span>
             <span
-              style="color: var(--jt-preview, light-dark(#6e6e6e, #858585)); font-style: italic">
+              style="color: var(--jt-preview, light-dark(#666, #999)); font-style: italic">
               {format_preview(ghost.value, ctx.msg)}
             </span>
           </span>
@@ -357,12 +356,6 @@
         light-dark(rgba(244, 67, 54, 0.12), rgba(244, 67, 54, 0.18))
       );
       text-decoration: line-through;
-    }
-    &.diff-removed > .node-content {
-      opacity: 0.7;
-    }
-    &.ghost {
-      opacity: 0.5;
     }
     &.diff-changed > .node-content {
       background: var(
@@ -455,7 +448,7 @@
     margin-right: 4px;
   }
   .preview {
-    color: var(--jt-preview, light-dark(#6e6e6e, #858585));
+    color: var(--jt-preview, light-dark(#666, #999));
     font-style: italic;
     margin: 0 4px;
     &:hover {
@@ -470,14 +463,14 @@
   }
   .size-hint {
     font-size: 0.8em;
-    color: var(--jt-preview, light-dark(#6e6e6e, #858585));
+    color: var(--jt-preview, light-dark(#666, #999));
     margin-left: 4px;
   }
   .more-children {
     display: flex;
     gap: 8px;
     padding-left: 1em;
-    color: var(--jt-preview, light-dark(#6e6e6e, #858585));
+    color: var(--jt-preview, light-dark(#666, #999));
     font-style: italic;
     button:hover {
       text-decoration: underline;
@@ -501,7 +494,9 @@
       --row-height: 24px;
     }
     .node-content {
-      padding-block: 3px;
+      box-sizing: border-box;
+      min-height: var(--row-height);
+      padding-block: 2.25px; /* around the 19.5px line of the default font */
     }
     .collapse-toggle::before {
       inset: -6px;

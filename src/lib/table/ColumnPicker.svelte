@@ -361,6 +361,7 @@ overflow and stacking contexts, and the browser owns light dismiss and Escape --
     font: inherit;
     /* iOS Safari zooms the page when a focused field's font is below 16px */
     @media (pointer: coarse) {
+      min-height: 22px;
       font-size: 16px;
     }
     &:focus {
@@ -450,8 +451,8 @@ overflow and stacking contexts, and the browser owns light dismiss and Escape --
   }
   @media (pointer: coarse) {
     .toggle-label {
-      height: 24px;
-      line-height: 24px;
+      height: max(24px, 1.3em);
+      line-height: max(24px, 1.3em);
     }
   }
 </style>

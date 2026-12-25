@@ -891,7 +891,7 @@
     max-width: 200px;
   }
   .pinned-value {
-    color: var(--jt-preview, light-dark(#6e6e6e, #858585));
+    color: var(--jt-preview, light-dark(#666, #999));
     font-style: italic;
     white-space: nowrap;
     overflow: hidden;

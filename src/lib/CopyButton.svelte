@@ -100,6 +100,7 @@
           on_copy_error,
           ...rest,
           style,
+          'data-copy-overlay': ``,
         })
         const component = mount(Self, { target: pre, props })
         mounted_copy_buttons.push({ code, props, component })
@@ -165,7 +166,7 @@
     white-space: nowrap;
   }
   /* long lines scroll clear of a button laid over the code's corner */
-  :global(pre:has(> [data-sms-copy]) > code) {
+  :global(pre:has(> [data-copy-overlay]) > code) {
     padding-inline-end: 30px;
   }
 </style>

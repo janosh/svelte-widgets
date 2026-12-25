@@ -25,7 +25,7 @@ const undersized = (targets: Locator, size = 24) =>
         missed: missed.map((element) => element.outerHTML),
       }
     },
-    size / 2 - 2, // hit tests round to whole pixels
+    size / 2 - 1, // hit tests round to whole pixels
   )
 
 for (const size of [24, 44]) {
@@ -80,6 +80,7 @@ test.describe(`touch`, () => {
   // iOS Safari zooms the page when a focused field's font is below 16px
   for (const [route, selector, opener] of [
     [`/color-input`, `input:is([type='text'], [type='number'])`],
+    [`/persistent`, `ul.selected > input`],
     [`/table`, `:is(.search-input, .page-input, .page-size-select)`],
     [`/draggable-pane`, `.pane-open input:not([type])`, `.pane-toggle`],
   ]) {

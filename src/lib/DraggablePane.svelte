@@ -100,8 +100,9 @@
   // never overlaps content or its scrollbar
   const resize_gutter_px = 8
   const default_pane_width_px = 450
-  // the control tab protrudes 29px past the pane's right edge on touch, less with a mouse
-  const control_tab_px = 30
+  // room for the control tab right of the pane: 29px on touch, 23px with a mouse, where 100vw
+  // may also include a scrollbar
+  const control_tab_px = 32
   const fallback_position = { left: 50, top: 50 }
   let resized_max_width = $state<string | null>(null)
   let resize_start = { width: 0, height: 0 }
