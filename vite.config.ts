@@ -11,10 +11,10 @@ import source_links from './src/lib/source-links/vite-plugin.ts'
 import { check_cmd, check_glob, make_config } from './src/lib/vite-config.ts'
 import { asset_imports } from './src/lib/assets.ts'
 
-// vp check runs tsconfig.json's contentMappers only with this set, else it rejects the key.
-// Remove once https://github.com/oxc-project/oxc/pull/31011 ships in vite-plus.
-if (/[\\/]oxlint(?:\.js)?$/u.test(process.argv[1] ?? ``))
-  process.env.TSRS_LINT_RUN_EXTERNAL_CODE = `1`
+// Linting rejects tsconfig.json's contentMappers without this. It reaches only the commands of
+// `staged` below: elsewhere run `npm run check`, which sets it itself. Remove both once
+// https://github.com/oxc-project/oxc/pull/31011 ships in vite-plus.
+process.env.TSRS_LINT_RUN_EXTERNAL_CODE = `1`
 
 await generate_icons()
 

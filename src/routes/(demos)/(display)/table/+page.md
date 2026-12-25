@@ -4,7 +4,7 @@
 
 Bind `sort` (a list of `{ column, dir }` keys in priority order, empty for the data's order) and `hidden_columns` to persist them. A column with `visible: false` starts hidden but stays in the column picker, whose Reset hides it again; `disabled` locks a column's toggle, and `pin` sticks it to the `left` or `right` edge. Attributes for the toolbar go in `controls_props`. To translate the built-in text (toolbar, pagination, context menu, empty state and the nested column picker and filters), pass `labels`, a partial override of `DATA_TABLE_LABELS`.
 
-Number formatting, HTML rendering and cell colors are hooks: `format_number`, `render_html` (cells and labels render as escaped text unless you pass a sanitizer, such as `sanitize_html` from `svelte-widgets/sanitize`, which needs the optional peer dependency `dompurify`) and `column_color` (here shading the mass column), which reruns only when the column's extrema or color domain change, so it needs no caching. MatterViz's `HeatmapTable` wraps `DataTable` with d3 color scales in the same way.
+Number formatting, HTML rendering and cell colors are hooks: `format_number`, `render_html` (cells and labels render as escaped text unless you pass a sanitizer, such as `sanitize_html` from `svelte-widgets/sanitize`) and `column_color` (here shading the mass column), which reruns only when the column's extrema or color domain change, so it needs no caching. MatterViz's `HeatmapTable` wraps `DataTable` with d3 color scales in the same way.
 
 ```svelte example id="data-table"
 <script lang="ts">
@@ -304,11 +304,9 @@ The same interactions as above with your own markup: Shift/Cmd/Ctrl-drag adds ce
       <tr>
         {#each visible as col (col.id)}
           <th
-            aria-sort={sort.key === col.id
-              ? sort.dir === 1
-                ? `ascending`
-                : `descending`
-              : `none`}>
+            aria-sort={
+              sort.key === col.id ? (sort.dir === 1 ? `ascending` : `descending`) : `none`
+            }>
             <button type="button" class="sort" onclick={() => toggle_sort(col.id)}>
               {col.label}{sort.key === col.id ? (sort.dir === 1 ? ` ↑` : ` ↓`) : ``}
             </button>
@@ -342,7 +340,9 @@ The same interactions as above with your own markup: Shift/Cmd/Ctrl-drag adds ce
           {/each}
         </tr>
       {:else}
-        <tr><td colspan={visible.length}>No rows match the filters</td></tr>
+        <tr>
+          <td colspan={visible.length}>No rows match the filters</td>
+        </tr>
       {/each}
     </tbody>
   </table>

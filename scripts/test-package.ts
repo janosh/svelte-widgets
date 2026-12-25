@@ -162,7 +162,6 @@ for (const name of [
   `@types/node`,
   `@wooorm/starry-night`,
   `temml`,
-  `dompurify`, // svelte-widgets/sanitize imports it
 ]) {
   const {
     version,
@@ -196,6 +195,20 @@ run(process.execPath, [
 ])
 run(process.execPath, [`node_modules/tsrs/bin/tsrs`, `-p`, `tsconfig.json`])
 run(process.execPath, [`node_modules/vite/bin/vite.js`, `build`])
+
+// Vite bundles an import of a missing optional peer as a stub that throws once loaded. Only
+// Mermaid may be missing, being imported on demand: other imports belong in `dependencies`,
+// or in `packages` above if they are the peer of an opt-in feature.
+const stubbed = new Set<string>()
+const assets = resolve(consumer, `dist/assets`)
+for (const file of await readdir(assets)) {
+  const code = file.endsWith(`.js`) ? await readFile(resolve(assets, file), `utf8`) : ``
+  for (const [name] of code.matchAll(/(?<=Could not resolve ")[^"]+(?=" imported by)/gu))
+    stubbed.add(name)
+}
+const missing = [...stubbed].join(`, `)
+if (missing !== `mermaid`)
+  throw new Error(`Expected only mermaid missing, got: ${missing}`)
 
 // Root component imports must also bundle when the highlighting peer is absent (unlike
 // entries such as highlight/theme.css that need it).

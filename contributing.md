@@ -41,7 +41,7 @@ Demo pages live in [`src/routes/(demos)`](https://github.com/janosh/svelte-widge
 The [CI workflow](https://github.com/janosh/svelte-widgets/actions/workflows/ci.yml) ([workflow code](https://github.com/janosh/svelte-widgets/blob/main/.github/workflows/ci.yml)) runs these jobs:
 
 - tests: `unit` (vitest with coverage plus the package smoke test) and `e2e` (Playwright in two `e2e-shards` jobs, gated by one `e2e` check)
-- linting and type checks: `check` runs `vp check` plus `svelte-check`
+- linting and type checks: `check` runs `npm run check` plus `svelte-check`
 - links: `link-check` runs lychee over every markdown, Svelte and TS file
 - docs: `build` prerenders pages, validates local links and builds the Pagefind index; `deploy` publishes to GitHub Pages only on `main`
 - release: `main-build` uploads each `main` build to the `main-build` prerelease; `publish` pushes a published GitHub release to npm once `check`, `unit` and `e2e` pass

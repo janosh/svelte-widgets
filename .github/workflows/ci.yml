@@ -29,7 +29,7 @@ jobs:
       - run: npm install
 
       - name: Lint, format, and type check
-        run: npx vp check
+        run: npm run check
 
       - name: Svelte type check
         run: npx svelte-check --fail-on-warnings
