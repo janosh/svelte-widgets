@@ -214,12 +214,22 @@ test.describe(`without JavaScript`, () => {
       text_on(`--tag-active-bg: color(xyz-d65 0.17 ${lum} 0.19)`)
     expect(await near_switch(0.17899)).toEqual(white)
     expect(await near_switch(0.179)).toEqual(black)
-    // a mostly transparent fill shows the backdrop, which the inherited color suits
-    await tag.evaluate((node) =>
-      node.parentElement?.style.setProperty(`color`, `rgb(200 220 240)`),
-    )
-    expect(await text_on(`--tag-active-bg: rgb(255 255 255 / 0.1)`)).toEqual([
-      200, 220, 240, 255,
-    ])
+    // translucent fills keep the inherited color where the backdrop could need it
+    for (const [ink, fill, text] of [
+      [white, `rgb(255 255 255 / 0.1)`, white],
+      [white, `rgb(118 118 118 / 0.6)`, white],
+      [white, `rgb(255 255 255 / 0.6)`, black],
+      [black, `rgb(0 0 0 / 0.51)`, black],
+      [black, `rgb(110 110 110 / 0.6)`, black],
+      [black, `rgb(0 0 0 / 0.6)`, white],
+    ] as const) {
+      await tag.evaluate(
+        (node, color) => {
+          if (node.parentElement) node.parentElement.style.color = color
+        },
+        `rgb(${ink.slice(0, 3).join(` `)})`,
+      )
+      expect(await text_on(`--tag-active-bg: ${fill}`), fill).toEqual(text)
+    }
   })
 })
