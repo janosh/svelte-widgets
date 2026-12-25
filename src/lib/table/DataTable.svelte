@@ -1939,7 +1939,7 @@ to the delegated tooltip (otherwise plain text, no extra node) -->
                       view.col.render_as === `both`
                         ? `currentColor`
                         : (color.bg ??
-                          `var(--accent-color, light-dark(#4a7abf, cornflowerblue))`)
+                          `var(--accent-color, light-dark(#3f6db3, cornflowerblue))`)
                     }></span>
                 {/if}
               {/if}
@@ -2183,7 +2183,7 @@ to the delegated tooltip (otherwise plain text, no extra node) -->
     --table-density-padding: 5pt 8pt;
   }
   .table-container {
-    --table-accent: var(--accent-color, light-dark(#4a7abf, cornflowerblue));
+    --table-accent: var(--accent-color, light-dark(#3f6db3, cornflowerblue));
     --column-filter-active-color: var(--table-accent);
     --column-filter-panel-bg: var(--table-header-bg, var(--page-bg, Canvas));
     font-size: var(--table-font-size, 0.9em);
@@ -2609,7 +2609,7 @@ to the delegated tooltip (otherwise plain text, no extra node) -->
     padding: 4px 8px;
     font-size: 0.8em;
     text-align: right;
-    opacity: 0.6;
+    opacity: 0.7;
   }
   .pagination {
     display: flex;
@@ -2663,6 +2663,14 @@ to the delegated tooltip (otherwise plain text, no extra node) -->
   }
   .page-size-select {
     font-size: 0.9em;
+  }
+  /* iOS Safari zooms the page when a focused field's font is below 16px */
+  @media (pointer: coarse) {
+    .search-input,
+    .page-input,
+    .page-size-select {
+      font-size: 16px;
+    }
   }
   .row-count {
     color: var(--text-color-muted);

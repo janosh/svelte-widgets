@@ -500,9 +500,7 @@
   .layout-toggle {
     display: inline-flex;
     gap: 1px;
-    /* Quiet icon toggle; size the button because .icon-btn sets --icon-size itself. */
     .icon-btn {
-      --icon-btn-size: 18px;
       --icon-size: 12px;
       opacity: 0.6;
       &:hover {

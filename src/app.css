@@ -4,7 +4,7 @@
 @import './lib/markdown.css';
 
 :root {
-  --accent-color: light-dark(#4a7abf, cornflowerblue);
+  --accent-color: light-dark(#3f6db3, cornflowerblue);
   --accent-hover-color: orange;
   --main-max-width: 50em;
   --nav-link-active-color: var(--accent-color);

@@ -164,4 +164,8 @@
     padding: 0.25em;
     white-space: nowrap;
   }
+  /* long lines scroll clear of a button laid over the code's corner */
+  :global(pre:has(> [data-sms-copy]) > code) {
+    padding-inline-end: 30px;
+  }
 </style>

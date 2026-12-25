@@ -182,13 +182,13 @@
       color: var(--jt-string, light-dark(#a31515, #ce9178));
     }
     &.number {
-      color: var(--jt-number, light-dark(#098658, #b5cea8));
+      color: var(--jt-number, light-dark(#087f53, #b5cea8));
     }
     &.boolean {
       color: var(--jt-boolean, light-dark(#0000ff, #569cd6));
     }
     &.null {
-      color: var(--jt-null, #808080);
+      color: var(--jt-null, light-dark(#6e6e6e, #858585));
     }
   }
   .json-value {
@@ -254,9 +254,8 @@
   }
   .type-annotation {
     font-size: 0.7em;
-    color: var(--jt-type-annotation, light-dark(#808080, #6a6a6a));
+    color: var(--jt-type-annotation, light-dark(#6e6e6e, #858585));
     margin-left: 4px;
-    opacity: 0.7;
   }
   .url-link {
     color: var(--jt-url, light-dark(#0066cc, #4fc3f7));

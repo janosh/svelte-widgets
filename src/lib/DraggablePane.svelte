@@ -100,6 +100,8 @@
   // never overlaps content or its scrollbar
   const resize_gutter_px = 8
   const default_pane_width_px = 450
+  // the control tab protrudes 29px past the pane's right edge on touch, less with a mouse
+  const control_tab_px = 30
   const fallback_position = { left: 50, top: 50 }
   let resized_max_width = $state<string | null>(null)
   let resize_start = { width: 0, height: 0 }
@@ -121,12 +123,12 @@
       pane.style.setProperty(`--pane-resized-height`, `${height}px`)
   }
   // Explicit caps survive manual resize; otherwise the attachment's viewport bound takes over.
-  // Clamp the initial width too, since right-aligned panes can overflow the viewport's left edge.
+  // The initial width leaves the control tab room on screen.
   const viewport_max_width = `calc(100vw - ${2 * viewport_margin_px}px)`
   const pane_max_width = $derived(
     max_width ??
       resized_max_width ??
-      `min(${default_pane_width_px}px, ${viewport_max_width})`,
+      `min(${default_pane_width_px}px, calc(100vw - ${2 * viewport_margin_px + control_tab_px}px))`,
   )
 
   const pane_state = $derived({ open, has_been_dragged, dragging })
@@ -161,29 +163,38 @@
   const clamp_to_viewport = (value: number, upper: number) =>
     Math.max(viewport_margin_px, Math.min(value, upper))
 
-  // Undragged: under the toggle; fixed panes also stay in the viewport
+  // Undragged: under the toggle, moved sideways to keep the pane and its control tab on screen.
+  // Fixed panes stay in the viewport vertically too.
   const anchor_position = (
     toggle_node: HTMLButtonElement,
     pane_node: HTMLDivElement,
   ): { left: number; top: number } => {
     const toggle_rect = toggle_node.getBoundingClientRect()
-    const pane_width = pane_node.getBoundingClientRect().width || default_pane_width_px
+    const pane_rect = pane_node.getBoundingClientRect()
+    const pane_width = pane_rect.width || default_pane_width_px
+    const tab_width = visual_rect(pane_node).right - pane_rect.right
+    // not innerWidth, which phones widen to fit a pane that overflows the page
+    const viewport_width = document.documentElement.clientWidth
     const [offset_x, offset_y] = [offset.x ?? 5, offset.y ?? 5]
     // the anchor in viewport coordinates; each strategy below restates it in its own space
-    const left =
+    const aligned_left =
       (align === `start` ? toggle_rect.left : toggle_rect.right - pane_width) + offset_x
+    // a toggle scrolled out of view takes its pane along instead of pinning it to an edge
+    const toggle_in_view_x = toggle_rect.right > 0 && toggle_rect.left < viewport_width
+    const left = toggle_in_view_x
+      ? clamp_to_viewport(
+          aligned_left,
+          viewport_width - pane_width - tab_width - viewport_margin_px,
+        )
+      : aligned_left
     const top = toggle_rect.bottom + offset_y
 
     if (position === `fixed`) {
-      // a toggle scrolled out of view takes its pane along instead of pinning it to an edge
-      const toggle_in_view =
+      const toggle_in_view_y =
         toggle_rect.bottom > 0 && toggle_rect.top < globalThis.innerHeight
       return {
-        left: clamp_to_viewport(
-          left,
-          globalThis.innerWidth - pane_width - viewport_margin_px,
-        ),
-        top: toggle_in_view
+        left,
+        top: toggle_in_view_y
           ? clamp_to_viewport(
               top,
               globalThis.innerHeight - min_reachable_height_px - viewport_margin_px,
@@ -714,6 +725,14 @@ several panes can be renamed via pane_props -->
           background-color: color-mix(in srgb, currentColor 15%, transparent);
         }
       }
+      /* touch: the glyphs keep their size inside 24px targets */
+      @media (pointer: coarse) {
+        > * {
+          width: 24px;
+          height: 24px;
+          padding: 5px;
+        }
+      }
       /* .drag-handle's own cursor is inline, set by `draggable` */
       button {
         cursor: pointer;
@@ -792,6 +811,10 @@ several panes can be renamed via pane_props -->
     :where(.draggable-pane) {
       /* the field size NumberRangeInput and the export fields read: standalone they keep 1em */
       --pane-field-size: var(--pane-input-font-size, 0.85em);
+      /* iOS Safari zooms the page when a focused field's font is below 16px */
+      @media (pointer: coarse) {
+        --pane-field-size: max(16px, var(--pane-input-font-size, 0.85em));
+      }
       /* fields in the pane's font, all one size; line-height normal, not the pane's 1.5: a
          box no taller than its text. MultiSelect sizes its own search input. */
       :where(

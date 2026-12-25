@@ -761,7 +761,7 @@
     align-items: center;
     justify-content: center;
     border-radius: 3px;
-    opacity: 0.6;
+    opacity: 0.7;
     transition:
       opacity 0.15s,
       background 0.15s;
@@ -875,10 +875,8 @@
   }
   .pinned-clear-btn {
     font-size: 10px;
-    opacity: 0.6;
     padding: 1px 4px;
     &:hover {
-      opacity: 1;
       text-decoration: underline;
     }
   }
@@ -893,7 +891,7 @@
     max-width: 200px;
   }
   .pinned-value {
-    color: var(--jt-preview, #808080);
+    color: var(--jt-preview, light-dark(#6e6e6e, #858585));
     font-style: italic;
     white-space: nowrap;
     overflow: hidden;

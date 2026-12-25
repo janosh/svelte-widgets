@@ -1468,6 +1468,10 @@
       min-width: 5rem;
       width: 9rem;
       font: inherit;
+      /* iOS Safari zooms the page when a focused field's font is below 16px */
+      @media (pointer: coarse) {
+        font-size: 16px;
+      }
     }
     label {
       display: inline-flex;

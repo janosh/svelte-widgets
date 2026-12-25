@@ -2595,7 +2595,7 @@ describe(`DataTable`, () => {
           new Set([
             render_as === `both`
               ? `currentcolor`
-              : `var(--accent-color, light-dark(#4a7abf, cornflowerblue))`,
+              : `var(--accent-color, light-dark(#3f6db3, cornflowerblue))`,
           ]),
         )
         expect(

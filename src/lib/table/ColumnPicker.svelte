@@ -359,6 +359,10 @@ overflow and stacking contexts, and the browser owns light dismiss and Escape --
     background: inherit;
     color: inherit;
     font: inherit;
+    /* iOS Safari zooms the page when a focused field's font is below 16px */
+    @media (pointer: coarse) {
+      font-size: 16px;
+    }
     &:focus {
       border-color: var(--active-color, #6ea8ff);
     }
@@ -442,6 +446,12 @@ overflow and stacking contexts, and the browser owns light dismiss and Escape --
       input {
         cursor: not-allowed;
       }
+    }
+  }
+  @media (pointer: coarse) {
+    .toggle-label {
+      height: 24px;
+      line-height: 24px;
     }
   }
 </style>

@@ -262,6 +262,12 @@
   input[type='text'] {
     padding-inline: 0.35em;
   }
+  /* iOS Safari zooms the page when a focused field's font is below 16px */
+  @media (pointer: coarse) {
+    input:is([type='text'], [type='number']) {
+      font-size: max(16px, 1em);
+    }
+  }
   .opacity {
     font-size: 0.85em;
     input {

@@ -135,7 +135,8 @@
   }
   pre code {
     background-color: transparent;
-    display: inline-block;
+    display: block;
+    overflow-x: auto; /* under the copy button, which a scrolling pre would carry along */
   }
   pre {
     position: relative;

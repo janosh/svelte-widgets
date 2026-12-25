@@ -30,9 +30,9 @@ import TestPaneExternalToggles from './TestPaneExternalToggles.svelte'
 const mock_pane_rect = (pane: HTMLElement, left = 0, top = 0) =>
   mock_rect(pane, { left, top, width: 450, height: 300 })
 
-// The untouched default cap: 450px, but never wider than the viewport less its margins.
+// The untouched default cap: 450px, but never wider than the viewport less its margins and control tab.
 // happy-dom keeps the declaration verbatim, so these assert the string the component writes.
-const default_max_width = `min(450px, calc(100vw - 16px))`
+const default_max_width = `min(450px, calc(100vw - 46px))`
 
 describe(`DraggablePane`, () => {
   // raw snippets render once, so this captures the payload; the reactive half is
@@ -63,8 +63,10 @@ describe(`DraggablePane`, () => {
     return (await vi.waitFor(() => doc_query(`.tooltip-content`))).textContent
   }
 
-  const mock_viewport = (inner_width = 1000, inner_height = 500) =>
+  const mock_viewport = (inner_width = 1000, inner_height = 500) => {
     stub_props(globalThis, { innerWidth: inner_width, innerHeight: inner_height })
+    stub_props(document.documentElement, { clientWidth: inner_width })
+  }
 
   // for the tests that need no geometry mocked before the pane opens
   const open_pane = async (props: PaneProps = {}, target = document.body) => {
@@ -799,12 +801,9 @@ describe(`DraggablePane`, () => {
     expect(on_close).not.toHaveBeenCalled()
   })
 
-  test.each([
-    [`absolute`, `175px`],
-    [`fixed`, `142px`],
-  ] as const)(
+  test.each([`absolute`, `fixed`] as const)(
     `%s panes follow viewport, content and toggle size changes until dragged`,
-    async (position, viewport_left) => {
+    async (position) => {
       vi.useFakeTimers()
       const { created } = stub_resize_observer()
       mock_viewport()
@@ -824,12 +823,12 @@ describe(`DraggablePane`, () => {
         [toggle, { box: `border-box` }],
       ])
 
-      stub_props(globalThis, { innerWidth: 600 })
+      mock_viewport(610)
       globalThis.dispatchEvent(new Event(`resize`))
       vi.advanceTimersByTime(60)
       await tick()
-      expect(pane.style.left).toBe(viewport_left) // Only fixed panes clamp to 600 - 450 - 8.
-      stub_props(globalThis, { innerWidth: 1000 })
+      expect(pane.style.left).toBe(`152px`) // 610 - 450 - 8
+      mock_viewport()
 
       // A delayed stylesheet or async content can change width without a window event.
       mock_rect(pane, { left: 0, top: 0, width: 300, height: 300 })
@@ -845,7 +844,7 @@ describe(`DraggablePane`, () => {
       await tick()
       expect(disconnect).toHaveBeenCalledOnce()
       created[0].fire() // A queued notification must not undo a user's drag.
-      stub_props(globalThis, { innerWidth: 900 })
+      mock_viewport(900)
       globalThis.dispatchEvent(new Event(`resize`))
       vi.advanceTimersByTime(60)
       await tick()
@@ -1165,8 +1164,7 @@ describe(`DraggablePane`, () => {
     expect(pane_source).toContain(
       `--pane-field-size: var(--pane-input-font-size, 0.85em);`,
     )
-    const font_rule = rule_body(`--pane-field-size: var(`)
-    expect(font_rule).toMatch(/font: inherit;\s*font-size: var\(--pane-field-size\);/)
+    expect(pane_source).toMatch(/font: inherit;\s*font-size: var\(--pane-field-size\);/)
     expect(pane_source).toMatch(/:not\(\s*\.multiselect \*\s*\)/) // MultiSelect sizes its own input
     const row_rule = rule_body(`:where(label > input[type='text'], label > select`)
     expect(row_rule).toContain(`flex-grow: 1;`)

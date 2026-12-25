@@ -79,7 +79,7 @@
   .prev-next a {
     color: var(
       --prev-next-color,
-      var(--accent-color, light-dark(#4a7abf, cornflowerblue))
+      var(--accent-color, light-dark(#3f6db3, cornflowerblue))
     );
     background: var(--prev-next-link-bg);
     padding: var(--prev-next-link-padding);

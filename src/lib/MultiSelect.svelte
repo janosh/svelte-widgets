@@ -18,6 +18,7 @@
   import { track_open } from './internal/open-state.svelte.ts'
   import { tick, untrack } from 'svelte'
   import { flip } from 'svelte/animate'
+  import { prefersReducedMotion } from 'svelte/motion'
   import {
     click_outside,
     float,
@@ -1519,7 +1520,9 @@
             li_selected_props.class,
             { highlighted: highlighted_idx === idx, active: drag_idx === idx },
           ]}
-          animate:flip={selected_flip_params}
+          animate:flip={
+            prefersReducedMotion.current ? { duration: 0 } : selected_flip_params
+          }
           draggable={selected_options_draggable && !disabled && selected.length > 1}
           ondragstart={on_chip_drag_start(idx)}
           ondragover={(event) => {
@@ -1962,6 +1965,9 @@
     border-radius: 3pt;
     display: flex;
     margin: 1.25pt 2pt;
+    /* margins included, wrapped rows are one remove target apart */
+    min-height: calc(var(--sms-remove-btn-size, 24px) - 2.5pt);
+    box-sizing: border-box;
     line-height: normal;
     transition: 0.3s;
     white-space: nowrap;
@@ -2007,10 +2013,21 @@
   }
   :is(div.multiselect button.default-icon) {
     min-height: 0; /* let aspect-ratio win over content sizing */
-    overflow: hidden;
+  }
+  :is(div.multiselect button.remove) {
+    /* sizes above the default push neighbors apart rather than cover them */
+    --extra-gap: max(0px, (var(--sms-remove-btn-size, 24px) - 24px) / 2);
+    position: relative;
+    margin-inline: calc(2pt + var(--extra-gap)) var(--extra-gap);
+  }
+  /* invisible hit area around the small glyph */
+  :is(div.multiselect button.remove)::before {
+    content: '';
+    position: absolute;
+    inset: min(0px, (100% - var(--sms-remove-btn-size, 24px)) / 2);
   }
   :is(div.multiselect button.remove-all) {
-    margin: 0 2pt;
+    margin-inline-end: calc(2pt + var(--extra-gap));
   }
   :is(div.multiselect button.remove-all:not(.default-icon)) {
     border-radius: 3pt;
@@ -2298,5 +2315,13 @@
     align-items: center;
     padding: 8pt;
     cursor: default;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    :where(div.multiselect > ul.selected > li),
+    :is(div.multiselect button),
+    :where(ul.options),
+    :is(ul.options > li.group-header) :global(svg) {
+      transition: none;
+    }
   }
 </style>

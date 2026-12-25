@@ -337,6 +337,11 @@
       text-align: left;
       cursor: pointer;
     }
+    @media (pointer: coarse) {
+      button {
+        min-height: 24px;
+      }
+    }
     button:hover:not(:disabled),
     button:focus-visible {
       background: var(

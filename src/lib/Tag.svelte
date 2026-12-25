@@ -112,7 +112,7 @@
   .tag {
     --tag-fill: var(
       --tag-color,
-      var(--accent-color, light-dark(#4a7abf, cornflowerblue))
+      var(--accent-color, light-dark(#3f6db3, cornflowerblue))
     );
     display: inline-flex;
     align-items: center;
