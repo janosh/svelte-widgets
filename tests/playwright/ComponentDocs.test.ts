@@ -26,7 +26,7 @@ test(`ColorInput fields size to their text and write through to the bound color`
   const transparent = page.locator(`#color-input-alpha`)
   const alpha_hex = transparent.getByRole(`textbox`, { name: `Hex color` })
   const opacity = transparent.getByRole(`spinbutton`, { name: `Opacity`, exact: true })
-  await expect(opacity).toHaveValue(`50`)
+  await expect(opacity).toHaveValue(`38`)
   const opacity_width = await width_of(opacity)
   const opacity_font_size = await opacity.evaluate((input) =>
     Number(getComputedStyle(input).fontSize.replace(`px`, ``)),

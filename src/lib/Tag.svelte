@@ -112,7 +112,7 @@
   .tag {
     --tag-fill: var(
       --tag-color,
-      var(--accent-color, light-dark(#4a7abf, cornflowerblue))
+      var(--accent-color, light-dark(#3f6db3, cornflowerblue))
     );
     display: inline-flex;
     align-items: center;
@@ -134,13 +134,48 @@
     background: var(--tag-bg, transparent);
   }
   .tag.solid {
-    background: var(--tag-bg, var(--tag-fill));
+    --tag-painted: var(--tag-bg, var(--tag-fill));
   }
   .tag.active {
-    background: var(--tag-active-bg, var(--tag-fill));
+    --tag-painted: var(--tag-active-bg, var(--tag-fill));
   }
   .tag:is(.solid, .active) {
-    color: var(--tag-text-color, var(--tag-contrast-color, inherit));
+    background: var(--tag-painted);
+    /* until hydration measures the background: white below the luminance (y) where black and
+       white contrast equally, at 4.6:1, else black. The upper bounds are white's x, y and z.
+       A translucent fill gets white only if it needs it even over a white page, black only if
+       over a black one (0.4575 is 0.179 as a gray level), else the inherited color, which suits
+       the page: black or white turns transparent, leaving the trace of currentColor. */
+    color: var(
+      --tag-text-color,
+      var(
+        --tag-contrast-color,
+        rgb(
+          from
+            color-mix(
+              in srgb,
+              currentColor 0.01%,
+              color(
+                from var(--tag-painted) xyz-d65 clamp(0, (0.179 - y) * 1e9, 0.9505)
+                  clamp(0, (0.179 - y) * 1e9, 1) clamp(0, (0.179 - y) * 1e9, 1.0891) /
+                  clamp(
+                    0,
+                    (
+                        max(
+                            alpha * (1 - pow(max(y, 0), 0.4545)) - 0.5425,
+                            alpha * pow(max(y, 0), 0.4545) - 0.4575
+                          ) +
+                          1e-6
+                      ) *
+                      1e9,
+                    1
+                  )
+              )
+            )
+            r g b / 1
+        )
+      )
+    );
   }
   .tag.disabled {
     opacity: var(--tag-disabled-opacity, 0.5);

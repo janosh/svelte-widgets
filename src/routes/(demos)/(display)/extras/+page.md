@@ -89,7 +89,7 @@ Cycles light → system → dark → light, writes the choice to `localStorage.t
   {@attach read_scheme}
   data-testid="theme-core-panel"
   style:color-scheme={scheme}
-  style="--swatch: light-dark(#d33, #3d3); padding: 1ex; background: light-dark(#eee, #222)">
+  style="--swatch: light-dark(#d33, #3d3); padding: 1ex; background: light-dark(#eee, #222); color: CanvasText">
   dark: {dark}, <code>--swatch</code> resolves to
   <code style:color={swatch}>{swatch}</code>, <code>Canvas</code> to <code>{canvas}</code>
 </p>

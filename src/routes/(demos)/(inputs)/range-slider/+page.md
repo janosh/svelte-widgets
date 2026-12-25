@@ -249,7 +249,7 @@ Style with `--range-slider-color`, `--range-slider-track`, `--range-slider-thumb
   .commit-count {
     margin: 0.75rem 0 0;
     font-size: 0.75rem;
-    opacity: 0.6;
+    opacity: 0.75;
     font-variant-numeric: tabular-nums;
   }
   .note {

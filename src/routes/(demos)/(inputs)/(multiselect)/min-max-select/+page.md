@@ -174,7 +174,7 @@ In `mode="single"`, `value` is one option (string, number or object) or `null`.
 
 <MultiSelect aria-label="Color" {options} bind:value={selected_color} mode="single" />
 
-<p style="color: {selected_color?.value}">
+<p style="padding-left: 6pt; border-left: 1em solid {selected_color?.value}">
   Selected: <strong>{selected_color?.label ?? `none`}</strong>
 </p>
 ```

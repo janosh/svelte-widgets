@@ -39,6 +39,9 @@
     font:
       0.85rem/1.6 ui-monospace,
       monospace;
+    @media (pointer: coarse) {
+      font-size: 16px; /* iOS Safari zooms to smaller focused fields */
+    }
     background: light-dark(#f6f8fa, #151b24);
     border-bottom: 1px solid light-dark(#b7c1d1, #526078);
     &:focus-within {

@@ -4,7 +4,7 @@
 @import './lib/markdown.css';
 
 :root {
-  --accent-color: light-dark(#4a7abf, cornflowerblue);
+  --accent-color: light-dark(#3f6db3, cornflowerblue);
   --accent-hover-color: orange;
   --main-max-width: 50em;
   --nav-link-active-color: var(--accent-color);
@@ -138,6 +138,15 @@ button {
   cursor: pointer;
   &:hover {
     background: light-dark(#eee, rgba(255, 255, 255, 0.15));
+  }
+}
+/* the demos' bare fields: finger-sized, and iOS Safari zooms to a focused font below 16px */
+@media (pointer: coarse) {
+  :is(button, select, textarea, input:not([type='checkbox'], [type='radio'])) {
+    min-height: 24px;
+  }
+  :is(select, textarea, input) {
+    font-size: max(16px, 1em);
   }
 }
 code {

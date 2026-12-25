@@ -119,7 +119,7 @@ Sections share a row where they fit. CSS custom properties, set on any ancestor:
 - `--export-panel-column-gap` (default `14pt`): gap between sections sharing a row
 - `--export-panel-gap` (default `8pt 14pt`): row and column gap between the formats in a section
 - `--export-panel-rule` (default `1px solid var(--border-color, color-mix(in srgb, currentColor 18%, transparent))`): the rule
-- `--export-panel-icon-color` (default `--accent-color`, or `light-dark(#4a7abf, cornflowerblue)`, toned down towards the text color): download and copy icons
+- `--export-panel-icon-color` (default `--accent-color`, or `light-dark(#3f6db3, cornflowerblue)`, toned down towards the text color): download and copy icons
 
 ```svelte example id="export-panel-styled"
 <script lang="ts">

@@ -1,8 +1,14 @@
 // Dependency-free accessibility audit of rendered DOM: unnamed controls, headings and images,
 // focusable content inside aria-hidden, broken ARIA id references, duplicate ids, nested
-// interactive controls and positive tabindex. Not covered: color contrast, ARIA role validity,
-// names from CSS generated content. One self-contained function (no imports or module-level
-// helpers, and no coverage instrumentation), so Playwright can serialize it into the page:
+// interactive controls and positive tabindex. Three more rules measure layout and paint, so
+// they need a real browser and only run when named in `rules`: `target-size` (WCAG 2.5.8: 24px,
+// or as much room around it, hit areas of pseudo-elements and labels included), `field-font`
+// (iOS Safari zooms the page when a focused field's font is below 16px) and `contrast` (WCAG AA,
+// for HTML text on plain backgrounds). Audit the first two on a touch page. Not covered: ARIA
+// role validity, names from CSS generated content, contrast of SVG text, of filtered content
+// and over images or overlapped siblings. One self-contained function (no imports or
+// module-level helpers, and no coverage instrumentation), so Playwright can serialize it into
+// the page:
 //   expect(await page.evaluate(audit_a11y)).toEqual([])
 //   expect(await page.locator(`main`).evaluate(audit_a11y)).toEqual([])
 //   expect(audit_a11y(container, { rules: [`name`] })).toEqual([])
@@ -17,6 +23,9 @@ export type A11yRule =
   | `nested-interactive`
   | `tabindex`
   | `document`
+  | `target-size`
+  | `field-font`
+  | `contrast`
 
 export interface A11yIssue {
   rule: A11yRule
@@ -29,7 +38,7 @@ export interface A11yIssue {
 export interface A11yAuditOptions {
   // elements to skip along with their subtrees, e.g. third-party embeds
   ignore?: string
-  // run only these rules
+  // run only these rules (default: all but target-size, field-font and contrast)
   rules?: A11yRule[]
 }
 
@@ -51,7 +60,7 @@ export const audit_a11y = (
     )
   const words = (list: string) => new Set(list.split(` `))
   const known_rules = words(
-    `name img-alt hidden-focus idref duplicate-id nested-interactive tabindex document`,
+    `name img-alt hidden-focus idref duplicate-id nested-interactive tabindex document target-size field-font contrast`,
   )
   const unknown = rules?.filter((rule) => !known_rules.has(rule)) ?? []
   if (unknown.length > 0)
@@ -128,6 +137,95 @@ export const audit_a11y = (
   )
   const FIELD_ROLES = words(`combobox listbox searchbox slider spinbutton textbox`)
   const HEADING = /^h[1-6]$/u
+
+  // The control a click on `node` activates, itself or through a label
+  const clicked_control = (node: Element | null): Element | null => {
+    if (!node || is_control(node, role_of(node))) return node
+    const labelled = node instanceof HTMLLabelElement ? node.control : null
+    return labelled ?? clicked_control(node.parentElement)
+  }
+  // WCAG 2.5.8 (AA): a target smaller than 24px needs room, so that the 24px circle around its
+  // center reaches no other target. The other control a click in that circle would hit, if any.
+  const crowding_control = (element: Element): Element | undefined => {
+    const box = element.getBoundingClientRect()
+    if (Math.min(box.width, box.height) >= 24) return undefined
+    element.scrollIntoView({ block: `center`, inline: `center`, behavior: `instant` })
+    const { x, y, width, height } = element.getBoundingClientRect()
+    const [center_x, center_y, reach] = [x + width / 2, y + height / 2, 11]
+    for (const [dx, dy] of [
+      [reach, 0],
+      [-reach, 0],
+      [0, reach],
+      [0, -reach],
+    ]) {
+      const hit = clicked_control(document.elementFromPoint(center_x + dx, center_y + dy))
+      if (hit && !hit.contains(element) && !element.contains(hit)) return hit
+    }
+    return undefined
+  }
+
+  // sRGB channels (0-255) and alpha of any CSS color, as painted
+  type Rgba = [number, number, number, number]
+  const canvas = rules?.includes(`contrast`)
+    ? new OffscreenCanvas(1, 1).getContext(`2d`, { willReadFrequently: true })
+    : null
+  const rgba_cache = new Map<string, Rgba>()
+  const rgba_of = (color: string): Rgba => {
+    const cached = rgba_cache.get(color)
+    if (cached || !canvas) return cached ?? [0, 0, 0, 0]
+    canvas.clearRect(0, 0, 1, 1)
+    canvas.fillStyle = color
+    canvas.fillRect(0, 0, 1, 1)
+    const [red, green, blue, alpha] = canvas.getImageData(0, 0, 1, 1).data
+    const rgba: Rgba = [red, green, blue, alpha / 255]
+    rgba_cache.set(color, rgba)
+    return rgba
+  }
+  const over = ([red, green, blue, alpha]: Rgba, below: Rgba): Rgba => [
+    red * alpha + below[0] * (1 - alpha),
+    green * alpha + below[1] * (1 - alpha),
+    blue * alpha + below[2] * (1 - alpha),
+    1,
+  ]
+  const luminance = (rgba: Rgba) => {
+    const [red, green, blue] = rgba.map((channel) => {
+      const value = channel / 255
+      return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4
+    })
+    return 0.2126 * red + 0.7152 * green + 0.0722 * blue
+  }
+  // Contrast of an element's text with the backgrounds painted by it and its ancestors, and the
+  // ratio its size needs. null where an image, a filter, an outline or a disabled control
+  // exempts it.
+  const text_contrast = (element: Element): [number, number] | null => {
+    const { color, fontSize, fontWeight, textShadow } = getComputedStyle(element)
+    if (textShadow !== `none` || element.closest(`:disabled, [aria-disabled="true"]`))
+      return null
+    const layers: Rgba[] = []
+    let opacity = 1
+    for (let node: Element | null = element; node; node = node.parentElement) {
+      const style = getComputedStyle(node)
+      // a filter repaints everything inside it, also past an opaque background
+      if (style.filter !== `none`) return null
+      if (layers.at(-1)?.[3] === 1) continue
+      if (style.backgroundImage !== `none`) return null
+      opacity *= Number(style.opacity)
+      layers.push(rgba_of(style.backgroundColor))
+    }
+    const background = layers.reduceRight(
+      (below, layer) => over(layer, below),
+      rgba_of(`Canvas`),
+    )
+    const [red, green, blue, alpha] = rgba_of(color)
+    const text = luminance(over([red, green, blue, alpha * opacity], background))
+    const behind = luminance(background)
+    const size = Number(fontSize.slice(0, -2))
+    const large = size >= 24 || (size >= 18.66 && Number(fontWeight) >= 700)
+    return [
+      (Math.max(text, behind) + 0.05) / (Math.min(text, behind) + 0.05),
+      large ? 3 : 4.5,
+    ]
+  }
   const is_control = (element: Element, role: string) =>
     CONTENT_NAMED_ROLES.has(role) ||
     FIELD_ROLES.has(role) ||
@@ -207,6 +305,7 @@ export const audit_a11y = (
     ...root.querySelectorAll(`*`),
   ].filter((element) => !(ignore && element.closest(ignore)))
   const seen_ids = new Set<string>()
+  const TEXT_FIELDS = `select, textarea, input:not([type="range"], [type="checkbox"], [type="radio"], [type="color"], [type="hidden"], [type="button"], [type="submit"], [type="reset"], [type="image"], [type="file"])`
 
   for (const element of elements) {
     const { id } = element
@@ -260,6 +359,45 @@ export const audit_a11y = (
         )
     } else if (HEADING.test(element.localName) && !accessible_name(element, role)) {
       report(`name`, element, `${element.localName} has no text`)
+    }
+
+    // SVG marks take their size and backdrop from the data; opacity 0 leaves nothing to see
+    if (
+      element instanceof HTMLElement &&
+      element.checkVisibility({ opacityProperty: true })
+    ) {
+      const crowding =
+        rules?.includes(`target-size`) &&
+        is_control(element, role) &&
+        !element.matches(`:disabled`) &&
+        // links in running text are exempt
+        !(element.localName === `a` && getComputedStyle(element).display === `inline`) &&
+        crowding_control(element)
+      if (crowding)
+        report(
+          `target-size`,
+          element,
+          `below 24x24px and within 12px of <${crowding.localName}>`,
+        )
+      if (rules?.includes(`field-font`) && element.matches(TEXT_FIELDS)) {
+        const { fontSize } = getComputedStyle(element)
+        if (Number(fontSize.slice(0, -2)) < 16)
+          report(`field-font`, element, `${fontSize} text zooms the page in iOS Safari`)
+      }
+      if (
+        canvas &&
+        [...element.childNodes].some(
+          (node) => node.nodeType === Node.TEXT_NODE && node.textContent?.trim(),
+        )
+      ) {
+        const [ratio, needed] = text_contrast(element) ?? [1, 0]
+        if (ratio < needed)
+          report(
+            `contrast`,
+            element,
+            `text contrast is ${ratio.toFixed(2)}:1, below ${needed}:1`,
+          )
+      }
     }
 
     const unlabelled_img =

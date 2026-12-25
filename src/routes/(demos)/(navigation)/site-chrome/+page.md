@@ -24,7 +24,7 @@ The counterpart to [`Nav`](nav): a centered row of icon links followed by `child
 <Footer
   {links}
   style="border-radius: 5pt"
-  --footer-bg="rgba(128, 128, 128, 0.12)"
+  --footer-bg="rgba(128, 128, 128, 0.08)"
   --footer-padding="1em 2em"
   --footer-nav-margin="0 0 1em">
   <small>© Janosh Riebesell (<a href="{repo}/blob/-/license">MIT</a>)</small>

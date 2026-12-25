@@ -42,7 +42,7 @@ describe(`hast_to_html`, () => {
 
 // theme.css pairs starry-night's light and dark palettes; a starry-night upgrade that adds or
 // recolors a token must show up here rather than leave one theme stale
-test(`highlight/theme.css mirrors starry-night's light and dark colors`, () => {
+test(`highlight/theme.css mirrors starry-night's colors except a darker light keyword`, () => {
   const read_vars = (path: string) =>
     Object.fromEntries(
       [
@@ -58,5 +58,7 @@ test(`highlight/theme.css mirrors starry-night's light and dark colors`, () => {
   const expected = Object.fromEntries(
     Object.keys(light).map((name) => [name, `light-dark(${light[name]}, ${dark[name]})`]),
   )
+  // starry-night's #cf222e falls below 4.5:1 on a tinted code background
+  expected[`--color-prettylights-syntax-keyword`] = `light-dark(#c01f2b, #ff7b72)`
   expect(read_vars(`src/lib/highlight/theme.css`)).toEqual(expected)
 })

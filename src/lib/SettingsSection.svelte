@@ -274,11 +274,10 @@
     font-size: 0.65em;
     border-radius: var(--reset-btn-radius, var(--border-radius, 3pt));
     background: var(--btn-bg, rgba(0, 0, 0, 0.1));
-    color: var(--text-color-muted, #6b7280);
+    color: inherit;
     border: 1px solid var(--border-color, #d1d5db);
     cursor: pointer;
     box-shadow: none;
-    opacity: 0.7;
     display: flex;
     flex: none;
     align-items: center;

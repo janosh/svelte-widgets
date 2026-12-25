@@ -135,7 +135,9 @@
   }
   pre code {
     background-color: transparent;
-    display: inline-block;
+    /* scrolls in place of the pre, which would carry the copy button along */
+    display: block;
+    overflow: auto;
   }
   pre {
     position: relative;
@@ -153,7 +155,8 @@
   pre.open {
     opacity: 1;
     max-height: var(--code-example-pre-max-height, 80vh);
-    overflow: auto;
+    display: flex; /* fits the code into the max-height */
+    flex-direction: column;
     padding: var(--code-example-pre-padding, 1ex 1em);
     margin: var(--code-example-pre-margin, 1em 0 0 0);
   }

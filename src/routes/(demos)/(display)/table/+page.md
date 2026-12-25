@@ -387,7 +387,7 @@ The same interactions as above with your own markup: Shift/Cmd/Ctrl-drag adds ce
     td.selected {
       background: color-mix(
         in srgb,
-        var(--accent-color, light-dark(#4a7abf, cornflowerblue)) 25%,
+        var(--accent-color, light-dark(#3f6db3, cornflowerblue)) 25%,
         transparent
       );
     }

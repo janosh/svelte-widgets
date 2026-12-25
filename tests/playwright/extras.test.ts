@@ -111,4 +111,18 @@ test(`LazyMount demos mount once scrolled near, PropsTable lists extracted props
   await expect(row(`tick_count`)).toContainText(`Must be an integer >= 2`)
   await expect(row(`tick_position`)).toContainText(`'below'`)
   await expect(table).toContainText(`Also takes any <div> attribute`)
+  // columns hug their longest entry, leaving the rest of the width to the descriptions
+  const slack = await table.locator(`tbody`).evaluate((tbody) =>
+    [2, 3, 4].map((column) => {
+      const [cell] = tbody.querySelectorAll<HTMLElement>(`td:nth-child(${column})`)
+      const { paddingLeft, paddingRight, borderLeftWidth } = getComputedStyle(cell)
+      const spacing = [paddingLeft, paddingRight, borderLeftWidth].map(parseFloat)
+      const entries = tbody.querySelectorAll(`td:nth-child(${column}) > *`)
+      const widest = Math.max(
+        ...[...entries].map((el) => el.getBoundingClientRect().width),
+      )
+      return cell.offsetWidth - widest - spacing.reduce((sum, width) => sum + width, 0)
+    }),
+  )
+  for (const gap of slack) expect(Math.abs(gap)).toBeLessThan(20) // a header may be wider
 })

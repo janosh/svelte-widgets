@@ -142,7 +142,7 @@
     visibility: hidden;
   }
   ol {
-    padding: 0;
+    padding: 0 0 0 1.5em; /* room for the numbers */
   }
   ol > li {
     margin: 1ex 0;

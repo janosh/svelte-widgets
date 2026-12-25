@@ -176,7 +176,7 @@
   .aka {
     font-size: 0.62rem;
     line-height: 1.2;
-    opacity: 0.55;
+    opacity: 0.75;
     text-align: center;
     display: -webkit-box;
     -webkit-line-clamp: 2;

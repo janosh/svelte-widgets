@@ -36,7 +36,7 @@
       padding: 2pt 0;
     }
     dt {
-      opacity: 0.7;
+      opacity: 0.8;
       white-space: nowrap;
     }
     dd {

@@ -18,7 +18,9 @@ A native color picker, an editable hex field and an optional opacity input share
   bind:value={color}
   label="Accent color"
   presets={[`#6495ed`, `#e76f51`, `#2a9d8f`, `#e9c46a`]} />
-<p style:color>Selected color: <code>{color}</code></p>
+<p style="padding-left: 6pt; border-left: 1em solid {color}">
+  Selected color: <code>{color}</code>
+</p>
 ```
 
 ### <Icon icon={Opacity} class="heading-icon" /> Transparency
@@ -29,7 +31,7 @@ A native color picker, an editable hex field and an optional opacity input share
 <script lang="ts">
   import { ColorInput } from 'svelte-widgets'
 
-  let color = $state(`#e76f5180`)
+  let color = $state(`#e76f5160`)
 </script>
 
 <ColorInput

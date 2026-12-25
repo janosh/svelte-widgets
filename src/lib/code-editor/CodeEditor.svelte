@@ -75,6 +75,7 @@
 
 <script lang="ts">
   import { onDestroy, tick, untrack } from 'svelte'
+  import { MediaQuery } from 'svelte/reactivity'
   import { on } from 'svelte/events'
   import type { HTMLAttributes } from 'svelte/elements'
   import Icon from '../Icon.svelte'
@@ -208,7 +209,12 @@
   let token_cache = new Map<number, TokenEntry>()
   // Line count the cached indices refer to, so an edit can shift entries below it.
   let cached_line_count = 0
-  const font_size = $derived(editor_font_size(Number(options.font_size)))
+  // iOS Safari zooms the page when a focused field's font is below 16px
+  const coarse_pointer = new MediaQuery(`(pointer: coarse)`)
+  const set_font_size = $derived(editor_font_size(Number(options.font_size)))
+  const font_size = $derived(
+    coarse_pointer.current ? Math.max(16, set_font_size) : set_font_size,
+  )
   const tab_size = $derived(clamp_integer(Number(options.tab_size), 1, 16, 2))
   const line_height = $derived(editor_line_height(font_size))
   const indent = $derived(options.insert_spaces === false ? `\t` : ` `.repeat(tab_size))
@@ -1468,6 +1474,10 @@
       min-width: 5rem;
       width: 9rem;
       font: inherit;
+      /* iOS Safari zooms the page when a focused field's font is below 16px */
+      @media (pointer: coarse) {
+        font-size: 16px;
+      }
     }
     label {
       display: inline-flex;

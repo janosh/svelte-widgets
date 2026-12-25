@@ -240,6 +240,15 @@
       -webkit-appearance: none;
     }
   }
+  /* finger-sized, and iOS Safari zooms the page to a focused font below 16px */
+  @media (pointer: coarse) {
+    input {
+      min-height: 24px;
+    }
+    input[type='number'] {
+      font-size: max(16px, 1em);
+    }
+  }
   .slider-container {
     position: relative;
     flex: 1 1 var(--sequence-slider-min-width, 100px);

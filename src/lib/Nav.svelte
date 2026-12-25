@@ -550,6 +550,7 @@
     border-end-start-radius: var(--nav-radius);
   }
   .dropdown > div:first-child > button {
+    position: relative;
     padding-block: 1pt;
     padding-inline: 0 4pt;
     border: none;
@@ -566,6 +567,12 @@
     transition:
       opacity 0.15s,
       color 0.15s;
+  }
+  /* the caret is smaller than the 24px minimum target */
+  .dropdown > div:first-child > button::before {
+    content: '';
+    position: absolute;
+    inset: min(0px, (100% - 24px) / 2);
   }
   .dropdown > div:first-child > button :global(svg) {
     transition: transform 0.2s ease;

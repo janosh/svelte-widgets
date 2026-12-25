@@ -302,7 +302,10 @@ overflow and stacking contexts, and the browser owns light dismiss and Escape --
         &:hover {
           background: var(
             --column-picker-hover-bg,
-            light-dark(rgba(0, 0, 0, 0.07), rgba(255, 255, 255, 0.12))
+            var(
+              --btn-bg-hover,
+              light-dark(rgba(0, 0, 0, 0.07), rgba(255, 255, 255, 0.12))
+            )
           );
         }
       }
@@ -359,6 +362,11 @@ overflow and stacking contexts, and the browser owns light dismiss and Escape --
     background: inherit;
     color: inherit;
     font: inherit;
+    /* iOS Safari zooms the page when a focused field's font is below 16px */
+    @media (pointer: coarse) {
+      min-height: 22px;
+      font-size: max(16px, 1em);
+    }
     &:focus {
       border-color: var(--active-color, #6ea8ff);
     }
@@ -442,6 +450,12 @@ overflow and stacking contexts, and the browser owns light dismiss and Escape --
       input {
         cursor: not-allowed;
       }
+    }
+  }
+  @media (pointer: coarse) {
+    .toggle-label {
+      height: max(24px, 1.3em);
+      line-height: max(24px, 1.3em);
     }
   }
 </style>

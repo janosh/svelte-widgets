@@ -177,13 +177,14 @@
   }
   button {
     flex: none;
+    min-inline-size: 24px;
     padding: 0 0.3rem;
     border: 0;
     border-radius: 4px;
     background: transparent;
     color: inherit;
     font-size: 0.75rem;
-    line-height: 1.35rem;
+    line-height: 24px;
     cursor: pointer;
   }
   button:hover:not(:disabled) {
@@ -195,6 +196,12 @@
   }
   .find-close {
     font-size: 1rem;
+  }
+  /* iOS Safari zooms the page when a focused field's font is below 16px */
+  @media (pointer: coarse) {
+    input {
+      font-size: 16px;
+    }
   }
   /* Span narrow viewports instead of clipping. */
   @media (max-width: 34rem) {

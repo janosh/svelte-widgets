@@ -252,7 +252,7 @@
         --export-panel-icon-color,
         color-mix(
           in srgb,
-          var(--accent-color, light-dark(#4a7abf, cornflowerblue)) 55%,
+          var(--accent-color, light-dark(#3f6db3, cornflowerblue)) 55%,
           currentColor
         )
       );

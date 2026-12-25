@@ -185,42 +185,43 @@
   }
   .table-scroll {
     overflow-x: auto;
+    container-type: inline-size;
   }
-  /* reference detail, not page prose: a step below the body text. Fixed layout with set column
-     shares, descriptions the largest: auto layout hands spare width out by each column's longest
-     unwrapped cell, so a few long types or defaults would widen their whole column. display:
-     table in case the site styles tables display: block, which resolves the shares against
-     content width. */
+  /* reference detail, not page prose: a step below the body text. Columns are as narrow as
+     their longest entry, which wraps past a share of the table so that a few long types or
+     defaults can't squeeze the descriptions. display: table in case the site styles tables
+     display: block. */
   table {
     display: table;
     width: 100%;
     min-width: 760px;
-    table-layout: fixed;
     font-size: 0.85em;
-    /* just wide enough for three digits */
+    th:not(:last-child) {
+      width: 0; /* cells still make room for their entries */
+    }
     :is(td, th):first-child {
-      width: 1.8em;
       padding-inline: 2pt 0;
     }
     :is(td, th):nth-child(2) {
       padding-inline-start: 6pt;
-    }
-    th:nth-child(2) {
-      width: 15%;
-    }
-    th:nth-child(3) {
-      width: 21%;
-    }
-    th:nth-child(4) {
-      width: 11%;
     }
     td:first-child {
       opacity: 0.6;
       text-align: end;
       font-variant-numeric: tabular-nums;
     }
-    td:not(:first-child, :last-child) {
-      overflow-wrap: anywhere; /* long names and types wrap inside their share */
+    td:not(:first-child, :last-child) > * {
+      display: block;
+      box-sizing: border-box;
+      width: max-content;
+      max-width: max(114px, 15cqi);
+      overflow-wrap: anywhere;
+    }
+    td:nth-child(3) > * {
+      max-width: max(160px, 21cqi);
+    }
+    td:nth-child(4) > * {
+      max-width: max(84px, 11cqi);
     }
   }
   td small {

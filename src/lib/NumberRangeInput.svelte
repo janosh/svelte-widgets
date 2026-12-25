@@ -221,6 +221,19 @@
     font-family: inherit;
     font-size: var(--pane-field-size, 1em);
   }
+  /* gives way before the slider does, which would shrink to a sliver on phones */
+  input[type='number'] {
+    flex-shrink: 9;
+    min-width: 3em;
+  }
+  /* finger-sized, and iOS Safari zooms the page to a focused font below 16px. Not nested: that
+     is where happy-dom applies it to every pointer. */
+  @media (pointer: coarse) {
+    input {
+      min-height: 24px;
+      font-size: var(--pane-field-size, max(16px, 1em));
+    }
+  }
   input.logarithmic {
     appearance: textfield;
     &::-webkit-inner-spin-button,
@@ -231,8 +244,8 @@
   }
   input[type='range'] {
     box-sizing: border-box;
-    flex: 1;
-    min-width: 0;
+    flex: 1 1 5em;
+    min-width: 4em;
     margin: 0;
     padding: 0;
   }

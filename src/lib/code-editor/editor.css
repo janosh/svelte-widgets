@@ -20,32 +20,33 @@
   --editor-gutter-active-color: var(--text-color, #24292e);
   --editor-selection-bg: rgba(84, 150, 255, 0.28);
 
-  /* GitHub Light; aliases let themes override shared colors once. */
+  /* GitHub Light, darkened to 4.5:1 on every diff background below; aliases let themes
+   * override shared colors once. */
   --tok-plain: var(--text-color, #24292e);
-  --tok-comment: #6a737d;
+  --tok-comment: #535c66;
   --tok-string: #032f62;
-  --tok-escape: #22863a;
-  --tok-number: #005cc5;
+  --tok-escape: #116329;
+  --tok-number: #0550ae;
   --tok-constant: var(--tok-number);
-  --tok-keyword: #d73a49;
+  --tok-keyword: #b01c2c;
   --tok-operator: var(--tok-keyword);
-  --tok-function: #6f42c1;
-  --tok-type: #6f42c1;
+  --tok-function: #6639ba;
+  --tok-type: #6639ba;
   --tok-parameter: #24292e;
-  --tok-variable: #e36209;
+  --tok-variable: #8a3a00;
   --tok-tag: var(--tok-escape);
   --tok-attribute: var(--tok-function);
-  --tok-punctuation: #57606a;
-  --tok-invalid: #b31d28;
+  --tok-punctuation: #4d555e;
+  --tok-invalid: #82071e;
 
-  /* Strong line backgrounds preserve syntax; word decorations also distinguish changes
+  /* Line backgrounds stay light enough to read syntax on; word decorations also distinguish changes
    * without relying on red/green perception. */
-  --diff-add-bg: rgba(46, 160, 67, 0.23);
-  --diff-del-bg: rgba(248, 81, 73, 0.23);
-  --diff-add-word-bg: rgba(46, 160, 67, 0.48);
-  --diff-del-word-bg: rgba(248, 81, 73, 0.48);
-  --diff-add-marker: #1a7f37;
-  --diff-del-marker: #cf222e;
+  --diff-add-bg: rgba(46, 160, 67, 0.15);
+  --diff-del-bg: rgba(248, 81, 73, 0.15);
+  --diff-add-word-bg: rgba(46, 160, 67, 0.2);
+  --diff-del-word-bg: rgba(248, 81, 73, 0.2);
+  --diff-add-marker: #116329;
+  --diff-del-marker: #a40e26;
   /* Filler shown opposite an added or removed line in the side-by-side layout,
    * so both columns stay row-aligned. */
   --diff-spacer-bg: rgba(0, 0, 0, 0.03);
@@ -59,33 +60,26 @@
 
   /* GitHub Dark. */
   --tok-plain: var(--text-color, #c9d1d9);
-  --tok-comment: #8b949e;
+  --tok-comment: #a3acb7;
   --tok-string: #a5d6ff;
   --tok-escape: #7ee787;
   --tok-number: #79c0ff;
-  --tok-keyword: #ff7b72;
+  --tok-keyword: #ff938b;
   --tok-function: #d2a8ff;
   --tok-type: #ffa657;
   --tok-parameter: #c9d1d9;
   --tok-variable: #ffa657;
-  --tok-punctuation: #8b949e;
+  --tok-punctuation: #a3acb7;
   --tok-invalid: #ffa198;
 
-  --diff-add-bg: rgba(63, 185, 80, 0.25);
-  --diff-del-bg: rgba(248, 81, 73, 0.25);
-  --diff-add-word-bg: rgba(63, 185, 80, 0.55);
-  --diff-del-word-bg: rgba(248, 81, 73, 0.55);
-  --diff-add-marker: #3fb950;
-  --diff-del-marker: #f85149;
+  --diff-add-bg: rgba(63, 185, 80, 0.18);
+  --diff-del-bg: rgba(248, 81, 73, 0.18);
+  --diff-add-word-bg: rgba(63, 185, 80, 0.18);
+  --diff-del-word-bg: rgba(248, 81, 73, 0.18);
+  --diff-add-marker: #56d364;
+  --diff-del-marker: #ff8078;
   --diff-spacer-bg: rgba(255, 255, 255, 0.03);
   --diff-skip-bg: rgba(255, 255, 255, 0.04);
-}
-
-/* The white theme is a higher-contrast light: darken the muted tones that read
- * as washed out against pure white. */
-:root[data-theme='white'] {
-  --tok-comment: #5c6370;
-  --tok-punctuation: #44494f;
 }
 
 .tok-plain {

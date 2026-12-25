@@ -38,6 +38,11 @@
   // once. A loading message the content shows itself marks that with `data-lazy-placeholder`,
   // like the placeholder and loader here, so it neither counts as content nor collapses.
   let laid_out = $state(false)
+  // --css-props wrap a component in a display: contents element, which has no box of its own
+  const boxes_in = (parent: Element): Element[] =>
+    [...parent.children].flatMap((child) =>
+      getComputedStyle(child).display === `contents` ? boxes_in(child) : child,
+    )
   const hold_height = (element: HTMLElement) => {
     const is_content = (child: Element) =>
       !child.hasAttribute(`data-lazy-placeholder`) &&
@@ -47,7 +52,7 @@
       stop()
     }
     const resize = new ResizeObserver(() => {
-      if ([...element.children].some(is_content)) release()
+      if (boxes_in(element).some(is_content)) release()
     })
     const watch_children = () => {
       // bare text has no box to observe, but is content all the same
@@ -55,14 +60,14 @@
         (node) => node.nodeType === Node.TEXT_NODE && node.textContent?.trim(),
       )
       if (has_text) release()
-      else for (const child of element.children) resize.observe(child)
+      else for (const child of boxes_in(element)) resize.observe(child)
     }
     const mutation = new MutationObserver(watch_children)
     const stop = () => {
       resize.disconnect()
       mutation.disconnect()
     }
-    mutation.observe(element, { childList: true })
+    mutation.observe(element, { childList: true, subtree: true })
     watch_children()
     return stop
   }

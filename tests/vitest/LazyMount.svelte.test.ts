@@ -103,6 +103,11 @@ test(`reports a failed import with the label`, async () => {
 // data-lazy-placeholder (a loader the content shows itself) never releases the hold
 test.each([
   [`<div class="content" role="status"></div>`, ``],
+  // --css-props wrap components in a box-less element
+  [
+    `<svelte-css-wrapper style="display: contents"><div class="content"></div></svelte-css-wrapper>`,
+    ``,
+  ],
   [`<p class="content" data-lazy-placeholder>Loading…</p>`, `350px`],
 ])(`holds its height until content with some height lays out: %s`, async (html, held) => {
   const children = raw_snippet(html)
@@ -122,6 +127,24 @@ test.each([
   resize.resize(content)
   await tick()
   expect(region.style.minHeight).toBe(held)
+})
+
+test(`releases the held height for content that a --css-props wrapper renders later`, async () => {
+  const children = raw_snippet(
+    `<svelte-css-wrapper style="display: contents"></svelte-css-wrapper>`,
+  )
+  const resize = stub_resize_observer()
+  render(LazyMount, { label: `Demo`, height: `350px`, children })
+  const region = doc_query(`.lazy-mount`)
+  intersect(region, true)
+  await tick()
+  const content = document.createElement(`div`)
+  content.getBoundingClientRect = () => new DOMRect(0, 0, 100, 120)
+  doc_query(`svelte-css-wrapper`).append(content)
+  await tick()
+  resize.resize(content)
+  await tick()
+  expect(region.style.minHeight).toBe(``)
 })
 
 test(`releases the held height for bare text content, which has no box to observe`, async () => {
