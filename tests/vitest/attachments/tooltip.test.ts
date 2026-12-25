@@ -894,6 +894,14 @@ describe(`tooltip manager`, () => {
   // setup.ts preloads the manager, so a fresh module instance is what still has to load it
   it.each<[string, (element: HTMLElement, cleanup: () => void) => void, string | null]>([
     [`opens once loaded`, () => {}, `Help`],
+    [
+      `opens for focus that outlasts the pointer`,
+      (element) => {
+        focus_in(element)
+        pointer_out(element)
+      },
+      `Help`,
+    ],
     [`stays closed if the pointer left`, (element) => pointer_out(element), null],
     [
       `stays closed if pressed`,
@@ -911,7 +919,8 @@ describe(`tooltip manager`, () => {
     const element = create_element(`button`)
     element.title = `Help`
     mock_rect(element, { left: 100, top: 100, width: 80, height: 30 })
-    const cleanup = fresh.tooltip({ open_delay_ms: 0, close_delay_ms: 0 })(element)
+    const on_open = vi.fn()
+    const cleanup = fresh.tooltip({ open_delay_ms: 0, on_open })(element)
     if (!cleanup) throw new Error(`tooltip did not return cleanup`)
     onTestFinished(cleanup)
     pointer_over(element)
@@ -921,6 +930,7 @@ describe(`tooltip manager`, () => {
     await vi.advanceTimersByTimeAsync(0)
     const open = document.querySelector(`.custom-tooltip:not([hidden])`)
     expect(open?.textContent ?? null).toBe(shown)
+    expect(on_open).toHaveBeenCalledTimes(shown ? 1 : 0)
     expect(element.title).toBe(meanwhile.length === 2 ? `Help` : ``)
   })
 

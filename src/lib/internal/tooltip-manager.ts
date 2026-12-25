@@ -2,9 +2,9 @@
 // this on demand
 import {
   accepts_trigger,
+  can_adopt,
   release_title_name,
   remember_and_strip_title,
-  registration_target,
   restore_title,
   type TooltipCloseVia,
   type TooltipOpenVia,
@@ -551,16 +551,12 @@ export const create_tooltip_manager = (doc: Document) => {
     // (WCAG 1.4.13) and only takes the new content and options. Disabling, a strategy
     // change (mounted top-layer or not), a trigger mode refusing the interaction holding it
     // open or a new target leave it to the old release's close.
-    const { root, options } = registration
-    const { strategy = `top-layer` } = options
+    const { strategy = `top-layer` } = registration.options
     const adopted = active
     if (
-      adopted?.registration.cleaned &&
-      adopted.registration.root === root &&
-      !options.disabled &&
-      strategy === (adopted.registration.options.strategy ?? `top-layer`) &&
-      accepts_trigger(options, adopted.held_by.has(`focus`) ? `focus` : `hover`) &&
-      registration_target(registration, adopted.trigger) === adopted.trigger
+      adopted &&
+      can_adopt(registration, adopted) &&
+      strategy === (adopted.registration.options.strategy ?? `top-layer`)
     ) {
       remember_and_strip_title(registration, adopted.trigger)
       // drop the old cleanup's title restore, else restrip_title drops this registration's

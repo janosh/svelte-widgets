@@ -68,13 +68,11 @@ export const restore_title = (trigger: HTMLElement, title: string): void => {
   release_title_name(trigger)
 }
 export const remember_and_strip_title = (
-  { original_titles, cleaned }: TooltipRegistration,
+  { original_titles }: TooltipRegistration,
   trigger: HTMLElement,
 ): string | undefined => {
   const title = trigger.getAttribute(`title`)
   if (title === null) return original_titles.get(trigger)
-  // a hover replayed after its attachment was removed must not take the restored title again
-  if (cleaned) return title
   original_titles.set(trigger, title)
   trigger.removeAttribute(`title`)
   if (title_names.get(trigger)?.title !== title) {
@@ -105,6 +103,23 @@ export const registration_target = (
   return null
 }
 
+// what keeps a tooltip up: the pointer on the trigger or on the surface, focus in the trigger
+type Held = {
+  registration: TooltipRegistration
+  trigger: HTMLElement
+  held_by: Set<TooltipOpenVia | `surface`>
+}
+// Whether a registration may take over what a removed one on the same root was showing
+export const can_adopt = (
+  registration: TooltipRegistration,
+  { registration: previous, trigger, held_by }: Held,
+): boolean =>
+  previous.cleaned &&
+  previous.root === registration.root &&
+  !registration.options.disabled &&
+  accepts_trigger(registration.options, held_by.has(`focus`) ? `focus` : `hover`) &&
+  registration_target(registration, trigger) === trigger
+
 // What opens, positions and closes tooltips loads on the first hover or focus that wants one
 let create_manager: typeof create_tooltip_manager | undefined
 export const load_tooltips = async (): Promise<void> => {
@@ -119,34 +134,46 @@ const tooltip_hosts = new WeakMap<Document, ReturnType<typeof create_tooltip_hos
 const create_tooltip_host = (doc: Document) => {
   let registration_count = 0
   let manager: TooltipManager | undefined
-  // calls made while the manager loads, replayed in order: a pointer that left again meanwhile
-  // opens nothing
-  let queue: ((manager: TooltipManager) => void)[] = []
+  // the hover or focus the loading manager will open a tooltip for, if it lasts that long
+  let waiting: {
+    registration: TooltipRegistration
+    trigger: HTMLElement
+    held_by: Set<TooltipOpenVia>
+  } | null = null
   // A mouse press focuses what it lands on: that focus is no request for help (browsers keep
   // :focus-visible off for it), so it opens no hover-focus tooltip until a key is pressed
   let last_press: `touch` | `mouse` | null = null
 
-  const replay = () => {
-    const calls = queue
-    queue = []
-    for (const call of calls) wake(call)
-  }
-  // Before the first wake there is no tooltip these calls could concern
-  const tell = (call: (manager: TooltipManager) => void) => {
-    if (manager) call(manager)
-    else if (queue.length > 0) queue.push(call)
-  }
-  const wake = (call: (manager: TooltipManager) => void) => {
-    if (create_manager) manager ??= create_manager(doc)
-    else if (queue.length === 0) {
-      queue.push(call)
-      void load_tooltips().then(replay, (error: unknown) => {
-        queue = [] // the next hover tries again
-        throw error
-      })
+  const open = (
+    registration: TooltipRegistration,
+    trigger: HTMLElement,
+    reason: TooltipOpenVia,
+  ): void => {
+    if (create_manager) {
+      manager ??= create_manager(doc)
+      manager.enter(registration, trigger, reason)
       return
     }
-    tell(call)
+    if (waiting?.registration !== registration || waiting.trigger !== trigger)
+      waiting = { registration, trigger, held_by: new Set() }
+    waiting.held_by.add(reason)
+    const settle = () => {
+      const held = waiting
+      waiting = null
+      return held
+    }
+    void load_tooltips().then(
+      () => {
+        const held = settle()
+        if (!held || held.registration.cleaned) return
+        for (const held_reason of held.held_by)
+          open(held.registration, held.trigger, held_reason)
+      },
+      (error: unknown) => {
+        settle() // the next hover tries again
+        throw error
+      },
+    )
   }
 
   const track_input = (event: PointerEvent | KeyboardEvent) => {
@@ -156,7 +183,13 @@ const create_tooltip_host = (doc: Document) => {
     }
     last_press = event.pointerType === `touch` ? `touch` : `mouse`
     const pressed = event.composedPath()
-    tell(({ press }) => press(pressed))
+    manager?.press(pressed)
+    if (
+      waiting &&
+      waiting.registration.options.trigger !== `focus` &&
+      pressed.includes(waiting.trigger)
+    )
+      waiting = null
   }
   doc.addEventListener(`pointerdown`, track_input, true)
   doc.addEventListener(`keydown`, track_input, true)
@@ -186,7 +219,7 @@ const create_tooltip_host = (doc: Document) => {
       if (last_press === `mouse` || (last_press === `touch` && !options.touch_focus))
         return
     }
-    wake(({ enter }) => enter(registration, trigger, reason))
+    open(registration, trigger, reason)
   }
 
   const leave_trigger = (
@@ -198,17 +231,22 @@ const create_tooltip_host = (doc: Document) => {
       `relatedTarget` in event && event.relatedTarget instanceof Node
         ? event.relatedTarget
         : null
-    tell(({ leave }) => leave(registration, entered, reason))
+    manager?.leave(registration, entered, reason)
+    if (waiting?.registration !== registration || waiting.trigger.contains(entered))
+      return
+    waiting.held_by.delete(reason)
+    if (waiting.held_by.size === 0) waiting = null
   }
 
   const register = (registration: TooltipRegistration): (() => void) => {
     registration_count += 1
-    tell(({ adopt }) => adopt(registration))
+    manager?.adopt(registration)
+    if (waiting && can_adopt(registration, waiting)) waiting.registration = registration
     const release = () => {
-      tell(({ close }) => close(registration))
+      manager?.close(registration)
+      if (waiting?.registration === registration) waiting = null
       registration_count -= 1
       if (registration_count > 0) return
-      queue = []
       doc.removeEventListener(`pointerdown`, track_input, true)
       doc.removeEventListener(`keydown`, track_input, true)
       manager?.destroy()
@@ -224,7 +262,8 @@ const create_tooltip_host = (doc: Document) => {
       // A re-run attachment registers on the same root within this task and adopts the
       // tooltip, so its close waits a microtask. With `experimental.async` and pending
       // async work, Svelte may defer the new effect past it, and the tooltip closes.
-      if (queue.length > 0 || manager?.holds(registration)) queueMicrotask(release)
+      if (waiting?.registration === registration || manager?.holds(registration))
+        queueMicrotask(release)
       else release()
     }
   }
