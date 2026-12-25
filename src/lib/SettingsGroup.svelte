@@ -95,7 +95,7 @@
   .group-subtitle {
     margin-left: auto;
     font-size: 0.8em;
-    opacity: 0.55;
+    opacity: 0.7;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;

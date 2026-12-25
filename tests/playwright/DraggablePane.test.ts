@@ -185,23 +185,22 @@ test.describe(`touch`, () => {
 
 // The pane is anchored to its toggle's right edge, so its width decides how far left it
 // reaches. The 450px default outgrew a phone and hung 78px off the left edge, where nothing
-// scrolls to bring it back; the default cap now carries the same viewport bound a manual
-// resize does. Only absolute positioning clamps the anchor itself, so a few px of spill
-// remain when the toggle sits at the very edge — bounded by the viewport margin, not by the
-// pane's width.
-test(`the default pane is capped to the viewport at phone width`, async ({ page }) => {
-  const [viewport_width, viewport_margin] = [390, 8]
-  await page.setViewportSize({ width: viewport_width, height: 780 })
-  const { pane } = await open_pane(page)
+// scrolls to bring it back. Its control tab sticks out to the right.
+test.describe(`on a phone`, () => {
+  test.use({ hasTouch: true, isMobile: true, viewport: { width: 375, height: 700 } })
 
-  const box = await box_of(pane)
-  expect(box.width, `default outgrew the viewport`).toBeLessThanOrEqual(
-    viewport_width - 2 * viewport_margin,
-  )
-  expect(box.x, `pane hangs off the left edge`).toBeGreaterThanOrEqual(-viewport_margin)
-  expect(box.x + box.width, `pane hangs off the right edge`).toBeLessThanOrEqual(
-    viewport_width,
-  )
+  for (const route of [`/draggable-pane`, `/pane-escape`]) {
+    test(`the pane and its control tab on ${route} fit the screen`, async ({ page }) => {
+      await goto(page, route)
+      await page.locator(`.pane-toggle`).first().tap()
+      const pane = page.locator(`.pane-open`).first()
+      await expect
+        .poll(async () => (await box_of(pane)).x) // settles after a re-anchor
+        .toBeGreaterThanOrEqual(8)
+      const tab = await box_of(pane.locator(`.control-tab`))
+      expect(tab.x + tab.width).toBeLessThanOrEqual(375 - 8)
+    })
+  }
 })
 
 // An absolute pane inside a query container that an ancestor clips: layout the unit tests can

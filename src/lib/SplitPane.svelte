@@ -221,6 +221,14 @@
       background: color-mix(in srgb, currentColor 24%, transparent);
       content: '';
     }
+    /* touch: widen the 9px strip to a 25px target */
+    @media (pointer: coarse) {
+      &::after {
+        position: absolute;
+        inset: -8px;
+        content: '';
+      }
+    }
     &:is(:hover, :focus-visible, .dragging)::before {
       background: var(--active-color, #4e79a7);
     }

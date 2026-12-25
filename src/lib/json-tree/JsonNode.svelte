@@ -248,7 +248,7 @@
         </button>
       {/if}
     {:else if is_circular}
-      <span style="color: var(--jt-preview, #808080); font-style: italic">
+      <span style="color: var(--jt-preview, light-dark(#666, #999)); font-style: italic">
         {ctx.msg.circular}
       </span>
     {:else}
@@ -291,7 +291,8 @@
               {/if}
             </span>
             <span class="colon">:</span>
-            <span style="color: var(--jt-preview, #808080); font-style: italic">
+            <span
+              style="color: var(--jt-preview, light-dark(#666, #999)); font-style: italic">
               {format_preview(ghost.value, ctx.msg)}
             </span>
           </span>
@@ -356,12 +357,6 @@
       );
       text-decoration: line-through;
     }
-    &.diff-removed > .node-content {
-      opacity: 0.7;
-    }
-    &.ghost {
-      opacity: 0.5;
-    }
     &.diff-changed > .node-content {
       background: var(
         --jt-diff-changed,
@@ -370,7 +365,7 @@
     }
     &.sticky-header > .node-content {
       position: sticky;
-      top: calc(var(--jt-sticky-depth) * 20px);
+      top: calc(var(--jt-sticky-depth) * var(--row-height, 20px));
       z-index: calc(100 - var(--jt-sticky-depth));
       background: var(--jt-sticky-bg, var(--jt-bg, transparent));
       display: flex;
@@ -441,7 +436,7 @@
       }
     }
     &.array-index .index {
-      color: var(--jt-number, light-dark(#098658, #b5cea8));
+      color: var(--jt-number, light-dark(#087f53, #b5cea8));
     }
   }
   .colon,
@@ -453,7 +448,7 @@
     margin-right: 4px;
   }
   .preview {
-    color: var(--jt-preview, #808080);
+    color: var(--jt-preview, light-dark(#666, #999));
     font-style: italic;
     margin: 0 4px;
     &:hover {
@@ -468,15 +463,14 @@
   }
   .size-hint {
     font-size: 0.8em;
-    color: var(--jt-preview, #808080);
+    color: var(--jt-preview, light-dark(#666, #999));
     margin-left: 4px;
-    opacity: 0.6;
   }
   .more-children {
     display: flex;
     gap: 8px;
     padding-left: 1em;
-    color: var(--jt-preview, #808080);
+    color: var(--jt-preview, light-dark(#666, #999));
     font-style: italic;
     button:hover {
       text-decoration: underline;
@@ -492,6 +486,20 @@
     &:hover {
       opacity: 1;
       color: light-dark(#000, #fff);
+    }
+  }
+  /* touch: 24px rows and arrows, which stay clear of the rows above and below */
+  @media (pointer: coarse) {
+    .json-node {
+      --row-height: 24px;
+    }
+    .node-content {
+      box-sizing: border-box;
+      min-height: var(--row-height);
+      padding-block: 2.25px; /* around the 19.5px line of the default font */
+    }
+    .collapse-toggle::before {
+      inset: -6px;
     }
   }
 </style>

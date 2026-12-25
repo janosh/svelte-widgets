@@ -18,6 +18,7 @@
   import { track_open } from './internal/open-state.svelte.ts'
   import { tick, untrack } from 'svelte'
   import { flip } from 'svelte/animate'
+  import { prefersReducedMotion } from 'svelte/motion'
   import {
     click_outside,
     float,
@@ -1519,7 +1520,9 @@
             li_selected_props.class,
             { highlighted: highlighted_idx === idx, active: drag_idx === idx },
           ]}
-          animate:flip={selected_flip_params}
+          animate:flip={
+            prefersReducedMotion.current ? { duration: 0 } : selected_flip_params
+          }
           draggable={selected_options_draggable && !disabled && selected.length > 1}
           ondragstart={on_chip_drag_start(idx)}
           ondragover={(event) => {
@@ -1962,6 +1965,9 @@
     border-radius: 3pt;
     display: flex;
     margin: 1.25pt 2pt;
+    /* margins included, wrapped rows are one remove target apart */
+    min-height: calc(var(--sms-remove-btn-size, 24px) - 2.5pt);
+    box-sizing: border-box;
     line-height: normal;
     transition: 0.3s;
     white-space: nowrap;
@@ -1969,7 +1975,7 @@
       --sms-selected-bg,
       light-dark(rgba(100, 120, 140, 0.15), rgba(120, 170, 255, 0.2))
     );
-    padding: var(--sms-selected-li-padding, 0 2pt 0 5pt);
+    padding: var(--sms-selected-li-padding, 0 0 0 5pt);
     color: var(--sms-selected-text-color, var(--sms-text-color, light-dark(#222, #eee)));
   }
   /* summary text reads as the field's value, not a chip */
@@ -2007,10 +2013,18 @@
   }
   :is(div.multiselect button.default-icon) {
     min-height: 0; /* let aspect-ratio win over content sizing */
-    overflow: hidden;
   }
-  :is(div.multiselect button.remove-all) {
-    margin: 0 2pt;
+  :is(div.multiselect button.remove) {
+    position: relative;
+    /* margins included as wide as its hit area, however small the glyph */
+    min-width: calc(var(--sms-remove-btn-size, 24px) - 4pt);
+    margin-inline: 2pt;
+  }
+  /* invisible hit area around the small glyph */
+  :is(div.multiselect button.remove)::before {
+    content: '';
+    position: absolute;
+    inset: min(0px, (100% - var(--sms-remove-btn-size, 24px)) / 2);
   }
   :is(div.multiselect button.remove-all:not(.default-icon)) {
     border-radius: 3pt;
@@ -2049,6 +2063,12 @@
     font-size: inherit;
     cursor: inherit; /* needed for disabled state */
     border-radius: 0; /* reset ul.selected > li */
+  }
+  /* iOS Safari zooms the page when a focused field's font is below 16px */
+  @media (pointer: coarse) {
+    :where(div.multiselect > ul.selected > input) {
+      font-size: max(16px, 1em);
+    }
   }
   :where(div.multiselect.input-display > ul.selected > input) {
     width: 100%;
@@ -2298,5 +2318,13 @@
     align-items: center;
     padding: 8pt;
     cursor: default;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    :where(div.multiselect > ul.selected > li),
+    :is(div.multiselect button),
+    :where(ul.options),
+    :is(ul.options > li.group-header) :global(svg) {
+      transition: none;
+    }
   }
 </style>

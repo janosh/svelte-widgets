@@ -33,7 +33,7 @@ export function create_flash<T>(resting: T, duration_ms: number): Flash<T> {
 export function create_shortcut_flash<T extends string>() {
   const flash = create_flash<T | undefined>(undefined, 400)
   const fade = create_flash<T | undefined>(undefined, 600)
-  const color = `color-mix(in srgb, var(--accent-color, light-dark(#4a7abf, cornflowerblue)) 35%, transparent)`
+  const color = `color-mix(in srgb, var(--accent-color, light-dark(#3f6db3, cornflowerblue)) 35%, transparent)`
   return {
     show: (control: T) => {
       flash.show(control)

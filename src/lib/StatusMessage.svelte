@@ -78,7 +78,7 @@ unreliable -->
       border: var(--error-border, 1px solid #ef4444);
     }
     &.success {
-      --message-color: var(--success-color, light-dark(#2e7d32, #81c784));
+      --message-color: var(--success-color, light-dark(#2b742f, #81c784));
       border: 1px solid var(--message-color);
     }
     &.warning {

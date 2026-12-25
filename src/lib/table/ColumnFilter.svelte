@@ -226,7 +226,7 @@
       opacity: 1;
       color: var(
         --column-filter-active-color,
-        var(--accent-color, light-dark(#4a7abf, cornflowerblue))
+        var(--accent-color, light-dark(#3f6db3, cornflowerblue))
       );
     }
   }
@@ -263,6 +263,10 @@
       width: 6em;
       min-width: 0;
       padding: 1px 3px;
+      /* iOS Safari zooms the page when a focused field's font is below 16px */
+      @media (pointer: coarse) {
+        font-size: 16px;
+      }
     }
   }
   .column-filter-choices {
