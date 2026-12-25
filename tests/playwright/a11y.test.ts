@@ -73,7 +73,7 @@ for (const route of demo_routes()) {
     let [loading, quiet] = [0, 0]
     page.on(`request`, () => {
       loading++
-      quiet = 0
+      quiet = -1 // so the interval it starts in doesn't count
     })
     for (const done of [`requestfinished`, `requestfailed`] as const)
       page.on(done as `requestfinished`, () => loading--)
