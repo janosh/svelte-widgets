@@ -919,6 +919,8 @@ describe(`tooltip manager`, () => {
     const element = create_element(`button`)
     element.title = `Help`
     mock_rect(element, { left: 100, top: 100, width: 80, height: 30 })
+    // a second trigger keeps the document's tooltips alive once the first is removed
+    onTestFinished(fresh.tooltip()(create_element()) ?? (() => {}))
     const on_open = vi.fn()
     const cleanup = fresh.tooltip({ open_delay_ms: 0, on_open })(element)
     if (!cleanup) throw new Error(`tooltip did not return cleanup`)
