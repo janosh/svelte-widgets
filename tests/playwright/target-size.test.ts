@@ -184,7 +184,14 @@ test.describe(`without JavaScript`, () => {
         return [...context.getImageData(0, 0, 1, 1).data]
       }, css)
     const [white, black] = [255, 0].map((value) => [value, value, value, 255])
-    expect(await text_on(``)).toEqual(white)
+    // without the page's accent color, the tag's own light-dark() default shows
+    for (const [colorScheme, text] of [
+      [`light`, white],
+      [`dark`, black],
+    ] as const) {
+      await page.emulateMedia({ colorScheme })
+      expect(await text_on(`--accent-color: initial`), colorScheme).toEqual(text)
+    }
     expect(await text_on(`--tag-color: red`)).toEqual(black) // 5.3:1, white would be 4:1
     expect(await text_on(`--tag-active-bg: gold`)).toEqual(black)
     expect(await text_on(`--tag-active-bg: rgb(0 0 0 / 0.9)`)).toEqual(white)
