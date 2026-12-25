@@ -362,7 +362,7 @@ overflow and stacking contexts, and the browser owns light dismiss and Escape --
     /* iOS Safari zooms the page when a focused field's font is below 16px */
     @media (pointer: coarse) {
       min-height: 22px;
-      font-size: 16px;
+      font-size: max(16px, 1em);
     }
     &:focus {
       border-color: var(--active-color, #6ea8ff);

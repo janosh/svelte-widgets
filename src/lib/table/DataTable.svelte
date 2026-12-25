@@ -2669,7 +2669,7 @@ to the delegated tooltip (otherwise plain text, no extra node) -->
     .search-input,
     .page-input,
     .page-size-select {
-      font-size: 16px;
+      font-size: max(16px, 1em);
     }
   }
   .row-count {

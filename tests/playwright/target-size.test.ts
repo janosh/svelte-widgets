@@ -111,6 +111,14 @@ test.describe(`touch`, () => {
     })
   }
 
+  test(`editing a JSON value keeps a font above 16px`, async ({ page }) => {
+    await goto(page, `/json-tree`)
+    await page.addStyleTag({ content: `:root { --jt-font-size: 20px }` })
+    const demo = page.locator(`#json-tree-edit`)
+    await demo.locator(`.json-value.string`).first().dblclick()
+    await expect(demo.locator(`.edit-input`)).toHaveCSS(`font-size`, `20px`)
+  })
+
   test(`code scrolls clear of its copy button`, async ({ page }) => {
     await page.setViewportSize({ width: 375, height: 700 })
     await goto(page, `/toast`)

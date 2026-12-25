@@ -274,7 +274,7 @@
     min-width: 4ch;
     /* iOS Safari zooms the page when a focused field's font is below 16px */
     @media (pointer: coarse) {
-      font-size: 16px;
+      font-size: max(16px, 1em);
     }
   }
   .color-swatch {
