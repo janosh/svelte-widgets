@@ -132,7 +132,7 @@
     const observer = new ResizeObserver(() =>
       node.parentElement?.style.setProperty(`--copy-btn-width`, `${node.offsetWidth}px`),
     )
-    observer.observe(node)
+    observer.observe(node, { box: `border-box` }) // offsetWidth counts padding and border
     return () => observer.disconnect()
   }
 

@@ -150,6 +150,20 @@ test.describe(`touch`, () => {
         }),
       )
     expect(Math.max(...overlaps)).toBeLessThanOrEqual(0)
+    // padding that grows later, e.g. in a media query, widens the reserved corner too
+    const button = page.locator(`pre > [data-sms-copy]`).first()
+    for (const padding of [`0`, `30px`]) {
+      const reserved = () =>
+        button.evaluate((node: HTMLElement, padding_inline) => {
+          Object.assign(node.style, {
+            boxSizing: `content-box`,
+            paddingInline: padding_inline,
+          })
+          const width = node.parentElement?.style.getPropertyValue(`--copy-btn-width`)
+          return width === `${node.offsetWidth}px`
+        }, padding)
+      await expect.poll(reserved, padding).toBe(true)
+    }
     // code taller than its pre scrolls inside it, so its horizontal scrollbar stays in view
     await page.locator(`nav:has(+ .code-example) > button`).first().tap()
     const [cut_off, scrolls] = await page
@@ -195,5 +209,17 @@ test.describe(`without JavaScript`, () => {
     expect(await text_on(`--tag-color: red`)).toEqual(black) // 5.3:1, white would be 4:1
     expect(await text_on(`--tag-active-bg: gold`)).toEqual(black)
     expect(await text_on(`--tag-active-bg: rgb(0 0 0 / 0.9)`)).toEqual(white)
+    // no gray in between, however close to the switch from white to black
+    const near_switch = (lum: number) =>
+      text_on(`--tag-active-bg: color(xyz-d65 0.17 ${lum} 0.19)`)
+    expect(await near_switch(0.17899)).toEqual(white)
+    expect(await near_switch(0.179)).toEqual(black)
+    // a mostly transparent fill shows the backdrop, which the inherited color suits
+    await tag.evaluate((node) =>
+      node.parentElement?.style.setProperty(`color`, `rgb(200 220 240)`),
+    )
+    expect(await text_on(`--tag-active-bg: rgb(255 255 255 / 0.1)`)).toEqual([
+      200, 220, 240, 255,
+    ])
   })
 })

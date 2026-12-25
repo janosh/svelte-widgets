@@ -142,14 +142,25 @@
   .tag:is(.solid, .active) {
     background: var(--tag-painted);
     /* until hydration measures the background: white below the luminance (y) where black and
-       white contrast equally, at 4.6:1, else black. The upper bounds are white's x, y and z. */
+       white contrast equally, at 4.6:1, else black. The upper bounds are white's x, y and z.
+       A fill under half opaque shows mostly the backdrop, which the inherited color suits: its
+       black or white turns transparent, so only the trace of currentColor keeps a hue. */
     color: var(
       --tag-text-color,
       var(
         --tag-contrast-color,
-        color(
-          from var(--tag-painted) xyz-d65 clamp(0, (0.179 - y) * 1e4, 0.9505)
-            clamp(0, (0.179 - y) * 1e4, 1) clamp(0, (0.179 - y) * 1e4, 1.0891) / 1
+        rgb(
+          from
+            color-mix(
+              in srgb,
+              currentColor 0.01%,
+              color(
+                from var(--tag-painted) xyz-d65 clamp(0, (0.179 - y) * 1e9, 0.9505)
+                  clamp(0, (0.179 - y) * 1e9, 1) clamp(0, (0.179 - y) * 1e9, 1.0891) /
+                  clamp(0, (alpha - 0.5) * 1e9, 1)
+              )
+            )
+            r g b / 1
         )
       )
     );
