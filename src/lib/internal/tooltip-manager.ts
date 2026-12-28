@@ -38,6 +38,7 @@ const TOOLTIP_OBSERVED_ATTRIBUTES = [
 const TOOLTIP_CSS_VARS = [
   `--tooltip-bg`,
   `--text-color`,
+  `--border-color`,
   `--tooltip-border`,
   `--tooltip-padding`,
   `--tooltip-radius`,
