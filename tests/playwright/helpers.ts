@@ -7,7 +7,7 @@ export type Point = { x: number; y: number }
 
 // Wait for the marker the root layout sets on mount before interacting with a docs page:
 // networkidle idles half a second per page, and on a loaded runner still precedes hydration
-const hydrated = (page: Page) =>
+export const hydrated = (page: Page) =>
   page.locator(`html[data-hydrated]`).waitFor({ state: `attached` })
 
 export const goto = async (page: Page, url: string) => {

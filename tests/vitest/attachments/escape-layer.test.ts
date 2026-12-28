@@ -11,7 +11,7 @@ import {
   escape_key,
   press_escape,
   press_key as dispatch_key,
-} from '../index'
+} from '../index.ts'
 
 it(`escape_layer skips handled Escape and captures through stopped propagation`, () => {
   const layer = vi.fn()
@@ -54,6 +54,20 @@ it.each([
     expect(event.defaultPrevented).toBe(prevented)
   },
 )
+
+it(`a layer that releases another and passes Escape on is followed by the layers left`, () => {
+  const calls: string[] = []
+  onTestFinished(escape_layer(() => void calls.push(`oldest`)))
+  const release = escape_layer(() => void calls.push(`released`))
+  onTestFinished(
+    escape_layer(() => {
+      calls.push(`newest`)
+      release()
+    }),
+  )
+  press_escape()
+  expect(calls).toEqual([`newest`, `oldest`])
+})
 
 it(`a while_focused layer stays below a layer a descendant claims on its own focusin`, () => {
   const container = create_element()

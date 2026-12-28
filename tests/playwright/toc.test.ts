@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { goto } from './helpers'
+import { goto } from './helpers.ts'
 
 test.use({ viewport: { width: 390, height: 780 } })
 test.beforeEach(({ page }) => goto(page, `/extras`))
@@ -173,15 +173,18 @@ test(`heading links retain history, smooth scrolling and root styles`, async ({
     const heading = page.locator(`[id="${decodeURIComponent(href.slice(1))}"]`)
     // A starved renderer can finish a smooth scroll in a frame or two and outlast the timed
     // toc-clicked flash, so record both as they happen: the root scroll-behavior the ToC
-    // holds when the page starts scrolling (capture phase reads it before the ToC's own
-    // listener can restore it; element scrolls like the panel's own are skipped) and
-    // whether the heading flashed.
+    // holds while the page scrolls (capture phase reads it before the ToC's own listener can
+    // restore it; element scrolls like the panel's own are skipped, as are those before the
+    // click, left over from the last link) and whether the heading flashed.
     const recorder = await heading.evaluateHandle((node) => {
       const seen: { scroll?: string; flash?: boolean } = {}
+      let clicked = false
+      const record_click = () => (clicked = true)
       const record_scroll = (event: Event) => {
-        if (event.target !== document) return
+        if (event.target !== document || !clicked) return
         seen.scroll ??= getComputedStyle(document.documentElement).scrollBehavior
       }
+      window.addEventListener(`click`, record_click, true)
       window.addEventListener(`scroll`, record_scroll, true)
       const observer = new MutationObserver(() => {
         if (node.classList.contains(`toc-clicked`)) seen.flash = true
@@ -190,6 +193,7 @@ test(`heading links retain history, smooth scrolling and root styles`, async ({
       return {
         seen,
         stop: () => {
+          window.removeEventListener(`click`, record_click, true)
           window.removeEventListener(`scroll`, record_scroll, true)
           observer.disconnect()
         },

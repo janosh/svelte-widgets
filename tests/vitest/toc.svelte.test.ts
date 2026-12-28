@@ -24,7 +24,7 @@ import {
   render,
   raw_snippet,
   tree_target,
-} from './index'
+} from './index.ts'
 
 type TocProps = ComponentProps<typeof Toc>
 
@@ -1208,9 +1208,12 @@ describe(`scroll_target behavior`, () => {
     // the clicked heading goes active at once and survives intermediate scrolls
     expect(active_text()).toBe(`Heading 1`)
     expect(scroll_mock).toHaveBeenCalledOnce()
+    // the last events of a scroll that was under way before the click release nothing
+    globalThis.dispatchEvent(new Event(`scrollend`))
     await scroll()
     expect(active_text()).toBe(`Heading 1`)
 
+    vi.spyOn(document.documentElement, `scrollTop`, `get`).mockReturnValue(100)
     release()
     await scroll()
     expect(active_text()).toBe(`Heading 3`)
@@ -1558,8 +1561,10 @@ test.each([`scrollend`, `timeout`, `older unmount`, `newer unmount`])(
         link.click()
       await vi.advanceTimersByTimeAsync(20)
       expect(style.scrollBehavior).toBe(`auto`)
-      if (completion === `scrollend`) window.dispatchEvent(new Event(`scrollend`))
-      else if (completion === `timeout`) await vi.advanceTimersByTimeAsync(1000)
+      if (completion === `scrollend`) {
+        vi.spyOn(document.documentElement, `scrollTop`, `get`).mockReturnValue(100)
+        window.dispatchEvent(new Event(`scrollend`))
+      } else if (completion === `timeout`) await vi.advanceTimersByTimeAsync(1000)
       else {
         const idx = completion === `older unmount` ? 0 : 1
         await unmounts[idx]()

@@ -17,11 +17,21 @@ export default {
     timeout: on_ci ? 180_000 : 15_000,
   },
   // CI runners (4 vCPUs) share their CPU budget across test workers and Vite fixture servers.
-  workers: on_ci ? 4 : 16,
+  // Locally, a worker per core is no faster than half as many, but starves pages into timeouts
+  workers: on_ci ? 4 : `50%`,
   forbidOnly: on_ci,
   // one retry absorbs a CI flake; the first failure's trace is kept to diagnose it
   retries: on_ci ? 1 : 0,
-  use: { trace: on_ci ? `retain-on-first-failure` : `off` },
+  use: {
+    trace: on_ci ? `retain-on-first-failure` : `off`,
+    // No name but localhost resolves, so tests don't depend on what CDNs answer or how fast:
+    // icons arriving late used to rewrap chips between two measurements
+    launchOptions: {
+      args: [
+        `--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1`,
+      ],
+    },
+  },
   testDir: `tests/playwright`,
   globalSetup: `./tests/playwright/global-setup.ts`,
 } satisfies PlaywrightTestConfig

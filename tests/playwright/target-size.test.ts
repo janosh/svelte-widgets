@@ -1,7 +1,7 @@
 // WCAG 2.5.8 asks for 24x24px pointer targets. Small glyphs get there with invisible hit
 // areas, which bounding boxes don't include, so probe which element a click would reach.
 import { expect, test, type Locator } from '@playwright/test'
-import { goto } from './helpers'
+import { goto } from './helpers.ts'
 
 // elements that lose a click near the edge of the `size` circle around their center
 const undersized = (targets: Locator, size = 24) =>
@@ -37,6 +37,10 @@ for (const size of [24, 44]) {
     const field = page.locator(`#languages div.multiselect`)
     const buttons = field.locator(`button.remove`)
     await expect(buttons).toHaveCount(5) // 4 chips and remove-all
+    // growing buttons lag behind their hit areas, which overlap the input until they catch up
+    await page.addStyleTag({
+      content: `div.multiselect * { transition: none !important }`,
+    })
     await field.evaluate((node, px) => {
       node.style.width = `330px`
       if (px !== 24) node.style.setProperty(`--sms-remove-btn-size`, `${px}px`)
@@ -53,7 +57,8 @@ for (const size of [24, 44]) {
         .toEqual({ count: 5, missed: [] })
       const ends_hit = await input.evaluate((node) => {
         const { left, right, top, height } = node.getBoundingClientRect()
-        return [left + 1, right - 1].map((x) =>
+        // 2px in: the remove-all target starts where the input ends, give or take rounding
+        return [left + 2, right - 2].map((x) =>
           node.contains(document.elementFromPoint(x, top + height / 2)),
         )
       })

@@ -161,6 +161,7 @@
   let scroll_target_timeout: ReturnType<typeof setTimeout> | undefined
   // Infinity so the first scroll event always passes the "distance increasing" check
   let prev_scroll_target_distance = Infinity
+  let scroll_target_origin = 0 // scroll position when scroll_target was set
   let discovered_items: TocHeadingData[] = $state.raw([])
   // rows are keyed by id and `#id` only reaches the first match, so keep each id's first entry
   const first_per_id = <T extends { id: string }>(entries: readonly T[]): T[] => {
@@ -277,6 +278,7 @@
   function activate_heading(node: HTMLHeadingElement) {
     active_heading = node
     scroll_target = node
+    scroll_target_origin = (scroll_root ?? document.documentElement).scrollTop
     prev_scroll_target_distance = Infinity
     clearTimeout(scroll_target_timeout)
     scroll_target_timeout = setTimeout(clear_scroll_target, scroll_target_fallback_ms)
@@ -678,7 +680,7 @@
       if (!toc_items[next_idx]) next_idx = active_idx
       // move DOM focus along, else the previously focused link's keydown handler hijacks
       // the next Enter/Space (tab -> arrow -> Enter)
-      focus_toc_item(toc_items[next_idx])
+      focus_toc_item(toc_items[next_idx] ?? null)
       // Focusing an item can synchronously remove it.
       const next_id = heading_data[next_idx]?.id
       active_heading = heading_list.find(({ id }) => id === next_id) ?? null
@@ -696,6 +698,9 @@
   }
 
   function on_scrollend() {
+    // the end of an earlier scroll can arrive after a click but before its own scroll moves
+    const { scrollTop } = scroll_root ?? document.documentElement
+    if (scroll_target && scrollTop === scroll_target_origin) return
     clear_scroll_target()
     if (!page_has_scrolled) return
     // wait for scroll end since Chrome doesn't support multiple simultaneous scrolls,
