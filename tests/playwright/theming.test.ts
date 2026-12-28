@@ -29,4 +29,14 @@ test(`--border-color and --text-color-muted theme components without a variable 
     })
     await expect(page.locator(selector).first()).toHaveCSS(property, color)
   }
+
+  // the tooltip surface sits under <body>, out of reach of a color set around its trigger
+  await goto(page, `/attachments/tooltip`)
+  const demo = page.locator(`#attachments-tooltip-placement`)
+  await demo.evaluate(
+    (node, value) => node.style.setProperty(`--border-color`, value),
+    border,
+  )
+  await demo.getByRole(`button`, { name: `Hover the target` }).hover()
+  await expect(page.locator(`.custom-tooltip`)).toHaveCSS(`border-top-color`, border)
 })

@@ -680,7 +680,7 @@ describe(`tooltip manager`, () => {
     const element = document.createElement(`button`)
     element.title = `مرحبا`
     element.style.setProperty(`--tooltip-bg`, `red`)
-    wrapper.style.setProperty(`--border-color`, `blue`)
+    element.style.setProperty(`--border-color`, `blue`)
     wrapper.append(element)
     attach_tooltip(element)
     pointer_over(element)
