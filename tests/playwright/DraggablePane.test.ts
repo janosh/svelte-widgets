@@ -16,6 +16,7 @@ const open_pane = async (page: Page) => {
   await goto(page, `/draggable-pane`)
   const toggle = page.locator(`button.pane-toggle`).first()
   await toggle.click()
+  await page.mouse.move(0, 0) // else the toggle's tooltip can cover the drag handle
   const pane = page.locator(`div.draggable-pane`).first()
   await expect(pane).toBeVisible()
   await pane.scrollIntoViewIfNeeded() // coords outside the viewport hit nothing

@@ -211,9 +211,10 @@
     } else if (event.key.length === 1) {
       const prefix = event.key.toLocaleLowerCase()
       // Search on from the active row and wrap around, ending at the active row itself
-      next = [...rows.slice(idx + 1), ...rows.slice(0, idx + 1)].find((entry) =>
-        entry.node.label.toLocaleLowerCase().startsWith(prefix),
-      )?.node
+      for (let offset = 1; offset <= rows.length && !next; offset++) {
+        const entry = rows[(idx + offset) % rows.length]?.node
+        if (entry?.label.toLocaleLowerCase().startsWith(prefix)) next = entry
+      }
     } else return
     event.preventDefault()
     if (multiple && event.shiftKey && range_keys.has(event.key) && next)

@@ -275,10 +275,14 @@
 
   let restore_scroll_behavior: (() => void) | undefined
 
+  // scrollingElement: in quirks mode the body, not <html>, scrolls the page
+  const get_scroller = () =>
+    scroll_root ?? document.scrollingElement ?? document.documentElement
+
   function activate_heading(node: HTMLHeadingElement) {
     active_heading = node
     scroll_target = node
-    scroll_target_origin = (scroll_root ?? document.documentElement).scrollTop
+    scroll_target_origin = get_scroller().scrollTop
     prev_scroll_target_distance = Infinity
     clearTimeout(scroll_target_timeout)
     scroll_target_timeout = setTimeout(clear_scroll_target, scroll_target_fallback_ms)
@@ -522,9 +526,7 @@
       )
     // At the very bottom, short trailing sections can never pass the offset line, so the last
     // heading inside the viewport wins. scrollTop > 0 leaves unscrollable pages alone.
-    // scrollingElement: in quirks mode the body, not <html>, scrolls the page
-    const root = scroll_root ?? document.scrollingElement ?? document.documentElement
-    const { scrollTop, clientHeight, scrollHeight, clientTop } = root
+    const { scrollTop, clientHeight, scrollHeight, clientTop } = get_scroller()
     const at_bottom = scrollTop > 0 && scrollTop + clientHeight >= scrollHeight - 1
     active_heading =
       // a pane's scrollport starts below its top border
@@ -699,8 +701,7 @@
 
   function on_scrollend() {
     // the end of an earlier scroll can arrive after a click but before its own scroll moves
-    const { scrollTop } = scroll_root ?? document.documentElement
-    if (scroll_target && scrollTop === scroll_target_origin) return
+    if (scroll_target && get_scroller().scrollTop === scroll_target_origin) return
     clear_scroll_target()
     if (!page_has_scrolled) return
     // wait for scroll end since Chrome doesn't support multiple simultaneous scrolls,

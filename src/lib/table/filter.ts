@@ -155,22 +155,19 @@ export function with_category_toggled(
   return next.length === choices.length ? undefined : { kind: `category`, values: next }
 }
 
-// A row without the key reads as undefined, which the readers treat as a missing cell
-const read_cell = <Key extends string, Val>(
-  row: Readonly<Record<Key, Val>>,
-  key: Key,
-): Val => row[key]
-
 // Rows passing every filter, with filters keyed by the row property they test
 export const filter_rows = <Val, Row extends Record<string, Val>>(
   rows: readonly Row[],
   filters: Readonly<Record<string, ColumnFilterValue | undefined>>,
-  readers: CellReaders<Val> = {},
+  { to_text = default_to_text, to_number = default_to_number }: CellReaders<Val> = {},
 ): Row[] => {
+  // a row may lack the key, which readers written for Val needn't expect
+  const readers: CellReaders<Val | undefined> = {
+    to_text: (val) => (val === undefined ? `` : to_text(val)),
+    to_number: (val) => (val === undefined ? null : to_number(val)),
+  }
   const tests = Object.entries(filters).flatMap(([key, filter]) =>
     filter ? [{ key, test: compile_filter(filter, readers) }] : [],
   )
-  return rows.filter((row) =>
-    tests.every(({ key, test }) => test(read_cell<string, Val>(row, key))),
-  )
+  return rows.filter((row) => tests.every(({ key, test }) => test(row[key])))
 }
