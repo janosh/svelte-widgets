@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { box_of, center_of, goto } from './helpers'
+import { box_of, center_of, goto } from './helpers.ts'
 
 // The corner trigger and the filtered-row override are pure CSS, which happy-dom applies no
 // layout for. Every locator is scoped to this demo: other examples repeat these classes.

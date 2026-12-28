@@ -1,7 +1,7 @@
 import { PrevNext } from '#lib'
 import type { ComponentProps } from 'svelte'
 import { expect, test, vi } from 'vite-plus/test'
-import { doc_query, render, raw_snippet } from './index'
+import { doc_query, render, raw_snippet } from './index.ts'
 import TestSnippetHarness from './TestSnippetHarness.svelte'
 
 const items = [1, 2, 3, 4].map((num) => ({ href: `page${num}`, label: `Page ${num}` }))

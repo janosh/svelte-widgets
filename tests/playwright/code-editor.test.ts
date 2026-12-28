@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
-import { box_of, goto } from './helpers'
+import { box_of, goto } from './helpers.ts'
 
 // Opens the basic demo once its backend has opened the document for editing.
 const open_editor = async (page: Page) => {

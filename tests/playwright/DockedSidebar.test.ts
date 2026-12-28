@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { goto } from './helpers'
+import { goto } from './helpers.ts'
 
 // Real :has() cascade, which happy-dom lacks: the docked pair's shared edge stays square, beside
 // (either direction) and stacked, the main pane keeps its own outer corners and

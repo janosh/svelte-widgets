@@ -1,8 +1,8 @@
 import { expect, test } from '@playwright/test'
 import type DOMPurifyModule from 'dompurify'
 import process from 'node:process'
-import type * as SanitizeModule from '../../src/lib/sanitize'
-import { bundle_module } from './helpers'
+import type * as SanitizeModule from '../../src/lib/sanitize.ts'
+import { bundle_module } from './helpers.ts'
 
 // sanitize_html skips DOMPurify for markup it proves inert. happy-dom can't vouch for that, so
 // this checks the shortcut against real DOMPurify in Chromium with sanitize.ts's own config

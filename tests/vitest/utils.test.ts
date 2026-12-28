@@ -51,7 +51,7 @@ import {
   step_focus,
 } from '#lib/shortcuts.ts'
 import { assert, beforeEach, describe, expect, test, vi } from 'vite-plus/test'
-import { create_element, doc_query, emulate_retargeting, stub_props } from './index'
+import { create_element, doc_query, emulate_retargeting, stub_props } from './index.ts'
 
 // only letters not preceded by a letter/mark/number/underscore get capitalized
 test.each([

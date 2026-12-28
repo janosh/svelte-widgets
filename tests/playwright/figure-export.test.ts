@@ -1,7 +1,7 @@
 // Real-browser coverage for figure export: computed stylesheet values and laid-out overlays
 import { expect, test, type Page } from '@playwright/test'
-import type * as FigureExport from '../../src/lib/figure-export'
-import { bundle_module } from './helpers'
+import type * as FigureExport from '../../src/lib/figure-export.ts'
+import { bundle_module } from './helpers.ts'
 
 type Module = { figure_export: typeof FigureExport }
 

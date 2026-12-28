@@ -1,5 +1,5 @@
 import { expect, test, type Locator } from '@playwright/test'
-import { goto, reload } from './helpers'
+import { goto, reload } from './helpers.ts'
 import { fileURLToPath } from 'node:url'
 
 // width relative to the parent; `full_width` first stretches the element to 100%

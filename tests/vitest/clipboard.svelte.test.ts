@@ -5,8 +5,8 @@ import {
 } from '#lib/browser/index.ts'
 import { flushSync } from 'svelte'
 import { beforeEach, expect, test, vi } from 'vite-plus/test'
-import { create_element, stub_props } from './index'
-import { stub_modal_dialog } from './shortcuts.test-utils'
+import { create_element, stub_props } from './index.ts'
+import { stub_modal_dialog } from './shortcuts.test-utils.ts'
 
 // happy-dom has no navigator.clipboard, so writeText is a spy. Timers are faked to keep
 // the feedback window assertions exact rather than sleeping through them.

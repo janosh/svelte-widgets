@@ -69,13 +69,9 @@ export const parse_color_literal = (color: string): Rgba | null => {
   if (hex) {
     // #rgb(a) spells each channel once
     const digits = hex[0].slice(1)
-    const pairs = (digits.length < 6 ? digits.replaceAll(/./gu, `$&$&`) : digits).match(
-      /../gu,
-    )
-    const [red, green, blue, alpha = 255] = (pairs ?? []).map((pair) =>
-      Number.parseInt(pair, 16),
-    )
-    return [red, green, blue, alpha / 255]
+    const pairs = digits.length < 6 ? digits.replaceAll(/./gu, `$&$&`) : digits
+    const channel = (start: number) => Number.parseInt(pairs.slice(start, start + 2), 16)
+    return [channel(0), channel(2), channel(4), pairs.length === 8 ? channel(6) / 255 : 1]
   }
   for (const syntax of COLOR_SYNTAXES) {
     const match = syntax.exec(lower)
@@ -84,7 +80,7 @@ export const parse_color_literal = (color: string): Rgba | null => {
     const channels = lower.startsWith(`rgb`)
       ? [first, second, third].map((channel) => clamp(Number(channel), 255))
       : hsl_to_rgb(
-          Number(first) * (unit ? DEGREES_PER[unit] : 1),
+          Number(first) * Number(unit ? DEGREES_PER[unit] : 1),
           clamp(Number(second) / 100, 1),
           clamp(Number(third) / 100, 1),
         )
@@ -111,7 +107,8 @@ export const paint_color = (color: string): Rgba | null => {
   if (painter.fillStyle !== first) return null
   painter.clearRect(0, 0, 1, 1)
   painter.fillRect(0, 0, 1, 1)
-  const [red, green, blue, alpha] = painter.getImageData(0, 0, 1, 1).data
+  const pixel = painter.getImageData(0, 0, 1, 1).data
+  const [red = NaN, green = NaN, blue = NaN, alpha = NaN] = pixel
   return [red, green, blue, alpha / 255]
 }
 
@@ -246,13 +243,14 @@ export const pick_contrast_color = (
   }
   const background = composite_color(fill, base)
   const bg_luminance = relative_luminance(background)
-  const luminances = choices.map((choice) =>
-    relative_luminance(composite_color(read_color(choice), background)),
-  )
-  const ratios = luminances.map((lum) => luminance_ratio(lum, bg_luminance))
-  const lighter_idx = luminances[1] >= luminances[0] ? 1 : 0
-  if (ratios[lighter_idx] >= min_ratio) return choices[lighter_idx]
-  return ratios[0] >= ratios[1] ? choices[0] : choices[1]
+  const rate = (choice: string) => {
+    const luminance = relative_luminance(composite_color(read_color(choice), background))
+    return { choice, luminance, ratio: luminance_ratio(luminance, bg_luminance) }
+  }
+  const [first, second] = [rate(choices[0]), rate(choices[1])]
+  const lighter = second.luminance >= first.luminance ? second : first
+  if (lighter.ratio >= min_ratio) return lighter.choice
+  return first.ratio >= second.ratio ? first.choice : second.choice
 }
 
 // Sets text color once at setup to whichever of `choices` reads better on the background

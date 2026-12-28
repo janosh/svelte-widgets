@@ -145,7 +145,7 @@ export function scientific_references(
       start: (text) => text.search(/\n {0,3}!\[/u),
       tokenizer(text) {
         const match = figure_pattern.exec(text)
-        if (!match?.groups) return undefined
+        if (!match?.groups?.image) return undefined
         const { image: source, key, meta } = match.groups
         const images = this.lexer.inlineTokens(source)
         const image = images[0]
@@ -177,11 +177,11 @@ export function scientific_references(
       tokenizer(text) {
         if (this.lexer.state.inRawBlock || this.lexer.state.inLink) return undefined
         const match = citation_pattern.exec(text)
-        return match
+        return match?.groups?.keys
           ? {
               type: `reference_use`,
               raw: match[0],
-              keys: match[1].split(/[ \t]*;[ \t]*@/u),
+              keys: match.groups.keys.split(/[ \t]*;[ \t]*@/u),
             }
           : undefined
       },

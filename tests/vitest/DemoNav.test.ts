@@ -2,13 +2,13 @@ import { DemoNav } from '#site'
 import CategoryOverview from '#site/CategoryOverview.svelte'
 import Home from '../../src/routes/+page.svelte'
 import { beforeEach, expect, test, vi } from 'vite-plus/test'
-import { app, doc_query, render } from './index'
+import { app, doc_query, render } from './index.ts'
 import {
   demo_labels,
   demo_nav_routes,
   demo_pages,
   multiselect_recipes,
-} from '../../src/routes/(demos)'
+} from '../../src/routes/(demos)/index.ts'
 
 const base = `/docs`
 beforeEach(() => {

@@ -1,7 +1,7 @@
 // Real-browser coverage for tooltip layout, top-layer rendering and live updates.
 import { expect, test, type Locator, type Page } from '@playwright/test'
-import type * as ContrastModule from '../../src/lib/attachments/contrast-color'
-import { box_of, bundle_module, center_of, goto } from './helpers'
+import type * as ContrastModule from '../../src/lib/attachments/contrast-color.ts'
+import { box_of, bundle_module, center_of, goto } from './helpers.ts'
 
 // the tooltip uses border-box sizing
 const measure_tooltip = (tooltip_el: Locator) =>

@@ -3,8 +3,8 @@ import type { SettingsSearchLabels } from '#lib/labels.ts'
 import { tick, type ComponentProps } from 'svelte'
 import { describe, expect, onTestFinished, test, vi } from 'vite-plus/test'
 import { escape_layer } from '#lib/attachments/shared.ts'
-import { click, doc_query, escape_key, next_task, raw_snippet, render } from './index'
-import { type_search_text } from './MultiSelect.test-utils'
+import { click, doc_query, escape_key, next_task, raw_snippet, render } from './index.ts'
+import { type_search_text } from './MultiSelect.test-utils.ts'
 import Harness from './SettingsSearchHarness.svelte'
 
 const setting_row = (key: string) => doc_query(`[data-key="${key}"]`)

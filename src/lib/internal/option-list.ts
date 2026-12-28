@@ -35,8 +35,7 @@ export function unique_enabled_index<T extends Option>(
   active_key: unknown,
 ) {
   let found = -1
-  for (let idx = 0; idx < items.length; idx++) {
-    const item = items[idx]
+  for (const [idx, item] of items.entries()) {
     if (!same_value_zero(key(item), active_key) || option_disabled(item)) continue
     if (found !== -1) return -1
     found = idx
@@ -214,7 +213,8 @@ export function next_option_index(
   const start = active ?? (direction === 1 ? -1 : 0)
   for (let offset = 1; offset <= count; offset++) {
     const index = (start + direction * offset + count) % count
-    if (index === options.length || !option_disabled(options[index])) return index
+    const option = options[index] // undefined on the extra row
+    if (option === undefined || !option_disabled(option)) return index
   }
   return null
 }

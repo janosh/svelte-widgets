@@ -14,7 +14,7 @@ import {
   render,
   stub_props,
   tree_target,
-} from '../index'
+} from '../index.ts'
 import TooltipRerunHarness from './TooltipRerunHarness.svelte'
 
 describe(`tooltip manager`, () => {

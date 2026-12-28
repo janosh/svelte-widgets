@@ -2,7 +2,7 @@ import { Breadcrumbs, type BreadcrumbItem } from '#lib'
 import { Home } from '#lib/icons.ts'
 import { createRawSnippet, tick, type ComponentProps } from 'svelte'
 import { expect, test, vi } from 'vite-plus/test'
-import { click, doc_query, render } from './index'
+import { click, doc_query, render } from './index.ts'
 
 type Props = ComponentProps<typeof Breadcrumbs>
 

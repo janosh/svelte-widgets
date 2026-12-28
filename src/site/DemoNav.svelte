@@ -1,8 +1,8 @@
 <script lang="ts">
   import { page } from '$app/state'
   import { Nav, ThemeToggle } from '#lib'
-  import { demo_nav_routes, multiselect_recipes } from '../routes/(demos)'
-  import { demo_link, resolve_demo_path as resolve_path } from './paths'
+  import { demo_nav_routes, multiselect_recipes } from '../routes/(demos)/index.ts'
+  import { demo_link, resolve_demo_path as resolve_path } from './paths.ts'
 
   const prefixed_routes = [
     { href: resolve_path(`/`), label: `Home` },

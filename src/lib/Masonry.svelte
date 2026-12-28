@@ -205,7 +205,7 @@
         col_idx = idx % n_cols
       } else if (effective_order === `column-balanced`) {
         // Split near the remaining average and reserve one item for each later column.
-        const col_height = heights[col_idx]
+        const col_height = heights[col_idx] ?? 0
         const remaining_cols = n_cols - col_idx - 1
         const target = remaining_height / (remaining_cols + 1)
         if (
@@ -222,8 +222,12 @@
         col_idx = assigned < n_cols ? assigned : heights.indexOf(Math.min(...heights))
         if (stable) stable_assignments.set(id, col_idx)
       }
-      cols[col_idx].push(record)
-      heights[col_idx] += item_height
+      const col = cols[col_idx]
+      const height_above = heights[col_idx]
+      if (!col || height_above === undefined)
+        throw new Error(`Masonry: no column ${col_idx} among ${n_cols}`)
+      col.push(record)
+      heights[col_idx] = height_above + item_height
     }
     return cols
   })
@@ -287,9 +291,15 @@
     can_virtualize
       ? prefix_heights.map((ph) => {
           // first index whose cumulative height reaches the window's top/bottom edge
-          const top_idx = lower_bound(ph.length, (idx) => ph[idx] >= window_scroll_top)
+          const top_idx = lower_bound(
+            ph.length,
+            (idx) => (ph[idx] ?? -Infinity) >= window_scroll_top,
+          )
           const bottom_edge = window_scroll_top + container_height
-          const bottom_idx = lower_bound(ph.length, (idx) => ph[idx] >= bottom_edge)
+          const bottom_idx = lower_bound(
+            ph.length,
+            (idx) => (ph[idx] ?? -Infinity) >= bottom_edge,
+          )
           const start = Math.max(0, top_idx - 1 - overscan)
           // the item straddling the bottom edge is on screen, so the exclusive end must
           // clear it (mirrors the row of margin `start` takes)

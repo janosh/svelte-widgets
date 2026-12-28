@@ -22,7 +22,7 @@ import {
   mount_test,
   press_key,
   render,
-} from './index'
+} from './index.ts'
 import TestDialog from './TestDialog.svelte'
 import TestPaneExternalToggles from './TestPaneExternalToggles.svelte'
 import TestPopover from './TestPopover.svelte'

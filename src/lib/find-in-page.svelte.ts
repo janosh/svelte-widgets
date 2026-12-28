@@ -49,9 +49,10 @@ export const create_find_state = (get_options: () => FindOptions = () => ({})) =
   // Wraps at both ends, for any idx: `% length` alone goes negative below -length
   const jump_to = (idx: number): void => {
     const count = occurrences.length
-    if (count === 0) return
-    current_idx = ((idx % count) + count) % count
-    const match = occurrences[current_idx].element
+    const next_idx = ((idx % count) + count) % count
+    const match = occurrences[next_idx]?.element
+    if (!match) return // no hits
+    current_idx = next_idx
     // Open collapsed <details> ancestors so the match can scroll into view.
     let details: HTMLDetailsElement | null
     while ((details = match.closest<HTMLDetailsElement>(`details:not([open])`)))

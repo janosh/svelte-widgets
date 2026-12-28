@@ -1,7 +1,7 @@
 import { InfoCard } from '#lib'
 import type { InfoCardItem } from '#lib'
 import { describe, expect, test } from 'vite-plus/test'
-import { doc_query, render } from './index'
+import { doc_query, render } from './index.ts'
 
 describe(`InfoCard`, () => {
   const value_text = () => doc_query(`strong`).textContent?.replaceAll(/\s+/g, ` `).trim()

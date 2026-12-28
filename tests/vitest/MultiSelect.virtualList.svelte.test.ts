@@ -1,7 +1,7 @@
 import { tick } from 'svelte'
 import { beforeEach, describe, expect, test, vi } from 'vite-plus/test'
 import type { MultiSelectProps } from '#lib/types.ts'
-import { click, doc_query, resize_observers, stub_resize_observer } from './index'
+import { click, doc_query, resize_observers, stub_resize_observer } from './index.ts'
 import {
   active_text,
   get_input,
@@ -13,7 +13,7 @@ import {
   selected_text,
   type_search_text,
   user_msg_text,
-} from './MultiSelect.test-utils'
+} from './MultiSelect.test-utils.ts'
 
 // Install before the first mount: Svelte shares its dimension observer across bindings.
 beforeEach(() => void stub_resize_observer())

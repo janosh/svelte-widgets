@@ -20,7 +20,7 @@
   import { slide } from 'svelte/transition'
   // eslint-disable-next-line import/no-unassigned-import -- global route styles
   import '../app.css'
-  import { demo_pages, demo_title } from './(demos)'
+  import { demo_pages, demo_title } from './(demos)/index.ts'
 
   const manifest_tocs = Object.fromEntries(
     Object.entries(
@@ -172,7 +172,7 @@
       [
         [`figure`, `Figures`],
         [`equation`, `Equations`],
-      ] as [kind, title] (kind)
+      ] as const as [kind, title] (kind)
     }
       {const links = $derived(
         reference_links.filter(

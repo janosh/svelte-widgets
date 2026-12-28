@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
-import { box_of, boxes_of, center_of, mouse_drag, touch_drag, goto } from './helpers'
+import { box_of, boxes_of, center_of, mouse_drag, touch_drag, goto } from './helpers.ts'
 
 const tick_layout = (group: Locator) => boxes_of(group.locator(`.rail, .limit`))
 const slider_group = (page: Page, name: string) => {

@@ -6,7 +6,7 @@
   import syntax_styles from '@wooorm/starry-night/style/light?raw'
   import type { Diagnostic } from 'svelte-widgets/markdown'
   import { onMount } from 'svelte'
-  import { bibliography, manifest_source, scientific_source } from './examples'
+  import { bibliography, manifest_source, scientific_source } from './examples.ts'
 
   const { mode, image = `` }: { mode: 'manifest' | 'references'; image?: string } =
     $props()

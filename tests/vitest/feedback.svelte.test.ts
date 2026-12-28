@@ -1,7 +1,7 @@
 import { DragOverlay } from '#lib'
 import { flushSync } from 'svelte'
 import { expect, test } from 'vite-plus/test'
-import { doc_query, render } from './index'
+import { doc_query, render } from './index.ts'
 
 test(`DragOverlay renders only when visible, with its default/custom messages and forwarded style`, () => {
   const props = $state({

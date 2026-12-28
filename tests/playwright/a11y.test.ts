@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
-import { audit_a11y, type A11yRule } from '../../src/lib/a11y'
-import { default_highlighter } from '../../src/lib/highlight/default-highlighter'
-import { demo_routes, goto } from './helpers'
+import { audit_a11y, type A11yRule } from '../../src/lib/a11y.ts'
+import { default_highlighter } from '../../src/lib/highlight/default-highlighter.ts'
+import { demo_routes, goto } from './helpers.ts'
 
 // independent page loads, so spread them over all workers instead of one per file
 test.describe.configure({ mode: `parallel` })

@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { goto } from './helpers'
+import { goto } from './helpers.ts'
 
 // Real layout, which jsdom can't compute: in a wrapping host the step section shares the nav
 // row while its slider fits at --sequence-slider-min-width, starts a new row once it doesn't,

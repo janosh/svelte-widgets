@@ -145,7 +145,7 @@ async function set_jpeg_dpi(jpeg: Blob, dpi: number): Promise<Blob> {
   // marker, segment length 16, "JFIF\0", version 1.1, unit 1 (inch), x and y density, no thumbnail
   // oxfmt-ignore
   const header = Uint8Array.of(0xff, 0xe0, 0, 16, 0x4a, 0x46, 0x49, 0x46, 0, 1, 1, 1, high, low, high, low, 0, 0)
-  const rest = jpeg.slice(has_jfif ? 4 + ((bytes[4] << 8) | bytes[5]) : 2)
+  const rest = jpeg.slice(has_jfif ? 4 + new DataView(bytes.buffer).getUint16(4) : 2)
   return new Blob([bytes.subarray(0, 2), header, rest], { type: `image/jpeg` })
 }
 
@@ -296,7 +296,9 @@ const svg_color = (color: string): string => {
 }
 const COLOR_STYLES = new Set([`fill`, `stroke`, `stop-color`])
 
-type ResolvedStyles = Record<string, string>
+type ResolvedStyles = Record<string, string> &
+  typeof INHERITED_STYLES &
+  typeof OWN_STYLES & { display: string }
 
 // Write each paint property onto `clone` where it differs from what the clone would inherit,
 // and drop authored ones that are redundant, except in definitions: content a <use> clones
@@ -310,7 +312,14 @@ function inline_styles(
   in_defs: boolean,
 ): ResolvedStyles {
   const computed = getComputedStyle(live)
-  const resolved: ResolvedStyles = {}
+  // the loop below overwrites every initial value
+  const resolved: ResolvedStyles = {
+    ...INHERITED_STYLES,
+    ...OWN_STYLES,
+    // Read for stripping, never written: an element is either exported visible or dropped
+    // oxlint-disable-next-line typescript/prefer-nullish-coalescing -- an empty value is unset too
+    display: computed.display || live.getAttribute(`display`) || `inline`,
+  }
   // reading .style off an element without one builds it an empty declaration
   const clone_style = clone.hasAttribute(`style`) && (clone as SVGElement).style
   for (const [prop, initial, inherited] of PAINT_STYLES) {
@@ -330,9 +339,6 @@ function inline_styles(
     if (value !== expected) clone.setAttribute(prop, value)
     else if (!in_defs) clone.removeAttribute(prop)
   }
-  // Read for stripping, never written: an element is either exported visible or dropped
-  // oxlint-disable-next-line typescript/prefer-nullish-coalescing -- as above
-  resolved.display = computed.display || live.getAttribute(`display`) || `inline`
   return resolved
 }
 
@@ -386,7 +392,7 @@ type WalkState = {
   // Canvases met on the way, each with the <image> standing in for it (see embed_canvases)
   canvases: [canvas: HTMLCanvasElement, image: SVGElement][]
   // [left, top, right, bottom] around the HTML redrawn so far, in its figure's CSS px
-  extent: number[]
+  extent: Bounds
 }
 const walk_state = (frame: WalkState[`frame`] = null): WalkState => ({
   pad: 0,
@@ -590,8 +596,8 @@ function minify_clone(root: Element, digits: number): [Attr, string][] {
     }
     // Retain references in document order. Removing a live attribute slides the next one in.
     const attrs = element.attributes
-    for (let idx = 0; idx < attrs.length;) {
-      const attr = attrs[idx]
+    let idx = 0
+    for (let attr = attrs[0]; attr; attr = attrs[idx]) {
       const { name, value } = attr
       if (DROP_ATTR.test(name)) {
         element.removeAttributeNode(attr)
@@ -655,9 +661,9 @@ function svg_viewbox(svg: SVGElement): SvgViewbox | null {
     ? viewbox.split(/[\s,]+/).map(Number)
     : // oxlint-disable-next-line unicorn/prefer-number-coercion -- computed CSS dimensions include px
       [0, 0, Number.parseFloat(css_width ?? ``), Number.parseFloat(css_height ?? ``)]
-  const [, , width, height] = parts
+  const [x = NaN, y = NaN, width = NaN, height = NaN] = parts
   return parts.length === 4 && parts.every(Number.isFinite) && width > 0 && height > 0
-    ? (parts as SvgViewbox)
+    ? [x, y, width, height]
     : null
 }
 
@@ -706,22 +712,29 @@ function serialize_svg(
   // the figure's accessible name, as a <title> since minify_clone drops aria attributes
   const name = svg.getAttribute(`aria-label`)
   const id_prefix = renumber_ids(svg, minify_clone(svg, digits))
-  const viewbox = box && [box[0] - pad, box[1] - pad, box[2] + 2 * pad, box[3] + 2 * pad]
+  const viewbox: SvgViewbox | null = box && [
+    box[0] - pad,
+    box[1] - pad,
+    box[2] + 2 * pad,
+    box[3] + 2 * pad,
+  ]
   const round_decimals = decimal_rounder(digits)
   if (background !== undefined) {
-    const [x, y] = (viewbox ?? [0, 0]).map((coord) => round_decimals(String(coord)))
+    const [left, top] = viewbox ?? [0, 0]
+    const [x, y] = [round_decimals(`${left}`), round_decimals(`${top}`)]
     const size = { width: `100%`, height: `100%` }
     svg.prepend(svg_el(`rect`, { x, y, ...size, fill: svg_color(background) }))
   }
   if (name) svg.prepend(svg_el(`title`, {}, name))
   // Floor at 1px: small viewBoxes at low DPI round to 0 and make toBlob fail confusingly
-  const size: [number, number] | null = viewbox
-    ? ([viewbox[2], viewbox[3]].map((len) =>
-        scale === null
-          ? Math.round(len * 10 ** digits) / 10 ** digits
-          : Math.max(1, Math.round(len * scale)),
-      ) as [number, number])
-    : null
+  const to_size = (len: number) =>
+    scale === null
+      ? Math.round(len * 10 ** digits) / 10 ** digits
+      : Math.max(1, Math.round(len * scale))
+  const size: [number, number] | null = viewbox && [
+    to_size(viewbox[2]),
+    to_size(viewbox[3]),
+  ]
   if (viewbox) svg.setAttribute(`viewBox`, round_decimals(viewbox.join(` `)))
   if (size) set_attrs(svg, { width: size[0], height: size[1] })
   if (size && scale === null) {
@@ -768,10 +781,9 @@ function parse_linear_gradient(background_image: string) {
   if (angle === undefined) return null
   const radians = (angle * Math.PI) / 180
   // rounded so axis-aligned angles give exact 0/0.5/1 instead of 6e-17 residues
-  const [dx, dy] = [Math.sin(radians), -Math.cos(radians)].map(
-    (component) => Math.round(component * 1e6) / 2e6 || 0,
-  )
-  const vector = [0.5 - dx, 0.5 - dy, 0.5 + dx, 0.5 + dy]
+  const half = (component: number) => Math.round(component * 1e6) / 2e6 || 0
+  const [dx, dy] = [half(Math.sin(radians)), half(-Math.cos(radians))]
+  const vector = [0.5 - dx, 0.5 - dy, 0.5 + dx, 0.5 + dy] as const
   // split on commas outside parentheses (color functions like rgb(1, 2, 3) nest their own),
   // then each stop at the space before its percent offset. Browsers drop the offsets of
   // evenly spaced stops from computed values, so a stop without one gets its even spacing
@@ -780,7 +792,7 @@ function parse_linear_gradient(background_image: string) {
   const stops = parts.map((stop, idx) => {
     const { color = stop, offset = `${(100 * idx) / Math.max(1, parts.length - 1)}%` } =
       /^(?<color>.+?)\s+(?<offset>-?[\d.]+%)$/.exec(stop)?.groups ?? {}
-    return [color, offset]
+    return [color, offset] as const
   })
   // anything else between the commas (a second layer, a px offset, a color hint) is no stop
   if (!stops.every(([color]) => paint_color(color))) return null
@@ -902,16 +914,16 @@ function overlay_to_svg(
     // Borders run along the middle of their width (a computed width is 0 for style none)
     const { x, y, width, height } = rect
     const [right, bottom] = [x + width, y + height]
-    const ends = [
-      (half: number) => [x, y + half, right, y + half],
-      (half: number) => [right - half, y, right - half, bottom],
-      (half: number) => [x, bottom - half, right, bottom - half],
-      (half: number) => [x + half, y, x + half, bottom],
-    ]
-    const sides = BORDER_SIDES.flatMap((side, idx) => {
+    const ends: Record<(typeof BORDER_SIDES)[number], (half: number) => Bounds> = {
+      Top: (half) => [x, y + half, right, y + half],
+      Right: (half) => [right - half, y, right - half, bottom],
+      Bottom: (half) => [x, bottom - half, right, bottom - half],
+      Left: (half) => [x + half, y, x + half, bottom],
+    }
+    const sides = BORDER_SIDES.flatMap((side) => {
       const thick = px(style[`border${side}Width`])
       const stroke = thick > 0 ? svg_color(style[`border${side}Color`]) : `none`
-      return is_no_paint(stroke) ? [] : [{ ends: ends[idx], stroke, thick }]
+      return is_no_paint(stroke) ? [] : [{ ends: ends[side], stroke, thick }]
     })
     const [first] = sides
     if (!first || !drawn(rect)) return
@@ -1054,9 +1066,8 @@ function overlay_to_svg(
     // A box that cuts off its overflow (a scrolling table or legend, a rounded card) does so
     // here too: its content goes in a group, clipped to its padding box once any is cut
     if (![``, `visible`].includes(style.overflow) && style.display !== `inline`) {
-      const [top, right, bottom, left] = BORDER_SIDES.map((side) =>
-        px(style[`border${side}Width`]),
-      )
+      const [top, bottom] = [px(style.borderTopWidth), px(style.borderBottomWidth)]
+      const [left, right] = [px(style.borderLeftWidth), px(style.borderRightWidth)]
       const inner = {
         x: rect.x + left,
         y: rect.y + top,
@@ -1182,7 +1193,7 @@ async function html_figure(
   // the element): a viewer without the toolbar row left out above it
   let box: SvgViewbox = [0, 0, rect.width, rect.height]
   if (element.hasAttribute(`data-export-backdrop`)) {
-    const [x, y] = [left, top].map((edge) => Math.max(0, Math.floor(edge)))
+    const [x, y] = [Math.max(0, Math.floor(left)), Math.max(0, Math.floor(top))]
     const x_end = Math.min(rect.width, Math.ceil(right))
     const y_end = Math.min(rect.height, Math.ceil(bottom))
     box = [x, y, x_end - x, y_end - y]

@@ -277,12 +277,12 @@ function shortcut_parts(combo: string, resolve_mod = false): string[] | null {
     return resolve_mod && name === `mod` ? primary_modifier() : name
   })
   if (parts.includes(``)) return null
-  const keys = parts.filter((part) => !MODIFIER_ORDER.includes(part))
-  if (keys.length !== 1 || MODIFIER_EVENT_KEYS.has(keys[0])) return null
-  const key = KEY_TOKENS.get(keys[0]) ?? keys[0]
+  const [name, ...extra_keys] = parts.filter((part) => !MODIFIER_ORDER.includes(part))
+  if (!name || extra_keys.length || MODIFIER_EVENT_KEYS.has(name)) return null
+  const key = KEY_TOKENS.get(name) ?? name
   const shift_implied = shift_in_key(TOKEN_KEYS.get(key) ?? key)
   const mods = MODIFIER_ORDER.filter(
-    (name) => parts.includes(name) && !(shift_implied && name === `shift`),
+    (modifier) => parts.includes(modifier) && !(shift_implied && modifier === `shift`),
   )
   return [...mods, key]
 }
@@ -338,12 +338,12 @@ export function sanitize_shortcut_overrides(
     const effective = Object.values({ ...canonical_defaults, ...overrides }).map(
       resolve_combo,
     )
-    const conflicting = Object.keys(overrides).filter((id) => {
-      const resolved = resolve_combo(overrides[id])
+    const conflicting = Object.entries(overrides).filter(([, combo]) => {
+      const resolved = resolve_combo(combo)
       return effective.indexOf(resolved) !== effective.lastIndexOf(resolved)
     })
     if (conflicting.length === 0) return overrides
-    for (const id of conflicting) Reflect.deleteProperty(overrides, id)
+    for (const [id] of conflicting) Reflect.deleteProperty(overrides, id)
   }
 }
 

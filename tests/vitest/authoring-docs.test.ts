@@ -1,6 +1,6 @@
-import { load } from '../../src/routes/(demos)/(authoring)/authoring/+page.server'
+import { load } from '../../src/routes/(demos)/(authoring)/authoring/+page.server.ts'
 import { expect, test } from 'vite-plus/test'
-import { checked_examples } from '../../src/routes/(demos)/(authoring)/authoring/examples'
+import { checked_examples } from '../../src/routes/(demos)/(authoring)/authoring/examples.ts'
 
 // Five real compiler runs need the same budget as the checker integration tests.
 test(`published checker scenarios contain real type and assertion diagnostics`, async () => {

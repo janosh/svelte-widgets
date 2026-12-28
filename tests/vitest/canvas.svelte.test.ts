@@ -1,7 +1,7 @@
 import { create_canvas_surface } from '#lib/canvas.svelte.ts'
 import { flushSync } from 'svelte'
 import { beforeEach, expect, onTestFinished, test, vi } from 'vite-plus/test'
-import { create_element, resize_observers, stub_resize_observer } from './index'
+import { create_element, resize_observers, stub_resize_observer } from './index.ts'
 
 const frames = new Map<number, FrameRequestCallback>()
 const { created: observers } = resize_observers

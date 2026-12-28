@@ -61,16 +61,23 @@
 
   const uid = $props.id()
   const ends = [0, 1] as const
+  const map_ends = <Out>(
+    [lower, upper]: RangeValue,
+    map: (end: number) => Out,
+  ): [Out, Out] => [map(lower), map(upper)]
   const values = $derived.by(() => {
     validate_range(value, min, max, step, scale)
     return value
   })
   const msg = $derived(merge_defaults(RANGE_SLIDER_LABELS, labels))
-  const names = $derived([msg.lower, msg.upper])
+  const names = $derived([msg.lower, msg.upper] as const)
   const domain = $derived(create_range_scale(min, max, scale))
-  const coordinates = $derived(values.map(domain.to_position))
+  const coordinates = $derived(map_ends(values, domain.to_position))
   const positions = $derived(
-    coordinates.map((end) => ((end - domain.min) / (domain.max - domain.min)) * 100),
+    map_ends(
+      coordinates,
+      (end) => ((end - domain.min) / (domain.max - domain.min)) * 100,
+    ),
   )
   const interior_ticks = $derived.by(() => {
     if (!Number.isSafeInteger(tick_count) || tick_count < 2) {
@@ -84,8 +91,8 @@
       }
     })
   })
-  let drafts = $derived(values.map(String))
-  const discard_drafts = () => (drafts = values.map(String))
+  let drafts = $derived(map_ends(values, String))
+  const discard_drafts = () => (drafts = map_ends(values, String))
   let rail = $state<HTMLDivElement>()
   let active = $state<0 | 1>(0)
   // Only starting/ending a gesture drives rendering; in-flight bookkeeping stays unproxied.
@@ -191,7 +198,7 @@
     const next = pointer_value(event)
     if (next === undefined || !rail) return
     event.preventDefault()
-    const [lower_gap, upper_gap] = coordinates.map((end) => Math.abs(next - end))
+    const [lower_gap, upper_gap] = map_ends(coordinates, (end) => Math.abs(next - end))
     // On a tie (coincident thumbs) pick the side of the press, or the thumb on the
     // wrong side would be clamped by its neighbor and the press would do nothing.
     const thumb =
@@ -234,9 +241,11 @@
         if (event.defaultPrevented || !node.isConnected) return
         // A native reset discards drafts; the caller owns resetting the bound interval.
         const committed = discard_drafts()
-        node.querySelectorAll<HTMLInputElement>(`input`).forEach((input, idx) => {
-          input.value = committed[idx]
-        })
+        const inputs = node.querySelectorAll<HTMLInputElement>(`input`)
+        for (const thumb of ends) {
+          const input = inputs[thumb] // none without show_inputs
+          if (input) input.value = committed[thumb]
+        }
       })
     }
     form?.addEventListener(`reset`, reset_drafts)
@@ -264,8 +273,8 @@
               value={drafts[thumb]}
               style:width={`${Math.max(3, drafts[thumb].length)}ch`}
               title={names[thumb]}
-              oninput={(event) =>
-                (drafts = drafts.with(thumb, event.currentTarget.value))
+              oninput={({ currentTarget: { value: draft } }) =>
+                (drafts = thumb === 0 ? [draft, drafts[1]] : [drafts[0], draft])
               }
               onchange={(event) => commit_number(event.currentTarget, thumb)}
               onblur={(event) => commit_number(event.currentTarget, thumb)}

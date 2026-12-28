@@ -36,7 +36,8 @@ const hash_comment_basenames = new Set(words(COMMENT_TOKEN_BASENAMES))
 export const line_comment_token = (filename: string): string | null => {
   const basename = filename.toLowerCase().split(/[\\/]/u).at(-1) ?? ``
   const segments = basename.split(`.`)
-  const stem = basename.startsWith(`.`) ? `.${segments[1] ?? ``}` : segments[0]
+  const [first = ``, second = ``] = segments
+  const stem = basename.startsWith(`.`) ? `.${second}` : first
   if (hash_comment_basenames.has(basename) || hash_comment_basenames.has(stem)) return `#`
   return token_by_extension.get(segments.at(-1) ?? ``) ?? null
 }

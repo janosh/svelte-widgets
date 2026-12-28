@@ -1,6 +1,6 @@
 import { fallback_name } from '#lib/attachments/shared.ts'
 import { describe, expect, it, onTestFinished } from 'vite-plus/test'
-import { create_element, next_task } from '../index'
+import { create_element, next_task } from '../index.ts'
 
 // renders html and names its button or input; setup.ts empties the body between tests
 const attach = (html: string) => {

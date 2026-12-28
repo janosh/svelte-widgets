@@ -1,6 +1,6 @@
 import { float, type FloatOptions } from '#lib/attachments/index.ts'
 import { describe, expect, it, onTestFinished, vi } from 'vite-plus/test'
-import { create_element, mock_rect, stub_props, stub_resize_observer } from '../index'
+import { create_element, mock_rect, stub_props, stub_resize_observer } from '../index.ts'
 
 describe(`float`, () => {
   // anchor as a bare rect, so no element geometry has to be mocked for the anchor

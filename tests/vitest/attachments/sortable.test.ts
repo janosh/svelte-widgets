@@ -6,7 +6,7 @@ import {
 import { is_missing, parse_numeric_val, sort_table_rows } from '#lib/table/index.ts'
 import { key_text_sort_val } from '#lib/table/cells.ts'
 import { describe, expect, it, onTestFinished, vi } from 'vite-plus/test'
-import { create_element, press_key } from '../index'
+import { create_element, press_key } from '../index.ts'
 
 describe(`get_html_sort_value`, () => {
   it.each<readonly [string, string, string | null]>([

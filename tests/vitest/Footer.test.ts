@@ -3,7 +3,7 @@ import { GitHub } from '#lib/icons.ts'
 import type { FooterLink } from '#lib/types.ts'
 import { type ComponentProps, createRawSnippet } from 'svelte'
 import { describe, expect, test } from 'vite-plus/test'
-import { doc_query, render, raw_snippet } from './index'
+import { doc_query, render, raw_snippet } from './index.ts'
 
 describe(`Footer`, () => {
   const mount_footer = (props: ComponentProps<typeof Footer> = {}) =>

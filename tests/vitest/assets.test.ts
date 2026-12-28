@@ -3,7 +3,7 @@ import { create_markdown, markdown } from '#lib/markdown/index.ts'
 import { decode_source_map, original_position } from '#lib/markdown/source-map.ts'
 import { compile, parse, preprocess } from 'svelte/compiler'
 import { writeFile } from 'node:fs/promises'
-import { import_code, temp_dir } from './index'
+import { import_code, temp_dir } from './index.ts'
 import { build } from 'vite'
 import { assert, describe, expect, test } from 'vite-plus/test'
 

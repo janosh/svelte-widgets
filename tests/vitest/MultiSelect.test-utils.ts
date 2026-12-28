@@ -2,7 +2,7 @@ import { tick } from 'svelte'
 import { onTestFinished } from 'vite-plus/test'
 import { MultiSelect } from '#lib'
 import type { MultiSelectProps } from '#lib/types.ts'
-import { doc_query, mount_test } from './index'
+import { doc_query, mount_test } from './index.ts'
 
 export const mount_multiselect = (
   props: MultiSelectProps,

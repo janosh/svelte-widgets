@@ -65,8 +65,10 @@ function for_each_child(
 ): void {
   if (keys) {
     const record = value as Record<string, unknown>
-    for (let idx = start; idx < keys.length && idx < end; idx++)
-      visit(keys[idx], record[keys[idx]])
+    for (let idx = start; idx < keys.length && idx < end; idx++) {
+      const key = keys[idx]
+      if (key !== undefined) visit(key, record[key])
+    }
   } else if (is_array(value)) {
     // Jump straight to a page. Sparse holes render as undefined.
     for (let idx = start; idx < value.length && idx < end; idx++) visit(idx, value[idx])
@@ -136,11 +138,11 @@ function resolve_path(
 ): { value: unknown } | null {
   let current = root
   for (const segment of relative_path_segments(path, root_label)) {
-    if (valid_index(current, segment))
-      current = is_array(current)
-        ? current[segment]
-        : get_children(current, false, 1, segment)[0].value
-    else if (own_field(current, segment)) current = current[segment]
+    if (valid_index(current, segment)) {
+      const [child] = get_children(current, false, 1, segment)
+      if (!child) return null
+      current = child.value
+    } else if (own_field(current, segment)) current = current[segment]
     else return null
   }
   return { value: current }
@@ -362,8 +364,8 @@ export function set_at_path(
 ): unknown {
   const segments = relative_path_segments(path_str, root_label)
   const replace = (current: unknown, depth: number): unknown => {
-    if (depth === segments.length) return new_value
     const key = segments[depth]
+    if (key === undefined) return new_value
     // A computed property keeps literal __proto__ keys as data.
     if (own_field(current, key))
       return { ...current, [key]: replace(current[key], depth + 1) }

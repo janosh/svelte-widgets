@@ -1100,7 +1100,8 @@
       handle_dropdown_after_select()
       announce(msg.options_selected(added.length))
     }
-    if (added.length < unselected.length) reject_at_max(unselected[added.length])
+    const rejected = unselected[added.length]
+    if (rejected !== undefined) reject_at_max(rejected)
     return added
   }
 
@@ -1231,7 +1232,8 @@
       return -1
     }
     const anchor_idx = range_anchor ? index_of(range_anchor.option, range_anchor.idx) : -1
-    if (anchor_idx === -1) {
+    const anchor_option = visible_options[anchor_idx]
+    if (anchor_option === undefined) {
       range_anchor = null
       return false
     }
@@ -1242,7 +1244,6 @@
       Math.max(anchor_idx, target_idx) + 1,
     )
     const added = apply_bulk_add(candidates)
-    const anchor_option = visible_options[anchor_idx]
     range_anchor = { option: anchor_option, idx: anchor_idx }
     if (added.length > 0) {
       on_range_select?.({ added, from: anchor_option, to: target, selected })
@@ -1287,13 +1288,14 @@
     // parseInt yields NaN for empty/foreign drag data; Number('') → 0 would move item 0
     // oxlint-disable-next-line unicorn/prefer-number-coercion
     const start_idx = parseInt(event.dataTransfer.getData(`text/plain`), 10)
-    // the length check guards `selected` shrinking mid-drag
-    if (start_idx !== drag_start_idx || start_idx >= selected.length) return
+    const dragged = selected[start_idx]
+    // the undefined check guards `selected` shrinking mid-drag
+    if (start_idx !== drag_start_idx || dragged === undefined) return
     drag_start_idx = null
     const previous = [...selected]
     const new_selected = previous
       .toSpliced(start_idx, 1)
-      .toSpliced(target_idx, 0, previous[start_idx])
+      .toSpliced(target_idx, 0, dragged)
     write_value(new_selected)
     drag_idx = null
     highlighted_idx = null

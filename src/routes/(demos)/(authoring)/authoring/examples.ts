@@ -50,7 +50,7 @@ export const checked_examples = [
     code: `let count = 0\nconst increment = () => count += 2\nincrement()`,
     info: `test="increment"`,
   },
-]
+] as const
 
 export const as_fence = (language: string, code: string, info = `check`): string =>
   `\`\`\`${language} ${info}\n${code}\n\`\`\``

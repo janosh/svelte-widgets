@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { box_of, goto } from './helpers'
+import { box_of, goto } from './helpers.ts'
 
 test.beforeEach(({ page }) => goto(page, `/extras`))
 

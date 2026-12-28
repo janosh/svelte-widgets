@@ -230,7 +230,7 @@ export const draw_markup_strokes = (
     ctx.moveTo(first.x, first.y)
     // A lone tap still needs a tiny segment so the stroke paints a dot.
     if (points.length === 1) ctx.lineTo(first.x + 0.01, first.y)
-    for (let idx = 1; idx < points.length; idx++) ctx.lineTo(points[idx].x, points[idx].y)
+    for (const { x, y } of points.slice(1)) ctx.lineTo(x, y)
     ctx.stroke()
   }
 }

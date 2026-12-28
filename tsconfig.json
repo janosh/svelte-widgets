@@ -1,12 +1,6 @@
 {
-  "extends": "$app/tsconfig",
-  // lets tsrs read .svelte files
-  "contentMappers": [{ "package": "@sveltejs/ts-content-mapper" }],
+  "extends": ["$app/tsconfig", "./src/lib/tsconfig.strict.json"],
   "compilerOptions": {
-    "strict": true,
-    // svelte-check is the only Svelte-aware linter for script-only names; oxlint skips .svelte
-    "noUnusedLocals": true,
-    "noUnusedParameters": true,
     // Self-imports by package name resolve to source (exports point at dist). A stateful
     // export like `svelte-widgets/theme` is `theme.svelte.ts`, which the second location finds
     "paths": {
@@ -14,5 +8,5 @@
       "svelte-widgets/*": ["./src/lib/*", "./src/lib/*.svelte"]
     }
   },
-  "include": ["src", "tests", "scripts", "*"]
+  "include": ["src", "scripts", "*"]
 }

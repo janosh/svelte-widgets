@@ -5,7 +5,7 @@ import {
   markdown_preprocessor as markdown,
   parse_source,
   render_source as render_markdown,
-} from './markdown-helpers'
+} from './markdown-helpers.ts'
 import {
   assert_ok,
   create_markdown,
@@ -23,7 +23,7 @@ import { compile, preprocess } from 'svelte/compiler'
 import { heading_anchors } from '#lib/heading-anchors.ts'
 import { describe, expect, test, vi } from 'vite-plus/test'
 import { readFile, writeFile } from 'node:fs/promises'
-import { next_task, temp_dir } from './index'
+import { next_task, temp_dir } from './index.ts'
 import { build } from 'vite'
 
 const compile_page = async (

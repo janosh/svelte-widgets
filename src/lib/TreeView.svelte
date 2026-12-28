@@ -163,12 +163,12 @@
       const end = tree.indices.get(node.id)
       const start = tree.indices.get(selection_anchor ?? active_id ?? node.id) ?? end
       if (start === undefined || end === undefined) return
-      selection_anchor = rows[start].node.id
+      const anchor_row = rows[start]
+      if (!anchor_row) return
+      selection_anchor = anchor_row.node.id
       const [from, to] = start < end ? [start, end] : [end, start]
-      for (let idx = from; idx <= to; idx++) {
-        const { node: entry } = rows[idx]
+      for (const { node: entry } of rows.slice(from, to + 1))
         if (!entry.disabled) ids.add(entry.id)
-      }
     } else {
       selection_anchor = node.id
       if (toggle && ids.has(node.id)) ids.delete(node.id)
@@ -194,13 +194,13 @@
     if (!row) return
     const { node, expandable, parent } = row
     let next: TreeNode | undefined
-    if (event.key === `ArrowDown`) next = rows[Math.min(idx + 1, rows.length - 1)].node
-    else if (event.key === `ArrowUp`) next = rows[Math.max(0, idx - 1)].node
+    if (event.key === `ArrowDown`) next = (rows[idx + 1] ?? row).node
+    else if (event.key === `ArrowUp`) next = (rows[idx - 1] ?? row).node
     else if (event.key === `Home`) next = rows[0]?.node
     else if (event.key === `End`) next = rows.at(-1)?.node
     else if (event.key === `ArrowRight` && expandable) {
       if (!row.open) toggle_expanded(node)
-      else if (rows[idx + 1]?.parent === node.id) next = rows[idx + 1].node
+      else if (rows[idx + 1]?.parent === node.id) next = rows[idx + 1]?.node
     } else if (event.key === `ArrowLeft`) {
       if (expanded.has(node.id)) collapse(node.id)
       else if (parent !== undefined) next = rows[tree.indices.get(parent) ?? -1]?.node
@@ -210,13 +210,10 @@
       select(node, event.shiftKey, toggle || (event.key === ` ` && !event.shiftKey))
     } else if (event.key.length === 1) {
       const prefix = event.key.toLocaleLowerCase()
-      for (let offset = 1; offset <= rows.length; offset++) {
-        const entry = rows[(idx + offset) % rows.length].node
-        if (entry.label.toLocaleLowerCase().startsWith(prefix)) {
-          next = entry
-          break
-        }
-      }
+      // Search on from the active row and wrap around, ending at the active row itself
+      next = [...rows.slice(idx + 1), ...rows.slice(0, idx + 1)].find((entry) =>
+        entry.node.label.toLocaleLowerCase().startsWith(prefix),
+      )?.node
     } else return
     event.preventDefault()
     if (multiple && event.shiftKey && range_keys.has(event.key) && next)

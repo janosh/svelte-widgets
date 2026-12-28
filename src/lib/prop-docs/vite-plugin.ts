@@ -90,7 +90,9 @@ const type_line = (text: string): string =>
 const KEEP_CASE = new Set([`null`, `undefined`, `true`, `false`])
 export const sentence_case = (text: string): string => {
   const word = /^[a-z]+(?![\w.(])/.exec(text)?.[0]
-  return word && !KEEP_CASE.has(word) ? text[0].toUpperCase() + text.slice(1) : text
+  return word && !KEEP_CASE.has(word)
+    ? text.charAt(0).toUpperCase() + text.slice(1)
+    : text
 }
 
 const comment_lines = (text: string, ranges: readonly CommentRange[]): string[] =>
@@ -104,16 +106,12 @@ const comment_lines = (text: string, ranges: readonly CommentRange[]): string[] 
 const comment_parts = (node: Node): { above: string[]; trailing: string[] } => {
   const { text } = node.getSourceFile()
   const leading = getLeadingCommentRanges(text, node.pos) ?? []
-  let block_start = leading.length
-  let next_start = node.getStart()
-  while (
-    block_start > 0 &&
-    !/\n[^\S\n]*\n/.test(text.slice(leading[block_start - 1].end, next_start))
+  const last_detached = leading.findLastIndex(({ end }, idx) =>
+    /\n[^\S\n]*\n/.test(text.slice(end, leading[idx + 1]?.pos ?? node.getStart())),
   )
-    next_start = leading[--block_start].pos
-  const after = `;,`.includes(text[node.end]) ? node.end + 1 : node.end
+  const after = /[;,]/.test(text.charAt(node.end)) ? node.end + 1 : node.end
   return {
-    above: comment_lines(text, leading.slice(block_start)),
+    above: comment_lines(text, leading.slice(last_detached + 1)),
     trailing: comment_lines(text, getTrailingCommentRanges(text, after) ?? []),
   }
 }
@@ -191,7 +189,7 @@ const component_ts = (api: API, svelte_source: string): string => {
   const lines = [body]
   if (generics) {
     const [alias] = parse(api, `type _<${generics}> = 0`).statements
-    for (const param of isTypeAliasDeclaration(alias)
+    for (const param of alias && isTypeAliasDeclaration(alias)
       ? (alias.typeParameters ?? [])
       : []) {
       const target = param.defaultType ?? param.constraint
@@ -453,7 +451,7 @@ export const extract_prop_docs = (
       module: ModuleKind.ESNext,
       moduleResolution: ModuleResolutionKind.Bundler,
       allowImportingTsExtensions: true,
-      ...(files.length ? tsconfig_paths(api, dirname(resolve(files[0]))) : {}),
+      ...(files[0] ? tsconfig_paths(api, dirname(resolve(files[0]))) : {}),
       noEmit: true,
       skipLibCheck: true,
       strict: true,

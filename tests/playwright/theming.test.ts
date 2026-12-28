@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { goto } from './helpers'
+import { goto } from './helpers.ts'
 
 test(`theming page lists variables and filters them by name`, async ({ page }) => {
   await goto(page, `/theming`)

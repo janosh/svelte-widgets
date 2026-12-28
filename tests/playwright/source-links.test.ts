@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { goto } from './helpers'
+import { goto } from './helpers.ts'
 
 test(`inline code mentions of components link to their source, on load and after navigation`, async ({
   page,

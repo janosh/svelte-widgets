@@ -10,7 +10,7 @@ import {
 } from '#lib/figure-export.ts'
 import { figure_sources } from '#lib/export.ts'
 import { crc32 } from 'node:zlib'
-import { create_element, doc_query, next_task as flush } from './index'
+import { create_element, doc_query, next_task as flush } from './index.ts'
 import {
   afterEach,
   beforeEach,

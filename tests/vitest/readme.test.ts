@@ -97,7 +97,13 @@ test(`every non-component subpath links to its source in the readme export table
     .filter(([subpath]) => subpath !== `.` && !subpath.endsWith(`.svelte`))
     .flatMap(([subpath, target]) => {
       if (target === null) return []
-      const source_path = (`default` in target ? target.default : target.types)
+      const file =
+        typeof target === `string`
+          ? target
+          : `default` in target
+            ? target.default
+            : target.types
+      const source_path = file
         .replace(/^\.\/dist\/(?:src|types)\//u, `src/lib/`)
         .replace(/\.js$/u, `.ts`)
       return [

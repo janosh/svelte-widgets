@@ -36,6 +36,7 @@ const priority_for = (sequence: number): number => {
 }
 class RopeNode {
   readonly priority = priority_for(++node_sequence)
+  text: string
   left: RopeNode | null = null
   right: RopeNode | null = null
   // Totals of the whole subtree
@@ -43,7 +44,8 @@ class RopeNode {
   breaks: number
   own_breaks: number
   private cached_offsets: number[] | undefined
-  constructor(public text: string) {
+  constructor(text: string) {
+    this.text = text
     this.length = text.length
     this.own_breaks = break_offsets(text).length
     this.breaks = this.own_breaks
@@ -135,7 +137,8 @@ const breaks_before = (root: RopeNode | null, offset: number): number => {
     if (offset <= text_from) node = node.left
     else if (offset <= text_to) {
       const { left, newline_offsets } = node
-      const is_past = (idx: number) => newline_offsets[idx] >= offset - text_from
+      const is_past = (idx: number) =>
+        (newline_offsets[idx] ?? Infinity) >= offset - text_from
       return count + rope_breaks(left) + lower_bound(newline_offsets.length, is_past)
     } else {
       count += rope_breaks(node.left) + node.own_breaks
@@ -153,8 +156,11 @@ const break_offset = (root: RopeNode | null, break_idx: number): number => {
     const own_idx = idx - rope_breaks(node.left)
     const text_from = base + rope_length(node.left)
     if (own_idx < 0) node = node.left
-    else if (own_idx < node.own_breaks) return text_from + node.newline_offsets[own_idx]
-    else {
+    else if (own_idx < node.own_breaks) {
+      const own_offset = node.newline_offsets[own_idx]
+      if (own_offset === undefined) break
+      return text_from + own_offset
+    } else {
       idx = own_idx - node.own_breaks
       base = text_from + node.text.length
       node = node.right
@@ -234,10 +240,12 @@ const map_selection = (
 })
 // One edit doing what two adjacent typed ones did, with the text it deleted
 const merge_typed_edits = (
-  { forward: [left], inverse: [{ insert: left_deleted }] }: HistoryRecord,
-  { forward: [right], inverse: [{ insert: right_deleted }] }: HistoryRecord,
+  { forward: [left], inverse: [left_inverse] }: HistoryRecord,
+  { forward: [right], inverse: [right_inverse] }: HistoryRecord,
   key: string,
 ): [TextEdit, string] | null => {
+  if (!left || !right || !left_inverse || !right_inverse) return null
+  const [left_deleted, right_deleted] = [left_inverse.insert, right_inverse.insert]
   const left_end = left.from + left.insert.length
   if (key === `insert`)
     return left.from === left.to && right.from === right.to && right.from === left_end

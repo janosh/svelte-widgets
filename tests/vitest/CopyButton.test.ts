@@ -5,7 +5,7 @@ import type { ComponentProps } from 'svelte'
 import { tick } from 'svelte'
 import { fromStore, writable } from 'svelte/store'
 import { beforeEach, expect, test, vi } from 'vite-plus/test'
-import { click, doc_query, render, press_key } from './index'
+import { click, doc_query, render, press_key } from './index.ts'
 import TestSnippetHarness from './TestSnippetHarness.svelte'
 
 const mock_write_text = vi.fn()

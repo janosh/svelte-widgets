@@ -13,7 +13,7 @@ import {
   test,
   vi,
 } from 'vite-plus/test'
-import { click, create_element, emulate_fullscreen, press_key, render } from './index'
+import { click, create_element, emulate_fullscreen, press_key, render } from './index.ts'
 
 // happy-dom implements no part of the Fullscreen API, so requestFullscreen,
 // exitFullscreen and the fullscreenElement getter are stubbed. The stubs keep one

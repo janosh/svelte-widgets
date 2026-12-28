@@ -32,7 +32,9 @@ jobs:
         run: npm run check
 
       - name: Svelte type check
-        run: npx svelte-check --fail-on-warnings
+        run: |
+          npx svelte-check --fail-on-warnings
+          npx svelte-check --fail-on-warnings --tsconfig ./tests/tsconfig.json
 
   unit:
     runs-on: ubuntu-latest

@@ -135,6 +135,8 @@ const lint: SharedConfig[`lint`] = {
     // without tsconfig's noUncheckedIndexedAccess it flags needed guards like `match[1] ?? ''`
     '@typescript-eslint/no-unnecessary-condition': `off`,
     'no-await-in-loop': `off`,
+    // flags `return void_call()` in void functions; TypeScript catches paths missing a value
+    '@typescript-eslint/consistent-return': `off`,
     // `.then()` callbacks run for their side effects have nothing to return
     'eslint-plugin-promise/always-return': `off`,
     // permit sorting fresh/local arrays as a standalone statement
@@ -147,6 +149,20 @@ const lint: SharedConfig[`lint`] = {
     'eslint-plugin-vitest/require-mock-type-parameters': `off`,
     // `X.svelte?raw` and `X.svelte` are different modules, so importing both is fine
     'eslint-plugin-import/no-duplicates': [`error`, { considerQueryString: true }],
+    // Local imports name the file they load, so `./x.svelte` can't mean x.svelte.ts. ignorePackages
+    // would skip aliases like `#lib/*` too, so ignore packages and whole-name aliases (`#lib`)
+    'eslint-plugin-import/extensions': [
+      `error`,
+      `always`,
+      {
+        checkTypeImports: true,
+        // SvelteKit generates `./$types`
+        pathGroupOverrides: [`[!#.]*`, `[!#.]*/**`, `#*`, `**/$types`].map((pattern) => ({
+          pattern,
+          action: `ignore`,
+        })),
+      },
+    ],
     // maxArgs 2 because vitest supports expect(actual, message)
     'eslint-plugin-vitest/valid-expect': [`error`, { maxArgs: 2 }],
     // count *assert*/*expect* helpers as assertions so tests delegating to them pass

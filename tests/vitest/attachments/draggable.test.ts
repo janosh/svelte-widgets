@@ -1,6 +1,6 @@
 import { draggable, type DraggableOptions } from '#lib/attachments/index.ts'
 import { describe, expect, it, onTestFinished, vi } from 'vite-plus/test'
-import { create_element, mock_rect, pointer_event, stub_props } from '../index'
+import { create_element, mock_rect, pointer_event, stub_props } from '../index.ts'
 
 describe(`draggable`, () => {
   // fixed positioning makes the attachment read getBoundingClientRect, which mock_rect

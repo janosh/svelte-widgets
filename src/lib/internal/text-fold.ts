@@ -22,28 +22,30 @@ const COMBINING_MARK = /\p{M}/u
 // (か vs が, क vs क़), unless the query's next char is that mark.
 export const splits_letter = (text: string, after: number, next_query_char?: string) =>
   (text.codePointAt(after) ?? 0) >= 0x300 && // cheap guard: no mark sits below U+0300
-  COMBINING_MARK.test(text[after]) &&
+  COMBINING_MARK.test(text.charAt(after)) &&
   text[after] !== next_query_char
 
-// Greedy leftmost subsequence scan from `offset`, pushing each matched char's start into
-// positions. Offsets only move forward, so it stays linear.
+// Greedy leftmost subsequence scan from `offset`, returning the end of the last matched char
+// or -1, and pushing each matched char's first and last index into hits. Offsets only move
+// forward, so it stays linear.
 export function scan_fuzzy(
   chars: string[],
   text: string,
   offset = 0,
-  positions?: number[],
-): boolean {
-  for (let char_idx = 0; char_idx < chars.length; char_idx++) {
-    const char = chars[char_idx]
+  hits?: [start: number, last: number][],
+): number {
+  let next_idx = 0
+  for (const char of chars) {
+    next_idx++
     let position = text.indexOf(char, offset)
     while (
       position !== -1 &&
-      splits_letter(text, position + char.length, chars[char_idx + 1])
+      splits_letter(text, position + char.length, chars[next_idx])
     )
       position = text.indexOf(char, position + 1)
-    if (position === -1) return false
-    positions?.push(position)
+    if (position === -1) return -1
     offset = position + char.length
+    hits?.push([position, offset - 1])
   }
-  return true
+  return offset
 }

@@ -21,7 +21,7 @@ import {
   token_renders,
   tree_query,
   tree_target,
-} from './index'
+} from './index.ts'
 
 const DEMO_TEXT = `const first = 1\nconst second = 2\nconst third = 3`
 const OPEN_RESULT = { language: `TypeScript`, highlightable: true, editable: true }

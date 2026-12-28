@@ -69,9 +69,7 @@
     find.refresh(root)
     return find.release_highlight
   })
-  $effect(() => {
-    if (root) return find.observe(root)
-  })
+  $effect(() => (root ? find.observe(root) : undefined))
 </script>
 
 <!-- Escape closes the bar, never the surface hosting it -->

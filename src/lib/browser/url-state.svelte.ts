@@ -48,10 +48,11 @@ export function url_state(
   const keys = Object.keys(state)
   const value_of = (key: string): UrlValue => {
     const field = state[key]
+    if (field === undefined) throw new Error(`url_state: state has no value for ${key}`)
     return typeof field === `object` ? field.get() : field
   }
-  const texts = (): string[] => keys.map((key) => param_text(value_of(key)))
-  const initial = untrack(texts)
+  const text_of = (key: string): string => param_text(value_of(key))
+  const initial = untrack(() => keys.map((key) => [key, text_of(key)] as const))
 
   $effect(() =>
     untrack(() => {
@@ -67,8 +68,7 @@ export function url_state(
     }),
   )
   $effect(() => {
-    const current = texts()
-    const entries = keys.map((key, idx) => [key, current[idx], initial[idx]] as const)
+    const entries = initial.map(([key, text]) => [key, text_of(key), text] as const)
     const timer = setTimeout(() => sync_url_params(entries, url(), write), delay_ms)
     return () => clearTimeout(timer)
   })

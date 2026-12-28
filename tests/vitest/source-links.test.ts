@@ -6,7 +6,7 @@ import source_links, {
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { assert, describe, expect, it, onTestFinished } from 'vite-plus/test'
-import { create_element, import_code, temp_dir } from './index'
+import { create_element, import_code, temp_dir } from './index.ts'
 
 // Run the plugin's resolve + load hooks and evaluate the emitted module
 const load_symbols = async (root?: string): Promise<SourceSymbols> => {

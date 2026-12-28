@@ -220,8 +220,8 @@
       prev.size === row_ids.length &&
       row_ids.every((id) => id === previous_ids.next().value)
     if (reuse) prev_rows = prev
-    return rows.map((row, idx) => {
-      const id = row_ids[idx]
+    return rows.map((row) => {
+      const id = get_row_id(row)
       if (!reuse && prev_rows.has(id)) throw new Error(`Duplicate row id: ${id}`)
       const old = prev.get(id)
       const kept = old && same_row(old, row) ? old : row
@@ -424,14 +424,13 @@
       }
       return { key, parsed, prev: prev_parsed.get(key) }
     })
-    for (let row_idx = 0; row_idx < data.length; row_idx++) {
-      const row = data[row_idx]
+    for (const [row_idx, row] of data.entries()) {
       for (const { key, parsed, prev } of cols) {
         const val = row[key]
         const num =
-          typeof val === `string` && val === prev?.cells[row_idx]
+          (typeof val === `string` && val === prev?.cells[row_idx]
             ? prev.nums[row_idx]
-            : (parse_numeric_val(val) ?? NaN)
+            : parse_numeric_val(val)) ?? NaN
         parsed.cells.push(val)
         parsed.nums[row_idx] = num
         if (!Number.isNaN(num)) parsed.any_numeric = true
@@ -502,7 +501,7 @@
         const parsed = parsed_columns.get(key)
         if (!parsed) throw new Error(`Numeric filter on ${key}, which no column reads`)
         const test = compile_filter(filter, { to_number: nan_to_null })
-        return (_row, row_idx) => test(parsed.nums[row_idx])
+        return (_row, row_idx) => test(parsed.nums[row_idx] ?? NaN)
       },
     ),
   )
@@ -519,12 +518,12 @@
     const rows = data.filter((row, row_idx) => {
       if (tests.length && !tests.every((test) => test(row, row_idx))) return false
       if (index) {
-        const { values, text } = index[row_idx]
-        const matched = values.some((val, val_idx) =>
+        const entry = index[row_idx]
+        const matched = entry?.values.some((val, val_idx) =>
           text_matches_query(
             val !== null && typeof val === `object`
               ? cell_text(val).toLowerCase()
-              : (text[val_idx] ??= cell_text(val).toLowerCase()),
+              : (entry.text[val_idx] ??= cell_text(val).toLowerCase()),
             query,
             fuzzy,
           ),
@@ -1066,9 +1065,10 @@
   const row_handler =
     (action: (event: MouseEvent, row: Row) => void) =>
     (event: MouseEvent & BodyEvent) => {
-      const row = row_under(event)
-      if (row !== null && !is_interactive_cell_target(event.target))
-        action(event, row_at(row))
+      const row_idx = row_under(event)
+      if (row_idx === null || is_interactive_cell_target(event.target)) return
+      const row = row_at(row_idx)
+      if (row) action(event, row)
     }
 
   // The row under the pointer, re-reported when the rows under a still pointer change (an
@@ -1078,7 +1078,7 @@
   const report_hover = (row: number | null) => {
     if (row !== null && (row < first_row || row >= row_end)) row = null
     hovered_row = row
-    const row_data = row === null ? null : display_rows[row - first_row]
+    const row_data = row === null ? null : (display_rows[row - first_row] ?? null)
     if (row_data === hovered_row_data) return
     hovered_row_data = row_data
     on_row_hover?.(row_data)
@@ -1136,23 +1136,24 @@
   }
   function handle_body_contextmenu(event: MouseEvent & BodyEvent) {
     const pos = cell_under(event)
+    const col = pos && cols[pos.col]
     // keep the native context menu for links/buttons/inputs inside cells
-    if (pos && !is_interactive_cell_target(event.target))
-      open_column_context_menu(event, cols[pos.col].id)
+    if (col && !is_interactive_cell_target(event.target))
+      open_column_context_menu(event, col.id)
   }
   // Attached to the whole container, so presses on the controls and context menu keep the
   // selection. Cells out of range read as undefined, which to_tsv skips.
   // A copy can extend beyond the rendered window. Read each offscreen row once.
   const selected_cell_text = () => {
     let last: number
-    let values: RowData
+    let values: RowData | undefined
     return (row: number, col: number) => {
       if (row < 0 || row >= row_count || !cols[col]) return undefined
       if (last !== row) {
         values = row_at(row)
         last = row
       }
-      return cell_text(values[cols[col].key])
+      return values && cell_text(values[cols[col].key])
     }
   }
   const cell_selection = cell_range_select(selection, {
@@ -1228,7 +1229,8 @@
     if (abs_idx === null) return
     if (!event.defaultPrevented && (event.key === `Enter` || event.key === ` `)) {
       event.preventDefault()
-      on_row_click?.(event, row_at(abs_idx))
+      const row = row_at(abs_idx)
+      if (row) on_row_click?.(event, row)
       return
     }
     const step = ARROW_DELTAS[event.key]?.[0]

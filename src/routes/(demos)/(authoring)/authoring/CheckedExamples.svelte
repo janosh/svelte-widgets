@@ -5,7 +5,7 @@
   import { CodeBlock } from 'svelte-widgets'
   import { default_highlighter } from 'svelte-widgets/highlight'
   import { to_error } from 'svelte-widgets/utils'
-  import { checked_examples } from './examples'
+  import { checked_examples } from './examples.ts'
   import { onMount } from 'svelte'
 
   const { checks }: { checks: PageData['checks'] } = $props()
@@ -13,7 +13,7 @@
   onMount(() => (ready = true))
   let selected = $state(0)
   const current = $derived(checks[selected])
-  let source = $state(checked_examples[2].code)
+  let source = $state<string>(checked_examples[2].code)
   let feedback = $state(``)
   let failed = $state(false)
   let working = $state(false)
@@ -49,17 +49,20 @@
     These full type and assertion checks run through <code>check_document()</code> when
     the static site builds. Choose a case to inspect its actual result.
   </p>
-  <pre aria-label="Scenario source"><code>{@html current.highlighted_source}</code></pre>
-  <p class={{ failed: !current.result.ok }} role="status">
-    {current.result.ok ? `Passed` : `Failed`} · {current.result.value.checked} checked ·
-    {current.result.value.asserted} assertions passed
-  </p>
-  {#each current.result.diagnostics as diagnostic}
-    <pre class="diagnostic">Line {diagnostic.range.start.line}, column {
-        diagnostic.range.start.column
-      } [{diagnostic.code}]
+  {#if current}
+    <pre
+      aria-label="Scenario source"><code>{@html current.highlighted_source}</code></pre>
+    <p class={{ failed: !current.result.ok }} role="status">
+      {current.result.ok ? `Passed` : `Failed`} · {current.result.value.checked} checked ·
+      {current.result.value.asserted} assertions passed
+    </p>
+    {#each current.result.diagnostics as diagnostic}
+      <pre class="diagnostic">Line {diagnostic.range.start.line}, column {
+          diagnostic.range.start.column
+        } [{diagnostic.code}]
 {diagnostic.message}</pre>
-  {/each}
+    {/each}
+  {/if}
   <details>
     <summary>Run these checks in your project</summary>
     <CodeBlock

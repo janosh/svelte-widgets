@@ -73,13 +73,17 @@ export const line_index = (source: string) => {
   return (offset: number): { line: number; column: number } => {
     // inlined binary search: utils' lower_bound is 3x slower here, on the path of every position
     let line = 0
+    let line_start = 0
     let high = starts.length
     while (line + 1 < high) {
       const middle = (line + high) >>> 1
-      if (starts[middle] <= offset) line = middle
-      else high = middle
+      const start = starts[middle]
+      if (start !== undefined && start <= offset) {
+        line = middle
+        line_start = start
+      } else high = middle
     }
-    return { line, column: offset - starts[line] }
+    return { line, column: offset - line_start }
   }
 }
 

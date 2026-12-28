@@ -141,7 +141,7 @@
   function toggle_dropdown(idx: number, focus_first = false) {
     hover_open = false
     const opening = open_dropdown !== checked_routes[idx]
-    open_dropdown = opening ? checked_routes[idx] : null
+    open_dropdown = opening ? (checked_routes[idx] ?? null) : null
     // the links are hidden until the panel renders open; skip if it closed again meanwhile
     if (opening && focus_first)
       void tick().then(() => {
@@ -155,7 +155,7 @@
     // leaving closes only what hovering opened
     if (entering ? is_open : !is_open || !hover_open) return
     hover_open = entering
-    open_dropdown = entering ? checked_routes[idx] : null
+    open_dropdown = entering ? (checked_routes[idx] ?? null) : null
   }
   function handle_toggle_keydown(event: KeyboardEvent, idx: number) {
     const { key } = event

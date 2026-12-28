@@ -131,13 +131,12 @@ const sync_arrow_styles = (
   // Keep the tip off a curve: the radii of the two corners flanking the side the arrow hangs
   // off, in cross-axis order. Only a consumer stylesheet makes corners (or the borders below)
   // differ, every --tooltip-* shorthand sets all four alike.
-  const [min_center, end_inset] = (vertical ? [`left`, `right`] : [`top`, `bottom`]).map(
-    (side) => {
-      const corner = vertical ? `${inset_side}-${side}` : `${side}-${inset_side}`
-      return arrow_px + css_px(styles.getPropertyValue(`border-${corner}-radius`))
-    },
-  )
-  const max_center = dimension - end_inset
+  const corner_inset = (side: string): number => {
+    const corner = vertical ? `${inset_side}-${side}` : `${side}-${inset_side}`
+    return arrow_px + css_px(styles.getPropertyValue(`border-${corner}-radius`))
+  }
+  const min_center = corner_inset(vertical ? `left` : `top`)
+  const max_center = dimension - corner_inset(vertical ? `right` : `bottom`)
   const cross_axis_center =
     max_center < min_center ? dimension / 2 : clamp(anchor_center, min_center, max_center)
   const fill_color = is_transparent(background)

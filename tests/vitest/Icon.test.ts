@@ -6,7 +6,7 @@ import { icon_aliases, iconify_icons } from '#root/scripts/icons-manifest.ts'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { mount, unmount } from 'svelte'
 import { describe, expect, onTestFinished, test, vi } from 'vite-plus/test'
-import { create_element, doc_query, render, temp_dir } from './index'
+import { create_element, doc_query, render, temp_dir } from './index.ts'
 
 test.each([
   [`plain`, `plain`],

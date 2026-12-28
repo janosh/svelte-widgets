@@ -3,7 +3,7 @@
   import type { MultiSelectProps } from '#lib/types.ts'
   import type { Component } from 'svelte'
 
-  import type { Test2WayBindProps } from './index'
+  import type { Test2WayBindProps } from './index.ts'
 
   // Independent mutable bindings lose mode/value narrowing inside this fixture only;
   // callers still supply the full discriminated Test2WayBindProps union.

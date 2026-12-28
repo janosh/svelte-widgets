@@ -13,7 +13,7 @@ import {
   render,
   tree_query,
   tree_target,
-} from './index'
+} from './index.ts'
 import { type ComponentProps, flushSync, tick } from 'svelte'
 import { SvelteSet } from 'svelte/reactivity'
 import { describe, expect, it, onTestFinished, test, vi } from 'vite-plus/test'

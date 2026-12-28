@@ -174,7 +174,7 @@
       // One click already undoes a checkbox. A checkbox paired with a swatch or
       // another control still needs a way to restore the whole row.
       const lone_checkbox =
-        controls.length === 1 && controls[0].matches(`input[type="checkbox"]`)
+        controls.length === 1 && controls[0]?.matches(`input[type="checkbox"]`)
       const resettable = Boolean(on_reset_key) && !lone_checkbox
       // An attribute, since a row whose own `class` changes overwrites classes added here
       row.toggleAttribute(`data-resettable`, resettable)

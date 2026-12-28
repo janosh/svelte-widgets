@@ -113,6 +113,7 @@
       "types": "./dist/types/vite-config.d.ts",
       "default": "./dist/src/vite-config.js"
     },
+    "./tsconfig.json": "./dist/src/tsconfig.strict.json",
     "./icons": {
       "types": "./dist/types/icons.d.ts",
       "default": "./dist/src/icons.js"
@@ -339,6 +340,7 @@
     "vscode-oniguruma": "^2.0.1"
   },
   "peerDependencies": {
+    "@sveltejs/ts-content-mapper": "^0.2.2",
     "@wooorm/starry-night": "^3.0.0",
     "mermaid": "^12.0.0 || ^13.0.0",
     "svelte": "^5.62.0",
@@ -348,6 +350,9 @@
     "vite": "^8.0.0"
   },
   "peerDependenciesMeta": {
+    "@sveltejs/ts-content-mapper": {
+      "optional": true
+    },
     "@wooorm/starry-night": {
       "optional": true
     },

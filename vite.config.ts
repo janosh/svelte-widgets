@@ -71,8 +71,6 @@ const native_svelte_compiler = {
 export default {
   // shared lint/fmt/build/staged, published as svelte-widgets/vite-config
   ...make_config({
-    // Vite+ flags early exits like `return void_call()` in void functions.
-    lint: { rules: { '@typescript-eslint/consistent-return': `off` } },
     // generated fixtures compared byte-for-byte
     fmt: { ignorePatterns: [`tests/vitest/fixtures/*.json`] },
     staged: {

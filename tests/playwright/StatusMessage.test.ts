@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { goto } from './helpers'
+import { goto } from './helpers.ts'
 
 // Real cascade (happy-dom drops nested CSS): hosts restyle the box through vars instead of
 // out-specifying its per-type padding rule

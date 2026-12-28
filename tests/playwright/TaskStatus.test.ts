@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { goto } from './helpers'
+import { goto } from './helpers.ts'
 
 // Real layout, which jsdom can't compute: the overlay's spinner/label row and its cancel button
 // both follow --task-status-justify, so neither stays centered while the other moves

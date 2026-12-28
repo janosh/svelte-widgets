@@ -2,7 +2,7 @@ import { ShortcutsList } from '#lib'
 import shortcuts_source from '#lib/ShortcutsList.svelte?raw'
 import type { ShortcutEntry } from '#lib'
 import { expect, test } from 'vite-plus/test'
-import { doc_query, render, stub_props } from './index'
+import { doc_query, render, stub_props } from './index.ts'
 
 const text = (node: Element) => node.textContent?.replaceAll(/\s+/g, ` `).trim()
 

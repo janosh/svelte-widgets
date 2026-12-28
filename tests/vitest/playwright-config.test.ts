@@ -1,5 +1,5 @@
 import { expect, test, vi } from 'vite-plus/test'
-import global_setup from '../playwright/global-setup'
+import global_setup from '../playwright/global-setup.ts'
 
 test(`PLAYWRIGHT_PORT moves the e2e server off the default port`, async () => {
   vi.stubEnv(`PLAYWRIGHT_PORT`, `3123`)

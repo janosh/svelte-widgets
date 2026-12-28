@@ -1,6 +1,6 @@
 import { audit_a11y, type A11yAuditOptions, type A11yRule } from '#lib/a11y.ts'
 import { describe, expect, it, onTestFinished } from 'vite-plus/test'
-import { create_element } from './index'
+import { create_element } from './index.ts'
 
 const mount = (html: string) => {
   const root = create_element()

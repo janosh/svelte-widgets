@@ -174,7 +174,9 @@ export const resize_observers = {
 }
 class FakeResizeObserver implements ResizeObserver {
   readonly targets = new Set<Element>()
-  constructor(readonly callback: ResizeObserverCallback) {
+  readonly callback: ResizeObserverCallback
+  constructor(callback: ResizeObserverCallback) {
+    this.callback = callback
     all_observers.add(this)
     resize_observers.created.push(this)
   }

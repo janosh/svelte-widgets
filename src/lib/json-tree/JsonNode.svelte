@@ -90,6 +90,7 @@
     )
       return 0
     const [key] = relative_path_segments(match, path)
+    if (key === undefined) return 0
     const idx = typeof key === `number` ? key : (keys?.indexOf(key) ?? -1)
     return idx < shown_count ? 0 : idx - (idx % CHILD_PAGE_SIZE)
   })

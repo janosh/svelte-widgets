@@ -1,6 +1,6 @@
 import { click_outside } from '#lib/attachments/index.ts'
 import { describe, expect, it, onTestFinished, vi } from 'vite-plus/test'
-import { create_element, mock_rect, press_escape, stub_props } from '../index'
+import { create_element, mock_rect, press_escape, stub_props } from '../index.ts'
 
 describe(`click_outside`, () => {
   const dispatch_press = (

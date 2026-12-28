@@ -8,7 +8,7 @@ import {
   pick_contrast_color,
 } from '#lib/attachments/index.ts'
 import { describe, expect, it, onTestFinished, vi } from 'vite-plus/test'
-import { create_element } from '../index'
+import { create_element } from '../index.ts'
 
 describe(`contrast_color`, () => {
   // read without a DOM: hex, number rgb()/rgba() and hsl()/hsla() (channels and alpha

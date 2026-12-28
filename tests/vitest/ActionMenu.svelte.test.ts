@@ -19,7 +19,7 @@ import {
   tree_query,
   tree_target,
   track_reports,
-} from './index'
+} from './index.ts'
 import TestActionMenu from './TestActionMenu.svelte'
 
 describe(`ActionMenu`, () => {

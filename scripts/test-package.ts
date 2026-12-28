@@ -35,9 +35,8 @@ const node_entries = [
 ]
 const {
   exports: package_exports,
-}: { exports: Record<string, { types?: string; default?: string } | null> } = JSON.parse(
-  await readFile(resolve(root, `package.json`), `utf8`),
-)
+}: { exports: Record<string, { types?: string; default?: string } | string | null> } =
+  JSON.parse(await readFile(resolve(root, `package.json`), `utf8`))
 const stale = node_entries.filter((entry) => !package_exports[entry])
 if (stale.length) throw new Error(`Not exported: ${stale.join(`, `)}`)
 const css_imports: string[] = []
@@ -45,7 +44,8 @@ const app_specifiers: string[] = []
 const node_specifiers: string[] = []
 const type_references: string[] = []
 for (const [entry, target] of Object.entries(package_exports)) {
-  if (!target || entry.includes(`*`)) continue
+  // a plain string is a file to extend or read, not a module to import
+  if (!target || typeof target === `string` || entry.includes(`*`)) continue
   const specifier = entry.replace(`.`, `svelte-widgets`)
   if (!target.default) {
     if (!target.types) throw new Error(`${entry} exports neither default nor types`)
@@ -69,7 +69,7 @@ await writeFile(
 for (const [file, header] of [
   [`main.ts`, `import './package-entries.ts'`],
   [`types.ts`, type_references.join(`\n`)],
-]) {
+] as const) {
   const path = resolve(consumer, file)
   await writeFile(path, `${header}\n${await readFile(path, `utf8`)}`)
 }
@@ -159,6 +159,7 @@ for (const name of [
   `vite`,
   `@sveltejs/vite-plugin-svelte`,
   `tsrs`,
+  `@sveltejs/ts-content-mapper`,
   `@types/node`,
   `@wooorm/starry-night`,
   `temml`,
@@ -194,6 +195,20 @@ run(process.execPath, [
     if (!Object.keys(await import(name)).length) throw new Error(\`\${name} has no exports\`)`,
 ])
 run(process.execPath, [`node_modules/tsrs/bin/tsrs`, `-p`, `tsconfig.json`])
+// projects extend the published tsconfig by package name
+await writeFile(
+  resolve(consumer, `tsconfig.extends.json`),
+  `{"extends":"svelte-widgets/tsconfig.json","files":["types.ts"]}`,
+)
+const { compilerOptions: inherited_options }: { compilerOptions?: object } = JSON.parse(
+  execFileSync(
+    process.execPath,
+    [`node_modules/tsrs/bin/tsrs`, `-p`, `tsconfig.extends.json`, `--showConfig`],
+    { cwd: consumer, encoding: `utf8` },
+  ),
+)
+if (!inherited_options || !(`noUncheckedIndexedAccess` in inherited_options))
+  throw new Error(`svelte-widgets/tsconfig.json passes no strict options on`)
 run(process.execPath, [`node_modules/vite/bin/vite.js`, `build`])
 
 // Vite bundles an import of a missing optional peer as a stub that throws once loaded. Only

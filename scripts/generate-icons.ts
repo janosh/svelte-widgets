@@ -84,7 +84,7 @@ export const generate_icons = async (): Promise<void> => {
     }
     claimed_ids.set(icon_id, name)
     const [prefix, id] = icon_id.split(`:`)
-    const glyph = get_icon(await load_collection(prefix), id)
+    const glyph = prefix && id && get_icon(await load_collection(prefix), id)
     if (!glyph) {
       problems.push(`${name}: '${icon_id}' not in @iconify-json/${prefix}`)
       continue

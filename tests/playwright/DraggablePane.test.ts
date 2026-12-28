@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
-import { box_of, center_of, goto, mouse_drag, touch_drag, type Point } from './helpers'
+import { box_of, center_of, goto, mouse_drag, touch_drag, type Point } from './helpers.ts'
 
 // A touch drag never produces mousemove, which happy-dom cannot model — hence a real browser.
 

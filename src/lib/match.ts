@@ -94,19 +94,20 @@ export function fuzzy_match_indices(
 ): number[] | null {
   const { chars, keep_marks } = prepared(search_text)
   const { folded, offsets, ends } = fold_target(target_text, keep_marks)
-  const starts: number[] = []
-  if (!scan_fuzzy(chars, folded, 0, starts)) return null
+  const hits: [start: number, last: number][] = []
+  if (scan_fuzzy(chars, folded, 0, hits) === -1) return null
   const indices: number[] = []
-  for (const [char_idx, start] of starts.entries()) {
-    const last = start + chars[char_idx].length - 1
+  for (const [start, last] of hits) {
+    let source = start
     for (let idx = start; idx <= last; idx++) {
-      const source = offsets?.[idx] ?? idx
+      source = offsets?.[idx] ?? idx
       // units a case expansion grew from one source unit (İ -> i + U+0307) share its index
       if (source !== indices.at(-1)) indices.push(source)
     }
     // a match ending its text unit takes the unit's remaining source units too
-    if (offsets && ends && ends[last] !== ends[last + 1])
-      for (let idx = offsets[last] + 1; idx <= ends[last]; idx++) indices.push(idx)
+    const source_end = ends?.[last]
+    if (source_end !== undefined && source_end !== ends?.[last + 1])
+      while (++source <= source_end) indices.push(source)
   }
   return indices
 }
@@ -120,7 +121,7 @@ export const fuzzy_match = (search_text: string, target_text: string): boolean =
   const text = is_plain(target_text)
     ? target_text.toLowerCase()
     : fold(collapse_spaces(target_text), keep_marks)
-  return scan_fuzzy(chars, text)
+  return scan_fuzzy(chars, text) !== -1
 }
 
 export const format_cmd_metadata = (metadata: CmdBase[`metadata`]): string =>
@@ -141,7 +142,7 @@ export function create_term_matcher(
   if (!terms.length) return () => true
   // A hit may not stop before a mark NFC couldn't compose, which belongs to its letter.
   const occurs = ({ term, chars }: Term, text: string): boolean => {
-    if (fuzzy) return scan_fuzzy(chars, text)
+    if (fuzzy) return scan_fuzzy(chars, text) !== -1
     for (let idx = text.indexOf(term); idx >= 0; idx = text.indexOf(term, idx + 1))
       if (!splits_letter(text, idx + term.length)) return true
     return false

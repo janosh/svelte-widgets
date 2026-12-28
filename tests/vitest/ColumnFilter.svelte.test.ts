@@ -2,7 +2,7 @@ import ColumnFilter from '#lib/table/ColumnFilter.svelte'
 import { type ComponentProps, createRawSnippet, tick } from 'svelte'
 import { describe, expect, test, vi } from 'vite-plus/test'
 import source from '#lib/table/ColumnFilter.svelte?raw'
-import { click, doc_query, fire_input, render } from './index'
+import { click, doc_query, fire_input, render } from './index.ts'
 
 type Props = ComponentProps<typeof ColumnFilter>
 

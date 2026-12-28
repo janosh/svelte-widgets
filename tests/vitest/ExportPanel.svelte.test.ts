@@ -13,7 +13,7 @@ import ExportPanel from '#lib/ExportPanel.svelte'
 import { EXPORT_PANEL_LABELS, type ExportPanelLabels } from '#lib/labels.ts'
 import type { ComponentProps } from 'svelte'
 import { afterAll, afterEach, beforeEach, expect, test, vi } from 'vite-plus/test'
-import { click, doc_query, fire_input, next_task, render, stub_prop } from './index'
+import { click, doc_query, fire_input, next_task, render, stub_prop } from './index.ts'
 
 const write_clipboard = vi.fn().mockResolvedValue(undefined)
 afterAll(stub_prop(navigator, `clipboard`, { writeText: write_clipboard }))

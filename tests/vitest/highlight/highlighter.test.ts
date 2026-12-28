@@ -7,7 +7,7 @@ import { gzipSync } from 'node:zlib'
 import { build } from 'vite'
 import { svelte } from '@sveltejs/vite-plugin-svelte'
 import { assert, describe, expect, onTestFinished, test, vi } from 'vite-plus/test'
-import { next_task } from '../index'
+import { next_task } from '../index.ts'
 
 test.each([
   [`default_highlighter`, 350_000],

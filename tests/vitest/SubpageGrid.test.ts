@@ -2,7 +2,7 @@ import { SubpageGrid, type Subpage } from '#lib'
 import { Check, ChevronRight, Copy } from '#lib/icons.ts'
 import MultiSelectPage from '#root/src/routes/(demos)/(inputs)/(multiselect)/multiselect/+page.md'
 import { beforeEach, expect, test } from 'vite-plus/test'
-import { app, render } from './index'
+import { app, render } from './index.ts'
 
 beforeEach(() => {
   app.base = `/docs`

@@ -1,0 +1,24 @@
+// Shared strict TypeScript config for janosh's SvelteKit projects:
+//   "extends": ["$app/tsconfig", "svelte-widgets/tsconfig.json"]
+{
+  // lets svelte-check and tsrs read .svelte files. tsrs requires `extensions`, though the
+  // mapper declares them. Projects install @sveltejs/ts-content-mapper themselves
+  "contentMappers": [
+    { "package": "@sveltejs/ts-content-mapper", "extensions": [".svelte"] }
+  ],
+  "compilerOptions": {
+    "strict": true,
+    // svelte-check is the only Svelte-aware linter for script-only names; oxlint skips .svelte
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "noImplicitReturns": true,
+    "noImplicitOverride": true,
+    "noFallthroughCasesInSwitch": true,
+    "allowUnreachableCode": false,
+    // Node runs .ts files by stripping their types, which rules out enums and the like
+    "erasableSyntaxOnly": true,
+    "noUncheckedSideEffectImports": true,
+    // array[idx] and record[key] may be undefined, so their use must check it
+    "noUncheckedIndexedAccess": true
+  }
+}

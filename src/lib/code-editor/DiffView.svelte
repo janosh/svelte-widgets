@@ -211,11 +211,10 @@
 
   let navigation_row = $derived(Math.round(scroll_top / row_height))
   const adjacent_change = (direction: 1 | -1): number | undefined => {
-    const next_idx = lower_bound(change_anchors.length, (idx) =>
-      direction === 1
-        ? change_anchors[idx] > navigation_row
-        : change_anchors[idx] >= navigation_row,
-    )
+    const next_idx = lower_bound(change_anchors.length, (idx) => {
+      const anchor = change_anchors[idx] ?? Infinity
+      return direction === 1 ? anchor > navigation_row : anchor >= navigation_row
+    })
     return change_anchors[direction === 1 ? next_idx : next_idx - 1]
   }
 

@@ -26,6 +26,8 @@ const QUERY_MODULES = [
 ].map((module) => ({ ...module, prefix: `\0widgets-${module.query}:` }))
 const MODULE_ID = /\.widgets-example-[a-f\d]+-[a-f\d]+-\d+\.svelte(?:\?|$)/u
 
+const strip_query = (id: string): string => id.replace(/\?.*$/su, ``)
+
 const drop_examples = (modules: Map<string, string>, filename: string): void => {
   for (const id of modules.keys())
     if (id.startsWith(`${filename}.widgets-`)) modules.delete(id)
@@ -142,16 +144,18 @@ export function markdown_vite(
       configureVitest(context) {
         const define =
           context.defineCacheKeyGenerator ?? context.experimental_defineCacheKeyGenerator
-        define?.(({ id }) => (is_markdown(id.split(`?`)[0]) ? false : undefined))
+        define?.(({ id }) => (is_markdown(strip_query(id)) ? false : undefined))
       },
       resolveId(id, importer) {
-        const [filename, query] = id.split(`?`)
-        const params = new URLSearchParams(query)
-        const queries = QUERY_MODULES.filter((module) => params.has(module.query))
-        if (queries.length && is_markdown(filename)) {
-          if (queries.length > 1)
+        const filename = strip_query(id)
+        const params = new URLSearchParams(id.split(`?`)[1])
+        const [query_module, ...other_queries] = QUERY_MODULES.filter((module) =>
+          params.has(module.query),
+        )
+        if (query_module && is_markdown(filename)) {
+          if (other_queries.length)
             throw new Error(`Import one of ?toc or ?metadata at a time: ${id}`)
-          const [{ prefix }] = queries
+          const { prefix } = query_module
           return this.resolve(filename, importer, { skipSelf: true }).then((resolved) =>
             resolved ? `${prefix}${resolved.id}.js` : undefined,
           )
@@ -235,7 +239,7 @@ export function markdown_vite(
             continue
           }
           if (!id.startsWith(`${filename}.widgets-`)) continue
-          const source_id = id.split(`?`)[0]
+          const source_id = strip_query(id)
           if (previous?.get(source_id) === modules.get(source_id)) continue
           // Invalidate cached output without stamping imports as changed yet. Svelte
           // filters identical JS before Vite timestamps the actual CSS/JS updates.

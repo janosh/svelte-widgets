@@ -5,7 +5,7 @@ import {
   mock_rect,
   pointer_event,
   press_key as dispatch_key,
-} from '../index'
+} from '../index.ts'
 
 describe(`resizable`, () => {
   // every case resizes the same 200x150 box

@@ -10,7 +10,7 @@ import {
   submit_prompt,
 } from '#lib/dialogs.svelte.ts'
 import { afterEach, expect, test } from 'vite-plus/test'
-import { next_task, track } from './index'
+import { next_task, track } from './index.ts'
 
 afterEach(dismiss_all_dialogs)
 

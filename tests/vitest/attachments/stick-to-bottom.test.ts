@@ -6,7 +6,7 @@ import {
   press_key,
   resize_observers,
   stub_resize_observer,
-} from '../index'
+} from '../index.ts'
 
 // `resize` fires the latest fake observer, the way a container or child resize would
 const { created, observed } = resize_observers

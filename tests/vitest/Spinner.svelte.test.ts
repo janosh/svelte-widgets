@@ -1,6 +1,6 @@
 import { Spinner } from '#lib'
 import { expect, test } from 'vite-plus/test'
-import { doc_query, render } from './index'
+import { doc_query, render } from './index.ts'
 
 test.each([
   [undefined, null],

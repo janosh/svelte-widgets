@@ -1,7 +1,7 @@
 import { Progress } from '#lib'
 import type { ComponentProps } from 'svelte'
 import { expect, test } from 'vite-plus/test'
-import { doc_query, render } from './index'
+import { doc_query, render } from './index.ts'
 
 const render_progress = (props: ComponentProps<typeof Progress>) => {
   render(Progress, props)

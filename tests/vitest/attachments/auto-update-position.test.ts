@@ -1,6 +1,6 @@
 import { auto_update_position } from '#lib/attachments/index.ts'
 import { expect, it, onTestFinished, vi } from 'vite-plus/test'
-import { create_element, stub_props, stub_resize_observer } from '../index'
+import { create_element, stub_props, stub_resize_observer } from '../index.ts'
 
 it(`auto_update_position coalesces observed changes and cleans up`, () => {
   let run_frame: FrameRequestCallback = () => undefined

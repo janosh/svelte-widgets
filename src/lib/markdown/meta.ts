@@ -44,7 +44,7 @@ export function fence_settings(
     const words = info.split(/\s+/u)
     const foreign =
       words.some((word) => !/^[a-zA-Z_]\w*(?:=|$)/u.test(word)) &&
-      !words.some((word) => setting_keys.has(word.split(`=`)[0]))
+      !words.some((word) => setting_keys.has(word.replace(/=.*/u, ``)))
     if (!foreign) throw error
   }
   const raw: Record<string, unknown> = { ...defaults, ...meta }
@@ -98,18 +98,18 @@ export function parse_meta(source: string): Record<string, unknown> {
   const result: Record<string, unknown> = {}
   let rest = source.trim()
   while (rest) {
-    const key = /^(?<key>[a-zA-Z_]\w*)(?<assignment>=|(?=\s|$))/u.exec(rest)
-    if (!key) throw new Error(`Invalid code fence metadata: ${rest}`)
-    if (Object.hasOwn(result, key[1]))
-      throw new Error(`Duplicate code fence option: ${key[1]}`)
-    rest = rest.slice(key[0].length)
+    const match = /^(?<key>[a-zA-Z_]\w*)(?<assignment>=|(?=\s|$))/u.exec(rest)
+    const key = match?.groups?.key
+    if (!match || !key) throw new Error(`Invalid code fence metadata: ${rest}`)
+    if (Object.hasOwn(result, key)) throw new Error(`Duplicate code fence option: ${key}`)
+    rest = rest.slice(match[0].length)
     let value: unknown = true
-    if (key[2]) {
+    if (match.groups?.assignment) {
       let end = 0
       let depth = 0
       let quoted = false
       for (; end < rest.length; end++) {
-        const char = rest[end]
+        const char = rest.charAt(end)
         if (quoted && char === `\\`) end++
         else if (char === `"`) quoted = !quoted
         else if (!quoted) {
@@ -122,13 +122,13 @@ export function parse_meta(source: string): Record<string, unknown> {
         value = JSON.parse(rest.slice(0, end))
       } catch (cause) {
         throw new Error(
-          `Invalid JSON for code fence option ${key[1]}: ${rest.slice(0, end)}`,
+          `Invalid JSON for code fence option ${key}: ${rest.slice(0, end)}`,
           { cause },
         )
       }
       rest = rest.slice(end)
     }
-    Object.defineProperty(result, key[1], { value, enumerable: true })
+    Object.defineProperty(result, key, { value, enumerable: true })
     rest = rest.trimStart()
   }
   return result

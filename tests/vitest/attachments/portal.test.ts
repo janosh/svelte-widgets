@@ -1,6 +1,6 @@
 import { portal } from '#lib/attachments/index.ts'
 import { describe, expect, it } from 'vite-plus/test'
-import { create_element } from '../index'
+import { create_element } from '../index.ts'
 
 describe(`portal`, () => {
   // home has siblings on both sides, so restoring to the wrong index is visible

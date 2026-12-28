@@ -9,8 +9,8 @@ import {
 } from '#lib/shortcuts.ts'
 import type { Shortcut } from '#lib/shortcuts.ts'
 import { describe, expect, test, vi } from 'vite-plus/test'
-import { create_element, stub_props } from './index'
-import { stub_modal_dialog } from './shortcuts.test-utils'
+import { create_element, stub_props } from './index.ts'
+import { stub_modal_dialog } from './shortcuts.test-utils.ts'
 
 const reset: Shortcut = { keys: `R`, description: `Reset camera`, scopes: [`camera`] }
 const first: Shortcut = {

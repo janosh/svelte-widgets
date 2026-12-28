@@ -1,7 +1,7 @@
 import { TaskStatus } from '#lib'
 import { tick, type ComponentProps } from 'svelte'
 import { expect, test, vi } from 'vite-plus/test'
-import { doc_query, render, raw_snippet } from './index'
+import { doc_query, render, raw_snippet } from './index.ts'
 
 type Props = ComponentProps<typeof TaskStatus>
 const render_task = (props: Props) => {

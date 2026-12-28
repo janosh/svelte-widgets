@@ -86,7 +86,7 @@ export class OptionView<T extends Option> {
     // headers only shift rows forward, so flat lists hit on the first read
     for (let row_idx = active_index; row_idx < rows.length; row_idx++) {
       const row = rows[row_idx]
-      if (row.kind === `option` && row.flat_idx === active_index) return row_idx
+      if (row?.kind === `option` && row.flat_idx === active_index) return row_idx
     }
     return -1
   })

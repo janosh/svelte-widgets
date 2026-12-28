@@ -1,6 +1,6 @@
 import { highlight_matches } from '#lib/attachments/index.ts'
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
-import { range_text, stub_css_highlights } from '../index'
+import { range_text, stub_css_highlights } from '../index.ts'
 
 describe(`highlight_matches`, () => {
   let node: HTMLElement

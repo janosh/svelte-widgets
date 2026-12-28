@@ -10,7 +10,7 @@ import {
   raw_snippet,
   tree_query,
   tree_target,
-} from './index'
+} from './index.ts'
 import RerenderHarness from './SettingsSectionRerenderHarness.svelte'
 
 type SettingValues = Record<string, unknown>

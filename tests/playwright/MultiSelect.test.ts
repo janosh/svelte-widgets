@@ -1,6 +1,6 @@
 import { foods, languages, octicons } from '#site/options.ts'
 import { expect, test, type Locator, type Page } from '@playwright/test'
-import { box_of, goto, reload } from './helpers'
+import { box_of, goto, reload } from './helpers.ts'
 
 async function open_portal_modal(page: Page): Promise<Locator> {
   await goto(page, `/portal`)

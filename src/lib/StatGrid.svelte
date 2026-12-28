@@ -12,13 +12,12 @@
           locale: `en-US`,
         })
       : `n/a`
-  // [direction, glyph] by Math.sign(delta) + 1; the glyph carries the sign, so a change
-  // never reads by color alone
-  const DELTA_DIRS = [
-    [`down`, `▼`],
-    [`flat`, `▸`],
-    [`up`, `▲`],
-  ] as const
+  // [direction, glyph] of a change; the glyph carries the sign, so it never reads by color alone
+  const delta_dir = (delta: number) => {
+    if (!Number.isFinite(delta)) return []
+    if (delta === 0) return [`flat`, `▸`] as const
+    return delta < 0 ? ([`down`, `▼`] as const) : ([`up`, `▲`] as const)
+  }
 </script>
 
 <script lang="ts">
@@ -44,9 +43,7 @@
         {format(value)}{#if unit}<small class="stat-unit">{unit}</small>{/if}
       </span>
       {#if delta !== undefined}
-        {const [dir, glyph] = $derived(
-          Number.isFinite(delta) ? DELTA_DIRS[Math.sign(delta) + 1] : [],
-        )}
+        {const [dir, glyph] = $derived(delta_dir(delta))}
         {const shown = $derived(format_stat(Math.abs(delta)))}
         <span
           class={[`stat-delta`, dir, dir && delta_tone]}

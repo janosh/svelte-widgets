@@ -8,7 +8,7 @@ import {
   render,
   resize_observers,
   stub_resize_observer,
-} from './index'
+} from './index.ts'
 
 type PixelClamps = {
   min_px?: number

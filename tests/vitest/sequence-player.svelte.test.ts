@@ -14,7 +14,7 @@ import {
   press_key,
   render,
   tree_target,
-} from './index'
+} from './index.ts'
 
 const flashed_controls = (player: Player) =>
   ([`play`, `previous`, `next`, `step`, `fps`] as const).filter((control) =>

@@ -41,7 +41,7 @@
       : /^\s*#?(?<digits>[\da-fA-F]{3}|[\da-fA-F]{6})\s*$/,
   )
   const normalize = (input: string): string | undefined => {
-    const digits = pattern.exec(input)?.groups?.digits.toLowerCase()
+    const digits = pattern.exec(input)?.groups?.digits?.toLowerCase()
     if (!digits) return
     const expanded =
       digits.length <= 4 ? [...digits].map((digit) => digit.repeat(2)).join(``) : digits

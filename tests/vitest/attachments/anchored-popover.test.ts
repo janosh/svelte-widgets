@@ -1,7 +1,7 @@
 import { anchored_popover, close_before_removal } from '#lib/attachments/index.ts'
 import { show_popover } from '#lib/attachments/anchored-popover.ts'
 import { expect, onTestFinished, test, vi } from 'vite-plus/test'
-import { create_element, emulate_retargeting, press_key } from '../index'
+import { create_element, emulate_retargeting, press_key } from '../index.ts'
 
 const toggle_event = (new_state: `open` | `closed`) =>
   Object.assign(new Event(`beforetoggle`), { newState: new_state })

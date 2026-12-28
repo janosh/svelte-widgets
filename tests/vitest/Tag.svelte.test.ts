@@ -2,7 +2,7 @@ import { apply_theme_mode, Tag } from '#lib'
 import { Star } from '#lib/icons.ts'
 import { createRawSnippet, flushSync, type ComponentProps } from 'svelte'
 import { describe, expect, onTestFinished, test, vi } from 'vite-plus/test'
-import { click, doc_query, next_task, render } from './index'
+import { click, doc_query, next_task, render } from './index.ts'
 
 type TagProps = ComponentProps<typeof Tag>
 

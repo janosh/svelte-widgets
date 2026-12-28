@@ -16,7 +16,7 @@ function literal_end(str: string, idx: number, prev: string): number {
     return close === -1 ? -1 : close + 1
   }
   const regex = char === `/` && regex_preceders.includes(prev)
-  if (!regex && !`"'\``.includes(char)) return idx
+  if (!char || (!regex && !`"'\``.includes(char))) return idx
   let in_class = false
   for (let pos = idx + 1; pos < str.length; pos++) {
     const current = str[pos]
@@ -41,7 +41,7 @@ function find_svelte_expression_end(str: string, start: number): number {
       prev = `)` // a literal is an operand, so a `/` after it divides
       continue
     }
-    const char = str[idx]
+    const char = str.charAt(idx)
     if (char === `{`) depth++
     else if (char === `}` && --depth === 0) return idx
     if (!/\s/u.test(char)) prev = char

@@ -18,7 +18,7 @@ import ColumnFilter from '#lib/table/ColumnFilter.svelte'
 import ColumnPicker from '#lib/table/ColumnPicker.svelte'
 import { tick } from 'svelte'
 import { describe, expect, test, vi } from 'vite-plus/test'
-import { create_element, emulate_retargeting, press_key } from './index'
+import { create_element, emulate_retargeting, press_key } from './index.ts'
 
 // rectangle from (start_row, start_col) to (end_row, end_col)
 const rect = (

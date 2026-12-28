@@ -56,7 +56,9 @@ const DATE_TIME_RE =
 // Epoch ms of decoded, trimmed ISO date/time text, else null
 export const parse_datetime_text = (clean: string): number | null => {
   if (!DATE_TIME_RE.test(clean)) return null
-  const [year, month, day] = clean.slice(0, 10).split(`-`).map(Number)
+  const year = Number(clean.slice(0, 4))
+  const month = Number(clean.slice(5, 7))
+  const day = Number(clean.slice(8, 10))
   // Date constructors normalize impossible dates (February 30 becomes March 1) and the
   // multi-argument form maps years 00–99 to 1900–1999. Validate the calendar date explicitly.
   const calendar = new Date(0)

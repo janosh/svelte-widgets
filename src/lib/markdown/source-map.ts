@@ -75,6 +75,7 @@ export function source_map(
   const locate = line_index(source)
   const ordered_spans = spans.toSorted((left, right) => left.generated - right.generated)
   let span_idx = 0
+  let span = ordered_spans[span_idx]
   const line_end = (start: number) => code.indexOf(`\n`, start) + 1 || code.length
   let generated = { start: 0, end: line_end(0) } // line `idx` is in
   let segment_start: number | undefined // of the last segment on that line
@@ -82,19 +83,14 @@ export function source_map(
   let previous = { line: 0, column: 0 }
   let mappings = ``
   for (let idx = 0; idx < code.length;) {
-    while (
-      span_idx < ordered_spans.length &&
-      idx >= ordered_spans[span_idx].generated + ordered_spans[span_idx].length
-    )
-      span_idx++
-    const span = ordered_spans.at(span_idx)
+    while (span && idx >= span.generated + span.length) span = ordered_spans[++span_idx]
     const in_span = span !== undefined && idx >= span.generated
     if (in_span || mapped) {
       if (segment_start !== undefined) mappings += `,`
       mappings += encode_vlq(idx - (segment_start ?? generated.start))
       segment_start = idx
     }
-    if (in_span) {
+    if (span && in_span) {
       let offset = span.original + idx - span.generated
       const { line, column } = locate(offset)
       mappings += `A${encode_vlq(line - previous.line)}${encode_vlq(column - previous.column)}`
@@ -155,19 +151,24 @@ export function decode_source_map(mappings: string): DecodedSourceMap {
             shift = 0
           }
         }
-        if (shift || ![1, 4, 5].includes(values.length))
+        const [column_delta, source_delta, line_delta, original_delta] = values
+        if (shift || column_delta === undefined || ![1, 4, 5].includes(values.length))
           throw new Error(`Invalid source-map segment: ${segment}`)
-        if (values[0] < 0) throw new Error(`Unsorted source-map segment: ${segment}`)
-        column += values[0]
-        if (values.length >= 4) {
-          source_idx += values[1]
-          original_line += values[2]
-          original_column += values[3]
-        }
+        if (column_delta < 0) throw new Error(`Unsorted source-map segment: ${segment}`)
+        column += column_delta
+        if (
+          source_delta === undefined ||
+          line_delta === undefined ||
+          original_delta === undefined
+        )
+          return { column, original: undefined }
+        source_idx += source_delta
+        original_line += line_delta
+        original_column += original_delta
         return {
           column,
           original:
-            values.length >= 4 && source_idx === 0
+            source_idx === 0
               ? { line: original_line, column: original_column }
               : undefined,
         }
@@ -178,6 +179,9 @@ export function decode_source_map(mappings: string): DecodedSourceMap {
 export function original_position(map: DecodedSourceMap, line: number, column: number) {
   const segments = map[line]
   if (!segments) return undefined
-  const after = lower_bound(segments.length, (idx) => segments[idx].column > column)
+  const after = lower_bound(
+    segments.length,
+    (idx) => (segments[idx]?.column ?? Infinity) > column,
+  )
   return segments[after - 1]?.original
 }

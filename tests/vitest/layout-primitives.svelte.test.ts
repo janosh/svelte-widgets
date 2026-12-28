@@ -1,7 +1,7 @@
 import { EmptyState, GlassChip, KeyValueList, LiveMessage } from '#lib'
 import { flushSync, type ComponentProps } from 'svelte'
 import { expect, test } from 'vite-plus/test'
-import { create_element, doc_query, raw_snippet, render } from './index'
+import { create_element, doc_query, raw_snippet, render } from './index.ts'
 
 const children = raw_snippet(`<span class="custom">Custom content</span>`)
 const attrs = { class: `caller`, id: `root`, style: `margin-top: 3px` }
