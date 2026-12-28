@@ -13,3 +13,20 @@ test(`theming page lists variables and filters them by name`, async ({ page }) =
   await expect(page.getByRole(`table`, { name: `Nav` })).toBeVisible()
   await expect(page.getByRole(`table`, { name: `Shared tokens` })).toHaveCount(0)
 })
+
+test(`--border-color and --text-color-muted theme components without a variable each`, async ({
+  page,
+}) => {
+  const [border, muted] = [`rgb(1, 2, 3)`, `rgb(4, 5, 6)`]
+  for (const [path, selector, property, color] of [
+    [`/dialogs`, `dialog.confirm-dialog`, `border-top-color`, border],
+    [`/ui`, `div.multiselect:not(.invalid)`, `border-top-color`, border],
+    [`/json-tree`, `.json-tree .size-hint`, `color`, muted],
+  ] as const) {
+    await goto(page, path)
+    await page.addStyleTag({
+      content: `:root { --border-color: ${border}; --text-color-muted: ${muted} }`,
+    })
+    await expect(page.locator(selector).first()).toHaveCSS(property, color)
+  }
+})

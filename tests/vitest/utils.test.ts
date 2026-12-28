@@ -11,6 +11,7 @@ import {
   hash_string,
   is_object,
   is_plain_object,
+  first_index,
   lower_bound,
   make_change_detector,
   memo_by_identity,
@@ -955,8 +956,9 @@ test.each([
   [[1, 2, 3], 9, 3],
   [[1, 3, 3, 5], 3, 1],
   [[1, 3, 3, 5], 4, 3],
-])(`lower_bound(%j, >= %d) = %d`, (sorted, target, expected) => {
+])(`lower_bound and first_index(%j, >= %d) = %d`, (sorted, target, expected) => {
   expect(lower_bound(sorted.length, (idx) => sorted[idx] >= target)).toBe(expected)
+  expect(first_index(sorted, (item) => item >= target)).toBe(expected)
 })
 
 const throwing_to_string = {

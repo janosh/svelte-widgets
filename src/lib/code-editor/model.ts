@@ -1,4 +1,4 @@
-import { lower_bound } from '../utils.ts'
+import { first_index } from '../utils.ts'
 import type {
   EditorModel,
   EditorModelInit,
@@ -137,9 +137,8 @@ const breaks_before = (root: RopeNode | null, offset: number): number => {
     if (offset <= text_from) node = node.left
     else if (offset <= text_to) {
       const { left, newline_offsets } = node
-      const is_past = (idx: number) =>
-        (newline_offsets[idx] ?? Infinity) >= offset - text_from
-      return count + rope_breaks(left) + lower_bound(newline_offsets.length, is_past)
+      const is_past = (newline_offset: number) => newline_offset >= offset - text_from
+      return count + rope_breaks(left) + first_index(newline_offsets, is_past)
     } else {
       count += rope_breaks(node.left) + node.own_breaks
       offset -= text_to

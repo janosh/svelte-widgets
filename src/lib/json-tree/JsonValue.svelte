@@ -188,7 +188,7 @@
       color: var(--jt-boolean, light-dark(#0000ff, #74b3e6));
     }
     &.null {
-      color: var(--jt-null, light-dark(#666, #999));
+      color: var(--jt-null, var(--text-color-muted, light-dark(#666, #999)));
     }
   }
   .json-value {
@@ -254,7 +254,7 @@
   }
   .type-annotation {
     font-size: 0.7em;
-    color: var(--jt-type-annotation, light-dark(#666, #999));
+    color: var(--jt-type-annotation, var(--text-color-muted, light-dark(#666, #999)));
     margin-left: 4px;
   }
   .url-link {

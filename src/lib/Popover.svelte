@@ -245,7 +245,10 @@
     z-index: var(--popover-z-index, 10);
     background: var(--popover-bg, var(--sms-options-bg, light-dark(#fff, #2a2a2e)));
     color: var(--popover-color, inherit);
-    border: var(--popover-border, 1px solid light-dark(lightgray, #555));
+    border: var(
+      --popover-border,
+      1px solid var(--border-color, light-dark(lightgray, #555))
+    );
     border-radius: var(--popover-radius, 5pt);
     padding: var(--popover-padding, 6pt 8pt);
     box-shadow: var(--popover-shadow, 0 3px 12px rgba(0, 0, 0, 0.3));

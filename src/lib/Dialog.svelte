@@ -144,7 +144,10 @@
     max-width: calc(100vw - 2rem);
     max-height: calc(100vh - 2rem);
     overflow: hidden;
-    border: var(--dialog-border, 1px solid light-dark(lightgray, #555));
+    border: var(
+      --dialog-border,
+      1px solid var(--border-color, light-dark(lightgray, #555))
+    );
     border-radius: var(--dialog-radius, 5pt);
     background: var(--dialog-bg, light-dark(#fff, #2a2a2e));
     color: var(--dialog-color, inherit);

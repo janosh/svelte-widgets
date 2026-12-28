@@ -7,7 +7,7 @@ import {
   set_export_renderer,
   set_png_dpi,
   type FigureExportOptions,
-} from '#lib/figure-export.ts'
+} from '#lib/figure-export/index.ts'
 import { figure_sources } from '#lib/export.ts'
 import { crc32 } from 'node:zlib'
 import { create_element, doc_query, next_task as flush } from './index.ts'
@@ -997,7 +997,7 @@ describe(`raster formats`, () => {
   test(`can_encode asks the canvas once per lossy format and always grants PNG`, async () => {
     vi.resetModules()
     onTestFinished(() => void vi.resetModules())
-    const { can_encode } = await import(`#lib/figure-export.ts`)
+    const { can_encode } = await import(`#lib/figure-export/index.ts`)
     const to_data_url = vi
       .spyOn(HTMLCanvasElement.prototype, `toDataURL`)
       .mockImplementation((type?: string) =>

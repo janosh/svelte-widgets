@@ -230,7 +230,7 @@ export const create_tooltip_manager = (doc: Document) => {
       overflow: visible;
       background-color: var(--tooltip-bg, light-dark(#fff, #2a2a2e));
       color: var(--text-color, light-dark(#222, #eee));
-      border: var(--tooltip-border, 1px solid light-dark(lightgray, #555));
+      border: var(--tooltip-border, 1px solid var(--border-color, light-dark(lightgray, #555)));
       padding: var(--tooltip-padding, 2px 6px); border-radius: var(--tooltip-radius, 5pt);
       font-family: var(--tooltip-font-family, inherit); font-size: var(--tooltip-font-size, 0.8rem);
       line-height: 1.4; overflow-wrap: anywhere; text-wrap: balance; white-space: normal;

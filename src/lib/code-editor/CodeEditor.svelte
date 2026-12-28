@@ -1,5 +1,5 @@
 <script lang="ts" module>
-  import { clamp, lower_bound } from '../utils.ts'
+  import { clamp, first_index } from '../utils.ts'
   import type { RenderedToken } from './tokens.ts'
   import type { EditorSelection } from './types.ts'
 
@@ -259,17 +259,9 @@
   }
   const search_matches = $derived(search_result.matches)
   const first_after = (offset: number) =>
-    lower_bound(
-      search_matches.length,
-      (idx) => (search_matches[idx]?.to ?? Infinity) > offset,
-    )
+    first_index(search_matches, ({ to }) => to > offset)
   const next_match = (offset: number) =>
-    search_matches[
-      lower_bound(
-        search_matches.length,
-        (idx) => (search_matches[idx]?.from ?? Infinity) >= offset,
-      )
-    ]
+    search_matches[first_index(search_matches, ({ from }) => from >= offset)]
   const current_match = $derived.by(() => {
     const [from, to] = ordered(current_selection)
     const idx = first_after(from)

@@ -50,6 +50,7 @@ import {
   type Type,
 } from 'tsrs/sync'
 import type { Plugin } from 'vite'
+import { read_only_fs } from '../internal/tsrs-fs.ts'
 import { component_css_vars, root_css_vars } from './css-vars.ts'
 import type { ComponentDoc, PropDoc } from './types.ts'
 
@@ -437,12 +438,7 @@ export const extract_prop_docs = (
         is_virtual(name)
           ? component_ts(api, readFileSync(svelte_file(name), `utf8`))
           : serverFS.useOS,
-      directoryExists: serverFS.useOS,
-      getAccessibleEntries: serverFS.useOS,
-      realpath: serverFS.useOS,
-      stat: serverFS.useOS,
-      writeFile: serverFS.error,
-      removeFile: serverFS.error,
+      ...read_only_fs(serverFS),
     },
   })
   try {

@@ -45,6 +45,15 @@ export const lower_bound = (count: number, is_past: (idx: number) => boolean): n
   return low
 }
 
+// The same search over a sorted array: index of its first item where `is_past(item)` holds,
+// else its length.
+export const first_index = <Item>(
+  items: ArrayLike<Item>,
+  is_past: (item: Item) => boolean,
+): number =>
+  // the search only visits indices below `length`
+  lower_bound(items.length, (idx) => is_past(items[idx] as Item))
+
 // Coerce a thrown value into an Error, keeping the original as `cause`. String() throws for
 // null-prototype objects and objects whose toString throws, so those get a generic message.
 export const to_error = (value: unknown): Error => {

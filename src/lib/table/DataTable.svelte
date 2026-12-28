@@ -13,7 +13,7 @@
   import { observe_resize } from '../attachments/shared.ts'
   import { copy_text, FileExportState } from '../browser/index.ts'
   import { export_sections, figure_sources, type ExportSources } from '../export.ts'
-  import { DEFAULT_PNG_DPI } from '../figure-export.ts'
+  import { DEFAULT_PNG_DPI } from '../figure-export/raster.ts'
   import { merge_defaults } from '../labels.ts'
   import { format_locale, format_num } from '../format.ts'
   import { Columns, Close, ExportVariant, Search as SearchIcon } from '../icons.ts'

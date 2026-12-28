@@ -29,7 +29,10 @@
      to, leaving its margin: auto and 2rem max sizes to inset the sheet from its edge */
   :global(dialog.dialog.sheet) {
     --dialog-width: auto;
-    --dialog-border: var(--sheet-border, 1px solid light-dark(lightgray, #555));
+    --dialog-border: var(
+      --sheet-border,
+      1px solid var(--border-color, light-dark(lightgray, #555))
+    );
     --dialog-radius: 0;
     --dialog-bg: var(--sheet-bg, light-dark(#fff, #2a2a2e));
     --dialog-color: var(--sheet-color, inherit);

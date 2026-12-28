@@ -1,13 +1,13 @@
 // Real-browser coverage for figure export: computed stylesheet values and laid-out overlays
 import { expect, test, type Page } from '@playwright/test'
-import type * as FigureExport from '../../src/lib/figure-export.ts'
+import type * as FigureExport from '../../src/lib/figure-export/index.ts'
 import { bundle_module } from './helpers.ts'
 
 type Module = { figure_export: typeof FigureExport }
 
 let bundle: Promise<string> | undefined
 const load_figure_export = async (page: Page, html: string): Promise<void> => {
-  bundle ??= bundle_module(`figure-export.ts`, `figure_export`)
+  bundle ??= bundle_module(`figure-export/index.ts`, `figure_export`)
   // a real http document, so computed url() values resolve as they would on a site
   await page.route(`https://figure.test/`, (route) =>
     route.fulfill({ contentType: `text/html`, body: `<!doctype html>${html}` }),

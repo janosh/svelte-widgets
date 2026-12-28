@@ -1925,7 +1925,7 @@
     display: flex;
     cursor: text;
     box-sizing: border-box;
-    border: var(--sms-border, 1px solid light-dark(lightgray, #555));
+    border: var(--sms-border, 1px solid var(--border-color, light-dark(lightgray, #555)));
     border-radius: var(--sms-radius, 3pt);
     background: var(--sms-bg, light-dark(white, #222226));
     width: var(--sms-width);
@@ -2133,7 +2133,10 @@
       0 0 14pt -3pt light-dark(rgba(0, 0, 0, 0.2), transparent),
       0 0 14pt -4pt light-dark(transparent, rgba(0, 0, 0, 0.8))
     );
-    border: var(--sms-options-border, 1px solid light-dark(lightgray, #555));
+    border: var(
+      --sms-options-border,
+      1px solid var(--border-color, light-dark(lightgray, #555))
+    );
     border-width: var(--sms-options-border-width, 1px);
     border-radius: var(--sms-options-radius, 1ex);
     padding: var(--sms-options-padding, 0);
@@ -2200,7 +2203,7 @@
   :where(ul.options > li.select-all) {
     border-bottom: var(
       --sms-select-all-border-bottom,
-      1px solid light-dark(lightgray, #555)
+      1px solid var(--border-color, light-dark(lightgray, #555))
     );
     font-weight: var(--sms-select-all-font-weight, 500);
     color: var(--sms-select-all-color, inherit);

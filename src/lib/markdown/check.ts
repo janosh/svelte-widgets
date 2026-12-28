@@ -23,6 +23,7 @@ import {
   original_position,
   type DecodedSourceMap,
 } from './source-map.ts'
+import { read_only_fs } from '../internal/tsrs-fs.ts'
 import { is_object } from '../utils.ts'
 
 export type SvelteTypeChecker = {
@@ -327,12 +328,7 @@ export async function check_examples(
             /declare module (?<quote>['"])\*\.svelte\k<quote> \{[\s\S]*?\n\}/gu
           return readFileSync(path, `utf8`).replaceAll(declaration, ``)
         },
-        directoryExists: serverFS.useOS,
-        getAccessibleEntries: serverFS.useOS,
-        realpath: serverFS.useOS,
-        stat: serverFS.useOS,
-        writeFile: serverFS.error,
-        removeFile: serverFS.error,
+        ...read_only_fs(serverFS),
       },
     })
     try {

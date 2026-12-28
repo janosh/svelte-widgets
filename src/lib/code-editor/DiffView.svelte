@@ -14,7 +14,7 @@
   } from './edit-ops.ts'
   import { render_tokens } from './tokens.ts'
   import { resolve_diff_backend } from './types.ts'
-  import { lower_bound, to_error } from '../utils.ts'
+  import { first_index, to_error } from '../utils.ts'
   import type {
     DiffBackend,
     DiffLayout,
@@ -211,10 +211,9 @@
 
   let navigation_row = $derived(Math.round(scroll_top / row_height))
   const adjacent_change = (direction: 1 | -1): number | undefined => {
-    const next_idx = lower_bound(change_anchors.length, (idx) => {
-      const anchor = change_anchors[idx] ?? Infinity
-      return direction === 1 ? anchor > navigation_row : anchor >= navigation_row
-    })
+    const next_idx = first_index(change_anchors, (anchor) =>
+      direction === 1 ? anchor > navigation_row : anchor >= navigation_row,
+    )
     return change_anchors[direction === 1 ? next_idx : next_idx - 1]
   }
 

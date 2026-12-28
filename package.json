@@ -74,6 +74,7 @@
     },
     "./internal/*": null,
     "./code-editor/*": null,
+    "./figure-export/*": null,
     "./json-tree/*": null,
     "./table/*": null,
     ".": {
@@ -186,8 +187,8 @@
       "default": "./dist/src/sanitize.js"
     },
     "./figure-export": {
-      "types": "./dist/types/figure-export.d.ts",
-      "default": "./dist/src/figure-export.js"
+      "types": "./dist/types/figure-export/index.d.ts",
+      "default": "./dist/src/figure-export/index.js"
     },
     "./file-drop": {
       "types": "./dist/types/file-drop.d.ts",

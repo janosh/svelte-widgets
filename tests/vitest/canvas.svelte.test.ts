@@ -291,7 +291,7 @@ test(`draw state is restored even when a drawing callback throws`, () => {
   expect(overlay.context.restore).toHaveBeenCalledOnce()
 })
 
-// the painter set_export_painter stores (a registered symbol, see figure-export.ts)
+// the painter set_export_painter stores (a registered symbol, see figure-export/canvas.ts)
 const export_painter = (canvas: HTMLCanvasElement) =>
   (
     canvas as unknown as Record<

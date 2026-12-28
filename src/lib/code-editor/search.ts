@@ -1,4 +1,4 @@
-import { lower_bound } from '../utils.ts'
+import { first_index } from '../utils.ts'
 import type { EditorModel, TextEdit } from './types.ts'
 
 export type EditorSearchOptions = { case_sensitive?: boolean; whole_word?: boolean }
@@ -139,16 +139,6 @@ export const find_editor_matches = (
   query: string,
   options?: EditorSearchOptions,
 ): EditorMatch[] => Array.from(iterate_editor_matches(model, query, options))
-
-// First index whose match satisfies `after`, for sorted non-overlapping matches.
-const first_index = (
-  matches: readonly EditorMatch[],
-  after: (match: EditorMatch) => boolean,
-): number =>
-  lower_bound(matches.length, (idx) => {
-    const match = matches[idx]
-    return !match || after(match)
-  })
 
 // Matches of the model after `edits` (sequential, as in EditorTransaction), given the
 // matches of the text before them. Rescans only the edits' reach and reuses the shifted

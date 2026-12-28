@@ -8,7 +8,7 @@ import {
   splits_letter,
 } from './internal/text-fold.ts'
 import { sync_owned_highlight } from './internal/owned-highlight.ts'
-import { evict_oldest, lower_bound } from './utils.ts'
+import { evict_oldest, first_index } from './utils.ts'
 
 // Block elements define match segments regardless of nested inline markup.
 export const DEFAULT_SEGMENT_SELECTOR =
@@ -156,8 +156,7 @@ const folds = new Map<string, FoldedText>()
 
 // Binary-search cumulative node ends to avoid quadratic scans over tokenized blocks.
 const node_reaching = (nodes: SegmentNode[], min_end: number): SegmentNode => {
-  const found =
-    nodes[lower_bound(nodes.length, (idx) => (nodes[idx]?.end ?? Infinity) >= min_end)]
+  const found = nodes[first_index(nodes, ({ end }) => end >= min_end)]
   // offsets come from the segment's own text, so they always land inside it
   if (!found || found.end < min_end) {
     throw new Error(`No text node reaches offset ${min_end} of ${nodes.at(-1)?.end}`)

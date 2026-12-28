@@ -178,7 +178,10 @@
     margin: auto;
     inline-size: var(--confirm-dialog-width, min(30rem, calc(100vw - 2rem)));
     padding: var(--confirm-dialog-padding, 0.75rem);
-    border: var(--confirm-dialog-border, 1px solid light-dark(lightgray, #555));
+    border: var(
+      --confirm-dialog-border,
+      1px solid var(--border-color, light-dark(lightgray, #555))
+    );
     border-radius: var(--confirm-dialog-radius, 5pt);
     background: var(--confirm-dialog-bg, light-dark(#fff, #2a2a2e));
     color: var(--confirm-dialog-color, light-dark(#222, #eee));
@@ -217,7 +220,7 @@
       box-sizing: border-box;
       inline-size: 100%;
       padding: 0.45rem 0.55rem;
-      border: 1px solid light-dark(lightgray, #555);
+      border: 1px solid var(--border-color, light-dark(lightgray, #555));
       border-radius: 3pt;
       background: inherit;
       color: inherit;

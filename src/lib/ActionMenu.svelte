@@ -320,7 +320,10 @@
     list-style: none;
     min-width: var(--action-menu-min-width, 10rem);
     background: var(--action-menu-bg, var(--sms-options-bg, light-dark(#fff, #2a2a2e)));
-    border: var(--action-menu-border, 1px solid light-dark(lightgray, #555));
+    border: var(
+      --action-menu-border,
+      1px solid var(--border-color, light-dark(lightgray, #555))
+    );
     border-radius: var(--action-menu-radius, 5pt);
     box-shadow: var(--action-menu-shadow, 0 3px 12px rgba(0, 0, 0, 0.3));
     button {
@@ -376,7 +379,7 @@
       margin-top: 3pt;
       border-top: var(
         --action-menu-section-border,
-        1px solid light-dark(lightgray, #555)
+        1px solid var(--border-color, light-dark(lightgray, #555))
       );
       padding-top: 3pt;
     }

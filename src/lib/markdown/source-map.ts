@@ -1,4 +1,4 @@
-import { lower_bound } from '../utils.ts'
+import { first_index } from '../utils.ts'
 import { line_index } from './diagnostics.ts'
 
 export type SourceMap = {
@@ -179,9 +179,6 @@ export function decode_source_map(mappings: string): DecodedSourceMap {
 export function original_position(map: DecodedSourceMap, line: number, column: number) {
   const segments = map[line]
   if (!segments) return undefined
-  const after = lower_bound(
-    segments.length,
-    (idx) => (segments[idx]?.column ?? Infinity) > column,
-  )
+  const after = first_index(segments, (segment) => segment.column > column)
   return segments[after - 1]?.original
 }

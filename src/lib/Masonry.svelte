@@ -4,7 +4,7 @@
   import { flip } from 'svelte/animate'
   import type { HTMLAttributes } from 'svelte/elements'
   import { fade } from 'svelte/transition'
-  import { chain_handlers, lower_bound, type MasonryOrder } from './utils.ts'
+  import { chain_handlers, first_index, type MasonryOrder } from './utils.ts'
 
   type ItemId = string | number
   type ItemRecord = { id: ItemId; idx: number; item: Item }
@@ -291,15 +291,9 @@
     can_virtualize
       ? prefix_heights.map((ph) => {
           // first index whose cumulative height reaches the window's top/bottom edge
-          const top_idx = lower_bound(
-            ph.length,
-            (idx) => (ph[idx] ?? -Infinity) >= window_scroll_top,
-          )
+          const top_idx = first_index(ph, (bottom) => bottom >= window_scroll_top)
           const bottom_edge = window_scroll_top + container_height
-          const bottom_idx = lower_bound(
-            ph.length,
-            (idx) => (ph[idx] ?? -Infinity) >= bottom_edge,
-          )
+          const bottom_idx = first_index(ph, (bottom) => bottom >= bottom_edge)
           const start = Math.max(0, top_idx - 1 - overscan)
           // the item straddling the bottom edge is on screen, so the exclusive end must
           // clear it (mirrors the row of margin `start` takes)
