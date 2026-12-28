@@ -6,7 +6,7 @@ categories: [Markdown, Authoring]
 
 # Live Markdown hot reload
 
-Increment the counter below. When running `npx vp dev`, edit this paragraph in `src/routes/(demos)/(authoring)/authoring/hot-reload/+page.md` and save. The page updates automatically; edits may reset the counter.
+Increment the counter below. When running `vp dev`, edit this paragraph in `src/routes/(demos)/(authoring)/authoring/hot-reload/+page.md` and save. The page updates automatically; edits may reset the counter.
 
 ```svelte example id="counter"
 <script>

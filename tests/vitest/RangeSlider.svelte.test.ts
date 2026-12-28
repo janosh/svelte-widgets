@@ -16,7 +16,7 @@ import {
   render,
   pointer_event,
   press_key,
-} from './index'
+} from './index.ts'
 
 type Props = ComponentProps<typeof RangeSlider>
 const setup = (options: Props = {}, target?: HTMLElement) => {

@@ -10,7 +10,7 @@
   } from '#site/paths.ts'
   import { page_components } from '#site/component-props.ts'
   import loaders from 'virtual:prop-docs'
-  import { demo_nav_routes, demo_title, multiselect_recipes } from './index'
+  import { demo_nav_routes, demo_title, multiselect_recipes } from './index.ts'
 
   let { children }: { children?: Snippet<[]> } = $props()
 

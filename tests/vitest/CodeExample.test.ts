@@ -1,6 +1,6 @@
 import CodeExample from '#lib/CodeExample.svelte'
 import { expect, test, vi } from 'vite-plus/test'
-import { click, doc_query, render, raw_snippet } from './index'
+import { click, doc_query, render, raw_snippet } from './index.ts'
 
 const [id, src] = [`uniq-id`, `some code`]
 

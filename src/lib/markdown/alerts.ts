@@ -40,9 +40,9 @@ export const alert_extension: TokenizerAndRendererExtension = {
     if (!quote || first?.type !== `paragraph`) return quote
     const marker = marker_regex.exec(first.text)
     const first_rest = marker && first.text.slice(marker[0].length)
+    const kind = marker?.groups?.kind
     // a quote holding only the marker stays a quote, as on GitHub
-    if (!marker?.groups || (!first_rest && rest.every(({ type }) => type === `space`)))
-      return quote
+    if (!kind || (!first_rest && rest.every(({ type }) => type === `space`))) return quote
     if (first_rest) {
       // also strip it from the paragraph's inline lexing, which always runs after block
       // lexing, so its queue entry is still pending (and near the end)
@@ -56,7 +56,7 @@ export const alert_extension: TokenizerAndRendererExtension = {
     return {
       type: `alert`,
       raw: quote.raw,
-      kind: marker.groups.kind.toLowerCase(),
+      kind: kind.toLowerCase(),
       tokens: first_rest ? quote.tokens : rest,
     }
   },
@@ -64,7 +64,7 @@ export const alert_extension: TokenizerAndRendererExtension = {
     const { kind } = token
     if (!is_alert_kind(kind)) throw new Error(`unknown alert kind ${String(kind)}`)
     const icon = `<svg class="octicon" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="${alert_icons[kind]}"/></svg>`
-    const title = `<p class="markdown-alert-title">${icon}${kind[0].toUpperCase()}${kind.slice(1)}</p>`
+    const title = `<p class="markdown-alert-title">${icon}${kind.charAt(0).toUpperCase()}${kind.slice(1)}</p>`
     return `<div class="markdown-alert markdown-alert-${kind}">\n${title}\n${this.parser.parse(token.tokens ?? [])}</div>\n`
   },
 }

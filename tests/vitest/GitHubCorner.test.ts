@@ -1,6 +1,6 @@
 import { GitHubCorner } from '#lib'
 import { expect, test } from 'vite-plus/test'
-import { doc_query, render } from './index'
+import { doc_query, render } from './index.ts'
 
 const default_expected = {
   aria_label: `View code on GitHub`,

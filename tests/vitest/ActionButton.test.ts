@@ -1,7 +1,7 @@
 import { ActionButton, type ActionState } from '#lib'
 import { tick, type ComponentProps } from 'svelte'
 import { expect, test, vi } from 'vite-plus/test'
-import { click, doc_query, render } from './index'
+import { click, doc_query, render } from './index.ts'
 import TestSnippetHarness from './TestSnippetHarness.svelte'
 
 const labels = {

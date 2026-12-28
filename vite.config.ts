@@ -11,11 +11,6 @@ import source_links from './src/lib/source-links/vite-plugin.ts'
 import { check_cmd, check_glob, make_config } from './src/lib/vite-config.ts'
 import { asset_imports } from './src/lib/assets.ts'
 
-// Linting rejects tsconfig.json's contentMappers without this. It reaches only the commands of
-// `staged` below: elsewhere run `npm run check`, which sets it itself. Remove both once
-// https://github.com/oxc-project/oxc/pull/31011 ships in vite-plus.
-process.env.TSRS_LINT_RUN_EXTERNAL_CODE = `1`
-
 await generate_icons()
 
 const base_segment = (process.env.BASE_PATH ?? ``).replaceAll(/^\/+|\/+$/gu, ``)
@@ -71,8 +66,6 @@ const native_svelte_compiler = {
 export default {
   // shared lint/fmt/build/staged, published as svelte-widgets/vite-config
   ...make_config({
-    // Vite+ flags early exits like `return void_call()` in void functions.
-    lint: { rules: { '@typescript-eslint/consistent-return': `off` } },
     // generated fixtures compared byte-for-byte
     fmt: { ignorePatterns: [`tests/vitest/fixtures/*.json`] },
     staged: {
@@ -82,7 +75,7 @@ export default {
       '*': `codespell --ignore-words-list afterall,fo,alle,startin,notin,curren --check-filenames`,
       // keep readme #L source links on their symbols as library lines shift, counting lines
       // only once vp check has formatted them
-      [check_glob]: [check_cmd, `node scripts/readme-links.ts --stage`],
+      [check_glob]: [check_cmd, `vpx scripts/readme-links.ts --stage`],
     },
   }),
 

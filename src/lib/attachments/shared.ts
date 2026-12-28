@@ -155,9 +155,9 @@ const key_layer_stack = (wants: (event: KeyboardEvent) => boolean) => {
   const layers: KeyLayer[] = []
   const on_keydown = (event: KeyboardEvent) => {
     if (event.defaultPrevented || !wants(event)) return
-    for (let idx = layers.length - 1; idx >= 0; idx--) {
-      if (layers[idx](event)) return
-    }
+    // a layer that passes the key on may release others, which then no longer get it
+    for (const layer of layers.toReversed())
+      if (layers.includes(layer) && layer(event)) return
   }
   return (layer: KeyLayer) => {
     if (layers.length === 0) document.addEventListener(`keydown`, on_keydown, true)
@@ -353,7 +353,8 @@ export const fallback_name =
       observer.takeRecords() // drop the records of this write, which are ours
     }
     const observer = new MutationObserver(sync)
-    const on_focus = () => sync()
+    // with the queued records: sync drops them, and one may be a label written just before
+    const on_focus = () => sync(observer.takeRecords())
     sync()
     observer.observe(node, {
       attributeFilter: [`aria-label`, `aria-labelledby`, `title`],

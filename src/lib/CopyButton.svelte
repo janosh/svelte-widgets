@@ -110,10 +110,13 @@
     apply_copy_buttons()
     // One scan per frame: this re-reads every code block's `textContent`, while the observer
     // fires on every render flush, so an animating demo would rescan the document per flush.
+    // A pending scan is kept: replacing it on every mutation would never let one run there.
     let frame = 0
     const observer = new MutationObserver(() => {
-      cancelAnimationFrame(frame)
-      frame = requestAnimationFrame(apply_copy_buttons)
+      frame ||= requestAnimationFrame(() => {
+        frame = 0
+        apply_copy_buttons()
+      })
     })
     observer.observe(document.body, {
       childList: true,

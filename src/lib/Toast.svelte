@@ -228,7 +228,10 @@ announced by only some screen readers, and swapping aria-live mid-flight is as u
     align-items: center;
     gap: var(--toast-item-gap, 0.6em);
     padding: var(--toast-padding, 6pt 8pt);
-    border: var(--toast-border, 1px solid light-dark(lightgray, #555));
+    border: var(
+      --toast-border,
+      1px solid var(--border-color, light-dark(lightgray, #555))
+    );
     border-radius: var(--toast-radius, 5pt);
     /* Accent stripe as a background layer inside the border, not in place of its left side:
        a neutral toast has no accent and must keep a full border */

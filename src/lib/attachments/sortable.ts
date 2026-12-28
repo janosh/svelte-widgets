@@ -23,7 +23,7 @@ const column_start = (cell: HTMLTableCellElement): number => {
     if (row.localName !== `tr`) continue
     let col = 0
     for (const other of (row as HTMLTableRowElement).cells) {
-      while (covered[col] > 0) col++
+      while ((covered[col] ?? 0) > 0) col++
       if (other === cell) return col
       // rowspan="0" spans every remaining row of the section. Browsers report it as rowSpan
       // 0; happy-dom reports 1, so the attribute is checked as well.

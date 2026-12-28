@@ -2,8 +2,8 @@ import { tick } from 'svelte'
 import { afterEach, describe, expect, test, vi } from 'vite-plus/test'
 import { css_px } from '#lib/attachments/shared.ts'
 import type { MultiSelectProps, PortalParams } from '#lib/types.ts'
-import { active_in, create_element, doc_query, tree_query, tree_target } from './index'
-import { focus_input, mount_multiselect } from './MultiSelect.test-utils'
+import { active_in, create_element, doc_query, tree_query, tree_target } from './index.ts'
+import { focus_input, mount_multiselect } from './MultiSelect.test-utils.ts'
 
 const is_open = () => doc_query(`div.multiselect`).classList.contains(`open`)
 

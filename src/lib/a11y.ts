@@ -157,7 +157,7 @@ export const audit_a11y = (
       [-reach, 0],
       [0, reach],
       [0, -reach],
-    ]) {
+    ] as const) {
       const hit = clicked_control(document.elementFromPoint(center_x + dx, center_y + dy))
       if (hit && !hit.contains(element) && !element.contains(hit)) return hit
     }
@@ -176,7 +176,8 @@ export const audit_a11y = (
     canvas.clearRect(0, 0, 1, 1)
     canvas.fillStyle = color
     canvas.fillRect(0, 0, 1, 1)
-    const [red, green, blue, alpha] = canvas.getImageData(0, 0, 1, 1).data
+    const pixel = canvas.getImageData(0, 0, 1, 1).data
+    const [red = NaN, green = NaN, blue = NaN, alpha = NaN] = pixel
     const rgba: Rgba = [red, green, blue, alpha / 255]
     rgba_cache.set(color, rgba)
     return rgba
@@ -187,13 +188,12 @@ export const audit_a11y = (
     blue * alpha + below[2] * (1 - alpha),
     1,
   ]
-  const luminance = (rgba: Rgba) => {
-    const [red, green, blue] = rgba.map((channel) => {
-      const value = channel / 255
-      return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4
-    })
-    return 0.2126 * red + 0.7152 * green + 0.0722 * blue
+  const linear = (channel: number) => {
+    const value = channel / 255
+    return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4
   }
+  const luminance = ([red, green, blue]: Rgba) =>
+    0.2126 * linear(red) + 0.7152 * linear(green) + 0.0722 * linear(blue)
   // Contrast of an element's text with the backgrounds painted by it and its ancestors, and the
   // ratio its size needs. null where an image, a filter, an outline or a disabled control
   // exempts it.

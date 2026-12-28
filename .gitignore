@@ -6,6 +6,6 @@ dist
 /src/lib/icons/generated.ts
 test-results
 coverage
-package-lock.json
+pnpm-lock.yaml
 .vite-hooks/
 .vitest/

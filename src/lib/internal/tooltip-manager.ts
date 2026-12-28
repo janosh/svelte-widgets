@@ -38,6 +38,7 @@ const TOOLTIP_OBSERVED_ATTRIBUTES = [
 const TOOLTIP_CSS_VARS = [
   `--tooltip-bg`,
   `--text-color`,
+  `--border-color`,
   `--tooltip-border`,
   `--tooltip-padding`,
   `--tooltip-radius`,
@@ -131,13 +132,12 @@ const sync_arrow_styles = (
   // Keep the tip off a curve: the radii of the two corners flanking the side the arrow hangs
   // off, in cross-axis order. Only a consumer stylesheet makes corners (or the borders below)
   // differ, every --tooltip-* shorthand sets all four alike.
-  const [min_center, end_inset] = (vertical ? [`left`, `right`] : [`top`, `bottom`]).map(
-    (side) => {
-      const corner = vertical ? `${inset_side}-${side}` : `${side}-${inset_side}`
-      return arrow_px + css_px(styles.getPropertyValue(`border-${corner}-radius`))
-    },
-  )
-  const max_center = dimension - end_inset
+  const corner_inset = (side: string): number => {
+    const corner = vertical ? `${inset_side}-${side}` : `${side}-${inset_side}`
+    return arrow_px + css_px(styles.getPropertyValue(`border-${corner}-radius`))
+  }
+  const min_center = corner_inset(vertical ? `left` : `top`)
+  const max_center = dimension - corner_inset(vertical ? `right` : `bottom`)
   const cross_axis_center =
     max_center < min_center ? dimension / 2 : clamp(anchor_center, min_center, max_center)
   const fill_color = is_transparent(background)
@@ -231,7 +231,7 @@ export const create_tooltip_manager = (doc: Document) => {
       overflow: visible;
       background-color: var(--tooltip-bg, light-dark(#fff, #2a2a2e));
       color: var(--text-color, light-dark(#222, #eee));
-      border: var(--tooltip-border, 1px solid light-dark(lightgray, #555));
+      border: var(--tooltip-border, 1px solid var(--border-color, light-dark(lightgray, #555)));
       padding: var(--tooltip-padding, 2px 6px); border-radius: var(--tooltip-radius, 5pt);
       font-family: var(--tooltip-font-family, inherit); font-size: var(--tooltip-font-size, 0.8rem);
       line-height: 1.4; overflow-wrap: anywhere; text-wrap: balance; white-space: normal;

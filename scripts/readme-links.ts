@@ -1,6 +1,6 @@
 // Readme links to API symbols point at the line defining them on GitHub. Lines shift with
 // every edit, so the `#L` anchors are derived from each symbol's current definition rather
-// than maintained by hand: `node scripts/readme-links.ts` rewrites them, readme.test.ts fails
+// than maintained by hand: `vpx scripts/readme-links.ts` rewrites them, readme.test.ts fails
 // on stale ones, and the pre-commit hook runs it with `--stage` after formatting.
 import { execFileSync } from 'node:child_process'
 import { readFileSync, writeFileSync } from 'node:fs'

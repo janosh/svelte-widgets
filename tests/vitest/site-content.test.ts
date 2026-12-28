@@ -5,8 +5,8 @@ import * as pagefind from 'pagefind'
 import { expect, test, vi } from 'vite-plus/test'
 import { prepare_page, site_adapter } from '../../scripts/site-content.ts'
 import { assert_valid_content, validate_content } from '#lib/markdown/content.ts'
-import { temp_dir } from './index'
-import { compile_source, render_source } from './markdown-helpers'
+import { temp_dir } from './index.ts'
+import { compile_source, render_source } from './markdown-helpers.ts'
 
 vi.mock(`@sveltejs/adapter-static`, () => ({ default: () => ({ adapt: vi.fn() }) }))
 vi.mock(`pagefind`, () => ({ createIndex: vi.fn(), close: vi.fn() }))

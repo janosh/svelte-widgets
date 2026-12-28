@@ -9,7 +9,7 @@ import {
   vi,
 } from 'vite-plus/test'
 import { mermaid_diagrams, render_mermaid } from '#lib/markdown/mermaid.ts'
-import { create_element, next_task } from './index'
+import { create_element, next_task } from './index.ts'
 
 const mermaid = vi.hoisted(() => ({
   initialize: vi.fn<(config: Record<string, unknown>) => void>(),

@@ -188,25 +188,26 @@ const quickselect = (values: Float64Array, kth: number): number => {
   let left = 0
   let right = values.length - 1
   while (left < right) {
-    const pivot = values[(left + right) >>> 1]
+    const pivot = values[(left + right) >>> 1] ?? NaN
     let scan_lo = left
     let scan_hi = right
     while (scan_lo <= scan_hi) {
-      while (values[scan_lo] < pivot) scan_lo++
-      while (values[scan_hi] > pivot) scan_hi--
+      while ((values[scan_lo] ?? NaN) < pivot) scan_lo++
+      while ((values[scan_hi] ?? NaN) > pivot) scan_hi--
       if (scan_lo <= scan_hi) {
-        const tmp = values[scan_lo]
-        values[scan_lo] = values[scan_hi]
-        values[scan_hi] = tmp
-        scan_lo++
-        scan_hi--
+        const low = values[scan_lo] ?? NaN
+        values[scan_lo++] = values[scan_hi] ?? NaN
+        values[scan_hi--] = low
       }
     }
     if (kth <= scan_hi) right = scan_hi
     else if (kth >= scan_lo) left = scan_lo
-    else return values[kth]
+    else break
   }
-  return values[kth]
+  const selected = values[kth]
+  if (selected === undefined)
+    throw new RangeError(`No sorted position ${kth} in ${values.length} values`)
+  return selected
 }
 
 // Linearly interpolated quantile of unsorted values. Partially sorts `values` in place.
@@ -245,7 +246,7 @@ export function compute_column_stats(
   let lowest_positive = Infinity
   // Inlined reads: a per-value helper closure made this loop ~2.5x slower
   for (let pos = 0; pos < n_vals; pos++) {
-    const val = values[row_idxs ? row_idxs[pos] : pos]
+    const val = values[(row_idxs ? row_idxs[pos] : pos) ?? -1]
     if (typeof val !== `number` || !Number.isFinite(val)) continue
     if (gathered) gathered[count] = val
     count++
@@ -263,7 +264,7 @@ export function compute_column_stats(
     let correction = 0
     sum = 0
     for (let pos = 0; pos < n_vals; pos++) {
-      const val = values[row_idxs ? row_idxs[pos] : pos]
+      const val = values[(row_idxs ? row_idxs[pos] : pos) ?? -1]
       if (typeof val !== `number` || !Number.isFinite(val)) continue
       const part = val / scale
       const next = sum + part

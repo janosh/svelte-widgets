@@ -8,13 +8,13 @@ To report a bug, open an issue with a minimal repro, e.g. starting from the [Sve
 
 To submit a pull request, clone the repo, install dependencies and start the dev server to see changes as you make them.
 
-Use Node.js 24.22+ or 26.9+, the versions `@sveltejs/package` supports; CI runs Node 24.
+Install [Vite+](https://viteplus.dev/guide) (`vp`) first. It provides pnpm and a supported Node.js version.
 
 ```sh
 git clone https://github.com/janosh/svelte-widgets
 cd svelte-widgets
-npm install
-npx vp dev
+vp install
+vp dev
 ```
 
 Before committing, check out a descriptively named branch:
@@ -26,11 +26,11 @@ git checkout -b my-cool-new-feature
 Run the tests covering your changes, for example:
 
 ```sh
-npx vp test run tests/vitest/toc.svelte.test.ts
-npx playwright test tests/playwright/toc.test.ts
+vp test run tests/vitest/toc.svelte.test.ts
+vp exec playwright test tests/playwright/toc.test.ts
 ```
 
-Install Chromium once with `npx playwright install chromium` before running browser tests. `npm test` runs both complete suites; CI also checks coverage, package imports, types, formatting, and the docs build.
+Install Chromium once with `vp exec playwright install chromium` before running browser tests. `vp run test` runs both complete suites; CI also checks coverage, package imports, types, formatting, and the docs build.
 
 New features should include corresponding tests. Bug fixes should include a test that fails under the old code and passes with the change. PRs without tests are accepted when assistance is needed, but may take longer to merge.
 
@@ -41,12 +41,12 @@ Demo pages live in [`src/routes/(demos)`](https://github.com/janosh/svelte-widge
 The [CI workflow](https://github.com/janosh/svelte-widgets/actions/workflows/ci.yml) ([workflow code](https://github.com/janosh/svelte-widgets/blob/main/.github/workflows/ci.yml)) runs these jobs:
 
 - tests: `unit` (vitest with coverage plus the package smoke test) and `e2e` (Playwright in two `e2e-shards` jobs, gated by one `e2e` check)
-- linting and type checks: `check` runs `npm run check` plus `svelte-check`
+- linting and type checks: `check` runs `vp run check`
 - links: `link-check` runs lychee over every markdown, Svelte and TS file
 - docs: `build` prerenders pages, validates local links and builds the Pagefind index; `deploy` publishes to GitHub Pages only on `main`
 - release: `main-build` uploads each `main` build to the `main-build` prerelease; `publish` pushes a published GitHub release to npm once `check`, `unit` and `e2e` pass
 
-Readme links to API symbols carry `#L` line anchors derived from each symbol's definition. The pre-commit hook rewrites them when `src/lib` changes; run `node scripts/readme-links.ts` to sync them by hand, and `tests/vitest/readme.test.ts` fails on any that went stale.
+Readme links to API symbols carry `#L` line anchors derived from each symbol's definition. The pre-commit hook rewrites them when `src/lib` changes; run `vpx scripts/readme-links.ts` to sync them by hand, and `tests/vitest/readme.test.ts` fails on any that went stale.
 
 ## 🆕 New release
 

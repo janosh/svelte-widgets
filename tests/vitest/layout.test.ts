@@ -9,7 +9,7 @@ import { resolve } from 'node:path'
 import { tick } from 'svelte'
 import loaders from 'virtual:prop-docs'
 import { expect, test } from 'vite-plus/test'
-import { app, doc_query, fire_input, press_key, render } from './index'
+import { app, doc_query, fire_input, press_key, render } from './index.ts'
 
 const render_layout = (route_id: string | null, pathname: string) => {
   app.page.route.id = route_id

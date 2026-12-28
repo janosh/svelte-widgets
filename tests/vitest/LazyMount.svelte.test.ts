@@ -4,7 +4,7 @@ import LazyMountTextHarness from './LazyMountTextHarness.svelte'
 import StatusMessage from '#lib/StatusMessage.svelte'
 import { createRawSnippet, tick } from 'svelte'
 import { beforeEach, expect, test, vi } from 'vite-plus/test'
-import { doc_query, raw_snippet, render, stub_resize_observer } from './index'
+import { doc_query, raw_snippet, render, stub_resize_observer } from './index.ts'
 
 // `intersect` delivers a crossing to the observer watching the target, throwing if none does
 const observers = new Map<
@@ -21,10 +21,12 @@ const intersect = (target: Element, isIntersecting: boolean) => {
 }
 class FakeIntersectionObserver {
   readonly #targets = new Set<Element>()
-  constructor(
-    readonly callback: IntersectionObserverCallback,
-    readonly init?: IntersectionObserverInit,
-  ) {}
+  readonly callback: IntersectionObserverCallback
+  readonly init: IntersectionObserverInit | undefined
+  constructor(callback: IntersectionObserverCallback, init?: IntersectionObserverInit) {
+    this.callback = callback
+    this.init = init
+  }
   observe(target: Element) {
     this.#targets.add(target)
     observers.set(target, this)

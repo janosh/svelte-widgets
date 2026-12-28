@@ -373,7 +373,7 @@
     const end_idx = paths.indexOf(path)
     if (shift && start_idx !== -1 && end_idx !== -1) {
       const [from, to] = start_idx < end_idx ? [start_idx, end_idx] : [end_idx, start_idx]
-      for (let idx = from; idx <= to; idx++) selected_paths.add(paths[idx])
+      for (const in_range of paths.slice(from, to + 1)) selected_paths.add(in_range)
     } else if (!selected_paths.delete(path)) selected_paths.add(path)
     last_selected_path = path
   }
@@ -485,9 +485,10 @@
     if (step === undefined || is_modifier_chord(event)) return
     const paths = rendered_paths()
     const current_index = focused_path === null ? -1 : paths.indexOf(focused_path)
-    if (paths.length === 0 || (current_index !== -1 && step === 0)) return
+    const next_path = paths[clamp(current_index + step, 0, paths.length - 1)]
+    if (next_path === undefined || (current_index !== -1 && step === 0)) return
     event.preventDefault()
-    set_focused(paths[clamp(current_index + step, 0, paths.length - 1)])
+    set_focused(next_path)
   }
 
   function clear_search() {
@@ -891,7 +892,7 @@
     max-width: 200px;
   }
   .pinned-value {
-    color: var(--jt-preview, light-dark(#666, #999));
+    color: var(--jt-preview, var(--text-color-muted, light-dark(#666, #999)));
     font-style: italic;
     white-space: nowrap;
     overflow: hidden;

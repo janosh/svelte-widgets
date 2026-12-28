@@ -1,0 +1,7 @@
+{
+  "extends": "../tsconfig.json",
+  // a missing item already fails the test that reads it
+  "compilerOptions": { "noUncheckedIndexedAccess": false },
+  // these declare the .md, .yaml and virtual modules
+  "include": [".", "../src/**/*.d.ts"]
+}

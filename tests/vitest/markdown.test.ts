@@ -5,7 +5,7 @@ import {
   markdown_preprocessor as markdown,
   parse_source,
   render_source as render_markdown,
-} from './markdown-helpers'
+} from './markdown-helpers.ts'
 import {
   assert_ok,
   create_markdown,
@@ -23,7 +23,7 @@ import { compile, preprocess } from 'svelte/compiler'
 import { heading_anchors } from '#lib/heading-anchors.ts'
 import { describe, expect, test, vi } from 'vite-plus/test'
 import { readFile, writeFile } from 'node:fs/promises'
-import { next_task, temp_dir } from './index'
+import { next_task, temp_dir } from './index.ts'
 import { build } from 'vite'
 
 const compile_page = async (
@@ -257,7 +257,7 @@ describe(`Removed syntax`, () => {
     // an indented fence runs to its close, even through unindented lines
     [
       '    ```txt\n# literal\n```\nafter',
-      `<pre class="highlight highlight-txt"><code># literal\n</code></pre>\n<p>after</p>\n`,
+      `<pre class="highlight highlight-txt" data-label="txt"><code># literal\n</code></pre>\n<p>after</p>\n`,
     ],
     [`- a\n\n      deep`, `<ul>\n<li><p>a</p>\n<p>deep</p>\n</li>\n</ul>\n`],
     // trailing-space hard breaks: only a backslash breaks a line
@@ -698,6 +698,8 @@ describe(`Svelte integration`, () => {
     [`[l](/u "{a && b ? '<' : 1} &amp; }")`, [`title="{a && b ? '<' : 1} &amp; &#125;"`]],
     [String.raw`![i](/u.png "t \{c\} {d}")`, [`title="t &#123;c&#125; {d}"`]],
     [`[l][r]\n\n[r]: /u "t \\{c\\}"`, [`title="t &#123;c&#125;"`]],
+    [`[r][]\n\n[r]: /u "t \\{c\\}"`, [`title="t &#123;c&#125;"`]],
+    [`![r][]\n\n[r]: /u "t \\{c\\}"`, [`title="t &#123;c&#125;"`]],
     [
       `![i][R  x]\n\n[r x]: /u/\\{a\\}/{b} "\\{c\\} {d}"`,
       [`src="/u/%7Ba%7D/{b}"`, `title="&#123;c&#125; {d}"`],
@@ -791,9 +793,19 @@ describe(`code and math`, () => {
     expect(html).toContain(expected)
   })
 
+  test.each([
+    ['```py title="bnn/map.py"\nx\n```', ` data-label="bnn/map.py"`],
+    ['```py title="{a}<b>"\nx\n```', ` data-label="&#123;a&#125;&lt;b&gt;"`],
+    ['```py\nx\n```', ` data-label="py"`],
+    ['```\nx\n```', ``],
+  ])(`labels %j with its title or language`, async (source, label) => {
+    expect(await render_markdown(source)).toMatch(/^<pre class="highlight/)
+    expect(await render_markdown(source)).toContain(`"${label}><code>`)
+  })
+
   test(`keeps GitHub math syntax as code when math is off`, async () => {
     expect(await render_markdown('```math\nx\n```\n\n$`x`$')).toBe(
-      `<pre class="highlight highlight-math"><code>x\n</code></pre>\n<p>$<code>x</code>$</p>\n`,
+      `<pre class="highlight highlight-math" data-label="math"><code>x\n</code></pre>\n<p>$<code>x</code>$</p>\n`,
     )
   })
 
@@ -806,8 +818,8 @@ describe(`code and math`, () => {
       { theme: `forest`, flowchart: { curve: `basis` } },
       `<pre class="mermaid" {@attach WidgetsMermaidDiagrams({"theme":"forest","flowchart":{"curve":"basis"}})}>`,
     ],
-    [`markdown`, false, `<pre class="highlight highlight-mermaid">`],
-    [`svelte`, false, `<pre class="highlight highlight-mermaid">`],
+    [`markdown`, false, `<pre class="highlight highlight-mermaid" data-label="mermaid">`],
+    [`svelte`, false, `<pre class="highlight highlight-mermaid" data-label="mermaid">`],
   ] as const)(
     `%s dialect with mermaid=%o renders mermaid fences as %s`,
     async (dialect, mermaid, opening) => {

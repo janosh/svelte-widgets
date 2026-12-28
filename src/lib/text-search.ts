@@ -8,7 +8,7 @@ import {
   splits_letter,
 } from './internal/text-fold.ts'
 import { sync_owned_highlight } from './internal/owned-highlight.ts'
-import { evict_oldest, lower_bound } from './utils.ts'
+import { evict_oldest, first_index } from './utils.ts'
 
 // Block elements define match segments regardless of nested inline markup.
 export const DEFAULT_SEGMENT_SELECTOR =
@@ -127,7 +127,7 @@ const source_offsets = (
       }
       continue
     }
-    const [letter] = cluster
+    const [letter = ``] = cluster
     let units = cluster_units.get(cluster)
     if (!units) {
       units = [normalize(letter, true).length, normalize(cluster, keep_marks).length]
@@ -156,7 +156,7 @@ const folds = new Map<string, FoldedText>()
 
 // Binary-search cumulative node ends to avoid quadratic scans over tokenized blocks.
 const node_reaching = (nodes: SegmentNode[], min_end: number): SegmentNode => {
-  const found = nodes[lower_bound(nodes.length, (idx) => nodes[idx].end >= min_end)]
+  const found = nodes[first_index(nodes, ({ end }) => end >= min_end)]
   // offsets come from the segment's own text, so they always land inside it
   if (!found || found.end < min_end) {
     throw new Error(`No text node reaches offset ${min_end} of ${nodes.at(-1)?.end}`)
@@ -198,21 +198,19 @@ const match_bounds = (text: string, query: string, fuzzy: boolean): MatchBounds[
     return matches
   }
   const query_chars = Array.from(query)
-  const positions: number[] = []
-  let search_from = 0
-  while (scan_fuzzy(query_chars, text, search_from, positions)) {
-    const end =
-      positions[positions.length - 1] + query_chars[query_chars.length - 1].length
+  const reversed_chars = query_chars.toReversed()
+  let end = scan_fuzzy(query_chars, text)
+  while (end !== -1) {
     let start = end
-    for (let char_idx = query_chars.length - 1; char_idx >= 0; char_idx--) {
-      const char = query_chars[char_idx]
+    let next_char: string | undefined
+    for (const char of reversed_chars) {
       start = text.lastIndexOf(char, start - char.length)
-      while (splits_letter(text, start + char.length, query_chars[char_idx + 1]))
+      while (splits_letter(text, start + char.length, next_char))
         start = text.lastIndexOf(char, start - 1)
+      next_char = char
     }
     matches.push({ start, end })
-    search_from = end
-    positions.length = 0
+    end = scan_fuzzy(query_chars, text, end)
   }
   return matches
 }
@@ -255,7 +253,13 @@ export const search_text = (
       return hits
     folded.offsets ??= source_offsets(text, keep_marks, cluster_units)
     const { starts, ends } = folded.offsets
-    return hits.map(({ start, end }) => ({ start: starts[start], end: ends[end - 1] }))
+    return hits.map((hit) => {
+      const start = starts[hit.start]
+      const end = ends[hit.end - 1]
+      if (start === undefined || end === undefined)
+        throw new Error(`No source offsets for hit ${hit.start}-${hit.end}`)
+      return { start, end }
+    })
   }
   for (const { element, nodes, text } of segments) {
     let hits = hits_by_text.get(text)

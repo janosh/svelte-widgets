@@ -2,7 +2,7 @@ import type { StatItem } from '#lib/types.ts'
 import StatGrid from '#lib/StatGrid.svelte'
 import { tick, type ComponentProps } from 'svelte'
 import { expect, test, vi } from 'vite-plus/test'
-import { render } from './index'
+import { render } from './index.ts'
 
 const texts = (selector: string, attr?: string): (string | null | undefined)[] =>
   [...document.querySelectorAll(selector)].map((node) =>

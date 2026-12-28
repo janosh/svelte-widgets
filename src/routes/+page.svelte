@@ -6,7 +6,7 @@
   import { Examples } from '#site'
   import { resolve_demo_path as resolve_path } from '#site/paths.ts'
   import { onMount } from 'svelte'
-  import { demo_descriptions, demo_nav_routes, demo_title } from './(demos)'
+  import { demo_descriptions, demo_nav_routes, demo_title } from './(demos)/index.ts'
 
   const install_command = `npm install svelte-widgets`
   let contributors = $state<Contributor[]>([])

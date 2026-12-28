@@ -1,7 +1,7 @@
 import { SettingsGroup } from '#lib'
 import { tick, type ComponentProps } from 'svelte'
 import { expect, test } from 'vite-plus/test'
-import { click, doc_query, raw_snippet, render } from './index'
+import { click, doc_query, raw_snippet, render } from './index.ts'
 
 const children = raw_snippet(`<label>Gap <input type="number" /></label>`)
 

@@ -24,9 +24,9 @@ function map_spans<Result>(
   const size = Array.isArray(spans) ? spans.length : 0
   let start = 0
   for (let idx = 0; start < length; idx += 2) {
-    const end = idx + 1 < size ? clamp_integer(spans[idx], start, length) : length
+    const end = idx + 1 < size ? clamp_integer(spans[idx] ?? NaN, start, length) : length
     if (end === start) continue
-    const raw = idx ? spans[idx - 1] : 0
+    const raw = idx ? (spans[idx - 1] ?? 0) : 0
     const packed = Number.isFinite(raw) ? Math.floor(raw) : 0
     const name = TOKEN_CLASS_NAMES[packed & CLASS_MASK] ?? `plain`
     result.push(make(start, end, name, (packed & EMPHASIS_BIT) !== 0))

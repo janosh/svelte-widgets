@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { box_of, boxes_of, goto } from './helpers'
+import { box_of, boxes_of, goto, hydrated } from './helpers.ts'
 
 const spread = (values: number[]) => Math.max(...values) - Math.min(...values)
 
@@ -66,6 +66,7 @@ for (const route of [`/`, `/range-slider`, `/markdown`]) {
       if (route !== `/`) expect(server_links.length).toBeGreaterThan(0)
       const original_anchor = await anchor.elementHandle()
       scripts.resolve(undefined)
+      await hydrated(page)
       await expect(page.locator(`pre [data-sms-copy]`).first()).toBeAttached()
       await page.waitForLoadState(`networkidle`)
       expect(await text_box()).toEqual(before)
@@ -76,8 +77,12 @@ for (const route of [`/`, `/range-slider`, `/markdown`]) {
           original_anchor,
         ),
       ).toBe(true)
-      await heading.hover()
-      await expect(anchor).toHaveCSS(`opacity`, `1`)
+      // a starved page can drop the pointer move, so hover again until it lands
+      await expect(async () => {
+        await page.mouse.move(0, 0)
+        await heading.hover()
+        await expect(anchor).toHaveCSS(`opacity`, `1`, { timeout: 1000 })
+      }).toPass({ timeout: 10_000 })
       expect(await text_box()).toEqual(before)
       await anchor.focus()
       await page.mouse.move(0, 0)

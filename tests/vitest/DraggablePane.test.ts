@@ -22,7 +22,7 @@ import {
   stub_resize_observer,
   tree_query,
   tree_target,
-} from './index'
+} from './index.ts'
 import TestPaneEscape from './TestPaneEscape.svelte'
 import TestPaneExternalToggles from './TestPaneExternalToggles.svelte'
 

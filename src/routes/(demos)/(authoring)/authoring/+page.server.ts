@@ -2,7 +2,7 @@ import { assert_ok, create_markdown } from '#lib/markdown/index.ts'
 import { check_document } from '#lib/markdown/check.ts'
 import { default_highlighter } from '#lib/highlight/index.ts'
 import { runInNewContext } from 'node:vm'
-import { as_fence, checked_examples } from './examples'
+import { as_fence, checked_examples } from './examples.ts'
 
 const engine = create_markdown()
 

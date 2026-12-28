@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { box_of, goto } from './helpers'
+import { box_of, goto } from './helpers.ts'
 
 test(`ConfirmDialog advances queued focus and restores the opener`, async ({ page }) => {
   await goto(page, `/dialogs`)

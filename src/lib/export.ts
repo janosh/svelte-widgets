@@ -6,7 +6,7 @@
 // with `on_export`.
 import { get_bg_color } from './attachments/index.ts'
 import type { DownloadData, ExportSink, FileExportContext } from './browser/index.ts'
-import { can_encode, DEFAULT_PNG_DPI, export_figure } from './figure-export.ts'
+import { can_encode, DEFAULT_PNG_DPI, export_figure } from './figure-export/index.ts'
 import { EXPORT_PANEL_LABELS, merge_defaults, type ExportPanelLabels } from './labels.ts'
 import { html_to_text } from './utils.ts'
 

@@ -175,7 +175,7 @@ export function create_roving_focus(opts: {
       // one lap keeps idx within [-length, 2 * length)
       for (let tries = 0; tries < marks.length; tries++, idx += step) {
         const target = marks[(idx + marks.length) % marks.length]
-        if (!is_focus_available(target)) continue
+        if (!target || !is_focus_available(target)) continue
         target.focus()
         if (!is_active_element(target)) continue
         event.preventDefault()

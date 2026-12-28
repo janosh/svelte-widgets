@@ -6,7 +6,7 @@ import source_links, {
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { assert, describe, expect, it, onTestFinished } from 'vite-plus/test'
-import { create_element, import_code, temp_dir } from './index'
+import { animate_text, create_element, import_code, temp_dir } from './index.ts'
 
 // Run the plugin's resolve + load hooks and evaluate the emitted module
 const load_symbols = async (root?: string): Promise<SourceSymbols> => {
@@ -243,9 +243,16 @@ describe(`create_source_links`, () => {
     const call_link = root.querySelectorAll(`code > a[data-source-link]`)[1]
     expect(call_link?.getAttribute(`href`)).toMatch(/vite-config\.ts#L7$/)
     expect(call_link?.textContent).toBe(`make_config({ plugins: [] })`)
+    // each mutation used to cancel the pending scan, so none ran during an animation
+    root.insertAdjacentHTML(
+      `beforeend`,
+      `<p><code>Footer.svelte</code></p><output></output>`,
+    )
+    await animate_text(root.lastElementChild ?? root)
+    expect(root.querySelectorAll(`code > a[data-source-link]`)).toHaveLength(3)
     detach()
     root.insertAdjacentHTML(`beforeend`, `<p><code>utils.ts</code></p>`)
     await rescan()
-    expect(root.querySelectorAll(`code > a[data-source-link]`)).toHaveLength(2)
+    expect(root.querySelectorAll(`code > a[data-source-link]`)).toHaveLength(3)
   })
 })

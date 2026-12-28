@@ -1,7 +1,7 @@
 import { MULTI_SELECT_LABELS, merge_defaults } from '#lib/labels.ts'
 import { MultiSelect } from '#lib'
 import { expect, test } from 'vite-plus/test'
-import { click, doc_query, render } from './index'
+import { click, doc_query, render } from './index.ts'
 
 // a plain spread keeps an explicitly-undefined key undefined instead of falling back, and
 // with `exactOptionalPropertyTypes` off a conditional override type-checks yet renders ``

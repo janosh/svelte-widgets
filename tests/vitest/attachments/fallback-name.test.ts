@@ -1,6 +1,6 @@
 import { fallback_name } from '#lib/attachments/shared.ts'
 import { describe, expect, it, onTestFinished } from 'vite-plus/test'
-import { create_element, next_task } from '../index'
+import { create_element, next_task } from '../index.ts'
 
 // renders html and names its button or input; setup.ts empties the body between tests
 const attach = (html: string) => {
@@ -41,11 +41,17 @@ describe(`fallback_name`, () => {
   })
 
   // a label the page writes is its own, even one equal to the fallback
-  it.each([`Copy`, `Copy snippet`])(
-    `never takes over a foreign aria-label %j`,
-    async (label) => {
+  it.each([
+    [`Copy`, false],
+    [`Copy snippet`, false],
+    [`Copy`, true],
+    [`Copy snippet`, true],
+  ])(
+    `never takes over a foreign aria-label %j (focused in the same task: %s)`,
+    async (label, focused) => {
       const { element, cleanup } = attach(`<button></button>`)
       element.setAttribute(`aria-label`, label)
+      if (focused) element.dispatchEvent(new FocusEvent(`focusin`))
       await next_task()
       element.textContent = `x`
       await next_task()

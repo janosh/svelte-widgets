@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { goto } from './helpers'
+import { goto } from './helpers.ts'
 
 // Real fullscreen and ::backdrop styles are beyond happy-dom. Without the backdrop sheet
 // sync_fullscreen adopts, the backdrop would be the browser's black on a light page too.

@@ -726,12 +726,21 @@ several panes can be renamed via pane_props -->
           background-color: color-mix(in srgb, currentColor 15%, transparent);
         }
       }
-      /* touch: the glyphs keep their size inside 24px targets */
+      /* touch: 24px targets, reaching 3px past both sides of a tab that hugs the glyphs */
       @media (pointer: coarse) {
+        gap: 0;
+        padding: 0 1px;
         > * {
-          width: 24px;
+          position: relative;
+          width: 18px;
+          min-width: 0; /* a host may enforce 24px boxes */
           height: 24px;
-          padding: 5px;
+          padding: 5px 2px;
+          &::after {
+            content: '';
+            position: absolute;
+            inset: 0 -3px;
+          }
         }
       }
       /* .drag-handle's own cursor is inline, set by `draggable` */

@@ -1,7 +1,7 @@
 import { create_canvas_surface } from '#lib/canvas.svelte.ts'
 import { flushSync } from 'svelte'
 import { beforeEach, expect, onTestFinished, test, vi } from 'vite-plus/test'
-import { create_element, resize_observers, stub_resize_observer } from './index'
+import { create_element, resize_observers, stub_resize_observer } from './index.ts'
 
 const frames = new Map<number, FrameRequestCallback>()
 const { created: observers } = resize_observers
@@ -291,7 +291,7 @@ test(`draw state is restored even when a drawing callback throws`, () => {
   expect(overlay.context.restore).toHaveBeenCalledOnce()
 })
 
-// the painter set_export_painter stores (a registered symbol, see figure-export.ts)
+// the painter set_export_painter stores (a registered symbol, see figure-export/canvas.ts)
 const export_painter = (canvas: HTMLCanvasElement) =>
   (
     canvas as unknown as Record<

@@ -12,7 +12,7 @@ import {
   compile_source as compile_markdown,
   parse_source,
   render_source,
-} from './markdown-helpers'
+} from './markdown-helpers.ts'
 import spec_cases from './fixtures/markdown-spec-cases.json' with { type: 'json' }
 import { describe, expect, test } from 'vite-plus/test'
 

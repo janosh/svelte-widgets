@@ -2,7 +2,7 @@ import { FileDetails } from '#lib'
 import { default_highlighter } from '#lib/highlight/index.ts'
 import { flushSync, tick } from 'svelte'
 import { expect, test, vi } from 'vite-plus/test'
-import { doc_query, render } from './index'
+import { doc_query, render } from './index.ts'
 import TestSnippetHarness from './TestSnippetHarness.svelte'
 
 const all_text = (selector: string) =>

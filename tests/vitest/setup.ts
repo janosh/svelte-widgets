@@ -4,7 +4,7 @@ import type * as Tokens from '#lib/code-editor/tokens.ts'
 import Heading from '#lib/Heading.svelte'
 import { mount, unmount } from 'svelte'
 import { afterAll, beforeAll, beforeEach, vi } from 'vite-plus/test'
-import { install_fake_resize_observer, reset_app } from './index'
+import { install_fake_resize_observer, reset_app } from './index.ts'
 
 // Every module mock lives here (see ./index for why and for the state that steers them)
 vi.mock(`$app/navigation`, () => ({ afterNavigate: () => {}, goto: async () => {} }))

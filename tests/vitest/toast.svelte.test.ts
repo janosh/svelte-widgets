@@ -28,9 +28,9 @@ import {
   tree_query,
   tree_target,
   type TreeMode,
-} from './index'
+} from './index.ts'
 import { escape_layer } from '#lib/attachments/shared.ts'
-import { stub_modal_dialog } from './shortcuts.test-utils'
+import { stub_modal_dialog } from './shortcuts.test-utils.ts'
 
 const undo = { label: `Undo` }
 // The ladder this queue was extracted from: `action` for undo prompts, `watch` for

@@ -19,41 +19,24 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - uses: actions/setup-node@v7
+      # skips prepare's dist/ build, which only some jobs need
+      - &setup
+        uses: voidzero-dev/setup-vp@v1.23.3
         with:
           node-version: 24
-          cache: npm
-          cache-dependency-path: package.json
+          run-install: "args: ['--ignore-scripts']"
 
-      # prepare runs svelte-kit sync and builds dist/, which tests/package-smoke type-checks against
-      - run: npm install
-
-      - name: Lint, format, and type check
-        run: npm run check
-
-      - name: Svelte type check
-        run: npx svelte-check --fail-on-warnings
+      # tests/package-smoke type-checks against dist/
+      - run: vp run package
+      - run: vp run check
 
   unit:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 24
-          cache: npm
-          cache-dependency-path: package.json
-
-      # skips prepare's dist/ build: test:package builds it itself, no dependency has an
-      # install script, and loading vite.config.ts generates the icons
-      - run: npm install --ignore-scripts
-
-      - name: Unit tests with coverage
-        run: npm run test:coverage -- --maxWorkers=100%
-
-      - name: Package smoke test
-        run: npm run test:package
+      - *setup
+      - run: vp test run --coverage --maxWorkers=100%
+      - run: vp run test:package
 
   e2e-shards:
     runs-on: ubuntu-latest
@@ -64,21 +47,11 @@ jobs:
         shard: [1, 2]
     steps:
       - uses: actions/checkout@v7
-
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 24
-          cache: npm
-          cache-dependency-path: package.json
-
-      - run: npm install --ignore-scripts
-
-      - name: Install Playwright
-        run: npx playwright install chromium --only-shell
+      - *setup
+      - run: vp exec playwright install chromium --only-shell
 
       # each shard builds and previews the site itself (~30 s), then runs half the test files
-      - name: E2E tests
-        run: npx playwright test --shard=${{ matrix.shard }}/2
+      - run: vp exec playwright test --shard=${{ matrix.shard }}/2
 
       # first-failure traces, including flakes a retry passed
       - name: Upload Playwright traces
@@ -127,15 +100,8 @@ jobs:
       id-token: write
     steps:
       - uses: actions/checkout@v7
-
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 24
-          cache: npm
-          cache-dependency-path: package.json
-
-      - run: npm install --ignore-scripts
-      - run: npm run build:site
+      - *setup
+      - run: vp build
         env:
           BASE_PATH: /${{ github.event.repository.name }}
 
@@ -168,15 +134,8 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v7
-
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 24
-          cache: npm
-          cache-dependency-path: package.json
-
-      # npm install runs prepare, which builds dist/
-      - run: npm install
+      - *setup
+      - run: vp run package
 
       # Upload under a temporary name, then swap it in: --clobber on the final name deletes
       # the old tarball before the new one finishes uploading, failing installs in between.
@@ -185,8 +144,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          npm pkg set gitHead="$GITHUB_SHA"
-          mv "$(npm pack --ignore-scripts)" svelte-widgets-next.tgz
+          vp pm pkg set gitHead="$GITHUB_SHA"
+          vp pm pack --out svelte-widgets-next.tgz -- --ignore-scripts
           gh release upload main-build svelte-widgets-next.tgz --clobber
           api="repos/$GITHUB_REPOSITORY/releases"
           asset_id() { gh api "$api/tags/main-build" --jq ".assets[] | select(.name == \"$1\") | .id"; }
@@ -214,12 +173,6 @@ jobs:
       id-token: write
     steps:
       - uses: actions/checkout@v7
-
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 24
-
-      - run: npm install --ignore-scripts
-
-      # prepare builds dist/ via `npm run package`; OIDC attaches provenance
-      - run: npm publish --provenance
+      - *setup
+      # prepare builds dist/; npm's own client, since OIDC attaches provenance
+      - run: vp dlx npm@latest publish --provenance

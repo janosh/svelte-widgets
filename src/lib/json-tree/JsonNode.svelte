@@ -90,6 +90,7 @@
     )
       return 0
     const [key] = relative_path_segments(match, path)
+    if (key === undefined) return 0
     const idx = typeof key === `number` ? key : (keys?.indexOf(key) ?? -1)
     return idx < shown_count ? 0 : idx - (idx % CHILD_PAGE_SIZE)
   })
@@ -246,9 +247,7 @@
         </button>
       {/if}
     {:else if is_circular}
-      <span style="color: var(--jt-preview, light-dark(#666, #999)); font-style: italic">
-        {ctx.msg.circular}
-      </span>
+      <span class="muted">{ctx.msg.circular}</span>
     {:else}
       <JsonValue {value} {value_type} {path} />
     {/if}
@@ -288,10 +287,7 @@
               {/if}
             </span>
             <span class="colon">:</span>
-            <span
-              style="color: var(--jt-preview, light-dark(#666, #999)); font-style: italic">
-              {format_preview(ghost.value, ctx.msg)}
-            </span>
+            <span class="muted">{format_preview(ghost.value, ctx.msg)}</span>
           </span>
         </div>
       {/each}
@@ -453,9 +449,13 @@
   .colon {
     margin-right: 4px;
   }
-  .preview {
-    color: var(--jt-preview, light-dark(#666, #999));
+  .muted,
+  .preview,
+  .more-children {
+    color: var(--jt-preview, var(--text-color-muted, light-dark(#666, #999)));
     font-style: italic;
+  }
+  .preview {
     margin: 0 4px;
     &:hover {
       text-decoration: underline;
@@ -469,15 +469,13 @@
   }
   .size-hint {
     font-size: 0.8em;
-    color: var(--jt-preview, light-dark(#666, #999));
+    color: var(--jt-preview, var(--text-color-muted, light-dark(#666, #999)));
     margin-left: 4px;
   }
   .more-children {
     display: flex;
     gap: 8px;
     padding-left: 1em;
-    color: var(--jt-preview, light-dark(#666, #999));
-    font-style: italic;
     button:hover {
       text-decoration: underline;
     }

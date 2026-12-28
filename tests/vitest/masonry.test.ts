@@ -2,7 +2,7 @@ import { Masonry } from '#lib'
 import { order_options as ALL_ORDER_MODES } from '#lib/utils.ts'
 import { type ComponentProps, tick } from 'svelte'
 import { beforeEach, expect, test, vi } from 'vite-plus/test'
-import { doc_query, mount_test, resize_observers, stub_resize_observer } from './index'
+import { doc_query, mount_test, resize_observers, stub_resize_observer } from './index.ts'
 import MasonryAppendHarness from './MasonryAppendHarness.svelte'
 
 const mount_masonry = (props: ComponentProps<typeof Masonry>) =>

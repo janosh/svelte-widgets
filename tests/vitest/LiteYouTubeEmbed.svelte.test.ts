@@ -1,7 +1,7 @@
 import LiteYouTubeEmbed from '#lib/LiteYouTubeEmbed.svelte'
 import { type ComponentProps, tick } from 'svelte'
 import { afterAll, expect, test, vi } from 'vite-plus/test'
-import { click, doc_query, render } from './index'
+import { click, doc_query, render } from './index.ts'
 
 // happy-dom navigates an iframe's src for real, so intercept every request locally
 // instead of hitting youtube.com, recording what was asked for

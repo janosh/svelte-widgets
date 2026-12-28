@@ -16,7 +16,7 @@ import {
   stub_css_highlights,
   stub_props,
   type Test2WayBindProps,
-} from './index'
+} from './index.ts'
 import Test2WayBind from './Test2WayBind.svelte'
 import TestMultiSelectBindActive from './TestMultiSelectBindActive.svelte'
 import TestMultiSelectSnippets from './TestMultiSelectSnippets.svelte'
@@ -41,7 +41,7 @@ import {
   submit_text,
   type_search_text,
   user_msg_text,
-} from './MultiSelect.test-utils'
+} from './MultiSelect.test-utils.ts'
 
 const mount_snippets = (props: ComponentProps<typeof TestMultiSelectSnippets>) =>
   render(TestMultiSelectSnippets, props)

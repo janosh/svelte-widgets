@@ -9,7 +9,7 @@ import {
   press_key as dispatch_key,
   press_escape,
   tree_target,
-} from '../index'
+} from '../index.ts'
 
 describe(`focus_trap`, () => {
   const make_surface = (count = 3) => {

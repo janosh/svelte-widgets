@@ -1,7 +1,7 @@
 import { NumberRangeInput } from '#lib'
 import { tick, type ComponentProps } from 'svelte'
 import { describe, expect, test, vi } from 'vite-plus/test'
-import { doc_query, fire_input, hover, press_key, render, raw_snippet } from './index'
+import { doc_query, fire_input, hover, press_key, render, raw_snippet } from './index.ts'
 
 const label_snippet = raw_snippet(`<span>Atom radius</span>`)
 const named_props = {

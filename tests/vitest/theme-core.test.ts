@@ -11,7 +11,7 @@ import {
 } from '#lib/theme-core.ts'
 import { readFileSync } from 'node:fs'
 import { afterEach, describe, expect, test, vi } from 'vite-plus/test'
-import { create_element, next_task } from './index'
+import { create_element, next_task } from './index.ts'
 
 const stoppers: (() => void)[] = []
 afterEach(() => {

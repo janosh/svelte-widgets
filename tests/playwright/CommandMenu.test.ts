@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { goto } from './helpers'
+import { goto } from './helpers.ts'
 
 // A modal stacked over the open menu owns the keyboard: the focused modal decides, so Escape
 // closes only the top one, though the menu is itself a modal containing its own listener

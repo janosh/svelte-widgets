@@ -15,7 +15,7 @@ import {
   track,
   raw_snippet,
   tree_target,
-} from './index'
+} from './index.ts'
 
 // happy-dom implements <dialog> (showModal, .open, close, close event) but not Escape
 // closing a modal nor a real ::backdrop, so those two are driven as the browser does:

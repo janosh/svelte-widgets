@@ -27,13 +27,13 @@ import {
   press_key,
   render,
   track_reports,
-} from './index'
+} from './index.ts'
 import {
   option_description,
   scroll_options,
   type_search_text,
-} from './MultiSelect.test-utils'
-import { stub_modal_dialog } from './shortcuts.test-utils'
+} from './MultiSelect.test-utils.ts'
+import { stub_modal_dialog } from './shortcuts.test-utils.ts'
 
 const leaf = (id: string, extra: Partial<CmdAction> = {}) => ({
   id,

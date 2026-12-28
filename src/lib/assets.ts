@@ -37,9 +37,9 @@ og:video og:video:secure_url vk:image`.split(/\s+/u),
 
 const static_text = (attribute?: AST.Attribute): string | undefined => {
   const value = attribute?.value
-  return Array.isArray(value) && value.length === 1 && value[0].type === `Text`
-    ? value[0].data
-    : undefined
+  if (!Array.isArray(value) || value.length !== 1) return undefined
+  const [part] = value
+  return part?.type === `Text` ? part.data : undefined
 }
 
 // URL tokens extend to whitespace, so commas inside data URLs are not separators.
@@ -51,7 +51,7 @@ function srcset_expression(value: string, resolve: (url: string) => string | und
   while (cursor < value.length) {
     while (/[\s,]/u.test(value[cursor] ?? ``)) cursor++
     const start = cursor
-    while (cursor < value.length && !/\s/u.test(value[cursor])) cursor++
+    while (cursor < value.length && !/\s/u.test(value[cursor] ?? ``)) cursor++
     let end = cursor
     while (value[end - 1] === `,`) end--
     const expression = resolve(value.slice(start, end))

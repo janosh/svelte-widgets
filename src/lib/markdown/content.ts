@@ -162,7 +162,7 @@ function child_view(parent: MappedText, owner: Token): MappedText {
   if (!unescaped || !text.includes(`\\`)) return parent
   const unescape_end = kind === `table` ? text.length : label_end(text)
   const view: MappedText = { text: ``, offsets: [] }
-  for (let idx = 0; idx < text.length; idx++) {
+  for (const [idx, offset] of parent.offsets.entries()) {
     const char = text[idx]
     // a table pipe after an even backslash run is a cell separator that keeps every backslash
     if (
@@ -173,7 +173,7 @@ function child_view(parent: MappedText, owner: Token): MappedText {
     )
       continue
     view.text += char
-    view.offsets.push(parent.offsets[idx])
+    view.offsets.push(offset)
   }
   return view
 }
@@ -315,7 +315,8 @@ export function content_manifest(
     const markup = svelte ? mask_svelte_expressions(visible) : visible
     let in_pre = false
     for (const match of markup.matchAll(html_tags)) {
-      const tag = match[2].toLowerCase()
+      const tag = match[2]?.toLowerCase()
+      if (!tag) continue
       const closes = match[1] !== ``
       const opens = !closes && !/\/\s*>$/u.test(match[0])
       if (tag === `pre`) in_pre = opens
@@ -328,7 +329,7 @@ export function content_manifest(
       let links_enabled = true
       let id: string | undefined
       for (const attr of match[0].matchAll(html_attributes)) {
-        const name = attr[1].toLowerCase()
+        const name = attr[1]?.toLowerCase()
         const value = attr[2] ?? attr[3] ?? attr[4] ?? ``
         if (svelte && value.includes(`{`)) {
           if (name === `id`) id = value
@@ -406,6 +407,7 @@ export function content_manifest(
         // an empty last line has no character: it sits where the located code ends, at the
         // closing fence or, for an unclosed fence, the end of the token
         const code_end = raw_offsets[code_map.end] ?? (raw_offsets.at(-1) ?? -1) + 1
+        const code_start = position(code_map.offsets[0] ?? code_end)
         const line_positions = line_starts(code.text).map((offset) =>
           position(code_map.offsets[offset] ?? code_end),
         )
@@ -423,8 +425,8 @@ export function content_manifest(
           code: code.text,
           range: at,
           code_range: {
-            start: line_positions[0],
-            end: position((code_map.offsets.at(-1) ?? line_positions[0].offset - 1) + 1),
+            start: code_start,
+            end: position((code_map.offsets.at(-1) ?? code_start.offset - 1) + 1),
           },
           line_positions,
         }

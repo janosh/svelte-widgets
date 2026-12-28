@@ -175,7 +175,7 @@ const smart_quotes = (text: string, opens: boolean): string =>
   text.replaceAll(/\.{3}|(?<!-)--(?!-)|["']/gu, (match, offset: number) => {
     if (match === `...`) return `…`
     if (match === `--`) return `—`
-    const opening = offset ? /[\s([{]/u.test(text[offset - 1]) : opens
+    const opening = offset ? /[\s([{]/u.test(text.charAt(offset - 1)) : opens
     return match === `"` ? (opening ? `“` : `”`) : opening ? `‘` : `’`
   })
 const inline_parents = new Set([`strong`, `em`, `del`, `link`, `text`])
@@ -214,16 +214,17 @@ function frontmatter(source: string): {
     /^\uFEFF?---[ \t]*\r?\n(?<yaml>(?:[^\n]*\n)*?)(?:---|\.\.\.)[ \t]*(?:\r?\n|$)/u.exec(
       source,
     )
-  if (!match) {
+  const yaml = match?.groups?.yaml
+  if (!match || yaml === undefined) {
     if (/^\uFEFF?---[ \t]*\r?\n/u.test(source))
       throw new Error(`Unclosed YAML frontmatter`)
     return { body: source }
   }
   const header = source.slice(0, source.indexOf(`\n`) + 1)
-  const value: unknown = load(header + match[1], { schema: CORE_SCHEMA })
+  const value: unknown = load(header + yaml, { schema: CORE_SCHEMA })
   // non-mapping content between the fences usually means an opening thematic break
-  if (match[1].trim() && (!is_object(value) || Array.isArray(value))) {
-    const only_comments = match[1]
+  if (yaml.trim() && (!is_object(value) || Array.isArray(value))) {
+    const only_comments = yaml
       .split(`\n`)
       .every((line) => !line.trim() || line.trim().startsWith(`#`))
     throw new Error(
@@ -300,7 +301,7 @@ async function prepare_document(
     const reference = token.raw.endsWith(`]`)
       ? (reflink.exec(token.raw) ?? nolink.exec(token.raw))
       : null
-    const label = reference && (reference[2] || reference[1]).replaceAll(/\s+/gu, ` `)
+    const label = (reference?.[2] ?? reference?.[1])?.replaceAll(/\s+/gu, ` `)
     const origin = label ? definitions.get(label.toLowerCase()) : token
     if (!origin) throw new Error(`No definition for reference link ${token.raw}`)
     const { raw } = origin
@@ -348,9 +349,10 @@ async function prepare_document(
       const expression = syntax?.read_expression(value.slice(idx))
       if (!expression) throw new Error(`Invalid expression in ${value}`)
       const raw_start = raw_braces[brace]
-      const spans = raw.startsWith(expression, raw_start)
-        ? offset_spans(offsets.slice(raw_start, raw_start + expression.length))
-        : []
+      const spans =
+        raw_start !== undefined && raw.startsWith(expression, raw_start)
+          ? offset_spans(offsets.slice(raw_start, raw_start + expression.length))
+          : []
       result += encode(value.slice(cursor, idx)) + retain(expression, spans)
       brace += expression.match(/[{}]/gu)?.length ?? 0
       idx += expression.length - 1
@@ -438,13 +440,13 @@ async function prepare_document(
           : (syntax.read_expression(text) ?? syntax.read_tag(text))
     const inline_block_line = (text: string): boolean => {
       const [line] = text.split(`\n`, 1)
-      if (!line.startsWith(`{#`) || line.startsWith(`{#snippet`)) return false
+      if (!line?.startsWith(`{#`) || line.startsWith(`{#snippet`)) return false
       // Only a probe: unparsable markup stays block-level, where the Svelte tokenizers
       // re-read it and report the error
       try {
         let depth = 0
         for (let idx = 0; idx < line.length;) {
-          const raw = read_inline(line.slice(idx)) ?? line[idx]
+          const raw = read_inline(line.slice(idx)) ?? line.charAt(idx)
           if (idx === 0 && raw.length < 2) return false // unparsable opening tag
           idx += raw.length
           if (raw.startsWith(`{#`)) {
@@ -523,10 +525,10 @@ async function prepare_document(
         tokenizer(text) {
           // info is exactly `math`: anything after it (e.g. an equation label) stays code
           const open = /^ {0,3}(?<fence>`{3,}|~{3,})[ \t]*math[ \t]*\n/u.exec(text)
-          if (!open?.groups) return undefined
+          if (!open?.groups?.fence) return undefined
           const { fence } = open.groups
           const close = new RegExp(
-            String.raw`\n {0,3}${fence[0]}{${fence.length},}[ \t]*(?:\n|$)`,
+            String.raw`\n {0,3}${fence.charAt(0)}{${fence.length},}[ \t]*(?:\n|$)`,
             `u`,
           ).exec(text.slice(open[0].length - 1))
           if (!close) return undefined // an unclosed fence stays a code block
@@ -585,7 +587,7 @@ async function prepare_document(
           const { ticks, tex } = match?.groups ?? {}
           // as in a code span, a backtick run of the opening length closes it early, and
           // padding is trimmed (render_math trims), so blank TeX is no math
-          if (!match || !tex.trim()) return undefined
+          if (!match || !ticks || !tex?.trim()) return undefined
           if (tex.match(/`+/gu)?.some((run) => run.length === ticks.length))
             return undefined
           return { type: `math_inline`, raw: match[0], tex, display: false }
@@ -680,10 +682,15 @@ async function prepare_document(
     const spans = offset_spans(positions.get(token)?.offsets ?? [])
     return edit_source({ code: token.raw, spans }, html_edits.get(token) ?? [])
   }
+  const retained_source = (index: string | undefined): MappedSource => {
+    const retained_entry = retained[Number(index)]
+    if (!retained_entry) throw new Error(`Unknown retained expression ${index}`)
+    return retained_entry
+  }
   const restore_text = (text: string) =>
     text.replaceAll(
       retained_pattern,
-      (_match, index: string) => retained[Number(index)].code,
+      (_match, index: string) => retained_source(index).code,
     )
   const tokens = parser.lexer(body)
   // Text tokens that inline content precedes within their block, so quotes after inline
@@ -766,7 +773,7 @@ async function prepare_document(
     manifest,
   })
   // Validate fence settings and assign identities during analysis, before rendering.
-  const render_fences = fences.map(({ fence }): (() => Promise<string>) => {
+  const prepare_fence = (fence: ContentFence): (() => Promise<string>) => {
     const { code, language, settings: meta } = fence
     try {
       if (options.mermaid && language === `mermaid`) {
@@ -787,8 +794,11 @@ async function prepare_document(
         options.examples && meta.example && (language === `svelte` || language === `html`)
       if (!live) {
         const language_class = language && ` highlight-${escape_attribute(language)}`
+        // for a site's CSS, e.g. `pre::before { content: attr(data-label) }`
+        const label = meta.title ?? language
+        const data_label = label && ` data-label="${escape_attribute(label)}"`
         return async () =>
-          `<pre class="highlight${language_class}"><code>${html(`${await highlight(code)}\n`)}</code></pre>\n`
+          `<pre class="highlight${language_class}"${data_label}><code>${html(`${await highlight(code)}\n`)}</code></pre>\n`
       }
       if (!syntax) throw new Error(`Live examples require Svelte output`)
       const display_code = syntax.visible_code(
@@ -826,20 +836,27 @@ async function prepare_document(
     } catch (error) {
       throw new DiagnosticError(error_diagnostics(error, `fence`, fence.range))
     }
-  })
+  }
+  const render_fences = fences.map(({ token, fence }) => ({
+    token,
+    range: fence.range,
+    render: prepare_fence(fence),
+  }))
   let pending: Promise<PreparedDocument> | undefined
   const emit = async () => {
     math = options.math ? (await import('temml')).default : undefined
     rendering = true
-    const rendered_fences = await Promise.allSettled(
-      render_fences.map((render) => render()),
+    const fence_diagnostics = await Promise.all(
+      render_fences.map(async ({ token, range, render }): Promise<Diagnostic[]> => {
+        try {
+          code_html.set(token, await render())
+          return []
+        } catch (error) {
+          return error_diagnostics(error, `highlight`, range)
+        }
+      }),
     )
-    const diagnostics: Diagnostic[] = []
-    for (const [idx, result] of rendered_fences.entries()) {
-      const { token, fence } = fences[idx]
-      if (result.status === `fulfilled`) code_html.set(token, result.value)
-      else diagnostics.push(...error_diagnostics(result.reason, `highlight`, fence.range))
-    }
+    const diagnostics = fence_diagnostics.flat()
     if (diagnostics.length) throw new DiagnosticError(diagnostics)
     // GitHub puts footnotes last, after everything including a bibliography
     const rendered =
@@ -850,14 +867,14 @@ async function prepare_document(
     let cursor = 0
     for (const match of rendered.matchAll(retained_pattern)) {
       mapped.code += rendered.slice(cursor, match.index)
-      const retained_source = retained[Number(match[1])]
+      const { code, spans } = retained_source(match[1])
       mapped.spans.push(
-        ...retained_source.spans.map((span) => ({
+        ...spans.map((span) => ({
           ...span,
           generated: mapped.code.length + span.generated,
         })),
       )
-      mapped.code += retained_source.code
+      mapped.code += code
       cursor = match.index + match[0].length
     }
     mapped.code += rendered.slice(cursor)

@@ -3,7 +3,7 @@ import type { TabItem } from '#lib/types.ts'
 import type { ComponentProps } from 'svelte'
 import { createRawSnippet, tick } from 'svelte'
 import { expect, test, vi } from 'vite-plus/test'
-import { click, create_element, press_key, render } from './index'
+import { click, create_element, press_key, render } from './index.ts'
 
 const items = [
   { value: `overview`, label: `Overview` },

@@ -142,7 +142,10 @@ export class FileExportState {
   })
   disabled = $derived(this.busy || this.filename_problem !== null)
 
-  constructor(private readonly default_filename: () => string) {}
+  private readonly default_filename: () => string
+  constructor(default_filename: () => string) {
+    this.default_filename = default_filename
+  }
 
   // A dismissed Save As dialog (ExportCancelledError) or the abort reason of a signal the task
   // passed to `open` ends the task without an error message; any other error shows, even an
@@ -229,7 +232,7 @@ async function save_file_dialog(
   const picker = file_pickers().save
   if (!picker) throw new Error(`This page cannot open a Save As dialog.`)
   const extension = /\.(?<ext>[\da-z]{1,15})$/i.exec(filename)?.groups?.ext
-  const base_mime = mime.split(`;`)[0].trim()
+  const base_mime = mime.replace(/;.*/s, ``).trim()
   try {
     return await picker({
       id: PICKER_ID,

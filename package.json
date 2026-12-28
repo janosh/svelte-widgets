@@ -74,6 +74,7 @@
     },
     "./internal/*": null,
     "./code-editor/*": null,
+    "./figure-export/*": null,
     "./json-tree/*": null,
     "./table/*": null,
     ".": {
@@ -113,6 +114,7 @@
       "types": "./dist/types/vite-config.d.ts",
       "default": "./dist/src/vite-config.js"
     },
+    "./tsconfig.json": "./dist/src/tsconfig.strict.json",
     "./icons": {
       "types": "./dist/types/icons.d.ts",
       "default": "./dist/src/icons.js"
@@ -185,8 +187,8 @@
       "default": "./dist/src/sanitize.js"
     },
     "./figure-export": {
-      "types": "./dist/types/figure-export.d.ts",
-      "default": "./dist/src/figure-export.js"
+      "types": "./dist/types/figure-export/index.d.ts",
+      "default": "./dist/src/figure-export/index.js"
     },
     "./file-drop": {
       "types": "./dist/types/file-drop.d.ts",
@@ -295,14 +297,12 @@
     "access": "public"
   },
   "scripts": {
-    "build:site": "vp build",
-    "check": "TSRS_LINT_RUN_EXTERNAL_CODE=1 vp check",
+    "check": "TSRS_LINT_RUN_EXTERNAL_CODE=1 vp check && svelte-check --fail-on-warnings && svelte-check --fail-on-warnings --tsconfig ./tests/tsconfig.json",
     "test": "vp test run && playwright test",
-    "test:coverage": "vp test run --coverage",
-    "test:package": "npm run package && node scripts/test-package.ts",
+    "test:package": "vp run package && vpx scripts/test-package.ts",
     "package": "svelte-kit sync && svelte-package",
-    "prepare": "vp config --no-agent && npm run package",
-    "gen:icons": "node scripts/generate-icons.ts"
+    "prepare": "vp config --no-agent && vp run package",
+    "gen:icons": "vpx scripts/generate-icons.ts"
   },
   "dependencies": {
     "dompurify": "^3.5.2",
@@ -339,6 +339,7 @@
     "vscode-oniguruma": "^2.0.1"
   },
   "peerDependencies": {
+    "@sveltejs/ts-content-mapper": "^0.2.2",
     "@wooorm/starry-night": "^3.0.0",
     "mermaid": "^12.0.0 || ^13.0.0",
     "svelte": "^5.62.0",
@@ -348,6 +349,9 @@
     "vite": "^8.0.0"
   },
   "peerDependenciesMeta": {
+    "@sveltejs/ts-content-mapper": {
+      "optional": true
+    },
     "@wooorm/starry-night": {
       "optional": true
     },
@@ -372,5 +376,6 @@
       "name": "node",
       "version": "^24.22 || >=26.9"
     }
-  }
+  },
+  "packageManager": "pnpm@12.31.0"
 }

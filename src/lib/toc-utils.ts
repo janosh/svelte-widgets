@@ -25,41 +25,41 @@ export function get_heading_visibility(
   if (active_idx === null) return levels.map(() => true)
 
   const min_level = levels.reduce((minimum, level) => Math.min(minimum, level), Infinity)
-  const expanded = levels.map(() => false)
+  const expanded = new Set([active_idx])
 
-  if (active_idx !== -1) {
-    expanded[active_idx] = true
-    let need = levels[active_idx]
+  let need = levels[active_idx]
+  if (need !== undefined) {
     for (let idx = active_idx - 1; idx >= 0 && need > min_level; idx--) {
-      if (levels[idx] < need) {
-        expanded[idx] = true
-        need = levels[idx]
+      const level = levels[idx]
+      if (level !== undefined && level < need) {
+        expanded.add(idx)
+        need = level
       }
     }
   }
 
   const visible: boolean[] = []
-  const ancestors: number[] = []
-  let threshold_ancestor = -1
-  for (let idx = 0; idx < levels.length; idx++) {
-    const level = levels[idx]
-    while (ancestors.length && levels[ancestors[ancestors.length - 1]] >= level)
+  const ancestors: { idx: number; level: number }[] = []
+  let threshold_ancestor: { level: number; is_visible: boolean } | undefined
+  for (const [idx, level] of levels.entries()) {
+    let parent = ancestors.at(-1)
+    while (parent && parent.level >= level) {
       ancestors.pop()
-    const parent_idx = ancestors.at(-1)
-
-    if (level === min_level) {
-      visible.push(true)
-    } else if (level <= collapse_threshold) {
-      visible.push(parent_idx === undefined || expanded[parent_idx])
-    } else {
-      visible.push(
-        threshold_ancestor < 0 ||
-          levels[threshold_ancestor] < collapse_threshold ||
-          visible[threshold_ancestor],
-      )
+      parent = ancestors.at(-1)
     }
-    ancestors.push(idx)
-    if (level <= collapse_threshold) threshold_ancestor = idx
+
+    let is_visible = true
+    if (level !== min_level) {
+      is_visible =
+        level <= collapse_threshold
+          ? !parent || expanded.has(parent.idx)
+          : !threshold_ancestor ||
+            threshold_ancestor.level < collapse_threshold ||
+            threshold_ancestor.is_visible
+    }
+    visible.push(is_visible)
+    ancestors.push({ idx, level })
+    if (level <= collapse_threshold) threshold_ancestor = { level, is_visible }
   }
 
   return visible

@@ -11,7 +11,7 @@ import {
   pointer_event,
   press_escape,
   press_key,
-} from './index'
+} from './index.ts'
 import TestPopover from './TestPopover.svelte'
 
 describe(`Popover`, () => {

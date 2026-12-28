@@ -3,7 +3,7 @@ import { describe, expect, test, vi } from 'vite-plus/test'
 import type { Option } from '#lib'
 import type { MultiSelectProps } from '#lib/types.ts'
 import { get_label } from '#lib/utils.ts'
-import { click } from './index'
+import { click } from './index.ts'
 import {
   active_text,
   focus_input,
@@ -16,7 +16,7 @@ import {
   press_sequence,
   selected_chips,
   type_search_text,
-} from './MultiSelect.test-utils'
+} from './MultiSelect.test-utils.ts'
 
 const group_headers = () => [
   ...document.querySelectorAll<HTMLElement>(`ul.options > li.group-header`),

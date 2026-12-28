@@ -1,6 +1,6 @@
 import { viewer_keydown, viewer_keys } from '#lib/attachments/index.ts'
 import { describe, expect, onTestFinished, test, vi } from 'vite-plus/test'
-import { create_element, nested_shadow_input, press_key } from '../index'
+import { create_element, nested_shadow_input, press_key } from '../index.ts'
 
 const attach_root = (attachment: (node: HTMLElement) => () => void) => {
   const root = create_element()

@@ -2,14 +2,7 @@
 // and source aliases cannot hide missing files or undeclared package dependencies.
 /// <reference types="node" />
 import { execFileSync } from 'node:child_process'
-import {
-  cp,
-  mkdtempDisposable,
-  readFile,
-  readdir,
-  rename,
-  writeFile,
-} from 'node:fs/promises'
+import { cp, mkdtempDisposable, readFile, readdir, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { resolve } from 'node:path'
 
@@ -35,9 +28,8 @@ const node_entries = [
 ]
 const {
   exports: package_exports,
-}: { exports: Record<string, { types?: string; default?: string } | null> } = JSON.parse(
-  await readFile(resolve(root, `package.json`), `utf8`),
-)
+}: { exports: Record<string, { types?: string; default?: string } | string | null> } =
+  JSON.parse(await readFile(resolve(root, `package.json`), `utf8`))
 const stale = node_entries.filter((entry) => !package_exports[entry])
 if (stale.length) throw new Error(`Not exported: ${stale.join(`, `)}`)
 const css_imports: string[] = []
@@ -45,7 +37,8 @@ const app_specifiers: string[] = []
 const node_specifiers: string[] = []
 const type_references: string[] = []
 for (const [entry, target] of Object.entries(package_exports)) {
-  if (!target || entry.includes(`*`)) continue
+  // a plain string is a file to extend or read, not a module to import
+  if (!target || typeof target === `string` || entry.includes(`*`)) continue
   const specifier = entry.replace(`.`, `svelte-widgets`)
   if (!target.default) {
     if (!target.types) throw new Error(`${entry} exports neither default nor types`)
@@ -69,7 +62,7 @@ await writeFile(
 for (const [file, header] of [
   [`main.ts`, `import './package-entries.ts'`],
   [`types.ts`, type_references.join(`\n`)],
-]) {
+] as const) {
   const path = resolve(consumer, file)
   await writeFile(path, `${header}\n${await readFile(path, `utf8`)}`)
 }
@@ -141,24 +134,17 @@ await writeFile(
   smoke_app,
   `${smoke_source}\n${demo_components.map((name) => `<${name} />`).join(`\n`)}\n`,
 )
-const [tarball] = Object.values(
-  JSON.parse(
-    execFileSync(
-      `npm`,
-      [`pack`, `--ignore-scripts`, `--json`, `--pack-destination`, consumer],
-      { cwd: root, encoding: `utf8` },
-    ),
-  ) as Record<string, { filename: string }>,
-)
-if (!tarball) throw new Error(`npm pack returned no tarball for ${root}`)
+const tarball = resolve(consumer, `svelte-widgets.tgz`)
+run(`vp`, [`-C`, root, `pm`, `pack`, `--out`, tarball, `--`, `--ignore-scripts`])
 
 // Reuse the versions under test, but install independent copies in the consumer.
-const packages = [`./${tarball.filename}`]
+const packages = [tarball]
 for (const name of [
   `svelte`,
   `vite`,
   `@sveltejs/vite-plugin-svelte`,
   `tsrs`,
+  `@sveltejs/ts-content-mapper`,
   `@types/node`,
   `@wooorm/starry-night`,
   `temml`,
@@ -178,15 +164,7 @@ await writeFile(
   resolve(consumer, `package.json`),
   `{"private":true,"type":"module","repository":"github:janosh/svelte-widgets"}`,
 )
-run(`npm`, [
-  `install`,
-  `--no-save`,
-  `--ignore-scripts`,
-  `--package-lock=false`,
-  `--no-audit`,
-  `--no-fund`,
-  ...packages,
-])
+run(`vp`, [`add`, `--ignore-scripts`, ...packages])
 run(process.execPath, [
   `--input-type=module`,
   `--eval`,
@@ -194,6 +172,20 @@ run(process.execPath, [
     if (!Object.keys(await import(name)).length) throw new Error(\`\${name} has no exports\`)`,
 ])
 run(process.execPath, [`node_modules/tsrs/bin/tsrs`, `-p`, `tsconfig.json`])
+// projects extend the published tsconfig by package name
+await writeFile(
+  resolve(consumer, `tsconfig.extends.json`),
+  `{"extends":"svelte-widgets/tsconfig.json","files":["types.ts"]}`,
+)
+const { compilerOptions: inherited_options }: { compilerOptions?: object } = JSON.parse(
+  execFileSync(
+    process.execPath,
+    [`node_modules/tsrs/bin/tsrs`, `-p`, `tsconfig.extends.json`, `--showConfig`],
+    { cwd: consumer, encoding: `utf8` },
+  ),
+)
+if (!inherited_options || !(`noUncheckedIndexedAccess` in inherited_options))
+  throw new Error(`svelte-widgets/tsconfig.json passes no strict options on`)
 run(process.execPath, [`node_modules/vite/bin/vite.js`, `build`])
 
 // Vite bundles an import of a missing optional peer as a stub that throws once loaded. Only
@@ -213,8 +205,5 @@ if (missing !== `mermaid`)
 // Root component imports must also bundle when the highlighting peer is absent (unlike
 // entries such as highlight/theme.css that need it).
 await writeFile(resolve(consumer, `package-entries.ts`), ``)
-await rename(
-  resolve(consumer, `node_modules/@wooorm/starry-night`),
-  resolve(consumer, `missing-starry-night`),
-)
+run(`vp`, [`remove`, `@wooorm/starry-night`])
 run(process.execPath, [`node_modules/vite/bin/vite.js`, `build`])

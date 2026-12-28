@@ -3,7 +3,7 @@ import PropsTable from '#lib/PropsTable.svelte'
 import type { ComponentDoc } from '#lib/prop-docs/types.ts'
 import { flushSync } from 'svelte'
 import { expect, test, vi } from 'vite-plus/test'
-import { doc_query, render } from './index'
+import { doc_query, render } from './index.ts'
 
 const long_type = `Pick<ComponentProps<typeof Trajectory>, 'class' | 'style' | 'fps_range' | 'step_labels'>`
 const doc: ComponentDoc = {

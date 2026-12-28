@@ -1,7 +1,7 @@
 import { InfoTag } from '#lib'
 import { type ComponentProps, flushSync } from 'svelte'
 import { beforeEach, describe, expect, test, vi } from 'vite-plus/test'
-import { doc_query, render } from './index'
+import { doc_query, render } from './index.ts'
 
 const write_text = vi.fn()
 vi.stubGlobal(`navigator`, { clipboard: { writeText: write_text } })

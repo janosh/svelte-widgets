@@ -3,7 +3,7 @@ import { ChevronDown, ChevronRight } from '#lib/icons.ts'
 import type { TableColumn } from '#lib/table/types.ts'
 import { type ComponentProps, createRawSnippet, tick } from 'svelte'
 import { describe, expect, test, vi } from 'vite-plus/test'
-import { click, doc_query, fire_input, raw_snippet, render } from './index'
+import { click, doc_query, fire_input, raw_snippet, render } from './index.ts'
 
 type Props = ComponentProps<typeof ColumnPicker>
 type OnToggle = NonNullable<Props[`on_toggle`]>

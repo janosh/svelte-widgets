@@ -8,7 +8,7 @@ import ExportDestination from '#lib/ExportDestination.svelte'
 import destination_source from '#lib/ExportDestination.svelte?raw'
 import { tick } from 'svelte'
 import { afterEach, assert, beforeEach, expect, test, vi } from 'vite-plus/test'
-import { click, doc_query, fire_input, next_task, render } from './index'
+import { click, doc_query, fire_input, next_task, render } from './index.ts'
 
 // a download handler observes downloads-destination saves without a module mock
 const download = vi.fn<DownloadHandler>()

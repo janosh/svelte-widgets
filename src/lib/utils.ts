@@ -45,6 +45,15 @@ export const lower_bound = (count: number, is_past: (idx: number) => boolean): n
   return low
 }
 
+// The same search over a sorted array: index of its first item where `is_past(item)` holds,
+// else its length.
+export const first_index = <Item>(
+  items: ArrayLike<Item>,
+  is_past: (item: Item) => boolean,
+): number =>
+  // the search only visits indices below `length`
+  lower_bound(items.length, (idx) => is_past(items[idx] as Item))
+
 // Coerce a thrown value into an Error, keeping the original as `cause`. String() throws for
 // null-prototype objects and objects whose toString throws, so those get a generic message.
 export const to_error = (value: unknown): Error => {
@@ -104,7 +113,11 @@ const build_named_entities = (): Map<string, string> => {
     lceil ⌈ rceil ⌉ lfloor ⌊ rfloor ⌋ lang ⟨ rang ⟩ loz ◊ spades ♠ clubs ♣ hearts ♥ diams ♦
     thetasym ϑ upsih ϒ piv ϖ sigmaf ς hbar ℏ planck ℏ angst Å check ✓ cross ✗`
     .trim().split(/[ \n]+/)
-  for (let idx = 0; idx < pairs.length; idx += 2) entities.set(pairs[idx], pairs[idx + 1])
+  let pair_name = ``
+  for (const [idx, part] of pairs.entries()) {
+    if (idx % 2) entities.set(pair_name, part)
+    else pair_name = part
+  }
   // Latin-1 names spell U+00A0-U+00FF in code point order
   // oxfmt-ignore
   const latin1 = `nbsp iexcl cent pound curren yen brvbar sect uml copy ordf laquo not shy reg macr deg plusmn sup2 sup3 acute micro para middot cedil sup1 ordm raquo frac14 frac12 frac34 iquest Agrave Aacute Acirc Atilde Auml Aring AElig Ccedil Egrave Eacute Ecirc Euml Igrave Iacute Icirc Iuml ETH Ntilde Ograve Oacute Ocirc Otilde Ouml times Oslash Ugrave Uacute Ucirc Uuml Yacute THORN szlig agrave aacute acirc atilde auml aring aelig ccedil egrave eacute ecirc euml igrave iacute icirc iuml eth ntilde ograve oacute ocirc otilde ouml divide oslash ugrave uacute ucirc uuml yacute thorn yuml`
@@ -112,9 +125,9 @@ const build_named_entities = (): Map<string, string> => {
     entities.set(name, String.fromCodePoint(0xa0 + idx))
   const greek = `alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi omicron pi rho sigma tau upsilon phi chi psi omega`
   for (const [idx, name] of greek.split(` `).entries()) {
-    const letter = `αβγδεζηθικλμνξοπρστυφχψω`[idx]
+    const letter = `αβγδεζηθικλμνξοπρστυφχψω`.charAt(idx)
     entities.set(name, letter)
-    entities.set(name[0].toUpperCase() + name.slice(1), letter.toUpperCase())
+    entities.set(name.charAt(0).toUpperCase() + name.slice(1), letter.toUpperCase())
   }
   return entities
 }

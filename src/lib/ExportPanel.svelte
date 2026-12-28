@@ -8,7 +8,7 @@
     type ExportSection,
   } from './export.ts'
   import ExportDestination from './ExportDestination.svelte'
-  import { DEFAULT_PNG_DPI } from './figure-export.ts'
+  import { DEFAULT_PNG_DPI } from './figure-export/raster.ts'
   import Icon from './Icon.svelte'
   import { Copy, Download } from './icons.ts'
   import {

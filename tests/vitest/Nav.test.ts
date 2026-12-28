@@ -17,7 +17,7 @@ import {
   render,
   stub_props,
   tree_target,
-} from './index'
+} from './index.ts'
 import NavPopoverHarness from './NavPopoverHarness.svelte'
 import TestSnippetHarness from './TestSnippetHarness.svelte'
 

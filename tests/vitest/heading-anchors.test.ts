@@ -12,7 +12,7 @@ import Heading from '#lib/Heading.svelte'
 import { value_text } from '#lib/table/data.ts'
 import { Check } from '#lib/icons.ts'
 import { describe, expect, it, vi } from 'vite-plus/test'
-import { doc_query, next_task, render, raw_snippet } from './index'
+import { doc_query, next_task, render, raw_snippet } from './index.ts'
 
 describe(`fragment_href`, () => {
   it.each([

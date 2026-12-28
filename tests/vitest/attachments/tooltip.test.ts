@@ -14,7 +14,7 @@ import {
   render,
   stub_props,
   tree_target,
-} from '../index'
+} from '../index.ts'
 import TooltipRerunHarness from './TooltipRerunHarness.svelte'
 
 describe(`tooltip manager`, () => {
@@ -680,6 +680,7 @@ describe(`tooltip manager`, () => {
     const element = document.createElement(`button`)
     element.title = `مرحبا`
     element.style.setProperty(`--tooltip-bg`, `red`)
+    element.style.setProperty(`--border-color`, `blue`)
     wrapper.append(element)
     attach_tooltip(element)
     pointer_over(element)
@@ -688,6 +689,7 @@ describe(`tooltip manager`, () => {
     expect(tooltip_el.lang).toBe(`ar`)
     expect(tooltip_el.dir).toBe(`rtl`)
     expect(tooltip_el.style.getPropertyValue(`--tooltip-bg`)).toBe(`red`)
+    expect(tooltip_el.style.getPropertyValue(`--border-color`)).toBe(`blue`)
     expect(tooltip_el.style.transition).toBe(`none`)
 
     // the trigger's own lang/dir outrank the wrapper's

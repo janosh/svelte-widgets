@@ -174,7 +174,9 @@ export const resize_observers = {
 }
 class FakeResizeObserver implements ResizeObserver {
   readonly targets = new Set<Element>()
-  constructor(readonly callback: ResizeObserverCallback) {
+  readonly callback: ResizeObserverCallback
+  constructor(callback: ResizeObserverCallback) {
+    this.callback = callback
     all_observers.add(this)
     resize_observers.created.push(this)
   }
@@ -253,6 +255,15 @@ export const render = <Props extends object>(
 
 // resolves after one macrotask, for work a component defers with setTimeout(..., 0)
 export const next_task = () => new Promise<void>((resolve) => void setTimeout(resolve, 0))
+
+// Rewrites the node's text on every animation frame, like a running counter, and returns with
+// the last write's observers just notified
+export const animate_text = async (node: Node, n_frames = 6): Promise<void> => {
+  for (let frame = 0; frame < n_frames; frame++) {
+    await new Promise(requestAnimationFrame)
+    node.textContent = `${frame}`
+  }
+}
 
 // Escape on the document, where the shared escape layer stack listens
 export const press_escape = (init: KeyboardEventInit = {}) =>

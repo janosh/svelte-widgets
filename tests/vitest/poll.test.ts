@@ -1,6 +1,6 @@
 import { start_polling } from '#lib/browser/index.ts'
 import { afterEach, beforeEach, expect, test, vi } from 'vite-plus/test'
-import { next_task } from './index'
+import { next_task } from './index.ts'
 
 const set_hidden = (hidden: boolean): void => {
   Object.defineProperty(document, `hidden`, { configurable: true, value: hidden })

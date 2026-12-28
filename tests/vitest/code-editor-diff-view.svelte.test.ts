@@ -18,7 +18,7 @@ import type {
 import type { DiffViewLabels } from '#lib/labels.ts'
 import { type ComponentProps, flushSync } from 'svelte'
 import { describe, expect, onTestFinished, test, vi } from 'vite-plus/test'
-import { doc_query as query_element, render } from './index'
+import { doc_query as query_element, render } from './index.ts'
 
 const DEFAULT_OPTIONS: DiffViewOptions = {
   font_size: 13,

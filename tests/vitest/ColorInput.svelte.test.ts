@@ -1,7 +1,7 @@
 import { ColorInput } from '#lib'
 import { tick, type ComponentProps } from 'svelte'
 import { describe, expect, test, vi } from 'vite-plus/test'
-import { fire_input, press_key, render } from './index'
+import { fire_input, press_key, render } from './index.ts'
 
 const mount_color = (options: ComponentProps<typeof ColorInput> = {}) => {
   const props = $state({

@@ -144,7 +144,7 @@
     const current = active_index === null ? undefined : items[active_index]
     if (current === undefined || option_disabled(current))
       active_index = auto_active_first_option ? next_option_index(items, null, 1) : null
-    const next_option = active_index === null ? null : items[active_index]
+    const next_option = items[active_index ?? -1] ?? null
     if (parent_changed || next_option !== written_option) active_option = next_option
     written_option = next_option
     previous_option = active_option
@@ -174,7 +174,7 @@
         active_index,
         event.key === `ArrowDown` ? 1 : -1,
       )
-      active_option = active_index === null ? null : view.navigable[active_index]
+      active_option = view.navigable[active_index ?? -1] ?? null
       on_activate?.({ option: active_option, index: active_index })
       if (auto_scroll && active_index !== null) await view.scroll_to_active()
     }

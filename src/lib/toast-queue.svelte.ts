@@ -161,8 +161,9 @@ const rebalance_queue = <Priority extends string>(
   // for one this queue derived
   const pending = queue.pending.map((toast) => set_budget_deadline(toast, null))
   pending.sort(highest_first)
-  if (pending[0] && (!active_toast || rank(pending[0]) > rank(active_toast))) {
-    const [next_up] = pending.splice(0, 1)
+  const [next_up] = pending
+  if (next_up && (!active_toast || rank(next_up) > rank(active_toast))) {
+    pending.shift()
     if (active_toast) {
       pending.push(pause_visibility_timeout(active_toast, now_ms))
       pending.sort(highest_first)
@@ -193,10 +194,9 @@ const remove_toast = <Priority extends string>(
     return [rebalance_queue({ ...queue, active_toast: null }, now_ms).queue, active_toast]
   }
   const pending_idx = queue.pending.findIndex((toast) => toast.id === toast_id)
-  if (pending_idx === -1) return [queue, null]
-  const pending = [...queue.pending]
-  const [toast] = pending.splice(pending_idx, 1)
-  return [{ ...queue, pending }, toast]
+  const toast = queue.pending[pending_idx]
+  if (!toast) return [queue, null]
+  return [{ ...queue, pending: queue.pending.toSpliced(pending_idx, 1) }, toast]
 }
 
 export const create_toast_queue = <const Priority extends string = ToastPriority>(

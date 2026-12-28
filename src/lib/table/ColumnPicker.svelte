@@ -321,7 +321,10 @@ overflow and stacking contexts, and the browser owns light dismiss and Escape --
     overflow: auto;
     padding: var(--column-picker-menu-padding, 3pt 5pt);
     background: var(--column-picker-menu-bg, var(--page-bg, Canvas));
-    border: var(--column-picker-menu-border, 1px solid light-dark(lightgray, #555));
+    border: var(
+      --column-picker-menu-border,
+      1px solid var(--border-color, light-dark(lightgray, #555))
+    );
     border-radius: var(--column-picker-radius, 4pt);
     box-shadow: var(--column-picker-menu-shadow, 0 3px 12px rgba(0, 0, 0, 0.3));
     color: inherit; /* not the UA [popover] CanvasText */

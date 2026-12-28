@@ -126,7 +126,7 @@ export const has_heading_anchor = (inner: string, svelte = true): boolean =>
       /^<a[\s>]/iu.test(match[0]) &&
       [...(match.groups?.attrs ?? ``).matchAll(attribute_regex)].some(
         ([, name, double, single, unquoted]) =>
-          name.toLowerCase() === `aria-hidden` &&
+          name?.toLowerCase() === `aria-hidden` &&
           (double ?? single ?? unquoted) === `true`,
       ),
   )

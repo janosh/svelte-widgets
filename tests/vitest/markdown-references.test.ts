@@ -2,7 +2,7 @@ import { validate_content } from '#lib/markdown/index.ts'
 import {
   compile_source as compile_markdown,
   render_source as render_markdown,
-} from './markdown-helpers'
+} from './markdown-helpers.ts'
 import { compile } from 'svelte/compiler'
 import { describe, expect, onTestFinished, test, vi } from 'vite-plus/test'
 

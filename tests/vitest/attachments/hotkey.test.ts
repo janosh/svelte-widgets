@@ -1,6 +1,6 @@
 import { hotkey } from '#lib/attachments/index.ts'
 import { describe, expect, it, onTestFinished, vi } from 'vite-plus/test'
-import { create_element, press_key as keydown, stub_props } from '../index'
+import { create_element, press_key as keydown, stub_props } from '../index.ts'
 
 describe(`hotkey`, () => {
   // a global binding outlives the body reset between tests, so dispose every one

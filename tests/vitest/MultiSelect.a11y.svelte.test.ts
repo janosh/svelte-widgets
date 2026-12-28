@@ -1,7 +1,7 @@
 import { tick } from 'svelte'
 import { describe, expect, test } from 'vite-plus/test'
 import type { MultiSelectProps } from '#lib/types.ts'
-import { click, doc_query } from './index'
+import { click, doc_query } from './index.ts'
 import {
   focus_input,
   fresh_key,
@@ -11,7 +11,7 @@ import {
   option_rows,
   press_sequence,
   type_search_text,
-} from './MultiSelect.test-utils'
+} from './MultiSelect.test-utils.ts'
 
 describe(`VoiceOver/screen reader accessibility (issue #118)`, () => {
   const mount_a11y = (props: MultiSelectProps = {}) =>

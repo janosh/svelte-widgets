@@ -2,8 +2,8 @@ import { tick } from 'svelte'
 import { beforeEach, expect, test, vi } from 'vite-plus/test'
 import { option_matches } from '#lib/internal/option-list.ts'
 import OptionList from '#lib/internal/OptionList.svelte'
-import { doc_query, mount_test, press_key, stub_resize_observer } from './index'
-import { scroll_options, type_search_text } from './MultiSelect.test-utils'
+import { doc_query, mount_test, press_key, stub_resize_observer } from './index.ts'
+import { scroll_options, type_search_text } from './MultiSelect.test-utils.ts'
 
 beforeEach(() => void stub_resize_observer())
 

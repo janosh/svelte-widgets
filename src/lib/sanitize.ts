@@ -65,7 +65,7 @@ function cut_spans(html: string, opener_re: RegExp): string {
   let out = ``
   let last = 0
   for (let opener = opener_re.exec(html); opener; opener = opener_re.exec(html)) {
-    const block = opener.groups?.block.toLowerCase()
+    const block = opener.groups?.block?.toLowerCase()
     let closer_re = closer_res.get(block)
     if (closer_re === null) continue
     closer_re ??= block ? new RegExp(`</${block}\\s*>`, `gi`) : /-->/g

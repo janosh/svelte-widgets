@@ -1,7 +1,7 @@
 import ContributorList from '#lib/ContributorList.svelte'
 import type { ComponentProps } from 'svelte'
 import { beforeEach, expect, test, vi } from 'vite-plus/test'
-import { doc_query, hover, render } from './index'
+import { doc_query, hover, render } from './index.ts'
 
 const contributors = [`janosh`, `octocat`].map((login, idx) => ({
   login,

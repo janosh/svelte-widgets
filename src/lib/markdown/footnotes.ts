@@ -126,7 +126,7 @@ export function create_footnotes(rendering: () => boolean) {
       },
       tokenizer(src) {
         const head = definition_start.exec(src)
-        if (!head?.groups) return undefined
+        if (!head?.groups?.label) return undefined
         const { raw, body } = definition_extent(src, head[0])
         const label = normalize(head.groups.label)
         labels.add(label)
@@ -149,7 +149,7 @@ export function create_footnotes(rendering: () => boolean) {
       tokenizer(src) {
         if (this.lexer.state.inLink) return undefined
         const match = reference_pattern.exec(src)
-        const label = match?.groups && normalize(match.groups.label)
+        const label = match?.groups?.label && normalize(match.groups.label)
         if (!match || !label || !labels.has(label)) return undefined
         return {
           type: `footnote_ref`,

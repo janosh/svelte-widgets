@@ -1,7 +1,7 @@
 import { parse_yaml, stringify_yaml, yaml_plugin, type YamlOptions } from '#lib/yaml.ts'
 import { YAML11_SCHEMA } from 'js-yaml'
 import { expect, test } from 'vite-plus/test'
-import { import_code } from './index'
+import { import_code } from './index.ts'
 
 const import_yaml = async (
   source: string,

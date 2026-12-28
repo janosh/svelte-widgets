@@ -135,6 +135,8 @@ const lint: SharedConfig[`lint`] = {
     // without tsconfig's noUncheckedIndexedAccess it flags needed guards like `match[1] ?? ''`
     '@typescript-eslint/no-unnecessary-condition': `off`,
     'no-await-in-loop': `off`,
+    // flags `return void_call()` in void functions; TypeScript catches paths missing a value
+    '@typescript-eslint/consistent-return': `off`,
     // `.then()` callbacks run for their side effects have nothing to return
     'eslint-plugin-promise/always-return': `off`,
     // permit sorting fresh/local arrays as a standalone statement
@@ -147,6 +149,20 @@ const lint: SharedConfig[`lint`] = {
     'eslint-plugin-vitest/require-mock-type-parameters': `off`,
     // `X.svelte?raw` and `X.svelte` are different modules, so importing both is fine
     'eslint-plugin-import/no-duplicates': [`error`, { considerQueryString: true }],
+    // Local imports name the file they load, so `./x.svelte` can't mean x.svelte.ts. ignorePackages
+    // would skip aliases like `#lib/*` too, so ignore packages and whole-name aliases (`#lib`)
+    'eslint-plugin-import/extensions': [
+      `error`,
+      `always`,
+      {
+        checkTypeImports: true,
+        // SvelteKit generates `./$types`
+        pathGroupOverrides: [`[!#.]*`, `[!#.]*/**`, `#*`, `**/$types`].map((pattern) => ({
+          pattern,
+          action: `ignore`,
+        })),
+      },
+    ],
     // maxArgs 2 because vitest supports expect(actual, message)
     'eslint-plugin-vitest/valid-expect': [`error`, { maxArgs: 2 }],
     // count *assert*/*expect* helpers as assertions so tests delegating to them pass
@@ -184,11 +200,13 @@ const build: SharedConfig[`build`] = { cssTarget: `esnext` }
 
 // the files `vp check --fix` formats, exported so a caller can run a command after it
 export const check_glob = `*.{js,ts,svelte,html,css,scss,less,md,json,yaml,graphql,gql}`
-export const check_cmd = `vp check --fix --no-error-on-unmatched-pattern`
+// Linting rejects tsconfig.json's contentMappers without the variable. Remove it once
+// https://github.com/oxc-project/oxc/pull/31011 ships in vite-plus.
+export const check_cmd = `env TSRS_LINT_RUN_EXTERNAL_CODE=1 vp check --fix --no-error-on-unmatched-pattern`
 
 const staged: SharedConfig[`staged`] = {
   [check_glob]: check_cmd,
-  '*.{ts,svelte}': `sh -c 'npx svelte-kit sync && npx svelte-check --fail-on-warnings'`,
+  '*.{ts,svelte}': `sh -c 'vp exec svelte-kit sync && vp exec svelte-check --fail-on-warnings'`,
 }
 
 // `staged` skips Partial: an index-signature record already accepts a subset of globs, and

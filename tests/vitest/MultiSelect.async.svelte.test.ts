@@ -8,7 +8,7 @@ import type {
   MultiSelectProps,
 } from '#lib/types.ts'
 import { get_label } from '#lib/utils.ts'
-import { click, doc_query, next_task, raw_snippet } from './index'
+import { click, doc_query, next_task, raw_snippet } from './index.ts'
 import {
   get_input,
   mount_multiselect,
@@ -19,7 +19,7 @@ import {
   submit_text,
   type_search_text,
   user_msg_text,
-} from './MultiSelect.test-utils'
+} from './MultiSelect.test-utils.ts'
 
 const mock_console_error = () =>
   vi.spyOn(console, `error`).mockImplementation(() => undefined)

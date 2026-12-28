@@ -11,7 +11,7 @@ import {
   tree_query,
   tree_target,
   type TreeMode,
-} from './index'
+} from './index.ts'
 import TestDialog from './TestDialog.svelte'
 import { escape_layer, focusable } from '#lib/attachments/shared.ts'
 import Sheet from '#lib/Sheet.svelte'

@@ -1,5 +1,5 @@
 <script lang="ts" module>
-  import { clamp, lower_bound } from '../utils.ts'
+  import { clamp, first_index } from '../utils.ts'
   import type { RenderedToken } from './tokens.ts'
   import type { EditorSelection } from './types.ts'
 
@@ -58,8 +58,12 @@
         pieces.push({ start: position, text: piece, css: piece_css })
         position = to
       }
-      for (; match_idx < matches.length && matches[match_idx].from < end; match_idx++) {
-        const { from, to, current } = matches[match_idx]
+      for (
+        let match = matches[match_idx];
+        match && match.from < end;
+        match = matches[++match_idx]
+      ) {
+        const { from, to, current } = match
         append(from, css)
         append(
           Math.min(end, to),
@@ -255,11 +259,9 @@
   }
   const search_matches = $derived(search_result.matches)
   const first_after = (offset: number) =>
-    lower_bound(search_matches.length, (idx) => search_matches[idx].to > offset)
+    first_index(search_matches, ({ to }) => to > offset)
   const next_match = (offset: number) =>
-    search_matches[
-      lower_bound(search_matches.length, (idx) => search_matches[idx].from >= offset)
-    ]
+    search_matches[first_index(search_matches, ({ from }) => from >= offset)]
   const current_match = $derived.by(() => {
     const [from, to] = ordered(current_selection)
     const idx = first_after(from)
@@ -269,7 +271,7 @@
   // Next can step past a capped list, where the status can't give a position
   const selection_past_cap = $derived(
     search_result.truncated &&
-      ordered(current_selection)[0] >= search_matches[SEARCH_MATCH_LIMIT - 1].to,
+      ordered(current_selection)[0] >= (search_matches.at(-1)?.to ?? Infinity),
   )
   const select = (anchor: number, head = anchor): void =>
     model.set_selection({ anchor, head })
@@ -290,11 +292,13 @@
     active_model: EditorModel,
     transaction: EditorTransaction,
   ): void => {
+    const [first_edit] = transaction.edits
+    if (!first_edit) return
     const line_delta = active_model.line_count - cached_line_count
     cached_line_count = active_model.line_count
     // `validate_edits` rejects `from < previous_end`, so edits ascend; text before the first
     // is identical in both documents, so this line index means the same either side of it.
-    const first_line = active_model.line_at(transaction.edits[0].from).line_idx
+    const first_line = active_model.line_at(first_edit.from).line_idx
     // Only line-count changes shift the cache. Drop swallowed lines so they
     // cannot overwrite the edited line, and keep the rest in LRU order.
     const entries = token_cache
@@ -332,12 +336,13 @@
   const line_matches = (line_from: number, line_length: number): string => {
     if (!search_matches.length) return ``
     const matches: LineMatch[] = []
+    let idx = first_after(line_from)
     for (
-      let idx = first_after(line_from);
-      idx < search_matches.length && search_matches[idx].from < line_from + line_length;
-      idx++
+      let match = search_matches[idx];
+      match && match.from < line_from + line_length;
+      match = search_matches[++idx]
     ) {
-      const { from, to } = search_matches[idx]
+      const { from, to } = match
       const current = idx === current_match
       matches.push({ from: from - line_from, to: to - line_from, current })
     }
@@ -383,9 +388,9 @@
     { anchor, head }: EditorSelection,
   ): void => {
     const direction = anchor > head ? `backward` : `forward`
-    const [start, end] = ordered({ anchor, head }).map((offset) =>
-      clamp(offset - input_from, 0, area.value.length),
-    )
+    const to_input = (offset: number) => clamp(offset - input_from, 0, area.value.length)
+    const [from, to] = ordered({ anchor, head })
+    const [start, end] = [to_input(from), to_input(to)]
     if (
       area.selectionStart !== start ||
       area.selectionEnd !== end ||

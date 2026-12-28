@@ -1,7 +1,7 @@
 import { ErrorPage } from '#lib'
 import { flushSync } from 'svelte'
 import { expect, test, vi } from 'vite-plus/test'
-import { doc_query, render } from './index'
+import { doc_query, render } from './index.ts'
 
 const bugs_url = `https://github.com/owner/repo/issues`
 const status_page = `https://status.example.com`

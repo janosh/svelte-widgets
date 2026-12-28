@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
-import { box_of, boxes_of, goto } from './helpers'
+import { box_of, boxes_of, goto } from './helpers.ts'
 
 const width_of = async (locator: Locator) => (await box_of(locator)).width
 // each component page's title carries its icon and a stable anchor

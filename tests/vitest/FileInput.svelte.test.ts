@@ -9,7 +9,7 @@ import {
   drag_event,
   next_task,
   render as mount_body,
-} from './index'
+} from './index.ts'
 
 const render = (props: ComponentProps<typeof FileInput>) => {
   const destroy = mount_body(FileInput, props)

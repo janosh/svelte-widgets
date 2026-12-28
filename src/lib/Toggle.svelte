@@ -47,7 +47,10 @@
     height: var(--toggle-knob-height, 1.5em);
     width: var(--toggle-knob-width, 3em);
     padding: var(--toggle-knob-padding, 0.1em);
-    border: var(--toggle-knob-border, 1px solid light-dark(lightgray, #555));
+    border: var(
+      --toggle-knob-border,
+      1px solid var(--border-color, light-dark(lightgray, #555))
+    );
     border-radius: var(--toggle-knob-radius, 0.75em);
     transition: var(--toggle-knob-transition, 0.3s);
   }

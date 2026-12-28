@@ -1,6 +1,6 @@
 import { dismiss_on_outside_press } from '#lib/attachments/index.ts'
 import { describe, expect, it, onTestFinished, vi } from 'vite-plus/test'
-import { create_element, press_escape } from '../index'
+import { create_element, press_escape } from '../index.ts'
 
 describe(`dismiss_on_outside_press`, () => {
   const press = (target: Element) =>

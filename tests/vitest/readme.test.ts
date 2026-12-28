@@ -97,7 +97,13 @@ test(`every non-component subpath links to its source in the readme export table
     .filter(([subpath]) => subpath !== `.` && !subpath.endsWith(`.svelte`))
     .flatMap(([subpath, target]) => {
       if (target === null) return []
-      const source_path = (`default` in target ? target.default : target.types)
+      const file =
+        typeof target === `string`
+          ? target
+          : `default` in target
+            ? target.default
+            : target.types
+      const source_path = file
         .replace(/^\.\/dist\/(?:src|types)\//u, `src/lib/`)
         .replace(/\.js$/u, `.ts`)
       return [
@@ -143,7 +149,7 @@ const lib_sources: Record<string, string> = import.meta.glob(
 test(`source line links point at their symbol's definition`, () => {
   for (const doc of [readme, markdown_guide]) {
     const { stale } = sync_readme_links(doc, (file) => lib_sources[`../../${file}`])
-    expect(stale, `run node scripts/readme-links.ts`).toEqual([])
+    expect(stale, `run vpx scripts/readme-links.ts`).toEqual([])
   }
 })
 
@@ -173,6 +179,6 @@ test(`readme links without an exported definition throw`, () => {
 test(`the pre-commit hook syncs readme links after vp check formats`, () => {
   const tasks = vite_config.match(/^.*readme-links.*$/gmu)
   expect(tasks).toEqual([
-    `      [check_glob]: [check_cmd, \`node scripts/readme-links.ts --stage\`],`,
+    `      [check_glob]: [check_cmd, \`vpx scripts/readme-links.ts --stage\`],`,
   ])
 })

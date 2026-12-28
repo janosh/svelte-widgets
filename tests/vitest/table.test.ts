@@ -18,7 +18,7 @@ import ColumnFilter from '#lib/table/ColumnFilter.svelte'
 import ColumnPicker from '#lib/table/ColumnPicker.svelte'
 import { tick } from 'svelte'
 import { describe, expect, test, vi } from 'vite-plus/test'
-import { create_element, emulate_retargeting, press_key } from './index'
+import { create_element, emulate_retargeting, press_key } from './index.ts'
 
 // rectangle from (start_row, start_col) to (end_row, end_col)
 const rect = (
@@ -557,6 +557,17 @@ describe(`filters`, () => {
     expect(names({ score, tier: undefined })).toEqual([`B`, `C`])
     expect(names({ score, tier: { kind: `text`, text: `alp` } })).toEqual([`C`])
     expect(filter_rows(rows, {})).not.toBe(rows) // always a fresh array
+  })
+
+  test(`filter_rows reads a row without the key as missing, not through custom readers`, () => {
+    const rows: Record<string, string>[] = [{ size: `5 m` }, {}]
+    const readers = {
+      to_text: (val: string) => val.toUpperCase(),
+      to_number: (val: string) => Number(val.replace(` m`, ``)),
+    }
+    const kept = (size: ColumnFilterValue) => filter_rows(rows, { size }, readers)
+    expect(kept({ kind: `category`, values: [``] })).toEqual([{}])
+    expect(kept({ kind: `numeric`, min: 1 })).toEqual([{ size: `5 m` }])
   })
 })
 

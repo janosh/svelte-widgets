@@ -54,7 +54,7 @@ import {
   resize_observers,
   stub_prop,
   stub_resize_observer,
-} from './index'
+} from './index.ts'
 
 // === Environment (ported from MatterViz's HeatmapTable tests) ===
 

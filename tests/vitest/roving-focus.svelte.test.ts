@@ -1,7 +1,7 @@
 import { create_roving_focus, ROVING_ATTR } from '#lib/roving-focus.svelte.ts'
 import { flushSync } from 'svelte'
 import { expect, onTestFinished, test, vi } from 'vite-plus/test'
-import { create_element, next_task, press_key } from './index'
+import { create_element, next_task, press_key } from './index.ts'
 
 const prevent_default = (event: Event) => event.preventDefault()
 

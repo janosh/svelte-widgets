@@ -9,7 +9,7 @@ import {
   search_text,
 } from '#lib/text-search.ts'
 import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vite-plus/test'
-import { doc_query, range_text, stub_css_highlights } from './index'
+import { doc_query, range_text, stub_css_highlights } from './index.ts'
 
 const render = (html: string): HTMLElement => {
   document.body.innerHTML = `<main>${html}</main>`

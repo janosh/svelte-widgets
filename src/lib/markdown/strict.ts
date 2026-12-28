@@ -39,7 +39,7 @@ export const strict_tokenizer = {
   },
   heading(this: Tokenizer, src: string): Tokens.Heading | undefined {
     const match = heading_pattern.exec(src)
-    if (!match?.groups) return undefined
+    if (!match?.groups?.hashes || match.groups.text === undefined) return undefined
     const text = match.groups.text.trim()
     return {
       type: `heading`,

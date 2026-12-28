@@ -90,9 +90,12 @@ export function create_source_links(
       }
     }
     let frame = 0
+    // Keeps a pending scan: replacing it would starve scans on a page mutating every frame
     const schedule = (): void => {
-      cancelAnimationFrame(frame)
-      frame = requestAnimationFrame(scan)
+      frame ||= requestAnimationFrame(() => {
+        frame = 0
+        scan()
+      })
     }
     schedule()
     const observer = new MutationObserver(schedule)

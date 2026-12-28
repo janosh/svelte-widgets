@@ -53,7 +53,7 @@ const decode_html_entities = (text: string): string => {
 
 export const page_title_from_url = (url: string): string => {
   const path = url
-    .split(/[?#]/)[0]
+    .replace(/[?#].*/s, ``)
     .replace(/(?:\/index)?\.html$/, ``)
     .replace(/\/+$/, ``)
   if (!path) return `Home`
@@ -74,6 +74,7 @@ const load_pagefind_actions = async (
 ): Promise<CmdAction[]> => {
   const result = await page.data()
   signal?.throwIfAborted()
+  // oxlint-disable-next-line typescript/prefer-nullish-coalescing -- an empty title is unset too
   const page_title = result.meta.title || page_title_from_url(result.url)
   const sections = result.sub_results.length ? result.sub_results : [undefined]
 

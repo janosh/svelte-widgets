@@ -3,7 +3,7 @@ import type { AccordionItem } from '#lib/types.ts'
 import type { ComponentProps } from 'svelte'
 import { createRawSnippet, tick } from 'svelte'
 import { expect, test, vi } from 'vite-plus/test'
-import { click, doc_query, press_key, render } from './index'
+import { click, doc_query, press_key, render } from './index.ts'
 
 const items = [
   { value: `alpha`, label: `Alpha` },

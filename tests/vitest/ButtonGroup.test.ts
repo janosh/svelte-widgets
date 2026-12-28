@@ -13,7 +13,7 @@ import {
   render,
   press_key,
   raw_snippet,
-} from './index'
+} from './index.ts'
 
 describe(`ButtonGroup`, () => {
   type Props = Partial<ComponentProps<typeof ButtonGroup>>

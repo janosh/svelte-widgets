@@ -1,6 +1,11 @@
 import { resolve } from '$app/paths'
 import { page } from '$app/state'
-import { demo_descriptions, demo_icons, demo_pages, demo_title } from '../routes/(demos)'
+import {
+  demo_descriptions,
+  demo_icons,
+  demo_pages,
+  demo_title,
+} from '../routes/(demos)/index.ts'
 import type { Subpage } from '#lib/types.ts'
 
 // SvelteKit can resolve links relatively during SSR. Navigation state needs the same

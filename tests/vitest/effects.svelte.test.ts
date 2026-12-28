@@ -47,7 +47,10 @@ const trigger_intersection = (target: Element, is_intersecting: boolean): void =
   )
 }
 class FakeIntersectionObserver {
-  constructor(private readonly callback: IntersectionObserverCallback) {}
+  private readonly callback: IntersectionObserverCallback
+  constructor(callback: IntersectionObserverCallback) {
+    this.callback = callback
+  }
   observe(target: Element): void {
     intersection_callbacks.set(target, this.callback)
     queueMicrotask(() => {

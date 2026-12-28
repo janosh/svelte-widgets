@@ -16,10 +16,11 @@ const sorted_unique = (values: Iterable<string>) =>
 // `src/lib/json-tree/JsonNode.svelte` -> `json-tree`: feature subdirs document as one unit,
 // while attachments and internal sub-components are independent per file
 export function css_var_group(path: string): string {
-  const segments = path.replace(lib_prefix_re, ``).split(`/`)
-  if (segments.length > 1 && ![`attachments`, `internal`].includes(segments[0]))
-    return segments[0]
-  return segments[segments.length - 1].replace(/(?:\.svelte)?\.(?:svelte|ts|css)$/u, ``)
+  const lib_path = path.replace(lib_prefix_re, ``)
+  const directory = /^[^/]*(?=\/)/u.exec(lib_path)?.[0]
+  if (directory !== undefined && ![`attachments`, `internal`].includes(directory))
+    return directory
+  return posix.basename(lib_path).replace(/(?:\.svelte)?\.(?:svelte|ts|css)$/u, ``)
 }
 
 // `internal/*` files and top-level `.ts` modules aren't documented on their own: their

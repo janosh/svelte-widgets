@@ -63,7 +63,7 @@ export const middle_ellipsis_parts = (text: string): [string, string] => {
 // trailing zeros, so padding, grouping, sign, unit, percent and SI scaling all drop out
 const sig_digits = (text: string) =>
   text
-    .split(/e/i)[0]
+    .replace(/e.*/is, ``)
     .replaceAll(/\D/g, ``)
     .replaceAll(/^0+|0+$/g, ``)
 // A number's full value for a tooltip when its formatted text dropped significant digits (0.956
@@ -123,7 +123,7 @@ const get_data_sort_value = (val: string): string | null | undefined => {
     let attr
     while ((attr = ATTR_RE.exec(attrs))) {
       const [, name, double, single, unquoted = ``] = attr
-      if (name.toLowerCase() !== `data-sort-value`) continue
+      if (name?.toLowerCase() !== `data-sort-value`) continue
       const value = double ?? single ?? unquoted
       // entities decode as getAttribute decodes them: `&minus;3` is a number, `&mdash;` missing
       return present_key((value.includes(`&`) ? html_to_text(value) : value).trim())
@@ -193,13 +193,15 @@ const rank_sort_vals = (vals: SortVal[], dir: SortDir): Int32Array | null => {
   if (distinct.length * 2 > vals.length) return null
   distinct.sort((val_a, val_b) => compare_sort_vals(val_a, val_b, dir))
   const rank_of = new Map<SortVal, number>()
+  let rank = 0
+  let prev: SortVal = null
   for (const [idx, val] of distinct.entries()) {
-    const prev = distinct[idx - 1]
-    const tie = idx > 0 && compare_sort_vals(prev, val, dir) === 0
-    rank_of.set(val, tie ? (rank_of.get(prev) ?? idx) : idx)
+    if (idx > 0 && compare_sort_vals(prev, val, dir) !== 0) rank = idx
+    rank_of.set(val, rank)
+    prev = val
   }
   const ranks = new Int32Array(vals.length)
-  for (let idx = 0; idx < vals.length; idx++) ranks[idx] = rank_of.get(vals[idx]) ?? 0
+  for (const [idx, val] of vals.entries()) ranks[idx] = rank_of.get(val) ?? 0
   return ranks
 }
 
@@ -225,8 +227,8 @@ export function sort_table_rows<Row extends RowData>(
         ranks = rank_sort_vals(vals, dir)
       }
       return ranks
-        ? ranks[left] - ranks[right]
-        : compare_sort_vals(vals[left], vals[right], dir)
+        ? (ranks[left] ?? NaN) - (ranks[right] ?? NaN)
+        : compare_sort_vals(vals[left] ?? null, vals[right] ?? null, dir)
     }
   })
   const compare_all = (left: number, right: number) => {
@@ -238,7 +240,11 @@ export function sort_table_rows<Row extends RowData>(
   }
   const order = rows.map((_, idx) => idx)
   order.sort(criteria.length === 1 ? criteria[0] : compare_all)
-  return order.map((idx) => rows[idx])
+  return order.map((idx) => {
+    const row = rows[idx]
+    if (!row) throw new Error(`No row at index ${idx}`)
+    return row
+  })
 }
 
 // === Search and per-column filters ===

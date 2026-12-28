@@ -61,7 +61,7 @@ const rewrite_block = (
   const insert = next_lines.join(`\n`)
   const total_delta = insert.length - (block_end - block_start)
   if (total_delta === 0) return null
-  const [first_line, next_first_line] = [lines[0], next_lines[0]]
+  const [first_line = ``, next_first_line = ``] = [lines[0], next_lines[0]]
   const next_start =
     sel_start === block_start && sel_start < sel_end
       ? block_start

@@ -269,7 +269,7 @@ for (const filename of Object.keys(import.meta.glob(`./**/+page.{svelte,md}`))) 
     filename,
   )?.groups
   const category = demo_nav_routes.find(({ name }) => name === parts?.category)
-  if (!parts || !category)
+  if (!parts?.route || !category)
     throw new Error(`Demo page needs a navigation category: ${filename}`)
   const route = `/${parts.route.replaceAll(/\([^)]+\)\//gu, ``)}`
   demo_pages.push(route)

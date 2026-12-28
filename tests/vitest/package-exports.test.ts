@@ -55,7 +55,8 @@ const reachable = (entry: string): Set<string> => {
 }
 
 const pure_subpaths = Object.entries(pkg_exports).flatMap(([subpath, target]) => {
-  if (target === null) return [] // blocked internal subpath
+  // null blocks an internal subpath, a string is a file to extend or read
+  if (target === null || typeof target === `string`) return []
   const dist = `default` in target ? target.default : target.types
   if (COMPONENT_SUBPATHS.has(subpath) || !dist.endsWith(`.js`)) return []
   const source = dist.replace(`./dist/src/`, `src/lib/`).replace(/\.js$/u, `.ts`)
@@ -91,7 +92,7 @@ const resolve_export = (subpath: string): string | null => {
   const key = subpath in pkg_exports ? subpath : patterns[0]
   if (key === undefined) return null
   const target = pkg_exports[key as keyof typeof pkg_exports]
-  if (target === null || !(`default` in target)) return null
+  if (target === null || typeof target === `string` || !(`default` in target)) return null
   const [prefix, suffix] = key.split(`*`)
   const match = suffix === undefined ? `` : subpath.slice(prefix.length, -suffix.length)
   return resolve(

@@ -5,7 +5,7 @@ import type { ComponentProps } from 'svelte'
 import { tick } from 'svelte'
 import { fromStore, writable } from 'svelte/store'
 import { beforeEach, expect, test, vi } from 'vite-plus/test'
-import { click, doc_query, render, press_key } from './index'
+import { animate_text, click, doc_query, render, press_key } from './index.ts'
 import TestSnippetHarness from './TestSnippetHarness.svelte'
 
 const mock_write_text = vi.fn()
@@ -327,6 +327,16 @@ test.each([
     expect(pre.querySelectorAll(`[data-sms-copy]`)).toHaveLength(count)
   },
 )
+
+// each mutation used to cancel the pending scan, so none ran until the animation stopped
+test(`global mode mounts buttons while the page mutates every frame`, async () => {
+  const counter = document.createElement(`output`)
+  document.body.append(counter)
+  await mount_global({ global: true })
+  const { pre } = create_pre_with_code(`test code`)
+  await animate_text(counter)
+  expect(pre.querySelectorAll(`[data-sms-copy]`)).toHaveLength(1)
+})
 
 // initial scan only sees nodes present at mount; later pre>code must ride the observer
 // mounting into a pre is itself a childList mutation; as=a must not stack a second anchor

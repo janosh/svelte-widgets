@@ -1,7 +1,7 @@
 <script lang="ts">
   import { SubpageGrid } from 'svelte-widgets'
-  import { demo_nav_routes } from '../routes/(demos)'
-  import { demo_card } from './paths'
+  import { demo_nav_routes } from '../routes/(demos)/index.ts'
+  import { demo_card } from './paths.ts'
 
   let { name }: { name: string } = $props()
   const category = $derived.by(() => {

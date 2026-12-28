@@ -69,7 +69,7 @@ const TEX_ESCAPES: Record<string, string> = {
   '|': `\\textbar{}`,
 }
 const escape_tex = (text: string) =>
-  text.replaceAll(/[\\^~&%$#_{}<>|]/g, (char) => TEX_ESCAPES[char])
+  text.replaceAll(/[\\^~&%$#_{}<>|]/g, (char) => TEX_ESCAPES[char] ?? char)
 
 // CSV (RFC 4180 via csv_line), TSV (cells flattened by tsv_cell), GitHub-flavoured Markdown
 // or a LaTeX booktabs tabular, numeric columns right-aligned in the last two

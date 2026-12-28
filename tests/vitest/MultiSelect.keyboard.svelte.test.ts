@@ -2,7 +2,7 @@ import { tick } from 'svelte'
 import { describe, expect, test, vi } from 'vite-plus/test'
 import type { Option } from '#lib'
 import type { MultiSelectProps } from '#lib/types.ts'
-import { click, doc_query, key_reads, press_key } from './index'
+import { click, doc_query, key_reads, press_key } from './index.ts'
 import {
   active_text,
   focus_input,
@@ -13,7 +13,7 @@ import {
   selected_chips,
   selected_text,
   type_search_text,
-} from './MultiSelect.test-utils'
+} from './MultiSelect.test-utils.ts'
 
 type MultipleProps = Extract<MultiSelectProps, { mode?: `multiple` }>
 // mounts a $state copy of the props, so tests can read what is bound and set props later

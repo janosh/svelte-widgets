@@ -36,14 +36,16 @@ export function wiggle_frames(
   for (let frame = 1; frame < MAX_FRAMES; frame++) {
     const target = frame * FRAME_MS <= duration_ms ? peak : REST
     let settled = target === REST
-    const next = current.map((value, idx) => {
+    const advance = (idx: 0 | 1 | 2 | 3): number => {
+      const value = current[idx]
       const delta = target[idx] - value
       const velocity = value - last[idx]
       const step = velocity + stiffness * delta - damping * velocity
       if (Math.abs(step) < PRECISION && Math.abs(delta) < PRECISION) return target[idx]
       settled = false
       return value + step
-    }) as Pose
+    }
+    const next: Pose = [advance(0), advance(1), advance(2), advance(3)]
     ;[last, current] = [current, next]
     frames.push(next)
     if (settled) return frames
@@ -86,10 +88,9 @@ export function create_wiggle(options: WiggleOptions = {}): {
         return
       // continue from the running wiggle's [previous, current] frame, or rest once it ended
       const idx = Math.round((performance.now() - started_at) / FRAME_MS)
+      const [last, current] = [frames[Math.max(idx - 1, 0)], frames[idx]]
       const from: [Pose, Pose] =
-        idx < frames.length - 1
-          ? [frames[Math.max(idx - 1, 0)], frames[idx]]
-          : [REST, REST]
+        last && current && idx < frames.length - 1 ? [last, current] : [REST, REST]
       frames = wiggle_frames(options, from)
       started_at = performance.now()
       const keyframes = frames.map((pose) => ({ transform: to_transform(pose) }))

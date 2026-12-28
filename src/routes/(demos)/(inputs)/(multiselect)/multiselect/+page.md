@@ -894,7 +894,7 @@ For small adjustments, pass these CSS variables to the component as props or set
 ```
 
 - `div.multiselect`
-  - `border: var(--sms-border, 1px solid light-dark(lightgray, #555))`: E.g. `1px solid red` to mark the field invalid.
+  - `border: var(--sms-border, 1px solid var(--border-color, light-dark(lightgray, #555)))`: E.g. `1px solid red` to mark the field invalid.
   - `border-radius: var(--sms-radius, 3pt)`
   - `padding: var(--sms-padding, 0 3pt)`
   - `background: var(--sms-bg, light-dark(white, #222226))`
@@ -929,7 +929,7 @@ For small adjustments, pass these CSS variables to the component as props or set
   - `overscroll-behavior: var(--sms-options-overscroll, none)`: Whether scrolling chains to the page at the dropdown's top/bottom. See [MDN](https://developer.mozilla.org/docs/Web/CSS/overscroll-behavior).
   - `z-index: var(--sms-options-z-index, 3)`
   - `box-shadow: var(--sms-options-shadow, 0 0 14pt -3pt light-dark(rgba(0, 0, 0, 0.2), transparent), 0 0 14pt -4pt light-dark(transparent, rgba(0, 0, 0, 0.8)))`
-  - `border: var(--sms-options-border, 1px solid light-dark(lightgray, #555))`
+  - `border: var(--sms-options-border, 1px solid var(--border-color, light-dark(lightgray, #555)))`
   - `border-width: var(--sms-options-border-width, 1px)`
   - `border-radius: var(--sms-options-radius, 1ex)`
   - `padding: var(--sms-options-padding, 0)`
@@ -946,7 +946,7 @@ For small adjustments, pass these CSS variables to the component as props or set
   - `background: var(--sms-li-disabled-bg, light-dark(#f5f5f6, #2a2a2a))`
   - `color: var(--sms-li-disabled-text, light-dark(#b8b8b8, #666))`
 - `div.multiselect > ul.options > li.select-all`
-  - `border-bottom: var(--sms-select-all-border-bottom, 1px solid light-dark(lightgray, #555))`
+  - `border-bottom: var(--sms-select-all-border-bottom, 1px solid var(--border-color, light-dark(lightgray, #555)))`
   - `font-weight: var(--sms-select-all-font-weight, 500)`
   - `color: var(--sms-select-all-color, inherit)`
   - `background: var(--sms-select-all-bg, transparent)`

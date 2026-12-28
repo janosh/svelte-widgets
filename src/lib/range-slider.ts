@@ -81,7 +81,7 @@ export const range_key_action = (
 const grid_value = (index: number, min: number, step: number): number => {
   const raw = min + index * step
   const decimal_places = (number: number): number => {
-    const [coefficient, exponent = `0`] = String(number).split(`e`)
+    const [coefficient = ``, exponent = `0`] = String(number).split(`e`)
     return Math.max(0, (coefficient.split(`.`)[1]?.length ?? 0) - Number(exponent))
   }
   const precision = Math.max(decimal_places(min), decimal_places(step))

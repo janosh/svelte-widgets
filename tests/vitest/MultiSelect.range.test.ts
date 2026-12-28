@@ -1,7 +1,7 @@
 import { tick } from 'svelte'
 import { expect, test, vi } from 'vite-plus/test'
 import type { MultiSelectProps } from '#lib/types.ts'
-import { click, doc_query, press_key } from './index'
+import { click, doc_query, press_key } from './index.ts'
 import {
   fresh_mousemove,
   get_input,
@@ -11,7 +11,7 @@ import {
   option_rows,
   selected_chips,
   type_search_text,
-} from './MultiSelect.test-utils'
+} from './MultiSelect.test-utils.ts'
 
 const alpha_options = [`Alpha`, `Beta`, `Gamma`, `Delta`]
 const dup_options = [

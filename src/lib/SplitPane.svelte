@@ -100,8 +100,8 @@
   const pane_size = $derived(collapsed ? `0px` : format_size(safe_size))
   // aria values are in the mode's own unit: percent of the container, or px. Both follow the
   // effective clamps, so pixel floors tightening the ratio range show in the announced bounds
-  const aria_bounds = $derived(
-    px_mode ? size_bounds : size_bounds.map((bound) => bound * 100),
+  const aria_bounds = $derived<[number, number]>(
+    px_mode ? size_bounds : [size_bounds[0] * 100, size_bounds[1] * 100],
   )
   const aria_value = $derived(Math.round(px_mode ? safe_size : safe_size * 100))
 

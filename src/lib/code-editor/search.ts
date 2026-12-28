@@ -1,4 +1,4 @@
-import { lower_bound } from '../utils.ts'
+import { first_index } from '../utils.ts'
 import type { EditorModel, TextEdit } from './types.ts'
 
 export type EditorSearchOptions = { case_sensitive?: boolean; whole_word?: boolean }
@@ -62,9 +62,9 @@ export function* iterate_editor_matches(
   }
   const characters = Array.from(query)
   const patterns = new Map<string, RegExp>()
-  const equal = (left: string, right: string): boolean => {
+  const equal = (left: string | undefined, right: string): boolean => {
     if (left === right) return true
-    if (case_sensitive) return false
+    if (case_sensitive || left === undefined) return false
     let pattern = patterns.get(left)
     if (!pattern) {
       // Let the engine perform Unicode simple folding, including sigma and long s.
@@ -76,13 +76,20 @@ export function* iterate_editor_matches(
   // KMP retains the matching suffix after a mismatch instead of rescanning a long
   // repeated prefix at every position. Both preprocessing and scanning are linear.
   const prefixes = new Uint32Array(characters.length)
+  // Length of the longest query prefix ending at `character`, given the one ending before it
+  const advance = (length: number, character: string): number => {
+    while (!equal(characters[length], character)) {
+      if (length === 0) return 0
+      length = prefixes[length - 1] ?? 0
+    }
+    return length + 1
+  }
   let matched = 0
-  for (let idx = 1; idx < characters.length; idx++) {
-    while (matched > 0 && !equal(characters[matched], characters[idx]))
-      matched = prefixes[matched - 1]
-    if (equal(characters[matched], characters[idx])) matched += 1
+  for (const [idx, character] of characters.entries()) {
+    if (idx > 0) matched = advance(matched, character)
     prefixes[idx] = matched
   }
+  const matched_after_full = matched
   // Whether a word character precedes each of the last `characters.length` characters
   const after_word = new Uint8Array(characters.length)
   const word_char = new RegExp(`^${WORD_CHAR}`, `u`)
@@ -107,9 +114,7 @@ export function* iterate_editor_matches(
       previous_word = whole_word && word_char.test(character)
       cursor += character.length
       character_idx += 1
-      while (matched > 0 && !equal(characters[matched], character))
-        matched = prefixes[matched - 1]
-      if (equal(characters[matched], character)) matched += 1
+      matched = advance(matched, character)
       if (matched !== characters.length) continue
       const from = cursor - query.length // case folding keeps every character's length
       if (from >= limit) return
@@ -119,7 +124,7 @@ export function* iterate_editor_matches(
         (after_word[character_idx % characters.length] ||
           word_char.test(text.slice(local_end, local_end + 2)))
       ) {
-        matched = prefixes[matched - 1]
+        matched = matched_after_full
       } else {
         yield { from, to: cursor }
         matched = 0
@@ -134,12 +139,6 @@ export const find_editor_matches = (
   query: string,
   options?: EditorSearchOptions,
 ): EditorMatch[] => Array.from(iterate_editor_matches(model, query, options))
-
-// First index whose match satisfies `after`, for sorted non-overlapping matches.
-const first_index = (
-  matches: readonly EditorMatch[],
-  after: (match: EditorMatch) => boolean,
-): number => lower_bound(matches.length, (idx) => after(matches[idx]))
 
 // Matches of the model after `edits` (sequential, as in EditorTransaction), given the
 // matches of the text before them. Rescans only the edits' reach and reuses the shifted
@@ -173,12 +172,11 @@ export const update_editor_matches = (
   // Search in the old coordinates. Only shift the matches we actually keep.
   let tail_idx = first_index(matches, ({ from }) => from >= resync - delta)
   const append_tail = () => {
+    if (!delta) return result.concat(matches.slice(tail_idx))
     let idx = result.length
     result.length += matches.length - tail_idx
-    for (; tail_idx < matches.length; tail_idx++) {
-      const match = matches[tail_idx]
-      result[idx++] = delta ? { from: match.from + delta, to: match.to + delta } : match
-    }
+    for (const { from, to } of matches.slice(tail_idx))
+      result[idx++] = { from: from + delta, to: to + delta }
     return result
   }
   // Both scans resume identically past `resync` once their cursors coincide there.
@@ -189,9 +187,9 @@ export const update_editor_matches = (
   for (const match of iterate_editor_matches(model, query, options, {
     from: new_cursor,
   })) {
-    while (tail_idx < matches.length && matches[tail_idx].from < match.from - delta)
-      tail_idx++
-    if (matches[tail_idx]?.from === match.from - delta) return append_tail()
+    const old_from = match.from - delta
+    while ((matches[tail_idx]?.from ?? Infinity) < old_from) tail_idx++
+    if (matches[tail_idx]?.from === old_from) return append_tail()
     result.push(match)
   }
   return result

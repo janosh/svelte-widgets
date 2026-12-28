@@ -36,7 +36,7 @@ function scan(text: string, start: number, stops: string): number {
   let depth = 0
   let quote: string | undefined
   for (let idx = start; idx < text.length; idx++) {
-    const char = text[idx]
+    const char = text.charAt(idx)
     // CSS strings may hold `;` `,` `)`, unless `"` itself ends the value (inline style attrs)
     if (quote) {
       if (char === `\\`) idx++

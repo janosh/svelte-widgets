@@ -9,7 +9,7 @@ import {
   render,
   resize_observers,
   stub_resize_observer,
-} from './index'
+} from './index.ts'
 
 // observers report each new target a microtask after observe(), as browsers do
 beforeEach(() => {

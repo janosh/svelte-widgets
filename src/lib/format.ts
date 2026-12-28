@@ -204,7 +204,9 @@ const compile_spec = (spec: string): ((value: number) => string) => {
   else if (type === ``) {
     precision ??= 12
     ;[trim, type] = [true, `g`]
-  } else if (!(type in FORMAT_TYPES)) {
+  }
+  const format_type = FORMAT_TYPES[type]
+  if (!format_type) {
     throw new Error(
       `format_num: unknown type "${type}" in format spec "${spec}", expected one of ${Object.keys(FORMAT_TYPES).join(` `)} n or none`,
     )
@@ -220,7 +222,6 @@ const compile_spec = (spec: string): ((value: number) => string) => {
         : ``
   // the `$` currency symbol replaces the percent sign, as in d3's en-US locale
   const suffix = symbol !== `$` && /[%p]/.test(type) ? `%` : ``
-  const format_type = FORMAT_TYPES[type]
   // types whose output can carry a fraction, exponent or SI prefix past the integer digits
   const maybe_suffix = comma && /[defgprs%]/.test(type)
   // significant digits in [1, 21], fixed digits in [0, 20]

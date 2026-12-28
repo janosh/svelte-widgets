@@ -11,7 +11,7 @@ import {
   mount_test,
   press_key,
   stub_css_highlights,
-} from './index'
+} from './index.ts'
 
 type Props = ComponentProps<typeof FindBar>
 

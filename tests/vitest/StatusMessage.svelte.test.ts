@@ -2,7 +2,7 @@ import { StatusMessage } from '#lib'
 import { Close } from '#lib/icons.ts'
 import { flushSync, type ComponentProps } from 'svelte'
 import { expect, test } from 'vite-plus/test'
-import { doc_query, render } from './index'
+import { doc_query, render } from './index.ts'
 
 test.each([
   { type: `success`, role: `status`, aria_live: `polite` },

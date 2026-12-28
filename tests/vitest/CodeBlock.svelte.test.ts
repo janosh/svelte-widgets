@@ -4,7 +4,7 @@ import type { CodeHighlight, CodeHighlighter } from '#lib/code-block.ts'
 import { Typst } from '#lib/icons.ts'
 import { tick, type ComponentProps } from 'svelte'
 import { afterEach, expect, test, vi } from 'vite-plus/test'
-import { click, doc_query, next_task, raw_snippet, render } from './index'
+import { click, doc_query, next_task, raw_snippet, render } from './index.ts'
 
 afterEach(() => void vi.unstubAllGlobals())
 
