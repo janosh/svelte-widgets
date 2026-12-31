@@ -1,4 +1,4 @@
-import { createContext } from 'svelte'
+import { createContext, type Snippet } from 'svelte'
 import type { JsonTreeLabels } from '../labels.ts'
 import type { GhostEntry } from './utils.ts'
 
@@ -58,6 +58,9 @@ export interface JsonTreeProps {
   editable?: boolean
   // Callback when a value is edited inline (path, new_value, old_value)
   on_change?: (path: string, new_value: unknown, old_value: unknown) => void
+  // Extra content behind a node's key, e.g. a badge (not on removed diff rows). Clicks bubble to
+  // the row and select it unless stopped
+  node_extra?: Snippet<[path: string]>
   // i18n overrides, shallow-merged over JSON_TREE_LABELS (see labels.ts)
   labels?: Partial<JsonTreeLabels>
 }
@@ -77,6 +80,7 @@ export interface JsonTreeContext {
     ui: NonNullable<JsonTreeProps['ui']>
   }
   msg: JsonTreeLabels // JSON_TREE_LABELS merged with the tree's `labels` prop
+  node_extra: JsonTreeProps['node_extra']
   current_match_path: string | null
   focused_path: string | null
   selected_paths: Set<string>

@@ -76,6 +76,7 @@ Double-click a leaf to edit; Enter commits and Escape cancels. Edits parse boole
 | `bind:show_data_types`, `bind:show_array_indices` | Toggle type annotations and numeric array labels. Defaults are `false` and `true`.                                                            |
 | `sort_keys`, `max_string_length={200}`            | Alphabetical object keys and long-string truncation.                                                                                          |
 | `on_select(path, value)`, `on_copy(path, text)`   | Observe node focus/selection and successful copies.                                                                                           |
+| `{#snippet node_extra(path)}`                     | Extra content behind a node's key, e.g. a badge. Clicks also select the node unless stopped.                                                  |
 | `editable`, `on_change`, `compare_value`          | Caller-owned editing and comparison, as above.                                                                                                |
 | `labels`                                          | Overrides every built-in string, merged over `JSON_TREE_LABELS`. An `aria-label(ledby)` prop still names the tree.                            |
 

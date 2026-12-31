@@ -1,9 +1,12 @@
 import type { MultiSelectProps } from '#lib'
 import type { create_key_selector as KeySelector } from '#lib/internal/key-selector.svelte.ts'
+import { doc_query } from '#lib/testing.svelte.ts'
 import { createRawSnippet, flushSync, mount, tick, unmount, type Component } from 'svelte'
 import { assert, onTestFinished, vi } from 'vite-plus/test'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
+
+export { doc_query } from '#lib/testing.svelte.ts'
 
 export const create_element = (
   tag = `div`,
@@ -13,14 +16,6 @@ export const create_element = (
   Object.assign(element.style, styles)
   document.body.append(element)
   return element
-}
-
-// Generic return type keeps call sites concise for DOM-specific assertions.
-// eslint-disable-next-line @typescript-eslint/no-unnecessary-type-parameters
-export function doc_query<T extends Element = HTMLElement>(selector: string): T {
-  const node = document.querySelector<T>(selector)
-  assert(node !== null, `No element found for selector: ${selector}`)
-  return node
 }
 
 // Clicks an element (or the first match of a selector), then flushes the resulting update

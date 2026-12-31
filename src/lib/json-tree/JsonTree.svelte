@@ -74,6 +74,7 @@
     compare_value,
     editable = false,
     on_change,
+    node_extra,
     labels,
     // both name the tree element rather than the root, which also holds the header
     'aria-label': tree_label,
@@ -403,6 +404,9 @@
     },
     get msg() {
       return msg
+    },
+    get node_extra() {
+      return node_extra
     },
     get current_match_path() {
       return current_match_path

@@ -240,6 +240,10 @@
       "svelte": "./dist/src/table/index.js",
       "default": "./dist/src/table/index.js"
     },
+    "./testing": {
+      "types": "./dist/types/testing.svelte.d.ts",
+      "default": "./dist/src/testing.svelte.js"
+    },
     "./a11y": {
       "types": "./dist/types/a11y.d.ts",
       "default": "./dist/src/a11y.js"
@@ -307,17 +311,17 @@
   "dependencies": {
     "dompurify": "^3.5.2",
     "entities": "^9.0.0",
-    "js-yaml": "^5.6.1",
-    "marked": "^18.4.4"
+    "js-yaml": "^5.6.2",
+    "marked": "^18.4.5"
   },
   "devDependencies": {
     "@iconify-json/academicons": "^1.2.4",
     "@iconify-json/carbon": "^1.2.30",
     "@iconify-json/gis": "^1.2.6",
-    "@iconify-json/lucide": "^1.2.169",
+    "@iconify-json/lucide": "^1.2.170",
     "@iconify-json/mdi": "^1.2.3",
     "@iconify-json/octicon": "^1.2.42",
-    "@iconify-json/simple-icons": "^1.2.107",
+    "@iconify-json/simple-icons": "^1.2.108",
     "@playwright/test": "^1.66.1",
     "@sveltejs/adapter-static": "^4.0.2",
     "@sveltejs/kit": "^3.7.0",
@@ -330,10 +334,10 @@
     "happy-dom": "21.0.4",
     "mermaid": "^13.0.0",
     "pagefind": "^1.6.0",
-    "svelte": "^5.63.0",
+    "svelte": "^5.64.0",
     "svelte-check": "^4.8.2",
     "temml": "^0.14.1",
-    "tsrs": "7.1.0",
+    "tsrs": "7.1.1",
     "vite": "npm:@voidzero-dev/vite-plus-core@8.4.5000",
     "vite-plus": "1.12.0",
     "vscode-oniguruma": "^2.0.1"

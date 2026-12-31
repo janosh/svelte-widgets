@@ -14,7 +14,7 @@ import {
   tree_query,
   tree_target,
 } from './index.ts'
-import { type ComponentProps, flushSync, tick } from 'svelte'
+import { type ComponentProps, createRawSnippet, flushSync, tick } from 'svelte'
 import { SvelteSet } from 'svelte/reactivity'
 import { describe, expect, it, onTestFinished, test, vi } from 'vite-plus/test'
 
@@ -82,6 +82,29 @@ async function type_search(query: string, expected?: string): Promise<void> {
   await tick()
   if (expected !== undefined) expect(match_count()).toBe(expected)
 }
+
+test(`node_extra renders behind the key of every node, folded ones and the root included`, () => {
+  const node_extra = createRawSnippet<[string]>((path) => ({
+    render: () => `<b class="extra">${path()}</b>`,
+  }))
+  mount_tree({
+    value: { list: [1], flag: true },
+    root_label: `root`,
+    default_fold_level: 1,
+    node_extra,
+  })
+  const rows = [...document.querySelectorAll<HTMLElement>(`.extra`)]
+  expect(rows.map((extra) => extra.textContent)).toStrictEqual([
+    `root`,
+    `root.list`,
+    `root.flag`,
+  ])
+  for (const extra of rows) {
+    const row = node_at(extra.textContent)?.querySelector(`.node-content`)
+    expect(extra.parentElement).toBe(row)
+    expect(extra.previousElementSibling?.textContent).toBe(`:`)
+  }
+})
 
 describe(`rendering`, () => {
   it(`renders header, content and ARIA roles; spreads attributes`, () => {
@@ -1183,9 +1206,13 @@ describe(`inline editing`, () => {
       await tick()
       fire(doc_query(`.edit-input`), new FocusEvent(`blur`))
       expect(on_change).not.toHaveBeenCalled()
+      fire(node_at(`n`), mouse(`click`))
       fire(node_at(`n`)?.querySelector(`.json-value`), mouse(`dblclick`))
       await tick()
       const input = doc_query<HTMLInputElement>(`.edit-input`)
+      // the caret and copied text are the input's, also while its row is the focused one
+      for (const [key, init] of [[`ArrowLeft`], [`c`, { ctrlKey: true }]] as const)
+        expect(press_key(input, key, init).defaultPrevented).toBe(false)
       await fire_input(input, `42`, `input`)
       for (const key of [`Enter`, `Escape`]) {
         press(input, key, { isComposing: true })

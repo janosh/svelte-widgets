@@ -4,6 +4,7 @@
   // oxlint-disable-next-line import/no-self-import, import/no-cycle -- recursive Svelte component
   import JsonNode from './JsonNode.svelte'
   import JsonValue from './JsonValue.svelte'
+  import { is_typing_event } from '../shortcuts.ts'
   import { get_json_tree_context } from './types.ts'
   import {
     child_keys,
@@ -126,7 +127,7 @@
   }
 
   function handle_keydown(event: KeyboardEvent) {
-    if (!is_focused) return
+    if (!is_focused || is_typing_event(event)) return
     if (event.key === `Enter` || event.key === ` `) {
       // Enter/Space on the value, its link or a button inside the row is theirs (arrows still
       // bubble up to navigate)
@@ -222,6 +223,7 @@
       </button>
       <span class="colon">:</span>
     {/if}
+    {@render ctx.node_extra?.(path)}
 
     {#if expandable}
       {#if !is_collapsed && value_type === `array` && ArrayBuffer.isView(value)}

@@ -673,7 +673,9 @@ describe(`tooltip manager`, () => {
   })
 
   it(`copies language, direction, theme variables and honors reduced motion`, () => {
-    vi.mocked(matchMedia).mockReturnValueOnce({ matches: true } as MediaQueryList)
+    vi.spyOn(globalThis, `matchMedia`).mockReturnValueOnce({
+      matches: true,
+    } as MediaQueryList)
     const wrapper = create_element()
     wrapper.lang = `ar`
     wrapper.dir = `rtl`

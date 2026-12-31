@@ -112,7 +112,7 @@ describe(`create_wiggle`, () => {
   })
 
   test(`does nothing while the user prefers reduced motion`, () => {
-    vi.mocked(matchMedia).mockImplementationOnce(
+    vi.spyOn(globalThis, `matchMedia`).mockImplementationOnce(
       (query) => ({ matches: query.includes(`reduce`) }) as MediaQueryList,
     )
     const shake = create_wiggle({ angle: 20 })
