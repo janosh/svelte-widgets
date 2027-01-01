@@ -12,6 +12,7 @@ import {
   mount_test,
   next_task,
   press_key,
+  raw_snippet,
   render,
   stub_css_highlights,
   stub_props,
@@ -1582,13 +1583,15 @@ describe(`keep_selected_in_dropdown feature`, () => {
 
       await focus_input()
 
-      // [selected class, checkbox state] per row; plain mode renders no checkbox
+      // [selected class, checkbox state, also once a form resets] per row; plain mode
+      // renders no checkbox
       const box = (checked: boolean) => (mode === `checkboxes` ? checked : undefined)
       expect(
-        option_rows().map((li) => [
-          li.classList.contains(`selected`),
-          li.querySelector<HTMLInputElement>(`.option-checkbox`)?.checked,
-        ]),
+        option_rows().map((li) => {
+          const checkbox = li.querySelector<HTMLInputElement>(`.option-checkbox`)
+          expect(checkbox?.defaultChecked).toBe(checkbox?.checked)
+          return [li.classList.contains(`selected`), checkbox?.checked]
+        }),
       ).toEqual([
         [true, box(true)],
         [false, box(false)],
@@ -2334,6 +2337,36 @@ describe(`select_all_option feature`, () => {
       expect(on_select_all).toHaveBeenCalledTimes(1)
     },
   )
+})
+
+test(`presses in the dropdown leave the focus alone except on fields in custom rows`, () => {
+  mount_multiselect({
+    options: [`a`],
+    open: true,
+    option: raw_snippet(`<span>row <input class="note" /></span>`),
+  })
+  const moves_focus = (selector: string) =>
+    doc_query(selector).dispatchEvent(
+      new MouseEvent(`mousedown`, { bubbles: true, cancelable: true }),
+    )
+  expect(moves_focus(`ul.options span`)).toBe(false)
+  expect(moves_focus(`ul.options .note`)).toBe(true)
+})
+
+test(`dragging the chip list's scrollbar does not open the dropdown`, async () => {
+  const props = mount_bound({ options: [`a`], value: [`a`], open: false })
+  const list = doc_query(`ul.selected`)
+  vi.spyOn(list, `clientWidth`, `get`).mockReturnValue(100)
+  for (const [pressed_x, open] of [
+    [103, false],
+    [50, true],
+  ]) {
+    const press = new MouseEvent(`mousedown`, { bubbles: true })
+    Object.defineProperty(press, `offsetX`, { value: pressed_x })
+    list.dispatchEvent(press)
+    await mouseup(list) // the pointer may leave the scrollbar before its release
+    expect(props.open).toBe(open)
+  }
 })
 
 // https://github.com/janosh/svelte-widgets/issues/369

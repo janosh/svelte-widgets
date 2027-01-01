@@ -550,9 +550,9 @@ test(`HTML figures redraw backgrounds and text in CSS stacking order, skipping e
     `.tile`,
   )
   mock_boxes(() => new DOMRect(0, 0, 40, 20))
-  vi.spyOn(Range.prototype, `getBoundingClientRect`).mockReturnValue(
+  vi.spyOn(Range.prototype, `getClientRects`).mockReturnValue([
     new DOMRect(0, 0, 10, 10),
-  )
+  ] as unknown as DOMRectList)
   const exported = await export_svg(tile)
   expect(exported.getAttribute(`viewBox`)).toBe(`0 0 40 20`)
   const group = exported.querySelector(`g`)
@@ -731,9 +731,9 @@ describe(`export_figure of a figure holding canvases`, () => {
       if (element.matches(`.sr-only`)) return new DOMRect(10, 10, 1, 1)
       return element === layer ? new DOMRect(30, 15, 20, 10) : new DOMRect(10, 10, 40, 20)
     })
-    vi.spyOn(Range.prototype, `getBoundingClientRect`).mockReturnValue(
+    vi.spyOn(Range.prototype, `getClientRects`).mockReturnValue([
       new DOMRect(12, 12, 10, 10),
-    )
+    ] as unknown as DOMRectList)
     return { viewer, frame, layer }
   }
 

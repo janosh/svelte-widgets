@@ -1,7 +1,7 @@
 // Real-browser coverage for figure export: computed stylesheet values and laid-out overlays
 import { expect, test, type Page } from '@playwright/test'
 import type * as FigureExport from '../../src/lib/figure-export/index.ts'
-import { bundle_module } from './helpers.ts'
+import { bundle_module, goto } from './helpers.ts'
 
 type Module = { figure_export: typeof FigureExport }
 
@@ -252,8 +252,9 @@ test(`HTML figures keep wrapped text on its lines, its outline and borders`, asy
   await load_figure_export(
     page,
     `<body style="margin: 0"><div class="figure" style="width: 120px; font: 16px/20px monospace">
-      <p style="margin: 0; width: 60px; border: 2px solid rgb(255, 0, 0); border-radius: 6px; box-sizing: border-box; -webkit-text-stroke: 3px transparent">one two three</p>
+      <p style="margin: 0; width: 60px; border: 2px solid rgb(255, 0, 0); border-radius: 6px; box-sizing: border-box; -webkit-text-stroke: 3px transparent">one two-three</p>
       <p style="margin: 0; height: 20px; border-bottom: 4px solid rgb(0, 0, 255); -webkit-text-stroke: 0.25em rgb(0, 255, 0); paint-order: stroke">flat</p>
+      <p style="margin: 0; width: 50px">soft&shy;ware</p>
     </div></body>`,
   )
   const exported = await export_svg(page, `.figure`)
@@ -281,16 +282,219 @@ test(`HTML figures keep wrapped text on its lines, its outline and borders`, asy
   })
   const { text_y, ...marks } = drawn
   expect(marks).toEqual({
-    // 60px holds one 5-6 character word per 20px line, inside the 2px border
-    text: [`one @ 2`, `two @ 2`, `three @ 2`, `flat @ 0`],
+    // 60px holds one 5-6 character word (or half of one broken at its hyphen) per 20px line,
+    // inside the 2px border
+    text: [`one @ 2`, `two- @ 2`, `three @ 2`, `flat @ 0`, `soft\u{AD} @ 0`, `ware @ 0`],
     outlined: [`flat rgb(0, 255, 0) 4 stroke`],
     box: [`1 1 58 62 5 rgb(255, 0, 0) 2`],
     line: [`0 86 120 86 rgb(0, 0, 255) 4`],
   })
   // each line's text sits mid-line (10px into its 20px line). A font whose glyph box is an
   // odd number of pixels tall (Linux's monospace on CI) centers half a pixel off.
-  for (const [idx, middle] of [12, 32, 52, 74].entries())
+  for (const [idx, middle] of [12, 32, 52, 74, 98, 118].entries())
     expect(Math.abs(text_y[idx] - middle), `line ${idx + 1}`).toBeLessThanOrEqual(0.5)
+})
+
+// Turned or indented text, polygon clips and round corners have to cover the pixels they cover
+// on the page, so the page and its export are compared as images.
+test(`HTML figures look like the page`, async ({ page }) => {
+  const cells = [
+    `<p style="writing-mode: vertical-rl; letter-spacing: 3px">down</p>`,
+    `<p style="writing-mode: vertical-rl; transform: rotate(180deg)">up</p>`,
+    `<p style="writing-mode: vertical-lr; height: 50px">two lines</p>`,
+    `<p style="writing-mode: sideways-lr">side</p>`,
+    `<p style="rotate: -90deg">left</p>`,
+    `<p style="transform: translateX(5px) rotate(30deg)">tilt</p>`,
+    `<div style="transform: rotate(90deg)"><div style="position: relative"><p style="rotate: 90deg">twice</p></div></div>`,
+    `<p><span style="transform: rotate(90deg)">inline</span></p>`,
+    `<div style="height: 60px; background: rgb(255, 0, 0); clip-path: polygon(0 0, 100% 0, 0 100%)"></div>`,
+    `<div style="height: 60px; background: rgb(0, 0, 255); clip-path: polygon(evenodd, 50% 0, 80% 100%, 0 20px, calc(100% - 20px) 35%, 20% 100%)">cut</div>
+      <span>after</span>`,
+    `<p>a<b>b</b> c</p>`,
+    `<div style="width: 40px; height: 40px; border-radius: min(50%, 8px) / 50%; overflow: hidden; background: rgb(0, 0, 0)"><div style="height: 40px; background: rgb(0, 0, 0)"></div></div>
+      <div style="width: 78px; height: 46px; border-radius: calc(infinity * 1px); background: rgb(0, 0, 0)"></div>`,
+  ]
+  await load_figure_export(
+    page,
+    `<style>body { margin: 0; background: white }
+      .figure { display: grid; grid-template-columns: repeat(6, 80px); font: 16px/20px monospace }
+      .cell { height: 90px } p { margin: 10px; width: fit-content }</style>
+    <div class="figure">${cells.map((cell) => `<div class="cell">${cell}</div>`).join(``)}</div>`,
+  )
+  const clip = { x: 0, y: 0, width: 480, height: 180 }
+  const on_page = (await page.screenshot({ clip })).toString(`base64`)
+  const exported = await export_svg(page, `.figure`)
+  await exported.evaluate((svg_root) => document.body.replaceChildren(svg_root))
+  const redrawn = (await page.screenshot({ clip })).toString(`base64`)
+  // share of each cell's inked pixels (either image) that differ between the two by half a
+  // channel or more once both are blurred past antialiasing
+  const mismatch = await page.evaluate(
+    async ([one, other]) => {
+      const pixels = await Promise.all(
+        [one, other].map(async (image) => {
+          const blob = await (await fetch(`data:image/png;base64,${image}`)).blob()
+          const ctx = new OffscreenCanvas(480, 180).getContext(`2d`)
+          if (!ctx) throw new Error(`no 2d context`)
+          ctx.filter = `blur(2px)`
+          ctx.drawImage(await createImageBitmap(blob), 0, 0)
+          return ctx.getImageData(0, 0, 480, 180).data
+        }),
+      )
+      const counts = Array.from({ length: 12 }, () => ({ ink: 0, off: 0 }))
+      for (let idx = 0; idx < 480 * 180; idx++) {
+        const cell = counts[Math.floor(idx / 480 / 90) * 6 + Math.floor((idx % 480) / 80)]
+        const [page_green, file_green] = pixels.map((data) => data[4 * idx + 1])
+        if (Math.min(page_green, file_green) < 200) cell.ink++
+        if (Math.abs(page_green - file_green) > 40) cell.off++
+      }
+      return counts.map(({ ink, off }) => (ink ? off / ink : Infinity))
+    },
+    [on_page, redrawn],
+  )
+  for (const [idx, share] of mismatch.entries())
+    expect.soft(share, cells[idx]).toBeLessThan(0.03)
+})
+
+// A figure on a scaled or zoomed page (a slide, a preview) exports as if it weren't
+for (const style of [`transform: scale(0.5)`, `transform: scale(2)`, `zoom: 2`]) {
+  test(`figures export at their own size under ${style}`, async ({ page }) => {
+    await load_figure_export(
+      page,
+      `<body style="margin: 0"><div class="stage" style="width: 200px; transform-origin: 0 0">
+        <div class="figure" style="position: relative; width: 200px; height: 100px; font: 16px/20px monospace">
+          <svg viewBox="0 0 200 100" width="200" height="100" style="display: block"></svg>
+          <div data-export-overlay style="position: absolute; left: 20px; top: 10px; width: 80px; border: 2px solid red; border-radius: 6px">
+            two words here
+          </div>
+        </div>
+      </div></body>`,
+    )
+    const describe = async (selector: string) =>
+      (await export_svg(page, selector)).evaluate((svg_root) =>
+        [svg_root, ...svg_root.querySelectorAll(`rect, text`)].map((element) => {
+          const own = (name: string) =>
+            (element.getAttribute(name) ?? ``).replaceAll(/[\d.]+/g, (num) =>
+              String(Math.round(Number(num))),
+            )
+          const names = [`viewBox`, `x`, `y`, `width`, `height`, `rx`, `font-size`]
+          return [element.localName, ...names.map(own)].join(` `)
+        }),
+      )
+    for (const selector of [`.figure`, `svg`]) {
+      const stage = page.locator(`.stage`)
+      await stage.evaluate((element) => (element.style.cssText = `transform-origin: 0 0`))
+      const plain = await describe(selector)
+      expect(plain.filter((mark) => mark.startsWith(`text`))).toHaveLength(3)
+      await stage.evaluate(
+        (element, css) => (element.style.cssText = `transform-origin: 0 0; ${css}`),
+        style,
+      )
+      expect(await describe(selector), selector).toEqual(plain)
+    }
+  })
+}
+
+// A tilt widens an element's box on screen without scaling what's in it, and its offset sizes
+// are whole px
+test(`overlays keep their text size when tilted or thin, and draw nothing when scaled to 0`, async ({
+  page,
+}) => {
+  const styles = {
+    'rotate: 10deg': 16,
+    'transform: rotate(-45deg)': 16,
+    'width: 1.5px': 16,
+    'transform: scale(0.5) rotate(30deg)': 8,
+    'scale: 2 0.5': 16, // by area
+  }
+  const overlay = (style: string, html: string) =>
+    `<div data-export-overlay style="position: absolute; font: 16px monospace; ${style}">${html}</div>`
+  await load_figure_export(
+    page,
+    `<div class="figure" style="position: relative">
+      <svg viewBox="0 0 200 100" width="200" height="100"></svg>
+      ${Object.keys(styles)
+        .map((style) => overlay(style, `text`))
+        .join(``)}
+      ${overlay(`transform: scale(0)`, `<svg width="10" height="10"><path d="M0 0H9"/></svg>`)}
+    </div>`,
+  )
+  const exported = await export_svg(page, `.figure > svg`)
+  const { sizes, markup } = await exported.evaluate((svg_root) => ({
+    sizes: [...svg_root.querySelectorAll(`text`)].map((text) => {
+      const { a, b, c, d } = new DOMMatrix(
+        text.closest(`g[transform]`)?.getAttribute(`transform`) ?? ``,
+      )
+      return Number(text.getAttribute(`font-size`)) * Math.sqrt(a * d - b * c)
+    }),
+    markup: svg_root.outerHTML,
+  }))
+  const expected = Object.values(styles)
+  expect(sizes).toHaveLength(expected.length)
+  for (const [idx, size] of sizes.entries()) expect(size).toBeCloseTo(expected[idx], 3)
+  expect(markup).not.toMatch(/NaN|Infinity/)
+})
+
+// A non-scaling stroke keeps its width in px of the file, so a raster has to scale it along
+test(`non-scaling strokes keep their width and dashes at every DPI`, async ({ page }) => {
+  await load_figure_export(
+    page,
+    `<svg viewBox="0 0 100 100" width="100" height="100">
+      <g stroke="black" stroke-width="4" vector-effect="non-scaling-stroke">
+        <path d="M0 20H100" vector-effect="non-scaling-stroke"/>
+        <path d="M0 60H100" vector-effect="non-scaling-stroke" stroke-dasharray="20 40" stroke-dashoffset="10"/>
+        <path d="M0 90H100"/>
+      </g>
+    </svg>`,
+  )
+  const inked = await page.evaluate(async () => {
+    const { export_figure } = (globalThis as unknown as Module).figure_export
+    const svg = document.querySelector(`svg`)
+    if (!svg) throw new Error(`missing svg`)
+    const export_px = async (dpi: number) => {
+      const bitmap = await createImageBitmap(
+        await export_figure(svg, { format: `png`, dpi, background: `white` }),
+      )
+      const ctx = new OffscreenCanvas(bitmap.width, bitmap.height).getContext(`2d`)
+      if (!ctx) throw new Error(`no 2d context`)
+      ctx.drawImage(bitmap, 0, 0)
+      const ink = (...area: [number, number, number, number]) => {
+        const { data } = ctx.getImageData(...area)
+        let sum = 0
+        for (let idx = 0; idx < data.length; idx += 4) sum += 1 - data[idx] / 255
+        return sum
+      }
+      const half = Math.round(bitmap.height * 0.4)
+      // the first line's width, then the length of the dashes (30) and of the line that only
+      // inherits its width, in px at 72 DPI
+      const scale = dpi / 72
+      return [
+        ink(Math.round(bitmap.width / 2), 0, 1, half) / scale,
+        ink(0, half, bitmap.width, bitmap.height - half) / (4 * scale ** 2),
+      ]
+    }
+    return [await export_px(72), await export_px(300)]
+  })
+  for (const [stroke_width, length] of inked) {
+    expect(stroke_width).toBeCloseTo(4, 0)
+    expect(Math.abs(length - 130)).toBeLessThan(2) // rasters are whole px wide
+  }
+})
+
+// a description makes a column's name a button, which exports leave out elsewhere
+test(`table exports name their described columns`, async ({ page }) => {
+  await goto(page, `/table`)
+  await page.addScriptTag({
+    content: await bundle_module(`figure-export/index.ts`, `figure_export`),
+  })
+  const described = page.locator(`table:has(th [data-export-only])`).first()
+  await described.evaluate((table) => (table.id = `described`))
+  const exported = await export_svg(page, `#described`)
+  const drawn = await exported.evaluate((svg_root) =>
+    [...svg_root.querySelectorAll(`text`)].map((text) => text.textContent),
+  )
+  const names = await described.locator(`th [data-export-only]`).allInnerTexts()
+  expect(names.length).toBeGreaterThan(0)
+  expect(drawn).toEqual(expect.arrayContaining(names))
 })
 
 // A box that cuts off its overflow (a scrolled table, a rounded card) shows only what fits its
@@ -389,17 +593,24 @@ test(`HTML figures paint positioned elements in stacking order`, async ({ page }
 // Opacity, a transform and the like make a box a stacking context without any z-index: its
 // z-index 100 child then stays under the z-index 1 sibling after the box, which the child of
 // a plain box paints over. All paint over the in-flow paragraph after them, except a negative
-// z-index box, which paints under it. (A real engine: happy-dom computes no default position
-// or z-index, so it sees every element as positioned.)
+// z-index box, which paints under it. An unpositioned child takes its z-index only from a flex
+// or grid box. (A real engine: happy-dom computes no default position or z-index, so it sees
+// every element as positioned.)
 const [RED, GREEN, BLUE] = [`rgb(255, 0, 0)`, `rgb(0, 255, 0)`, `rgb(0, 0, 255)`]
-for (const [box_style, fills] of [
+for (const [box_style, fills, position = `absolute`] of [
   [`opacity: 0.5`, [GREEN, RED, BLUE]],
   [`transform: scale(1)`, [GREEN, RED, BLUE]],
+  [`translate: 1px`, [GREEN, RED, BLUE]],
+  [`rotate: 1deg`, [GREEN, RED, BLUE]],
+  [`scale: 1.01`, [GREEN, RED, BLUE]],
   [`filter: blur(0)`, [GREEN, RED, BLUE]],
   [`isolation: isolate`, [GREEN, RED, BLUE]],
   [`position: relative; opacity: 0.5`, [GREEN, RED, BLUE]],
   [`position: absolute; z-index: -1`, [RED, GREEN, BLUE]],
   [`color: black`, [GREEN, BLUE, RED]],
+  [`display: flex`, [GREEN, BLUE, RED], `static`],
+  [`display: inline-grid`, [GREEN, BLUE, RED], `static`],
+  [`display: block`, [RED, GREEN, BLUE], `static`],
 ] as const) {
   test(`HTML figures stack a z-index child of a box with ${box_style} against the box's siblings`, async ({
     page,
@@ -408,7 +619,7 @@ for (const [box_style, fills] of [
     await load_figure_export(
       page,
       `<body style="margin: 0"><div class="figure" style="position: relative; width: 40px; height: 40px">
-        <div style="${box_style}"><b style="position: absolute; z-index: 100; ${square}; background: ${RED}"></b></div>
+        <div style="${box_style}"><b style="display: block; position: ${position}; z-index: 100; ${square}; background: ${RED}"></b></div>
         <i style="position: absolute; z-index: 1; ${square}; background: ${BLUE}"></i>
         <p style="margin: 0; height: 20px; background: ${GREEN}"></p>
       </div></body>`,

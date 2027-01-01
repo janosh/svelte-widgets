@@ -300,6 +300,101 @@ for (const [height, placeholder, placement] of [
   })
 }
 
+test(`--sms-selected-max-rows scrolls further chips and keeps the highlighted one in view`, async ({
+  page,
+}) => {
+  await goto_persistent(page)
+  const selected = page.locator(`#languages ul.selected`)
+  const n_chips = await selected.locator(`li`).count()
+  // one chip per row
+  await page.addStyleTag({ content: `#languages ul.selected > li { width: 90% }` })
+  const { height } = await box_of(selected)
+  expect(height).toBeCloseTo(24 * n_chips, 0)
+  await expect(selected).toHaveCSS(`overflow`, `visible`)
+
+  await page.addStyleTag({ content: `:root { --sms-selected-max-rows: 2 }` })
+  await expect(selected).toHaveCSS(`overflow`, `auto`)
+  expect((await box_of(selected)).height).toBe(48)
+  const input = page.locator(`#languages input[autocomplete]`)
+  await input.focus()
+  for (let idx = n_chips - 1; idx >= 0; idx--) {
+    await input.press(`ArrowLeft`)
+    const chip = selected.locator(`li`).nth(idx)
+    await expect(chip).toHaveClass(/highlighted/)
+    await expect(chip).toBeInViewport({ ratio: 1 })
+  }
+  // removing a chip leaves the list where it is, adding one scrolls on to the input
+  const middle = selected.locator(`li`).nth(1)
+  await middle.scrollIntoViewIfNeeded()
+  const scroll_top = () => selected.evaluate((list) => Math.round(list.scrollTop))
+  const scrolled = await scroll_top()
+  await middle.getByRole(`button`).click()
+  await expect(selected.locator(`li`)).toHaveCount(n_chips - 1)
+  expect(await scroll_top()).toBe(scrolled)
+  await input.click()
+  const options = page.locator(`#languages ul.options`)
+  await options.locator(`li`).first().click()
+  await expect(selected.locator(`li`)).toHaveCount(n_chips)
+  await expect(input).toBeInViewport({ ratio: 1 })
+})
+
+test(`--sms-selected-max-rows keeps an input in view that stays focused once closed`, async ({
+  page,
+}) => {
+  await goto(page, `/ui`)
+  await page.addStyleTag({
+    content: `:root { --sms-selected-max-rows: 1 } #retain-focus ul.selected > li { width: 100% }`,
+  })
+  const input = page.locator(`#retain-focus input[autocomplete]`)
+  await input.click()
+  await page.keyboard.press(`ArrowDown`)
+  await page.keyboard.press(`Enter`)
+  await expect(page.locator(`#retain-focus ul.selected > li`)).toHaveCount(1)
+  await expect(input).toBeFocused()
+  await expect(input).toBeInViewport({ ratio: 1 })
+})
+
+test(`picking options does not scroll the page to an input out of view`, async ({
+  page,
+}) => {
+  await goto_persistent(page)
+  const input = page.locator(`#languages input[autocomplete]`)
+  const options = page.locator(`#languages ul.options > li`)
+  const chips = page.locator(`#languages ul.selected > li`)
+  await input.click()
+  await expect(options.nth(3)).toBeVisible()
+  await page.keyboard.press(`ArrowDown`) // reveals the first option
+  const { y, height } = await box_of(input)
+  // room to scroll on to
+  await page.addStyleTag({ content: `body { padding-bottom: 100vh }` })
+  await page.evaluate((top) => window.scrollBy({ top, behavior: `instant` }), y + height)
+  await expect(input).not.toBeInViewport()
+  const scrolled = await page.evaluate(() => scrollY)
+  const n_chips = await chips.count()
+
+  await page.keyboard.press(`Enter`)
+  await expect(chips).toHaveCount(n_chips + 1)
+  const row = await box_of(options.nth(1))
+  await page.mouse.click(row.x + 20, row.y + row.height / 2)
+  await expect(chips).toHaveCount(n_chips + 2)
+  await expect(input).toBeFocused()
+  expect(await page.evaluate(() => scrollY)).toBe(scrolled)
+})
+
+test(`pressing anything in the dropdown keeps the keyboard in the input`, async ({
+  page,
+}) => {
+  await goto(page, `/grouping`)
+  const select = page.locator(`div.multiselect`).first()
+  const input = select.locator(`input[autocomplete]`)
+  await input.click()
+  const list = select.locator(`ul.options`)
+  await list.locator(`li.group-header`).first().click()
+  await expect(input).toBeFocused()
+  await page.keyboard.press(`Escape`)
+  await expect(list).toBeHidden()
+})
+
 test(`input width minimizes when options are selected`, async ({ page }) => {
   await goto(page, `/ui`)
   const input = page.locator(`#foods input[autocomplete]`)

@@ -106,6 +106,7 @@
       min="1"
       max={display_idx(max_index)}
       value={display_idx(index)}
+      defaultValue={String(display_idx(index))}
       disabled={count <= 1}
       oninput={(event) => playback.go_to(event.currentTarget.valueAsNumber - 1)}
       onchange={({ currentTarget }) =>
@@ -124,6 +125,7 @@
         min="0"
         max={max_index}
         value={index}
+        defaultValue={String(index)}
         disabled={count <= 1}
         onpointerdown={begin_slider_scrub}
         onpointerup={finish_slider_scrub}
@@ -171,6 +173,7 @@
       max={playback.fps_limits[1]}
       step={playback.fps_step}
       value={playback.fps}
+      defaultValue={String(playback.fps)}
       style={playback.shortcut_flash.style(`fps`)}
       oninput={(event) => {
         const value = event.currentTarget.valueAsNumber

@@ -284,6 +284,8 @@
 
   const max_wiggle = create_wiggle({ angle: 20 }) // shakes on attempts to exceed max_select
   let highlighted_idx: number | null = $state(null) // chip index for arrow-key navigation
+  let on_scrollbar = false // whether the last press was on the chip list's scrollbar
+  const show_chip = (chip: Element) => chip.scrollIntoView({ block: `nearest` })
   // range_select anchor. Plain (non-$state) since only event handlers read it. Matched by
   // key + label (is_same_option) rather than reference, so it survives option refreshes
   // that replace objects; idx is a relocation hint.
@@ -842,7 +844,7 @@
       return
     suppress_next_focus_open = true
     try {
-      input.focus()
+      input.focus({ preventScroll: true })
     } finally {
       suppress_next_focus_open = false
     }
@@ -910,6 +912,11 @@
     if (reached_max || should_close) {
       close_dropdown(`select`, close_dropdown_on_select === `retain-focus`)
     } else input?.focus()
+    // the new chip may have pushed the input below the rows --sms-selected-max-rows shows
+    void tick().then(() => {
+      const list = input?.parentElement
+      if (list) list.scrollTop = list.scrollHeight
+    })
   }
 
   const user_message = $derived.by(
@@ -1477,7 +1484,12 @@
       'input-display': input_display,
     },
   ]}
-  onmouseup={open_dropdown}
+  onmousedown={({ target, offsetX }) => {
+    on_scrollbar = target instanceof HTMLUListElement && offsetX > target.clientWidth
+  }}
+  onmouseup={(event) => {
+    if (!on_scrollbar) open_dropdown(event)
+  }}
   {@attach click_outside({
     disabled: !open,
     // a portalled dropdown is no longer a descendant of this div
@@ -1491,11 +1503,12 @@
   tabindex="-1"
   {style}>
   <!-- hidden control for validation and form submission; its value mirrors the selected
-  options in chip mode and the visible text in input mode -->
+  options in chip mode and the visible text in input mode, also once the form is reset -->
   <input
     {name}
     required={Boolean(required)}
     value={form_value}
+    defaultValue={form_value ?? ``}
     tabindex="-1"
     aria-hidden="true"
     class="form-control"
@@ -1522,6 +1535,7 @@
             li_selected_props.class,
             { highlighted: highlighted_idx === idx, active: drag_idx === idx },
           ]}
+          {@attach highlighted_idx === idx && show_chip}
           animate:flip={
             prefersReducedMotion.current ? { duration: 0 } : selected_flip_params
           }
@@ -1694,8 +1708,9 @@
       bind:clientHeight={view.client_height}
       onscroll={view.on_scroll}
       onmousedown={(event) => {
-        // pressing a row must not blur the input
-        if (close_dropdown_on_select === `retain-focus`) event.preventDefault()
+        // pressing a row must not blur the input, which handles typing, arrows and Escape
+        const fields = `input:not(.option-checkbox), select, textarea, [contenteditable]`
+        if (!(event.target as Element).closest(fields)) event.preventDefault()
       }}>
       {#if select_all_option && effective_options.length > 0 && multi_select}
         {const row_disabled = $derived(
@@ -1764,6 +1779,7 @@
               type="checkbox"
               class="option-checkbox"
               checked={is_selected}
+              defaultChecked={is_selected}
               aria-label={msg.toggle_option(label_of(option_item))}
               tabindex="-1"
               onclick={(event) => event.preventDefault()} />
@@ -1961,6 +1977,31 @@
   }
   :where(div.multiselect.input-display > ul.selected) {
     flex-wrap: nowrap;
+  }
+  /* queried since a scroll container clips what chips show outside the list */
+  @container style(--sms-selected-max-rows) {
+    :where(div.multiselect:not(.single) > ul.selected) {
+      max-height: calc(var(--sms-selected-max-rows) * var(--sms-remove-btn-size, 24px));
+      @media (pointer: coarse) {
+        /* rows are 1px taller there, see below */
+        max-height: calc(
+          var(--sms-selected-max-rows) * (var(--sms-remove-btn-size, 24px) + 1px)
+        );
+      }
+      overflow: auto;
+      > li {
+        scroll-margin: 1.25pt; /* the gap between rows, which holds a highlighted chip's outline */
+      }
+      /* styled so macOS keeps showing it, as the only sign of more chips */
+      &::-webkit-scrollbar {
+        width: 6px;
+        height: 6px;
+      }
+      &::-webkit-scrollbar-thumb {
+        background: color-mix(in srgb, currentcolor 35%, transparent);
+        border-radius: 3px;
+      }
+    }
   }
   :where(div.multiselect > ul.selected > li) {
     align-items: center;

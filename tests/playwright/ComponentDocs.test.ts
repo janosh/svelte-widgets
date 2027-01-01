@@ -9,6 +9,35 @@ const expect_titled = async (page: Page, name: string) => {
   await expect(heading.locator(`svg.heading-icon`)).toHaveAttribute(`aria-hidden`, `true`)
 }
 
+// A clicked reset button puts back every field's default only after all reset listeners ran (unlike
+// form.reset()), so controls whose values don't follow the form must keep defaults up to date
+for (const [url, selector] of [
+  [`/persistent`, `input.form-control`], // MultiSelect's submitted value
+  [`/color-input`, `input`],
+  [`/range-slider`, `input[type='number']`],
+  [`/sequence-controls`, `input`],
+  [`/settings`, `label:has([type='number'] + [type='range']) input`], // NumberRangeInput
+])
+  test(`fields of ${url} keep their values when a form around them resets`, async ({
+    page,
+  }) => {
+    await goto(page, url)
+    const fields = page.locator(`main ${selector}`)
+    const values = () =>
+      fields.evaluateAll((inputs: HTMLInputElement[]) => inputs.map(({ value }) => value))
+    await page.evaluate(() => {
+      const main = document.querySelector(`main`)
+      const form = document.createElement(`form`)
+      form.innerHTML = `<button type="reset" style="position: fixed; inset: 0 auto auto 0; z-index: 9999">Reset all</button>`
+      main?.before(form)
+      if (main) form.append(main)
+    })
+    const before = await values()
+    expect(before.join(``)).not.toBe(``)
+    await page.getByRole(`button`, { name: `Reset all` }).click()
+    expect(await values()).toEqual(before)
+  })
+
 test(`ColorInput fields size to their text and write through to the bound color`, async ({
   page,
 }) => {

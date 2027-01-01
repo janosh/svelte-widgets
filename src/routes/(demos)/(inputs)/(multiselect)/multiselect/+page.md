@@ -904,6 +904,7 @@ For small adjustments, pass these CSS variables to the component as props or set
   - `max-width: var(--sms-max-width)`
   - `margin: var(--sms-margin)`
   - `font-size: var(--sms-font-size, inherit)`
+  - `--sms-selected-max-rows` (default unset, no limit): Number of default-sized chip rows shown before the list scrolls, e.g. `3`. Set it on the component or around it (on `:root` to cap every MultiSelect of a page), not on the list itself. Browsers without `@container style()` show all chips. See `max_visible_chips` to collapse chips into a toggle instead.
 - `div.multiselect.open`
   - `z-index: var(--sms-open-z-index, 4)`: Raise it if the open dropdown ends up below other page elements.
 - `div.multiselect:focus-within`

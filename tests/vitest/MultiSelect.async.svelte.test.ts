@@ -250,6 +250,22 @@ describe(`load_options feature`, () => {
     expect(load_options).toHaveBeenCalledTimes(expected_calls)
   })
 
+  // picked options leave the list, which takes its scrollbar away with pages left to load
+  test(`loads on once picks leave too few options to scroll`, async () => {
+    const { fn: load_options, resolvers } = deferred_load()
+    const ul = await mount_autofill(load_options, 500)
+    resolvers[0]({ options: mock_data.slice(0, 5), has_more: true })
+    await flush_ticks()
+    doc_query(`ul.options > li`).click()
+    await flush_ticks()
+    expect(load_options).toHaveBeenCalledOnce() // still scrollable
+
+    vi.spyOn(ul, `scrollHeight`, `get`).mockReturnValue(100)
+    doc_query(`ul.options > li`).click()
+    await flush_ticks()
+    expect(load_options.mock.calls.map(([{ offset }]) => offset)).toEqual([0, 5])
+  })
+
   // the unmount abort lives in a teardown-returning $effect that reads like a missing call
   test(`unmounting aborts the in-flight fetch`, async () => {
     const { fn: load_options } = deferred_load()
@@ -304,6 +320,12 @@ describe(`load_options feature`, () => {
       { 0: first_page, 5: shorter_snapshot },
       [0, 5, 4],
     ],
+    [
+      `auto-fill gives up after 20 rounds of snapshots that never fill the list`,
+      0,
+      { 0: shorter_snapshot, 4: { options: [`a`], replace: true }, 1: shorter_snapshot },
+      [0, ...Array.from({ length: 20 }, (_, idx) => (idx % 2 ? 1 : 4))],
+    ],
   ])(`%s`, async (_desc, n_scrolls, pages, expected_offsets) => {
     const load_options = vi.fn(async ({ offset }: LoadOptionsParams) => ({
       options: [],
@@ -312,7 +334,7 @@ describe(`load_options feature`, () => {
     }))
     // a list that overflows leaves paging to the scrolls
     const ul = await mount_autofill(load_options, n_scrolls ? 500 : 100)
-    await flush_ticks(20)
+    await flush_ticks(200)
     for (let idx = 0; idx < n_scrolls; idx++) {
       mock_scroll_near_bottom(ul)
       await flush_ticks(5)

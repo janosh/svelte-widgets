@@ -132,6 +132,7 @@
       <input
         type="color"
         value={preview.slice(0, 7)}
+        defaultValue={color.slice(0, 7)}
         disabled={disabled || readonly}
         aria-label={msg.picker}
         oninput={(event) => pick(event.currentTarget)}
@@ -147,6 +148,7 @@
       spellcheck="false"
       autocomplete="off"
       value={draft}
+      defaultValue={color}
       aria-label={msg.hex}
       aria-invalid={!parsed || undefined}
       aria-describedby={!parsed ? error_id : undefined}
@@ -165,6 +167,7 @@
           step="1"
           required
           value={opacity_draft.value}
+          defaultValue={String(get_opacity())}
           aria-valuetext={opacity_draft.invalid ? undefined : `${get_opacity()}%`}
           aria-invalid={opacity_draft.invalid || undefined}
           aria-describedby={opacity_draft.invalid ? opacity_error_id : undefined}

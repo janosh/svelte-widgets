@@ -131,18 +131,31 @@ export function create_option_loader<T extends Option>(
     // can never fire — keep loading until scrollable or done. A batch that didn't move the
     // offset stops it, since the next request would be identical (and an empty first batch
     // keeps offset=0 meaning "reset").
+    if (advanced && is_live()) await fill()
+  }
+
+  async function fill() {
+    const request = live_request
     const can_fill =
-      advanced &&
-      !loader.error &&
-      loader.has_more &&
-      auto_fill_count < MAX_AUTO_FILL_ROUNDS
-    if (!can_fill || !is_live() || !get.open() || !element()) return
+      !loader.error && loader.has_more && auto_fill_count < MAX_AUTO_FILL_ROUNDS
+    if (!can_fill || !get.open() || !element()) return
     await tick()
-    const list = is_live() && get.open() ? element() : undefined
+    const list = live_request === request && get.open() ? element() : undefined
     if (!list || list.clientHeight <= 0 || list.scrollHeight > list.clientHeight) return
     auto_fill_count++
     void load(false)
   }
+
+  // picked options leave the list, which can take its scrollbar away with pages left to load
+  let last = { options: loader.options, n_matching: 0 }
+  $effect(() => {
+    const { options, n_matching } = last
+    last = { options: loader.options, n_matching: get.matching().length }
+    // a batch that shortens the list is no pick and counts towards MAX_AUTO_FILL_ROUNDS
+    if (!config || last.options !== options || last.n_matching >= n_matching) return
+    auto_fill_count = 0
+    void untrack(fill)
+  })
 
   // Single effect handles initial load + search changes.
   $effect(() => {

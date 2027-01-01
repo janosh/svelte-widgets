@@ -27,6 +27,7 @@ const INHERITED_STYLES = {
   'stroke-width': `1`,
   'stroke-opacity': `1`,
   'stroke-dasharray': `none`,
+  'stroke-dashoffset': `0`,
   'stroke-linecap': `butt`,
   'stroke-linejoin': `miter`,
   'font-family': ``,
@@ -84,6 +85,12 @@ export const svg_color = (color: string): string => {
     : `rgb(${red}, ${green}, ${blue})`
 }
 const COLOR_STYLES = new Set([`fill`, `stroke`, `stop-color`])
+// What a non-scaling stroke keeps in px of the file, however large the file is
+const NON_SCALING_PROPS = [
+  `stroke-width`,
+  `stroke-dasharray`,
+  `stroke-dashoffset`,
+] as const
 
 type ResolvedStyles = Record<string, string> &
   typeof INHERITED_STYLES &
@@ -215,6 +222,10 @@ export function prepare_clone(
   state: WalkState,
 ): void {
   const styles = inline_styles(live, clone, parent, in_defs)
+  // serialize_svg scales these for rasters, so each such element needs its own
+  if (styles[`vector-effect`] === `non-scaling-stroke`)
+    for (const prop of NON_SCALING_PROPS)
+      if (styles[prop] !== INHERITED_STYLES[prop]) clone.setAttribute(prop, styles[prop])
   // Static stand-ins for interactive markup, hidden on screen
   if (live.hasAttribute(`data-export-only`)) clone.removeAttribute(`display`)
   if (!in_defs && renders_nothing(live, styles)) return clone.remove()
@@ -457,7 +468,17 @@ export function serialize_svg(
   // Whole pixels rarely keep the viewBox's aspect ratio exactly. Fitting it would letterbox
   // the figure by a fraction of a pixel, resampling every canvas frame in it and leaving a
   // see-through seam beside the background, so the raster stretches that fraction instead.
-  if (scale !== null) svg.setAttribute(`preserveAspectRatio`, `none`)
+  if (scale !== null) {
+    svg.setAttribute(`preserveAspectRatio`, `none`)
+    // (on a group it does nothing but what it holds would inherit the scaled width)
+    const non_scaling = `:not(svg, g, a, use)[vector-effect='non-scaling-stroke']`
+    for (const element of svg.querySelectorAll(non_scaling))
+      for (const prop of NON_SCALING_PROPS) {
+        const value = element.getAttribute(prop) ?? INHERITED_STYLES[prop]
+        const scaled = value.replaceAll(/[\d.]+/g, (num) => `${Number(num) * scale}`)
+        element.setAttribute(prop, scaled)
+      }
+  }
   svg.setAttribute(`xmlns`, SVG_NS)
   return { markup: new XMLSerializer().serializeToString(svg), size }
 }

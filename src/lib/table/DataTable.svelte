@@ -1516,6 +1516,7 @@ itself since Safari does not focus a tapped button -->
   {#if description}
     <button
       type="button"
+      data-export-only
       style="all: unset; cursor: pointer"
       title={html_to_text(description)}
       onclick={(event) => event.currentTarget.focus()}

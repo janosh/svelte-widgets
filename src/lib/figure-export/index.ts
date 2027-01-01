@@ -5,7 +5,8 @@
 // - `data-export-exclude`: element (and subtree) left out of exports, as controls (inputs,
 //   buttons) and visually hidden text (`.sr-only`) always are in HTML
 // - `data-export-only`: static stand-in, hidden on screen, shown in exports: by display: none
-//   in an SVG, by opacity: 0 or visibility: hidden in HTML, which is redrawn from its layout
+//   in an SVG, by opacity: 0 or visibility: hidden in HTML, which is redrawn from its layout.
+//   A button marked so is kept as well, for one whose text the figure needs (a column's name)
 // - `data-export-backdrop`: HTML element whose own background and border are the page's
 //   backdrop for what it holds (a viewer's panel color), left out so the `background` option
 //   decides it. Exported itself, such a figure spans what it holds, not rows left out of it.

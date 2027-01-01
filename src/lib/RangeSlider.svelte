@@ -240,12 +240,7 @@
       queueMicrotask(() => {
         if (event.defaultPrevented || !node.isConnected) return
         // A native reset discards drafts; the caller owns resetting the bound interval.
-        const committed = discard_drafts()
-        const inputs = node.querySelectorAll<HTMLInputElement>(`input`)
-        for (const thumb of ends) {
-          const input = inputs[thumb] // none without show_inputs
-          if (input) input.value = committed[thumb]
-        }
+        discard_drafts()
       })
     }
     form?.addEventListener(`reset`, reset_drafts)
@@ -271,6 +266,7 @@
               step="any"
               aria-label={msg.endpoint(label, names[thumb])}
               value={drafts[thumb]}
+              defaultValue={String(values[thumb])}
               style:width={`${Math.max(3, drafts[thumb].length)}ch`}
               title={names[thumb]}
               oninput={({ currentTarget: { value: draft } }) =>

@@ -60,6 +60,76 @@ const px = (length: string): number => Number.parseFloat(length) || 0 // oxlint-
 const BORDER_SIDES = [`Top`, `Right`, `Bottom`, `Left`] as const
 
 type Box = { x: number; y: number; width: number; height: number }
+
+// A computed length with percents of `size` in px: a plain length, a calc() sum or a min()
+function length_px(length: string, size: number): number {
+  const args = /^min\((?<args>.*)\)$/.exec(length)?.groups?.args
+  if (args) return Math.min(...args.split(`, `).map((arg) => length_px(arg, size)))
+  const terms = length
+    .replaceAll(`- `, `-`)
+    .matchAll(/(?<value>-?[\d.]+(?:e[-+]\d+)?)(?<unit>px|%)/g)
+  let sum = 0
+  for (const { groups } of terms)
+    sum += Number(groups?.value) * (groups?.unit === `%` ? size / 100 : 1)
+  return sum
+}
+// A pair of lengths (a radius, a polygon's corner), the second the first's if left out, in px
+function pair_px(pair: string, { width, height }: Box): [x: number, y: number] {
+  const [x = ``, y = x] = pair.match(/\w+\(.*?\)|\S+/g) ?? []
+  return [length_px(x, width), length_px(y, height)]
+}
+// A box's corner radii (the top left one's) some px inside its edges, or null if square there.
+// Shrunk as CSS does where two corners would overlap.
+function corner_radii(
+  style: CSSStyleDeclaration,
+  rect: Box,
+  inset_x = 0,
+  inset_y = inset_x,
+) {
+  const [full_rx, full_ry] = pair_px(style.borderTopLeftRadius, rect)
+  const fit = Math.min(1, rect.width / (2 * full_rx), rect.height / (2 * full_ry))
+  const [rx, ry] = [full_rx * fit - inset_x, full_ry * fit - inset_y]
+  return rx > 0 && ry > 0 ? { rx, ry } : null
+}
+
+// Screen px per CSS px of layout, which screen boxes include but computed lengths don't: the
+// zoom and the scales (by area) an element is under, its own included. 1 for a collapsed one.
+function screen_scale(element: Element): number {
+  let scale = element.currentCSSZoom ?? 1
+  for (let node: Element | null = element; node; node = node.parentElement) {
+    const style = getComputedStyle(node)
+    const { a, b, c, d } = new DOMMatrix(style.transform)
+    const [scale_x = 1, scale_y = scale_x] = (style.scale.match(/[\d.]+/g) ?? []).map(
+      Number,
+    )
+    scale *= Math.sqrt(Math.abs((a * d - b * c) * scale_x * scale_y))
+  }
+  return scale || 1
+}
+
+// A computed `clip-path: polygon(...)` of a box as SVG polygon attributes, or null for any
+// other clip (or corners given by functions other than calc())
+function clip_polygon(clip_path: string, rect: Box) {
+  const { rule, corners } =
+    /^polygon\((?:(?<rule>evenodd), )?(?=[-\dc])(?<corners>(?:calc\([^()]+\)|[^()])+)\)$/.exec(
+      clip_path,
+    )?.groups ?? {}
+  if (!corners) return null
+  const points = corners.split(`, `).map((corner) => {
+    const [x, y] = pair_px(corner, rect)
+    return `${rect.x + x},${rect.y + y}`
+  })
+  return { points: points.join(` `), ...(rule && { 'clip-rule': rule }) }
+}
+
+// Degrees by which an element's own transform and rotate turn it. Mirrored ones (negative
+// determinant) have no angle, and inline ones don't transform.
+function turn_of({ display, transform, rotate }: CSSStyleDeclaration): number {
+  if (display === `inline`) return 0
+  const { a, b, c, d } = new DOMMatrix(transform)
+  return px(rotate) + (a * d > b * c ? (Math.atan2(b, a) * 180) / Math.PI : 0)
+}
+
 // What a box that cuts off its overflow shows (its padding box, within what its ancestors
 // show), and the call that clips its content once any of it is cut
 type Clip = { shown: Bounds; cut: () => void }
@@ -70,6 +140,9 @@ type Layered = { node: Element; layer: number; paint: () => void }
 const STACKING_PROPS = [
   [`opacity`, `1`],
   [`transform`, `none`],
+  [`translate`, `none`],
+  [`rotate`, `none`],
+  [`scale`, `none`],
   [`filter`, `none`],
   [`perspective`, `none`],
   [`clipPath`, `none`],
@@ -90,15 +163,16 @@ function overlay_to_svg(
   root: HTMLElement,
   origin: DOMRect,
   state: WalkState,
+  scale: number, // the figure's screen_scale: the redraw is in its CSS px
 ): SVGElement {
   // clipPath and linearGradient never render themselves, so they can live in the group. The
   // reset paints stop it inheriting the chart root's (e.g. a centered text-anchor)
   const group = svg_el(`g`, { 'text-anchor': `start`, stroke: `none` })
   const box = (rect: DOMRect): Box => ({
-    x: rect.left - origin.left,
-    y: rect.top - origin.top,
-    width: rect.width,
-    height: rect.height,
+    x: (rect.left - origin.left) / scale,
+    y: (rect.top - origin.top) / scale,
+    width: rect.width / scale,
+    height: rect.height / scale,
   })
   // where redraws go, and the clips around them from the outermost in
   let target = group
@@ -138,7 +212,6 @@ function overlay_to_svg(
   // An element's own box: its background, then its border over that
   const add_box = (rect: Box, style: CSSStyleDeclaration, opacity: number) => {
     if (!(rect.width > 0 && rect.height > 0)) return
-    const radius = px(style.borderTopLeftRadius)
     // the color, then a gradient over it
     const fills = [svg_color(style.backgroundColor)]
     const gradient = parse_linear_gradient(style.backgroundImage)
@@ -158,7 +231,7 @@ function overlay_to_svg(
         target.append(
           svg_el(`rect`, {
             ...rect,
-            ...(radius && { rx: radius }),
+            ...corner_radii(style, rect),
             fill,
             ...faded(opacity),
           }),
@@ -185,7 +258,7 @@ function overlay_to_svg(
       sides.length === 4 &&
       sides.every((side) => side.thick === thick && side.stroke === stroke)
     ) {
-      const corner = Math.max(0, radius - thick / 2)
+      const round = corner_radii(style, rect, thick / 2)
       const inset = {
         x: x + thick / 2,
         y: y + thick / 2,
@@ -193,7 +266,7 @@ function overlay_to_svg(
         height: Math.max(0, height - thick),
       }
       const paint = { fill: `none`, stroke, 'stroke-width': thick, ...faded(opacity) }
-      target.append(svg_el(`rect`, { ...inset, ...(corner && { rx: corner }), ...paint }))
+      target.append(svg_el(`rect`, { ...inset, ...round, ...paint }))
       return
     }
     for (const side of sides) {
@@ -203,40 +276,72 @@ function overlay_to_svg(
     }
   }
 
-  // One <text> per laid-out line. A text node its container wrapped spans several: its words
-  // are measured one by one, each starting a new line where its box sits below the last.
-  const add_text = (node: Text, style: CSSStyleDeclaration, opacity: number) => {
+  // One <text> per laid-out line. A text node its container wrapped spans several: it is
+  // measured by word, and a word broken across lines by character, each starting a new line
+  // where its box sits off the last one's.
+  const add_text = (
+    node: Text,
+    style: CSSStyleDeclaration,
+    opacity: number,
+    box_turn: number,
+  ) => {
+    const mode = style.writingMode
+    const mode_turn = mode === `sideways-lr` ? -90 : /-[lr]{2}$/.test(mode) ? 90 : 0
+    const turn = (box_turn + mode_turn) % 360
+    const radians = (turn * Math.PI) / 180
     const thick = px(style.getPropertyValue(`-webkit-text-stroke-width`))
     const stroke =
       thick > 0 ? svg_color(style.getPropertyValue(`-webkit-text-stroke-color`)) : `none`
     const range = document.createRange()
-    range.selectNodeContents(node)
-    const lines: { start: number; end: number; top: number }[] = []
-    if (range.getClientRects().length < 2)
-      lines.push({ start: 0, end: node.data.length, top: 0 })
-    else
-      for (const word of node.data.matchAll(/\S+/g)) {
-        range.setStart(node, word.index)
-        range.setEnd(node, word.index + word[0].length)
-        const { top, height } = range.getBoundingClientRect()
-        const line = lines.at(-1)
-        if (line && top - line.top < height / 2) line.end = word.index + word[0].length
-        else lines.push({ start: word.index, end: word.index + word[0].length, top })
-      }
-    for (const { start, end } of lines) {
-      const raw = node.data.slice(start, end).replaceAll(/\s+/g, ` `).trim()
-      if (!raw) continue
-      range.setStart(node, start)
-      range.setEnd(node, end)
-      const rect = box(range.getBoundingClientRect())
+    const lines: { start: number; end: number; offset: number; rect: DOMRect }[] = []
+    const measure = (text: string, text_start: number, [parts, ...finer]: RegExp[]) => {
+      if (parts)
+        for (const { 0: part, index } of text.matchAll(parts)) {
+          const start = text_start + index
+          const end = start + part.length
+          range.setStart(node, start)
+          range.setEnd(node, end)
+          const rects = range.getClientRects()
+          if (finer.length > 0 && rects.length > 1) {
+            measure(part, start, finer)
+            continue
+          }
+          // the last box: Chromium puts an automatic hyphen's before the next line's first
+          const rect = rects[rects.length - 1]
+          if (!rect) continue
+          const { x, y, width, height } = rect
+          // of the part's center, in the direction lines stack
+          const offset =
+            (y + height / 2) * Math.cos(radians) - (x + width / 2) * Math.sin(radians)
+          const line = lines.at(-1)
+          if (line && Math.abs(offset - line.offset) < scale) {
+            const [left, top] = [Math.min(line.rect.left, x), Math.min(line.rect.top, y)]
+            const right = Math.max(line.rect.right, rect.right)
+            const bottom = Math.max(line.rect.bottom, rect.bottom)
+            line.rect = new DOMRect(left, top, right - left, bottom - top)
+            line.end = end
+          } else lines.push({ start, end, offset, rect })
+        }
+    }
+    // the text without the spaces around it (one after a subscript has a width), words, characters
+    measure(node.data, 0, [/\S(?:.*\S)?/gs, /\S+/g, /./gsu])
+    for (const { start, end, rect: line_rect } of lines) {
+      const raw = node.data.slice(start, end).replaceAll(/\s+/g, ` `)
+      const rect = box(line_rect)
       if (!(rect.width > 0 || rect.height > 0) || !drawn(rect)) continue
+      const [center_x, center_y] = [rect.x + rect.width / 2, rect.y + rect.height / 2]
       const text_el = svg_el(`text`, {
-        x: rect.x,
-        y: rect.y + rect.height / 2,
+        x: turn ? center_x : rect.x,
+        y: center_y,
+        ...(turn && {
+          'text-anchor': `middle`,
+          transform: `rotate(${turn} ${center_x} ${center_y})`,
+        }),
         'dominant-baseline': `central`,
         fill: svg_color(style.color),
         'font-size': px(style.fontSize),
         'font-family': style.fontFamily,
+        ...(px(style.letterSpacing) && { 'letter-spacing': px(style.letterSpacing) }),
         ...(![`400`, `normal`].includes(style.fontWeight) && {
           'font-weight': style.fontWeight,
         }),
@@ -281,9 +386,16 @@ function overlay_to_svg(
     ;[target, clips] = scope
   }
 
-  const walk = (element: Element, parent_opacity: number, context: Layered[]) => {
-    // Interactive controls have no static rendering (and raster exports must stay untainted)
-    if (element.matches(`input, select, button, textarea, [data-export-exclude]`)) return
+  const walk = (
+    element: Element,
+    parent_opacity: number,
+    parent_turn: number,
+    context: Layered[],
+  ) => {
+    // Interactive controls have no static rendering (and raster exports must stay untainted),
+    // but a button may hold a label the figure needs
+    const skipped = `input, select, textarea, button:not([data-export-only])`
+    if (element.matches(`${skipped}, [data-export-exclude]`)) return
     const style = getComputedStyle(element)
     // a stand-in hidden on screen keeps its layout, unless it is not displayed at all
     const stand_in = element.hasAttribute(`data-export-only`)
@@ -313,8 +425,20 @@ function overlay_to_svg(
       state.canvases.push([element, image])
       return
     }
-    if (!element.hasAttribute(`data-export-backdrop`)) add_box(rect, style, opacity)
     const scope = [target, clips] as const
+    // rounded so turns that cancel out leave 0
+    const turn = Math.round((parent_turn + turn_of(style)) * 1e3) / 1e3
+    // (a box without a width, e.g. of display: contents, has nothing to clip)
+    const polygon = !turn && rect.width > 0 && clip_polygon(style.clipPath, rect)
+    if (polygon) {
+      const id = `export-overlay-clip-${++overlay_def_count}`
+      const clip = svg_el(`clipPath`, { id })
+      clip.append(svg_el(`polygon`, polygon))
+      const clipped = svg_el(`g`, { 'clip-path': `url(#${id})` })
+      target.append(clip, clipped)
+      target = clipped
+    }
+    if (!element.hasAttribute(`data-export-backdrop`)) add_box(rect, style, opacity)
     // A box that cuts off its overflow (a scrolling table or legend, a rounded card) does so
     // here too: its content goes in a group, clipped to its padding box once any is cut
     if (![``, `visible`].includes(style.overflow) && style.display !== `inline`) {
@@ -326,14 +450,14 @@ function overlay_to_svg(
         width: rect.width - left - right,
         height: rect.height - top - bottom,
       }
-      const corner = Math.max(0, px(style.borderTopLeftRadius) - left)
+      const round = corner_radii(style, rect, left, top)
       const content = svg_el(`g`, {})
       const outer = clips.at(-1)?.shown ?? [-Infinity, -Infinity, Infinity, Infinity]
       const cut = () => {
         if (content.hasAttribute(`clip-path`)) return
         const id = `export-overlay-clip-${++overlay_def_count}`
         const clip = svg_el(`clipPath`, { id })
-        clip.append(svg_el(`rect`, { ...inner, ...(corner && { rx: corner }) }))
+        clip.append(svg_el(`rect`, { ...inner, ...round }))
         content.before(clip)
         content.setAttribute(`clip-path`, `url(#${id})`)
       }
@@ -353,20 +477,23 @@ function overlay_to_svg(
         },
       ]
       // round corners cut whatever reaches them
-      if (corner) cut()
+      if (round) cut()
     }
     // Children paint in CSS stacking order, not DOM order: negative z-index first (lowest
     // first), then in-flow content. Positioned ones (z-index auto or 0, then positive) wait
     // for the stacking context they belong to, which may be far up: a sticky table header
     // paints over the rows of a later <tbody>. A numeric z-index starts a context of its own,
     // 0 and negative ones included; a 0 one paints with the auto ones. So does an element
-    // that opacity, a transform or the like makes a context, positioned or not.
+    // that opacity, a transform or the like makes a context, positioned or not. Flex and
+    // grid items take a z-index without being positioned.
     const layer_of = (node: Element): [layer: number, isolated: boolean] => {
       const computed = getComputedStyle(node)
       const isolated = makes_stacking_context(computed)
-      if (computed.position === `static`) return isolated ? [0.5, true] : [0, false]
-      const z_index = Number(computed.zIndex) // NaN for auto
-      return [z_index || 0.5, isolated || !Number.isNaN(z_index)]
+      const numbered = computed.zIndex !== `auto`
+      const item = numbered && /flex|grid/.test(style.display)
+      if (computed.position === `static` && !item)
+        return isolated ? [0.5, true] : [0, false]
+      return [Number(computed.zIndex) || 0.5, isolated || numbered]
     }
     const [into, within] = [target, clips]
     const below: Layered[] = []
@@ -380,7 +507,7 @@ function overlay_to_svg(
         const paint = () => {
           ;[target, clips] = [into, within]
           const own: Layered[] = []
-          walk(node, opacity, isolated ? own : context)
+          walk(node, opacity, turn, isolated ? own : context)
           flush(own)
         }
         ;(layer < 0 ? below : context).push({ node, layer, paint })
@@ -388,13 +515,13 @@ function overlay_to_svg(
     }
     flush(below)
     for (const node of in_flow) {
-      if (node instanceof Text) add_text(node, style, opacity)
-      else walk(node, opacity, context)
+      if (node instanceof Text) add_text(node, style, opacity, turn)
+      else walk(node, opacity, turn, context)
     }
     ;[target, clips] = scope
   }
   const root_context: Layered[] = []
-  walk(root, 1, root_context)
+  walk(root, 1, 0, root_context)
   flush(root_context)
   // a content group nothing was cut from only held its content
   for (const content of contents.toReversed())
@@ -415,13 +542,14 @@ export function export_overlays(svg: SVGElement, state: WalkState): SVGElement[]
   const ctm = svg instanceof SVGGraphicsElement ? svg.getScreenCTM() : null
   const to_user =
     ctm && DOMMatrix.fromMatrix(ctm).inverse().translate(origin.left, origin.top)
-  const entries = ([`a`, `b`, `c`, `d`, `e`, `f`] as const).map(
-    (entry) => to_user?.[entry],
-  )
   return overlays.map((overlay) => {
-    const group = overlay_to_svg(overlay, origin, state)
-    if (to_user && !to_user.isIdentity)
-      group.setAttribute(`transform`, `matrix(${entries})`)
+    const scale = screen_scale(overlay)
+    const group = overlay_to_svg(overlay, origin, state, scale)
+    const matrix = to_user?.scale(scale)
+    if (matrix && !matrix.isIdentity) {
+      const { a, b, c, d, e, f } = matrix
+      group.setAttribute(`transform`, `matrix(${[a, b, c, d, e, f]})`)
+    }
     return group
   })
 }
@@ -438,16 +566,18 @@ export async function html_figure(
   if (!(rect.width > 0 && rect.height > 0))
     throw new Error(`Cannot export an element that has not been laid out (zero size)`)
   const state = walk_state()
-  const group = overlay_to_svg(element, rect, state)
+  const scale = screen_scale(element)
+  const [width, height] = [rect.width / scale, rect.height / scale]
+  const group = overlay_to_svg(element, rect, state, scale)
   const [left, top, right, bottom] = state.extent
   if (left > right) throw new Error(`Nothing to export: the element draws nothing`)
   // A backdrop gives up its own box, so the figure spans what it holds (in whole px, within
   // the element): a viewer without the toolbar row left out above it
-  let box: SvgViewbox = [0, 0, rect.width, rect.height]
+  let box: SvgViewbox = [0, 0, width, height]
   if (element.hasAttribute(`data-export-backdrop`)) {
     const [x, y] = [Math.max(0, Math.floor(left)), Math.max(0, Math.floor(top))]
-    const x_end = Math.min(rect.width, Math.ceil(right))
-    const y_end = Math.min(rect.height, Math.ceil(bottom))
+    const x_end = Math.min(width, Math.ceil(right))
+    const y_end = Math.min(height, Math.ceil(bottom))
     box = [x, y, x_end - x, y_end - y]
   }
   const svg = svg_el(`svg`, {})

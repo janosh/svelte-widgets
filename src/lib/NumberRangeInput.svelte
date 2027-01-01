@@ -172,6 +172,7 @@
     {max}
     step={scale === `log` ? `any` : step}
     value={draft}
+    defaultValue={String(value ?? ``)}
     aria-label={number_props?.['aria-label'] ?? number_label}
     oninput={chain_handlers(preview, number_props?.oninput)}
     onchange={chain_handlers(finalize, number_props?.onchange)}
@@ -192,6 +193,7 @@
     max={domain.max}
     step={scale === `log` ? `any` : step}
     value={domain.to_position(slider_value)}
+    defaultValue={String(domain.to_position(slider_value))}
     aria-label={range_props?.['aria-label'] ?? range_label}
     aria-valuemin={scale === `log` ? min : range_props?.['aria-valuemin']}
     aria-valuemax={scale === `log` ? max : range_props?.['aria-valuemax']}
