@@ -145,6 +145,16 @@ const prepared_documents = new WeakMap<
 
 // annotated because Renderer.prototype is typed Renderer<any, any>
 const default_renderer: Renderer = Renderer.prototype
+// Browsers may break a line on either side of an inline formula, even before a period. This
+// matches a rendered formula with the character before and after it, where one may be an HTML
+// entity. It leaves out letters of scripts that wrap without spaces (\p{Lo}, e.g. Chinese)
+// and their marks, placeholders (\p{Co}), zero-width spaces and, after it, opening brackets.
+const inline_math = (() => {
+  const formula = String.raw`(?:<math>.*?</math>|\{@html "\\u003cmath>(?:[^"\\]|\\.)*"\})`
+  const beside = (excluded = ``) =>
+    String.raw`(?:&#?\w+;|[\xa0\u202f]|[^\s<>{}\p{Lo}\p{M}\p{Co}\u200B${excluded}])?`
+  return new RegExp(beside() + formula + beside(String.raw`\p{Ps}\p{Pi}`), `gsu`)
+})()
 
 // Math options can contain callbacks and cyclic token/lexer graphs. Retain callbacks
 // and prototypes while copying data so later configuration edits cannot alter a document.
@@ -859,10 +869,11 @@ async function prepare_document(
     const diagnostics = fence_diagnostics.flat()
     if (diagnostics.length) throw new DiagnosticError(diagnostics)
     // GitHub puts footnotes last, after everything including a bibliography
-    const rendered =
+    const rendered = (
       parser.parser(tokens) +
       (references?.bibliography() ?? ``) +
       footnotes.section((note_tokens) => parser.parser(note_tokens))
+    ).replaceAll(inline_math, `<span style="white-space: nowrap">$&</span>`)
     let mapped: MappedSource = { code: ``, spans: [] }
     let cursor = 0
     for (const match of rendered.matchAll(retained_pattern)) {

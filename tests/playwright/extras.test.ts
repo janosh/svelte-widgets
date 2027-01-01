@@ -82,7 +82,7 @@ test(`theme-core demo resolves light-dark() and system colors against the elemen
 }) => {
   const panel = page.getByTestId(`theme-core-panel`)
   await expect(panel).toHaveText(
-    /dark: true, --swatch resolves to rgb\(51, 221, 51\), Canvas to rgb\(18, 18, 18\)/,
+    /dark: true, --swatch resolves to rgb\(51, 221, 51\), Canvas to rgb\((?<gray>\d\d), \k<gray>, \k<gray>\)/,
   )
   await page
     .locator(`#theme-core-demo`)

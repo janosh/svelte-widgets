@@ -30,7 +30,7 @@ test(`a side Sheet spans its whole edge, and its backdrop closes it and restores
   const opener = page
     .locator(`#patterns-sheet`)
     .getByRole(`button`, { name: `Open settings` })
-  await opener.click()
+  await opener.press(`Enter`) // a click doesn't focus a button in Safari
 
   const sheet = page.getByRole(`dialog`, { name: `Settings` })
   await expect(sheet.getByRole(`button`, { name: `Close` })).toBeFocused()
@@ -46,11 +46,11 @@ test(`a side Sheet spans its whole edge, and its backdrop closes it and restores
 test(`nested Dialogs give Escape and focus to the innermost modal`, async ({ page }) => {
   const demo = page.locator(`#patterns-dialog`)
   const opener = demo.getByRole(`button`, { name: `Edit profile` })
-  await opener.click()
+  await opener.press(`Enter`)
 
   const outer = page.getByRole(`dialog`, { name: `Edit profile` })
   const nested_opener = outer.getByRole(`button`, { name: `Advanced` })
-  await nested_opener.click()
+  await nested_opener.press(`Enter`)
 
   const inner = page.getByRole(`dialog`, { name: `Advanced profile settings` })
   await expect(inner).toBeVisible()

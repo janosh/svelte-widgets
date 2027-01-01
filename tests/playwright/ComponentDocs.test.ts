@@ -160,9 +160,13 @@ test(`ExportDestination example saves to the browser's downloads by default`, as
 }) => {
   await goto(page, `/file-input`)
   const demo = page.locator(`#export-destination`)
-  // the radios sit in a group named by its legend
+  // the radios sit in a group named by its legend. Safari can't save elsewhere, so has none.
   const group = demo.getByRole(`group`, { name: `Save to` })
-  await expect(group.getByRole(`radio`, { name: `Downloads`, exact: true })).toBeChecked()
+  if (await page.evaluate(() => `showSaveFilePicker` in window))
+    await expect(
+      group.getByRole(`radio`, { name: `Downloads`, exact: true }),
+    ).toBeChecked()
+  else await expect(group).toHaveCount(0)
   const [download] = await Promise.all([
     page.waitForEvent(`download`),
     demo.getByRole(`button`, { name: `Save as .txt` }).click(),

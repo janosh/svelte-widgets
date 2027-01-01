@@ -92,7 +92,9 @@ Disabled rows can receive focus but cannot be selected or expanded, and ranges s
   ]
 </script>
 
-<label><input type="checkbox" bind:checked={fail} /> Simulate load failure</label>
+<label style="display: block; margin-bottom: 4pt">
+  <input type="checkbox" bind:checked={fail} /> Simulate load failure
+</label>
 <TreeView {nodes} label="Remote files">
   {#snippet children(node)}
     <code>{node.label}</code>

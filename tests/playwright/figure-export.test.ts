@@ -102,7 +102,11 @@ for (const [viewbox, size] of [
 // A figure of canvases under HTML rasterizes as one image: each canvas at its box (repainted
 // or re-rendered at the export resolution where it says how), HTML redrawn over them
 for (const format of [`png`, `webp`, `jpeg`] as const) {
-  test(`a figure of canvases under HTML exports as one ${format}`, async ({ page }) => {
+  test(`a figure of canvases under HTML exports as one ${format}`, async ({
+    page,
+    browserName,
+  }) => {
+    test.skip(browserName === `webkit` && format === `webp`, `Safari can't encode WebP`)
     await load_figure_export(
       page,
       `<body style="margin: 0"><div class="figure" style="position: relative; width: 40px; height: 20px">
@@ -335,15 +339,26 @@ test(`HTML figures look like the page`, async ({ page }) => {
           const blob = await (await fetch(`data:image/png;base64,${image}`)).blob()
           const ctx = new OffscreenCanvas(480, 180).getContext(`2d`)
           if (!ctx) throw new Error(`no 2d context`)
-          ctx.filter = `blur(2px)`
           ctx.drawImage(await createImageBitmap(blob), 0, 0)
-          return ctx.getImageData(0, 0, 480, 180).data
+          const { data } = ctx.getImageData(0, 0, 480, 180)
+          let green = Float32Array.from(
+            { length: 480 * 180 },
+            (_, idx) => data[4 * idx + 1],
+          )
+          // two 5px means along x, then along y (Safari's canvas has no blur filter)
+          for (const stride of [1, 1, 480, 480])
+            green = green.map((_, idx, prev) => {
+              let sum = 0
+              for (let off = -2; off <= 2; off++) sum += prev[idx + off * stride] ?? 255
+              return sum / 5
+            })
+          return green
         }),
       )
       const counts = Array.from({ length: 12 }, () => ({ ink: 0, off: 0 }))
       for (let idx = 0; idx < 480 * 180; idx++) {
         const cell = counts[Math.floor(idx / 480 / 90) * 6 + Math.floor((idx % 480) / 80)]
-        const [page_green, file_green] = pixels.map((data) => data[4 * idx + 1])
+        const [page_green, file_green] = pixels.map((green) => green[idx])
         if (Math.min(page_green, file_green) < 200) cell.ink++
         if (Math.abs(page_green - file_green) > 40) cell.off++
       }

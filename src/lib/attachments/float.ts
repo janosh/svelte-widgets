@@ -61,6 +61,12 @@ export interface FloatOptions extends PositionOptions {
   // survives that, paying page scroll on every update
   strategy?: `fixed` | `absolute`
   match_width?: boolean // use the anchor's exact border-box width, for dropdowns
+  // after every placement, e.g. to point an arrow at the anchor
+  on_position?: (
+    position: PositionResult,
+    anchor_rect: AnchorRect,
+    size: { width: number; height: number },
+  ) => void
 }
 
 // Parks an element next to an anchor and keeps it there while the page moves. Geometry
@@ -74,6 +80,7 @@ export const float =
       disabled = false,
       strategy = `fixed`,
       match_width = false,
+      on_position,
       ...position_options
     } = options
     if (disabled || !anchor || !(node instanceof HTMLElement)) return undefined
@@ -116,6 +123,7 @@ export const float =
         position_options,
       )
       apply_position(node, position, scroll_view)
+      on_position?.(position, anchor_rect, { width, height })
     }
 
     update()

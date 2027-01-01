@@ -173,19 +173,20 @@
 </dialog>
 
 <style>
+  /* the surface and backdrop are themed by Dialog's variables */
   .confirm-dialog {
     /* zero margins are what center a modal dialog in the top layer */
     margin: auto;
     inline-size: var(--confirm-dialog-width, min(30rem, calc(100vw - 2rem)));
     padding: var(--confirm-dialog-padding, 0.75rem);
     border: var(
-      --confirm-dialog-border,
+      --dialog-border,
       1px solid var(--border-color, light-dark(lightgray, #555))
     );
-    border-radius: var(--confirm-dialog-radius, 5pt);
-    background: var(--confirm-dialog-bg, light-dark(#fff, #2a2a2e));
-    color: var(--confirm-dialog-color, light-dark(#222, #eee));
-    box-shadow: var(--confirm-dialog-shadow, 0 3px 12px rgba(0, 0, 0, 0.3));
+    border-radius: var(--dialog-radius, 5pt);
+    background: var(--dialog-bg, light-dark(#fff, #2a2a2e));
+    color: var(--dialog-color, light-dark(#222, #eee));
+    box-shadow: var(--dialog-shadow, 0 3px 12px rgba(0, 0, 0, 0.3));
     /* paths and directory lists are long and must not be clipped */
     overflow-wrap: anywhere;
     &::backdrop {
@@ -193,10 +194,10 @@
       backdrop-filter: none;
     }
     &[data-backdrop-dim]::backdrop {
-      background: var(--confirm-dialog-backdrop, rgba(0, 0, 0, 0.42));
+      background: var(--dialog-backdrop, rgba(0, 0, 0, 0.42));
     }
     &[data-backdrop-blur]::backdrop {
-      backdrop-filter: var(--confirm-dialog-backdrop-filter, blur(4px));
+      backdrop-filter: var(--dialog-backdrop-filter, blur(4px));
     }
   }
   h2 {

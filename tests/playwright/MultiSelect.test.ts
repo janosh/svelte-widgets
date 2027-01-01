@@ -92,6 +92,13 @@ test(`arrow keys loop through all options, ignoring mouseover until the pointer 
   await expect(active_option).toHaveText(foods.at(-1) ?? ``)
   await options.nth(4).hover()
   await expect(active_option).toHaveText(foods[4])
+  // Safari fires mousemove for it too, shortly after the scroll
+  for (const expected_fruit of foods.slice(5, 20)) {
+    await input.press(`ArrowDown`)
+    await expect(active_option).toHaveText(expected_fruit)
+  }
+  await page.waitForTimeout(300)
+  await expect(active_option).toHaveText(foods[19])
 })
 
 test(`validates and retains its selected state in sessionStorage across reloads`, async ({
@@ -335,7 +342,16 @@ test(`--sms-selected-max-rows scrolls further chips and keeps the highlighted on
   const options = page.locator(`#languages ul.options`)
   await options.locator(`li`).first().click()
   await expect(selected.locator(`li`)).toHaveCount(n_chips)
-  await expect(input).toBeInViewport({ ratio: 1 })
+  await expect(input).toBeInViewport({ ratio: 0.99 }) // Safari rounds the ratio
+  // chips wider than the list wrap their text instead of scrolling it sideways, measured
+  // at their final size and with room for one letter beside the remove button
+  await page.addStyleTag({
+    content: `#languages ul.selected > li { width: auto; font-size: 3em; transition: none }
+      #languages ul.selected { max-width: 10em }`,
+  })
+  expect(
+    await selected.evaluate((list) => list.scrollWidth - list.clientWidth),
+  ).toBeLessThanOrEqual(0)
 })
 
 test(`--sms-selected-max-rows keeps an input in view that stays focused once closed`, async ({
@@ -367,7 +383,10 @@ test(`picking options does not scroll the page to an input out of view`, async (
   const { y, height } = await box_of(input)
   // room to scroll on to
   await page.addStyleTag({ content: `body { padding-bottom: 100vh }` })
-  await page.evaluate((top) => window.scrollBy({ top, behavior: `instant` }), y + height)
+  await page.evaluate(
+    (top) => window.scrollBy({ top, behavior: `instant` }),
+    Math.ceil(y + height),
+  )
   await expect(input).not.toBeInViewport()
   const scrolled = await page.evaluate(() => scrollY)
   const n_chips = await chips.count()

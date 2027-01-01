@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { box_of, center_of, goto } from './helpers.ts'
+import { box_of, goto } from './helpers.ts'
 
 // The corner trigger and the filtered-row override are pure CSS, which happy-dom applies no
 // layout for. Every locator is scoped to this demo: other examples repeat these classes.
@@ -198,13 +198,19 @@ test(`logarithmic NumberRangeInputs keep typed and dragged values in real units`
   const { width, height } = await box_of(gain.number)
   await gain.number.click({ position: { x: width - 8, y: height / 4 } })
   await expect(gain.number).toHaveValue(`2.5`)
-  const middle = await center_of(gain.range)
-  await page.mouse.move(middle.x, middle.y)
+  // clear of the thumb: pressing that doesn't move it
+  const track = await box_of(gain.range)
+  await page.mouse.move(track.x + track.width * 0.62, track.y + track.height / 2)
   await page.mouse.down()
   await expect(gain.range).toHaveValue(`0.6`)
   await expect(gain.number).toHaveValue(`2.5`)
   await page.mouse.up()
   await expect(gain.number).toHaveValue(String(10 ** 0.6))
+
+  // a slider press replaces a number typed without committing it
+  await gain.number.fill(`9`)
+  await page.mouse.click(track.x + track.width * 0.25, track.y + track.height / 2)
+  await expect(gain.number).toHaveValue(String(10 ** 0.3))
 })
 
 test(`NumberRangeInput sliders keep their panel's inset on the trailing side`, async ({

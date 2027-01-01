@@ -11,7 +11,8 @@ export const mount_multiselect = (
 
 // fresh event per dispatch: happy-dom never resets the stop-propagation flag,
 // so shared event instances go inert once a handler calls stopPropagation()
-export const fresh_mousemove = () => new MouseEvent(`mousemove`, { bubbles: true })
+export const fresh_mousemove = (movementX = 1) =>
+  new MouseEvent(`mousemove`, { bubbles: true, movementX })
 export const fresh_key = (key: string) =>
   new KeyboardEvent(`keydown`, { key, bubbles: true })
 

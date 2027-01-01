@@ -313,7 +313,7 @@
     input[type='number'] {
       min-width: 2ch;
       max-width: 4ch;
-      border: var(--tooltip-border);
+      border: 1px solid var(--border-color, light-dark(lightgray, #555));
       field-sizing: content;
       text-align: center;
     }

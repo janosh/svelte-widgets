@@ -94,6 +94,7 @@
     if (input.disabled || input.readOnly) return
     let next = keyboard_value ?? input.valueAsNumber
     if (input.type === `range`) {
+      draft = String(value ?? ``) // else the number typed before would commit on its blur
       if (final && range_editing) next = slider_value
       else if (keyboard_value === undefined) {
         // Native range snapping cannot retain an off-grid maximum or typed value.
@@ -204,6 +205,12 @@
     }
     oninput={chain_handlers(preview, range_props?.oninput)}
     onchange={chain_handlers(finalize, range_props?.onchange)}
+    onpointerup={chain_handlers(
+      // Safari skips `change` after a click whose value was snapped, so commit once it's due
+      ({ currentTarget }) =>
+        setTimeout(() => range_editing && commit_input(currentTarget, true)),
+      range_props?.onpointerup,
+    )}
     onkeydown={chain_handlers(range_props?.onkeydown, log_keydown)} />
 </label>
 

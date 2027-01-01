@@ -80,6 +80,9 @@ test(`2-way binding preserves a valid initial auto-active index`, async () => {
     expect(props.active_index).toEqual(idx - 1)
     expect(props.active_option).toBe(props.options?.[idx - 1])
   }
+  // rows scrolling under a still pointer
+  doc_query(`ul.options li`).dispatchEvent(fresh_mousemove(0))
+  expect(props.active_index).toBe(1)
 
   // external changes bind inward
   props.active_index = 2

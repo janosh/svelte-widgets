@@ -543,7 +543,8 @@ several panes can be renamed via pane_props -->
     on_drag_end: () => (dragging = false),
   })}
   {@attach resizable({
-    disabled: resize_edges.length === 0,
+    // a closed pane has no size to measure for the handles
+    disabled: !open || resize_edges.length === 0,
     edges: resize_edges,
     min_width: 200,
     min_height: 100,

@@ -640,11 +640,14 @@ describe(`DraggablePane`, () => {
   ] as const)(
     `resize=%s configures edge strips, gutters and grip`,
     async (resize, expected_edges, padding_right, padding_bottom, has_grip) => {
-      const { pane } = await setup({ resize })
-      const strips = [...pane.querySelectorAll(`[data-resize-edge]`)]
-      expect(strips.map((strip) => strip.getAttribute(`data-resize-edge`))).toEqual(
-        expected_edges,
-      )
+      const { pane, toggle } = await setup({ resize })
+      const strips = () =>
+        [...pane.querySelectorAll(`[data-resize-edge]`)].map((strip) =>
+          strip.getAttribute(`data-resize-edge`),
+        )
+      expect(strips()).toEqual([]) // a closed pane measures nothing
+      await click(toggle)
+      expect(strips()).toEqual(expected_edges)
       expect([pane.style.paddingRight, pane.style.paddingBottom]).toEqual([
         padding_right,
         padding_bottom,

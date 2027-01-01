@@ -1,5 +1,5 @@
 import { expect, test, type Locator } from '@playwright/test'
-import { goto, reload } from './helpers.ts'
+import { goto, reload, tab_to_link } from './helpers.ts'
 import { fileURLToPath } from 'node:url'
 
 // width relative to the parent; `full_width` first stretches the element to 100%
@@ -153,8 +153,7 @@ for (const width of [390, 1440]) {
       )
       .toBe(true)
     const initial_history = await history_index()
-    await page.keyboard.press(`Tab`)
-    await expect(figures.getByRole(`link`).first()).toBeFocused()
+    await tab_to_link(page, figures.getByRole(`link`).first())
     await page.keyboard.press(`Enter`)
     await expect(page).toHaveURL(/\/authoring#fig:particles$/u)
     await expect(first_figure).toBeInViewport()

@@ -12,11 +12,13 @@ type StubWorkerMessage = { id: number; input: unknown; options?: unknown }
 class StubWorker {
   static instances: StubWorker[] = []
   url: string
+  type?: WorkerType
   posted: StubWorkerMessage[] = []
   terminated = 0
   private readonly listeners = new Map<string, ((event: unknown) => void)[]>()
-  constructor(url: URL | string) {
+  constructor(url: URL | string, options?: WorkerOptions) {
     this.url = String(url)
+    this.type = options?.type
     StubWorker.instances.push(this)
   }
   addEventListener(type: string, handler: (event: unknown) => void): void {
@@ -366,13 +368,14 @@ test(`worker construction failures reject without moving work onto the main thre
 // A CSP-refused blob: worker fires `error` instead of throwing (Chrome), so the probe reads
 // both, releases its worker and blob URL either way, and moves jobs off workers only if refused
 test.each([
-  [`message`, null],
-  [`error`, `refused by CSP`],
-  [`throw`, `Worker is not a constructor`],
-  [`silence`, `no answer within 2 s`],
-])(
+  [`message`, null, `classic`],
+  [`message`, null, undefined],
+  [`error`, `refused by CSP`, `classic`],
+  [`throw`, `Worker is not a constructor`, undefined],
+  [`silence`, `no answer within 2 s`, undefined],
+] as const)(
   `check_blob_workers when the probe worker answers with %s`,
-  async (outcome, refusal) => {
+  async (outcome, refusal, type) => {
     vi.resetModules()
     const fresh = await import(`#lib/worker-client.svelte.ts`)
     // `new` on an arrow throws, as a worker constructor refusing outright would
@@ -380,15 +383,16 @@ test.each([
     const revoke = vi.spyOn(URL, `revokeObjectURL`)
     const warn = vi.spyOn(console, `warn`).mockImplementation(() => {})
     vi.useFakeTimers()
-    const checked = fresh.check_blob_workers(`Host`)
+    // the type is passed on, modules by default
+    const checked = fresh.check_blob_workers(`Host`, type)
     if (outcome === `silence`) vi.advanceTimersByTime(2000)
     else workers()[0]?.emit(outcome, { message: refusal })
     await checked
     expect(vi.getTimerCount()).toBe(0)
     expect(revoke).toHaveBeenCalledExactlyOnceWith(expect.stringMatching(/^blob:/))
-    expect(workers().map(({ url, terminated }) => [url, terminated])).toEqual(
-      outcome === `throw` ? [] : [[revoke.mock.calls[0][0], 1]],
-    )
+    expect(
+      workers().map((worker) => [worker.url, worker.type, worker.terminated]),
+    ).toEqual(outcome === `throw` ? [] : [[revoke.mock.calls[0][0], type ?? `module`, 1]])
     const warning = `Host: running worker jobs on the main thread, blob: workers refused`
     expect(warn.mock.calls).toEqual(refusal ? [[`${warning} (${refusal})`]] : [])
     expect(fresh.can_create_worker()).toBe(refusal === null)

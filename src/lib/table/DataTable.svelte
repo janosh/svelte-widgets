@@ -2115,15 +2115,7 @@ to the delegated tooltip (otherwise plain text, no extra node) -->
     actions={context_menu_actions}
     aria-label={msg.context_menu}
     on_execute={() => (context_menu_col = null)}
-    style={[
-      `--action-menu-bg: light-dark(#fff, #1e1e1e)`,
-      `--action-menu-border: 1px solid light-dark(rgba(0,0,0,0.15), rgba(255,255,255,0.15))`,
-      `--action-menu-section-border: 1px solid light-dark(rgba(0,0,0,0.15), rgba(255,255,255,0.15))`,
-      `color: light-dark(#333, #eee)`,
-      `--action-menu-item-hover-bg: light-dark(rgba(0,0,0,0.06), rgba(255,255,255,0.1))`,
-      `--action-menu-item-checked-bg: light-dark(rgba(0,0,0,0.1), rgba(255,255,255,0.15))`,
-      `--action-menu-z-index: 200`,
-    ].join(`; `)} />
+    style="--action-menu-z-index: 200" />
 </div>
 
 <style>

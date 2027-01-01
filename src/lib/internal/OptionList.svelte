@@ -10,6 +10,7 @@
     next_option_index,
     option_disabled,
     option_matches,
+    pointer_moved,
     same_value_zero,
   } from './option-list.ts'
   import { OptionView } from './option-view.svelte.ts'
@@ -282,8 +283,8 @@
             style:height={view.row_height}
             style:box-sizing={view.row_height && `border-box`}
             title={disabled_option ? msg.option_disabled : li_option_props.title}
-            onmousemove={() => {
-              if (!disabled_option) active_index = row.flat_idx
+            onmousemove={(event) => {
+              if (!disabled_option && pointer_moved(event)) active_index = row.flat_idx
             }}
             onclick={() => {
               if (!disabled_option) on_execute(row.option)

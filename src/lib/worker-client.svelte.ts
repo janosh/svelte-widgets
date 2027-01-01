@@ -86,8 +86,12 @@ export const can_create_worker = (): boolean =>
 
 // For bundles starting workers from blob: URLs (inlined workers, a shim importing a
 // cross-origin worker script): a CSP keeping blob: out of worker-src fails them with an
-// error event, not a throw. Probe once and move jobs to the main thread if refused.
-export const check_blob_workers = async (label: string): Promise<void> => {
+// error event, not a throw. Probe once and move jobs to the main thread if refused. Pass the
+// `type` the bundle starts: on file:// pages Chromium refuses module workers, not classic ones.
+export const check_blob_workers = async (
+  label: string,
+  type: WorkerType = `module`,
+): Promise<void> => {
   if (typeof Worker === `undefined`) return
   const url = URL.createObjectURL(
     new Blob([`postMessage(0)`], { type: `text/javascript` }),
@@ -95,7 +99,7 @@ export const check_blob_workers = async (label: string): Promise<void> => {
   let worker: Worker | undefined
   let timer: ReturnType<typeof setTimeout> | undefined
   const refusal = await new Promise<string | null>((resolve) => {
-    worker = new Worker(url, { type: `module` })
+    worker = new Worker(url, { type })
     worker.addEventListener(`message`, () => resolve(null))
     worker.addEventListener(`error`, (event) => resolve(event.message || `start failed`))
     timer = setTimeout(resolve, 2000, `no answer within 2 s`) // a host that neither starts nor fails it

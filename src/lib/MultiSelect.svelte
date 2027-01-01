@@ -10,6 +10,7 @@
     option_disabled as is_disabled,
     option_matches,
     reject_config,
+    pointer_moved,
     same_value_zero,
     unique_enabled_index,
   } from './internal/option-list.ts'
@@ -1753,8 +1754,8 @@
             [li_option_props.class, is_active && li_active_option_class],
             { selected: is_selected, active: is_active, disabled: row.disabled },
           ]}
-          onmousemove={() => {
-            if (row.disabled) return
+          onmousemove={(event) => {
+            if (row.disabled || !pointer_moved(event)) return
             // release the user-message row so it cannot pin active_index
             is_user_message_active = false
             active_index = flat_idx
@@ -1879,7 +1880,9 @@
           onclick={handle_create}
           onkeydown={can_add_user_option ? if_enter_or_space(handle_create) : undefined}
           title={msg_type !== `no-match` ? user_msg_text : ``}
-          onmousemove={() => (is_user_message_active = true)}
+          onmousemove={(event) => {
+            if (pointer_moved(event)) is_user_message_active = true
+          }}
           onmouseout={() => (is_user_message_active = false)}
           onblur={() => (is_user_message_active = false)}
           role="option"
@@ -1991,6 +1994,9 @@
       overflow: auto;
       > li {
         scroll-margin: 1.25pt; /* the gap between rows, which holds a highlighted chip's outline */
+        /* a chip wider than the list wraps its text, else the list scrolls sideways too */
+        white-space: normal;
+        overflow-wrap: anywhere;
       }
       /* styled so macOS keeps showing it, as the only sign of more chips */
       &::-webkit-scrollbar {

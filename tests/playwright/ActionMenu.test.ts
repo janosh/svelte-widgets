@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { goto } from './helpers.ts'
+import { box_of, goto } from './helpers.ts'
 
 test.beforeEach(({ page }) => goto(page, `/popover`))
 
@@ -47,4 +47,23 @@ test(`ActionMenu closes on Tab, continuing page order, and on an outside right p
   await expect(menu).toBeVisible()
   await page.mouse.click(1, 1, { button: `right` })
   await expect(menu).toBeHidden()
+})
+
+test(`a Popover looks like a tooltip and points its arrow at the trigger`, async ({
+  page,
+}) => {
+  // pages theme both with the same variables
+  await page.addStyleTag({ content: `:root { --tooltip-padding: 3px 7px }` })
+  const trigger = page.getByRole(`button`, { name: `Hover or focus` })
+  await trigger.hover()
+  const surface = page.locator(`.popover`)
+  await expect(surface).toHaveCSS(`padding`, `3px 7px`)
+  await expect(surface).toHaveCSS(`overflow`, `visible`) // else it clips the arrow
+  const [trigger_box, box, arrow_box] = await Promise.all(
+    [trigger, surface, surface.locator(`.popover-arrow`)].map((node) => box_of(node)),
+  )
+  const center = (rect: { x: number; width: number }) => rect.x + rect.width / 2
+  expect(Math.abs(center(arrow_box) - center(trigger_box))).toBeLessThanOrEqual(0.75)
+  expect(box.y - arrow_box.y).toBeCloseTo(6, 0) // the tip's height
+  expect(arrow_box.y).toBeGreaterThan(trigger_box.y + trigger_box.height)
 })

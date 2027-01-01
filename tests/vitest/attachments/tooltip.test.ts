@@ -663,8 +663,8 @@ describe(`tooltip manager`, () => {
   })
 
   it.each([
-    [`balance`, [`balance`, `anywhere`, `normal`]],
-    [`normal`, [`wrap`, `anywhere`, `normal`]],
+    [`balance`, [`balance`, `break-word`, `normal`]],
+    [`normal`, [`wrap`, `break-word`, `normal`]],
     [`nowrap`, [`nowrap`, `normal`, `nowrap`]],
   ] as const)(`applies the %s wrapping policy`, (wrap, expected) => {
     const { tooltip_el } = show_tooltip({ wrap })

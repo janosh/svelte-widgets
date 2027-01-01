@@ -69,6 +69,8 @@ Use `flip={false}` to keep a popover on its requested side or `flip={['top', 'bo
 
 `trigger_mode="hover"` or `"focus"` replaces clicks. Hover mode also opens on focus, and `open_delay_ms` (default 0) and `close_delay_ms` (default 150) keep the surface stable while the pointer crosses from its trigger. `fit_text` narrows a surface of wrapped text to its longest line, as a tooltip does, instead of leaving it at its max-width.
 
+Popovers look like [tooltips](attachments/tooltip) and read the same CSS variables, e.g. `--tooltip-bg`, `--tooltip-padding` and `--tooltip-shadow`, so a page themes both at once. `style` changes a single popover. Use a tooltip for plain text, and a popover for markup, links or controls. The arrow that points at the trigger sticks out of the surface, so one that has to scroll needs `show_arrow={false}`.
+
 ```svelte example id="popover-hover"
 <script lang="ts">
   import { Popover } from 'svelte-widgets'

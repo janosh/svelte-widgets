@@ -202,6 +202,17 @@ describe(`Popover`, () => {
     expect(surface()).not.toBeNull()
   })
 
+  test.each([
+    [{}, true],
+    [{ trigger_mode: `hover` }, true],
+    [{ show_arrow: false }, false],
+  ] as const)(`%j has an arrow: %s`, async (props, expected) => {
+    mount_popover({ ...props, open: true })
+    await tick()
+    const arrow = surface()?.querySelector<HTMLElement>(`:scope > .popover-arrow`)
+    expect(Boolean(arrow?.style.transform)).toBe(expected)
+  })
+
   test(`hover honors delays and stays open across the trigger-surface gap`, async () => {
     const [on_open, on_close] = [vi.fn(), vi.fn()]
     mount_popover({ trigger_mode: `hover`, open_delay_ms: 40, on_open, on_close })

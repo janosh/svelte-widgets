@@ -95,6 +95,7 @@ test.afterAll(async () => {
 test(`metadata, runnable examples and CSS-only hot updates work in the browser`, async ({
   page,
 }) => {
+  test.slow() // the cold server transforms the whole library, over 30 s on CI's macOS runners
   const errors: string[] = []
   page.on(`pageerror`, (error) => errors.push(error.message))
   const ssr = await server.ssrLoadModule(`/render.js`)
@@ -130,4 +131,16 @@ test(`metadata, runnable examples and CSS-only hot updates work in the browser`,
   await expect(page.getByRole(`heading`, { name: `No examples` })).toBeVisible()
   await expect(counter).toHaveCount(0)
   expect(errors).toEqual([])
+})
+
+test(`lines don't break between a formula and the characters beside it`, async ({
+  page,
+}) => {
+  const source = `is $x$. For ($y$), $k$-point $a$、$b$，很长`
+  const lines = [`is`, `x.`, `For`, `(y),`, `k-`, `point`, `a、`, `b，`, `很`, `长`]
+  const html = await create_markdown({ math: true }).render(source)
+  await page.setContent(
+    `<div style="width: 1px; line-height: 40px">${html.ok ? html.value : ``}</div>`,
+  )
+  await expect(page.locator(`p`)).toHaveCSS(`height`, `${40 * lines.length}px`)
 })

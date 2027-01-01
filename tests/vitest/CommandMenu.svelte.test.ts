@@ -29,6 +29,7 @@ import {
   track_reports,
 } from './index.ts'
 import {
+  fresh_mousemove,
   option_description,
   scroll_options,
   type_search_text,
@@ -733,7 +734,10 @@ test(`selects the first enabled action and preserves pointer selection across gr
   // OptionList titles disabled rows from the shared MultiSelect labels
   expect(doc_query(`li[role=option].disabled`).title).toBe(`Gesperrt`)
 
-  option_row(`Beta`).dispatchEvent(new MouseEvent(`mousemove`, { bubbles: true }))
+  option_row(`Beta`).dispatchEvent(fresh_mousemove(0)) // scrolled under a still pointer
+  await tick()
+  expect(doc_query(`li.active`).textContent).toContain(`Alpha`)
+  option_row(`Beta`).dispatchEvent(fresh_mousemove())
   await tick()
   expect(doc_query(`li.active`).textContent).toContain(`Beta`)
 

@@ -3,9 +3,13 @@ import { goto } from './helpers.ts'
 
 test(`theming page lists variables and filters them by name`, async ({ page }) => {
   await goto(page, `/theming`)
-  await expect(
-    page.getByRole(`cell`, { name: `--tooltip-bg`, exact: true }),
-  ).toBeVisible()
+  // popovers and tooltips share their look
+  for (const name of [`Popover`, `tooltip`]) {
+    const table = page.getByRole(`table`, { name, exact: true })
+    await expect(
+      table.getByRole(`cell`, { name: `--tooltip-bg`, exact: true }),
+    ).toBeVisible()
+  }
 
   await page.getByRole(`searchbox`, { name: `Filter variables` }).fill(`nav-burger`)
   const sections = page.locator(`section:has(table)`)

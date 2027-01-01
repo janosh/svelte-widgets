@@ -272,3 +272,8 @@ export function validate_option_list_config(
       `virtual_list cannot be combined with sticky_group_headers for grouped options`,
   ])
 }
+
+// Safari also sends mousemove when rows scroll under a still pointer, which would pull the
+// active option back to that row during keyboard navigation.
+export const pointer_moved = ({ movementX, movementY }: MouseEvent): boolean =>
+  movementX !== 0 || movementY !== 0

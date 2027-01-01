@@ -4,7 +4,7 @@ import { box_of, goto } from './helpers.ts'
 test(`ConfirmDialog advances queued focus and restores the opener`, async ({ page }) => {
   await goto(page, `/dialogs`)
   const opener = page.getByRole(`button`, { name: `Ask both at once` })
-  await opener.click()
+  await opener.press(`Enter`) // a click doesn't focus a button in Safari
 
   const dialog = page.locator(`dialog.confirm-dialog`)
   const delete_button = dialog.getByRole(`button`, { name: `Delete` })

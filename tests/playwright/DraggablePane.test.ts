@@ -163,7 +163,9 @@ test.describe(`touch`, () => {
   // the compositor gesture path, so only touch can show it here.
   test(`touch drags move the pane by its handle and resize it by its bottom edge`, async ({
     page,
+    browserName,
   }) => {
+    test.skip(browserName !== `chromium`, `Touch dragging uses CDP`)
     const { pane, handle } = await open_pane(page)
     const grip = await center_of(handle)
     expect(await change_of(pane, () => touch_drag(page, grip, [-50, 30]))).toMatchObject({

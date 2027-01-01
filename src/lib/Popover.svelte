@@ -6,6 +6,7 @@
   import { click_outside, float, focus_trap } from './attachments/index.ts'
   import { show_popover } from './attachments/anchored-popover.ts'
   import { focusable, shrink_to_text } from './attachments/shared.ts'
+  import { SURFACE_STYLE, sync_arrow_styles } from './internal/surface.ts'
   import { track_open } from './internal/open-state.svelte.ts'
   import { chain_handlers } from './utils.ts'
 
@@ -25,6 +26,7 @@
     padding = 8,
     match_width = false,
     fit_text = false,
+    show_arrow = true,
     strategy = `fixed`,
     escape = true,
     dismiss_on = `release`,
@@ -41,10 +43,12 @@
     role = `dialog`,
     ...rest
   }: Omit<HTMLAttributes<HTMLDivElement>, `children` | `role`> &
-    Omit<FloatOptions, `anchor` | `disabled`> & {
+    Omit<FloatOptions, `anchor` | `disabled` | `on_position`> & {
       open?: boolean
       // narrow the surface to its longest line of wrapped text, tooltip-like (match_width wins)
       fit_text?: boolean
+      // point an arrow at the trigger. It sticks out of the surface, which therefore can't scroll
+      show_arrow?: boolean
       escape?: boolean
       dismiss_on?: DismissConfig[`dismiss_on`] // see dismiss_on_outside_press
       trap_focus?: boolean
@@ -65,6 +69,7 @@
   const native_dismiss = $derived(escape && dismiss_on === `release`)
   const click_mode = $derived(trigger_mode === `click`)
   const hover_mode = $derived(trigger_mode === `hover`)
+  let arrow = $state<HTMLDivElement | null>(null)
   let trigger_wrapper = $state<HTMLSpanElement | null>(null)
   // The `display: contents` wrapper has no box; measuring it would pin every popover to the
   // viewport corner, so anchor to what the snippet rendered.
@@ -192,11 +197,12 @@
   <div
     bind:this={surface}
     {...rest}
+    style="{SURFACE_STYLE}{rest.style ?? ``}"
     id={surface_id}
     popover={native_dismiss ? `auto` : `manual`}
     {role}
     aria-label={rest[`aria-label`] ?? (rest[`aria-labelledby`] ? undefined : `Popover`)}
-    class={[`popover`, rest.class]}
+    class={[`popover`, { arrowed: show_arrow }, rest.class]}
     {@attach (node) => show_popover(node, { source: anchor, on_close: close })}
     {@attach fit_text && shrink_to_text}
     {@attach float({
@@ -211,6 +217,9 @@
       shift,
       boundary,
       cross_axis_offset,
+      on_position: (...placed) => {
+        if (surface && arrow) sync_arrow_styles(surface, arrow, ...placed)
+      },
     })}
     {@attach 
       native_dismiss
@@ -235,6 +244,7 @@
     onfocusin={chain_handlers(click_mode ? null : enter_focus, rest.onfocusin)}
     onfocusout={chain_handlers(click_mode ? null : leave_focus, rest.onfocusout)}>
     {@render children()}
+    {#if show_arrow}<div bind:this={arrow} class="popover-arrow"></div>{/if}
   </div>
 {/if}
 
@@ -243,15 +253,12 @@
     inset: auto;
     margin: 0;
     z-index: var(--popover-z-index, 10);
-    background: var(--popover-bg, var(--sms-options-bg, light-dark(#fff, #2a2a2e)));
-    color: var(--popover-color, inherit);
-    border: var(
-      --popover-border,
-      1px solid var(--border-color, light-dark(lightgray, #555))
-    );
-    border-radius: var(--popover-radius, 5pt);
-    padding: var(--popover-padding, 6pt 8pt);
-    box-shadow: var(--popover-shadow, 0 3px 12px rgba(0, 0, 0, 0.3));
     max-width: var(--popover-max-width, min(90vw, 30rem));
+  }
+  .popover:where(.arrowed) {
+    overflow: visible; /* popovers scroll by default, which would clip the arrow */
+  }
+  .popover-arrow {
+    position: absolute; /* from the start, else fit_text takes it for a full-width line */
   }
 </style>

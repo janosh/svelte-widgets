@@ -258,14 +258,9 @@
       );
     }
   }
-  /* a hint reads as a tooltip: small, tight and wrapped, whatever the text it hangs off sets */
   .export-sections :global(.popover.hint) {
     max-width: min(90vw, 22rem);
-    padding: 2pt 5pt;
-    font-size: 0.92em;
     font-weight: normal;
-    line-height: 1.35;
-    white-space: normal;
     text-wrap: balance;
   }
   /* why an item is unavailable: its tooltip where a pointer can hover (still read out, as

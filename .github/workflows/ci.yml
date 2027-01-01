@@ -39,26 +39,32 @@ jobs:
       - run: vp run test:package
 
   e2e-shards:
-    runs-on: ubuntu-latest
+    # Safari's engine is tested on macOS, since WebKit's Linux port zooms and sizes differently
+    runs-on: ${{ matrix.browser == 'webkit' && 'macos-latest' || 'ubuntu-latest' }}
     strategy:
       # a failing shard still lets the other report its own failures
       fail-fast: false
       matrix:
+        browser: [chromium, webkit]
         shard: [1, 2]
     steps:
       - uses: actions/checkout@v7
       - *setup
-      - run: vp exec playwright install chromium --only-shell
+      - run: vp exec playwright install ${{ matrix.browser }} --only-shell
+
+      # Without this macOS setting, Tab skips buttons and sliders in Safari's engine
+      - if: matrix.browser == 'webkit'
+        run: defaults write -g AppleKeyboardUIMode -int 3
 
       # each shard builds and previews the site itself (~30 s), then runs half the test files
-      - run: vp exec playwright test --shard=${{ matrix.shard }}/2
+      - run: vp exec playwright test --project=${{ matrix.browser }} --shard=${{ matrix.shard }}/2
 
       # first-failure traces, including flakes a retry passed
       - name: Upload Playwright traces
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7
         with:
-          name: playwright-test-results-${{ matrix.shard }}
+          name: playwright-test-results-${{ matrix.browser }}-${{ matrix.shard }}
           path: test-results/
           if-no-files-found: ignore
           retention-days: 7

@@ -765,6 +765,34 @@ describe(`code and math`, () => {
       expect(code).toContain(literal)
   })
 
+  // `#` stands for a formula and `[...]` for a part that must not wrap
+  test.each([
+    [`is $x$.`, `is [#.]`],
+    [`For ($x$), the "$y$"-axis`, `For [(#)], the [“#”]-axis`],
+    [`*$x$* (-$x$) $f$($x$)`, `<em>[#]</em> ([-#)] [#][(#)]`],
+    [`$a$–$b$, $k$-point`, `[#–][#,] [#-]point`],
+    [`&lt;$x$&gt;5\u00A0$x$\u00A0m`, `[&lt;#&gt;]5[\u00A0#\u00A0]m`],
+    [`是$a$、$b$，很长 ที่$x$ครับ`, `是[#、][#，]很长 ที่[#]ครับ`],
+    [`$a$,\u200B$b$`, `[#,]\u200B[#]`],
+    [`\`$x$.\` costs $5`, `<code>$x$.</code> costs $5`],
+  ])(`keeps inline math on one line with its neighbors: %s`, async (source, expected) => {
+    const options = { math: true, typography: true }
+    const outputs = [
+      await render_markdown(source, options),
+      (await compile_page(source, options)).code,
+    ]
+    for (const output of outputs)
+      expect(
+        output
+          .replaceAll(/<math>.*?<\/math>|\{@html "(?:[^"\\]|\\.)*"\}/gu, `#`)
+          .replaceAll(
+            /<span style="white-space: nowrap">(?<text>.*?)<\/span>/gu,
+            `[$<text>]`,
+          )
+          .trim(),
+      ).toBe(`<p>${expected}</p>`)
+  })
+
   // GitHub's math syntax renders exactly like the dollar forms
   test.each([
     ['```math\n\\frac{1}{2}\n```', `$$\n\\frac{1}{2}\n$$`],

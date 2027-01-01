@@ -1,5 +1,5 @@
 // Shared Playwright helpers (no `.test.` suffix, so the runner never collects this file)
-import type { Locator, Page } from '@playwright/test'
+import { expect, type Locator, type Page } from '@playwright/test'
 import { readdirSync } from 'node:fs'
 import process from 'node:process'
 
@@ -38,6 +38,13 @@ export const boxes_of = (locator: Locator) =>
 export const center_of = async (locator: Locator): Promise<Point> => {
   const { x, y, width, height } = await box_of(locator)
   return { x: x + width / 2, y: y + height / 2 }
+}
+
+// Safari on macOS skips links on Tab, and includes them with Option held
+export const tab_to_link = async (page: Page, link: Locator) => {
+  const webkit = page.context().browser()?.browserType().name() === `webkit`
+  await page.keyboard.press(webkit && process.platform === `darwin` ? `Alt+Tab` : `Tab`)
+  await expect(link).toBeFocused()
 }
 
 export const mouse_drag = async (

@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { box_of, boxes_of, goto, hydrated } from './helpers.ts'
+import { box_of, boxes_of, goto, hydrated, tab_to_link } from './helpers.ts'
 
 const spread = (values: number[]) => Math.max(...values) - Math.min(...values)
 
@@ -37,7 +37,8 @@ for (const route of [`/`, `/range-slider`, `/markdown`]) {
           (link) => link.sheet,
         ),
       )
-      await page.evaluate(() => document.fonts.ready)
+      // not fonts.ready, which Safari's engine settles only once the held scripts ran
+      await page.waitForFunction(() => document.fonts.status === `loaded`)
       const text_box = () =>
         heading.evaluate((element) => {
           const text = [...element.childNodes].find(
@@ -97,6 +98,7 @@ for (const route of [`/`, `/range-slider`, `/markdown`]) {
 
 test(`home overview fits narrow and wide screens, its links and live example work`, async ({
   page,
+  browserName,
 }) => {
   await page.route(
     `https://api.github.com/repos/janosh/svelte-widgets/contributors*`,
@@ -130,13 +132,18 @@ test(`home overview fits narrow and wide screens, its links and live example wor
   const narrow = await layout_at(320)
   expect(narrow[1].top).toBeGreaterThanOrEqual(narrow[0].bottom)
 
-  await page.context().grantPermissions([`clipboard-read`, `clipboard-write`])
+  // only Chromium knows these permissions, and lets a test read the clipboard with them
+  const chromium = browserName === `chromium`
+  if (chromium)
+    await page.context().grantPermissions([`clipboard-read`, `clipboard-write`])
   const copy_install = page.locator(`.getting-started pre [data-sms-copy]`)
   await expect(copy_install).toHaveCount(1)
   await copy_install.click()
-  await expect
-    .poll(() => page.evaluate(() => navigator.clipboard.readText()))
-    .toBe(`npm install svelte-widgets`)
+  if (chromium) {
+    await expect
+      .poll(() => page.evaluate(() => navigator.clipboard.readText()))
+      .toBe(`npm install svelte-widgets`)
+  }
 
   await page.getByRole(`link`, { name: `View example`, exact: true }).click()
   await expect(page).toHaveURL(/#try-it$/u)
@@ -214,12 +221,9 @@ for (const [stored_mode, width] of [
       if (mode) localStorage.setItem(`theme`, mode)
     }, stored_mode)
     const nav_box = () => page.locator(`.site-header > nav`).boundingBox()
-    await goto(page, `/json-tree`)
-    const hydrated_nav = await nav_box()
-
     await page.route(/\.(?:js|ts|svelte)(?:\?.*)?$/u, (route) => route.abort())
     await page.goto(`/json-tree`)
-    expect(await nav_box()).toEqual(hydrated_nav)
+    const server_nav = await nav_box()
     const icons = page.locator(`.site-header nav button[aria-label] svg[data-mode]`)
     await expect(icons).toHaveCount(3)
     expect(
@@ -237,6 +241,10 @@ for (const [stored_mode, width] of [
         .evaluateAll((items) => items.slice(0, 2).map((li) => getComputedStyle(li).color))
       expect(first).not.toBe(second)
     }
+    // hydrated last, or WebKit would run the scripts of that visit from its cache
+    await page.unrouteAll()
+    await goto(page, `/json-tree`)
+    expect(await nav_box()).toEqual(server_nav)
   })
 }
 
@@ -416,8 +424,7 @@ test.describe(`Nav dropdown`, () => {
     await leave()
     await toggle.hover()
     await toggle.focus()
-    await page.keyboard.press(`Tab`)
-    await expect(first_link).toBeFocused()
+    await tab_to_link(page, first_link)
     await leave()
     await expect(menu).toBeVisible()
     await expect(first_link).toBeFocused()

@@ -1,5 +1,5 @@
 <script lang="ts" generics="Action extends CmdAction = CmdAction">
-  import { onDestroy, untrack, type Snippet } from 'svelte'
+  import { untrack, type Snippet } from 'svelte'
   import type { HTMLAttributes } from 'svelte/elements'
   import { click_outside, type DismissConfig, float } from './attachments/index.ts'
   import type {
@@ -103,7 +103,7 @@
       !dismiss?.scope,
   )
   let focus_origin: HTMLElement | SVGElement | null = null
-  let context_open_timeout: ReturnType<typeof setTimeout> | undefined
+  let mouse_id: number | undefined
 
   // A right-click is a zero-size anchor; dropdown mode uses the rendered trigger element.
   const anchor = $derived.by(() => {
@@ -166,19 +166,10 @@
   function open_at(event: MouseEvent) {
     if (inert) return
     event.preventDefault() // replace the browser's own menu
-    const point = { x: event.clientX, y: event.clientY }
-    clearTimeout(context_open_timeout)
-    // Chromium fires contextmenu before pointerup, which would light-dismiss an auto popover
-    // opened synchronously from the same gesture.
-    context_open_timeout = setTimeout(() => {
-      if (inert) return
-      next_at = point
-      if (at) at = point // a right-click on an open menu only moves it
-      else change_open(true, `contextmenu`)
-    }, 0)
+    next_at = { x: event.clientX, y: event.clientY }
+    if (at) at = next_at // a right-click on an open menu only moves it
+    else change_open(true, `contextmenu`)
   }
-
-  onDestroy(() => clearTimeout(context_open_timeout))
 
   function run(action: Action, section?: CmdSection<Action>) {
     close(`select`)
@@ -196,6 +187,9 @@
       on_close: close,
       close_on_secondary_press: true,
     })
+    // A right-click may open the menu on press. Safari light-dismisses it on release, unless
+    // that lands on the menu. Without a press held, this does nothing.
+    if (mouse_id !== undefined) node.setPointerCapture(mouse_id)
     enabled_items(node)[0]?.focus()
     return () => {
       hide()
@@ -215,6 +209,10 @@
   }
 </script>
 
+<svelte:window
+  onpointerdowncapture={({ pointerId, pointerType }) => {
+    if (pointerType === `mouse`) mouse_id = pointerId
+  }} />
 <svelte:body oncontextmenu={context_trigger === `body` ? open_at : undefined} />
 
 {#if trigger_snippet}

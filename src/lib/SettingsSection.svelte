@@ -396,12 +396,18 @@
     flex-direction: row-reverse;
     justify-content: flex-end;
     gap: 5pt;
+    /* room for a finger between a box and the column before it, also by Safari's margins */
+    > :global(input[type='checkbox']) {
+      margin-inline-start: 5px;
+    }
   }
-  /* a floated legend is an ordinary grid item, so a fieldset row (ColorInput, say) puts it in
-     the label track instead of above the row */
+  /* an in-flow legend sits above its fieldset, so a fieldset row (ColorInput, say) places it in
+     the label track. Floating it there doesn't work in Safari. */
   section.grid > :global(fieldset) {
+    position: relative;
     > :global(legend) {
-      float: left;
+      position: absolute;
+      grid-area: 1 / 1;
       margin: 0;
       padding: 0;
     }
